@@ -2,6 +2,7 @@
 // them; what they send arrives as a referral in the inbox, marked as from the web form. It is published, approved and switched on like
 // every public form (modules/crm/forms.ts). (Precedent: county "no wrong door" online referral forms: who is asking, who needs help, why.)
 // The questions are fixed, because each one is a field of the referral. Spanish is written here and marked as not reviewed.
+import { mailIn, small } from '../messaging/mail.js';
 import type { Ctx } from '../../lib/context.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -137,6 +138,7 @@ export async function takeWebReferral(ctx: Ctx, form: { config: { programs?: str
   // Nothing about health, the program or the person referred: only that it arrived, and the number to quote.
   if (to && taken.reference && !taken.repeat) await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to, kind: 'referral_received', at: now(), language: lang,
     subject: lang === 'es' ? `Recibimos su formulario: ${ctx.agency.name}` : `We received your form: ${ctx.agency.name}`,
-    body: lang === 'es' ? `Recibimos su solicitud. Su número de referencia es ${taken.reference}. Guárdelo. Nos comunicaremos con usted.${ctx.agency.phone ? ` ¿Preguntas? Llame al ${ctx.agency.phone}.` : ''} En una emergencia, llame al 911.` : `We got your request. Your reference number is ${taken.reference}. Keep it. We will contact you.${ctx.agency.phone ? ` Questions? Call ${ctx.agency.phone}.` : ''} In an emergency, call 911.` });
+    body: lang === 'es' ? mailIn('es', 'Recibimos su formulario', 'Gracias. Recibimos su solicitud y nos comunicaremos con usted.', { kind: 'facts', facts: [{ label: 'Número de referencia', value: taken.reference }] }, 'Tenga este número a la mano si nos llama.', small('En una emergencia, llame al 911.'))
+      : mailIn('en', 'We received your form', 'Thank you. We received your request and will contact you.', { kind: 'facts', facts: [{ label: 'Reference number', value: taken.reference }] }, 'Please have this number at hand if you call us.', small('In an emergency, call 911.')) });
   return { reference: taken.reference };
 }

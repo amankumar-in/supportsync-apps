@@ -115,7 +115,7 @@ export function StartPlan({ memberId, setup, owes, onClose }: { memberId: string
       {(form) => <>
         <Form.Item name="method_id" label="Card" rules={[required('Card')]}><Select options={cards.map((m) => ({ value: m.id, label: m.label }))} /></Form.Item>
         <div className="bl-form-row"><Amount name="total" label="Total" max={owes} extra={limits.min_total > 0 ? `From ${money(limits.min_total)} to ${money(owes)}` : `Up to ${money(owes)}`} /><Form.Item name="installment" label="Each payment" extra={`At least ${money(limits.min_payment)}`} rules={[{ required: true, message: 'Each payment is required.' }]}><InputNumber min={0.01} precision={2} prefix="$" className="ss-full" /></Form.Item></div>
-        <div className="bl-form-row"><Form.Item name="frequency" label="Frequency" rules={[required('Frequency')]}><Select options={Object.entries(FREQUENCY).map(([value, words]) => ({ value, label: sentence(words) }))} /></Form.Item><Form.Item name="start_date" label="First payment" rules={[required('First payment')]}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="frequency" label="Frequency" rules={[required('Frequency')]}><Select options={Object.entries(FREQUENCY).map(([value, words]) => ({ value, label: sentence(words) }))} /></Form.Item><Form.Item name="start_date" label="First payment" rules={[required('First payment')]}><DateInput what="First payment" min="today" /></Form.Item></div>
         <Form.Item noStyle shouldUpdate>{() => <PlanWords v={form.getFieldsValue(true) as Record<string, unknown>} setup={setup} />}</Form.Item>
       </>}
     </FormDialog>

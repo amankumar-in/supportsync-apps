@@ -15,7 +15,7 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
   const make = async (object: string, data: Record<string, unknown>) => (await engine.createRecord(sys, object, data, { system: true, skipHooks: true })).id;
   const note = (more: Record<string, unknown> = {}) => make('note', { member_id: member, episode_id: episode, type: 'care_coordination', status: 'draft', narrative: `${MARK} narrative`, author_id: people.ana!.id, service_date: '2026-01-02', ...more });
   const mode = async (on: boolean) => { const { settings } = (await call('officer', 'GET', '/api/compliance/settings')).b; return call('officer', 'PUT', '/api/compliance/settings', { ...settings, part2_mode: on }); };
-  const REASON = { reason: '', details: 'Needed for the visit this afternoon.' };
+  const REASON = { basis: 'program', reason: '', details: 'Needed for the visit this afternoon.' };
   const open = async (who: string) => { const r = await act(who, 'open_restricted_records', { member_id: member, ...REASON }); return r; };
 
   beforeAll(async () => {
@@ -115,6 +115,11 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     const no = await call('ana', 'POST', '/api/o/note', mine); expect(no.s, no.text.slice(0, 200)).toBe(400); expect((await call('ana', 'PATCH', `/api/o/note/${tagged}`, { episode_id: episode, narrative: `${MARK} fourth` }, h)).s).toBe(200);
     const yes = await call('ana', 'POST', '/api/o/note', mine, h); expect(yes.s, yes.text.slice(0, 300)).toBe(201); expect((await db.query<any>(`select sensitive_tags from o_note where id = $1`, [yes.b.id]))[0].sensitive_tags).toEqual(['part2']);
     const added = await note({ narrative: `${MARK} later` }); expect((await db.query<any>(`select sensitive_tags, narrative from o_note where id = $1`, [added]))[0]).toEqual({ sensitive_tags: ['part2'], narrative: `${MARK} later` });
+  });
+  it('seals the words that the audit trail keeps beside a tagged record', async () => {
+    const h = { 'x-restricted-open': visit }; expect((await call('ana', 'PATCH', `/api/o/note/${tagged}`, { narrative: `${MARK} audited words` }, h)).s).toBe(200);
+    const kept = (await raw.query(`select body from audit_words where object = 'note' and record_id = $1`, [tagged])).rows;
+    expect(kept.length).toBeGreaterThan(0); for (const r of kept) expect(Buffer.from(r.body, 'base64').toString('utf8')).not.toContain(MARK);
   });
   it('shows work on a tagged case only to who is approved for the tag, and gives it only to them (TASK-116, TASK-232)', async () => {
     // Ana's role is approved for the tag, Nell was refused it by name. Both may open every record otherwise.

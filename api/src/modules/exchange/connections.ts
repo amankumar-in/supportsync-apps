@@ -48,6 +48,15 @@ export async function saveSecret(ctx: Ctx, id: string, secret: string): Promise<
   await changed(ctx, c, 'credential_changed', `${c.auth === 'key' ? 'Private key' : 'Password'} ${had ? 'replaced' : 'added'}`); return { set_on: at.toISOString() };
 }
 
+/** Takes the password or key away. Nothing signs in with it again until a new one is added; an older server setting is let go too. */
+export async function removeSecret(ctx: Ctx, id: string): Promise<{ removed: true }> {
+  const c = await getRecord(ctx, 'exchange_connection', id);
+  const had = await query(`delete from exchange_secret where agency_id = $1 and connection_id = $2 returning connection_id`, [ctx.agency.id, id]);
+  if (!had.length && !onServer(c.secret_name)) throw conflict('No password or key is saved for this connection.');
+  await sysUpdate(ctx, 'exchange_connection', id, { secret_name: null, secret_set_at: null, secret_set_by: null, last_test_ok: null, last_test_message: null });
+  await changed(ctx, c, 'credential_changed', `${c.auth === 'key' ? 'Private key' : 'Password'} removed`); return { removed: true };
+}
+
 // ---------- the server's own key ----------
 /** Submission methods with folders on the payer's server. Plan files leave through the first two; the third is a clearinghouse's mailbox. */
 export const FOLDER_ROUTES = ['sftp', 'ftps', 'availity']; export const FILE_ROUTES = ['sftp', 'ftps'];

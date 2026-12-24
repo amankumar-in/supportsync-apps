@@ -1,5 +1,8 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { incomingFile } from '../modules/documents/uploads.js';
+import { markTaken, REPEATED, takenBefore } from '../modules/integrations/repeated-calls.js';
+import { heldKeys } from '../platform/by-role.js';
 import { assertOurs } from '../platform/ours.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { settingWords } from '../lib/words.js';
@@ -96,7 +99,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     await svc.ensureDefaults(ctx.agency.id, ctx.user.id);
     const [counts, queues, templates, mine, tags, chatUnread] = await Promise.all([
       svc.viewCounts(ctx),
-      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id, next_response_minutes, email_signature, case when $2::boolean then role_access end as role_access, coalesce(role_access ->> $3 = 'manage', false) as manages from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id, ctx.can('message_queue.edit'), ctx.role.key]),
+      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id, next_response_minutes, email_signature, case when $2::boolean then role_access end as role_access, exists (select 1 from unnest($3::text[]) k where role_access ->> k = 'manage') as manages from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id, ctx.can('message_queue.edit'), heldKeys(ctx)]),
       svc.templatesFor(ctx.agency.id, ctx.user.id),
       userSetting(ctx.agency.id, ctx.user.id),
       query<{ tag: string }>(`select distinct unnest(tags) as tag from o_conversation where agency_id = $1 and deleted_at is null order by 1 limit 200`, [ctx.agency.id]),
@@ -442,7 +445,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.post('/api/messaging/files', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!ctx.can('conversation.edit') && !ctx.can('conversation.view')) throw forbidden();
-    const file = await request.file();
+    const file = await incomingFile(ctx, request, 25 * 1024 * 1024);
     if (!file) throw badRequest('Choose a file.');
     if (refusedFile(file.filename)) throw badRequest('This kind of file cannot be shared.');
     const data = await file.toBuffer();
@@ -738,8 +741,9 @@ async function webhookRoutes(app: FastifyInstance) {
   app.post('/api/messaging/webhooks/twilio/inbound', async (request, reply) => {
     const { params, ok } = twilioParams(request);
     if (!ok) { await noteBadSignature('an incoming text', request.ip, params.To); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    const call = [String(request.headers['x-twilio-signature']), request.url]; if (await takenBefore(...call)) return reply.code(409).send(REPEATED);
     // A text that could not be filed is an error to the provider, which then reports it and may send it again. It is never answered as if it had arrived.
-    const result = await receiveText(params);
+    const result = await receiveText(params); await markTaken(...call);
     // The answer to "1" or "2" on an appointment reminder goes back in the same exchange.
     const answer = result?.handled === 'message' ? result.reply : null;
     const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -749,12 +753,14 @@ async function webhookRoutes(app: FastifyInstance) {
   app.post('/api/messaging/webhooks/twilio/status', async (request, reply) => {
     const { params, ok } = twilioParams(request);
     if (!ok) { await noteBadSignature('a delivery report', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    const call = [String(request.headers['x-twilio-signature']), request.url]; if (await takenBefore(...call)) return reply.code(409).send(REPEATED);
     const status = params.MessageStatus;
     if (params.MessageSid && status) {
       const { twilioErrorText } = await import('../modules/messaging/adapters.js');
       if (status === 'delivered') await recordDeliveryStatus(params.MessageSid, 'delivered', null);
       else if (status === 'failed' || status === 'undelivered') await recordDeliveryStatus(params.MessageSid, 'failed', twilioErrorText(params.ErrorCode));
     }
+    await markTaken(...call);
     return reply.code(204).send();
   });
 
@@ -762,12 +768,14 @@ async function webhookRoutes(app: FastifyInstance) {
     const raw = String(request.body ?? '');
     if (!raw) return reply.code(200).send(); // the "verify" button of the provider's page posts nothing
     if (!validZeptoSignature(env.ZEPTOMAIL_WEBHOOK_KEY, String(request.headers['producer-signature'] ?? ''), raw, now().getTime())) { await noteBadSignature('an email delivery report', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    const call = ['zeptomail', String(request.headers['producer-signature'])]; if (await takenBefore(...call)) return reply.code(409).send(REPEATED);
     let event: unknown; try { event = JSON.parse(raw.startsWith('{') ? raw : decodeURIComponent(raw.replace(/^[^=]*=/, '').replace(/\+/g, ' '))); } catch { return reply.code(400).send({ code: 'invalid_json', message: 'Not JSON.' }); }
     for (const n of zeptoNotices(event)) {
       const whose = await recordMailNotice(n.ids, n.what === 'delivered' ? 'delivered' : 'failed', n.what === 'bounced' ? 'The email bounced: the address does not accept mail.' : n.what === 'complaint' ? 'The person marked the email as unwanted.' : null);
       // Whoever calls our email unwanted gets no more of it.
       if (whose && n.what === 'complaint') await inAgency(whose.agencyId, () => setEmailOptOut(whose.agencyId, whose.address.toLowerCase(), true, 'reply', null)); // One report can hold emails of several agencies.
     }
+    await markTaken(...call);
     return reply.code(204).send();
   });
 

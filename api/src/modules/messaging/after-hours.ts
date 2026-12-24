@@ -42,7 +42,7 @@ export async function afterHoursReply(agency: AgencyRow, threadId: string, input
   const answer = await sendToPerson({ agencyId: agency.id, userId: null, to: { person: { object: input.person.object, id: input.person.id } }, channel: input.channel, use: 'after_hours', templateId: q.template, about: { object: 'conversation', id: threadId }, notAfter: span.until,
     // The person wrote a moment ago, so the agency's quiet hours do not hold the answer. Hours that the person asked for still do.
     ...(input.person.quietStart ? {} : { urgent: 'Reply to a message that just arrived' }), key: `${threadId}:${span.since?.toISOString() ?? 'closed'}` });
-  if (!answer.sent) return say(`No after-hours reply. ${answer.reasons.join(' ')}`);
+  if (!answer.sent) return say(`No after-hours reply. ${answer.reasons[0] ?? ''}`);
   if (answer.again || !answer.messageId) return;
   const [out] = await query<{ body: string }>(`select body from outbox_message where id = $1`, [answer.messageId]); const [message] = await row(out!.body, answer.at ? 'scheduled' : 'queued', answer.messageId);
   await query(`update outbox_message set meta = meta || $2::jsonb where id = $1`, [answer.messageId, JSON.stringify({ message_id: message!.id, thread_id: threadId })]);

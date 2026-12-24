@@ -34,7 +34,7 @@
 .pg-main { min-width: 0; }
 .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); min-width: 0; }
 .pg-block > header, .pg-section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 36px; margin-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
-.pg-block h2, .pg-section > header h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; color: var(--ss-ink); }
+.pg-block h2, .pg-section > header h2 { margin: 0; margin-inline-end: auto; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; color: var(--ss-ink); }
 .pg-block h2 { font-size: var(--ss-text-body); }
 .pg-section { margin-top: var(--ss-32); }
 .pg-main > .pg-section:first-child, .ss-page-head + .pg-section, .ant-tabs + .pg-section, .ant-tabs + * > .pg-section:first-child { margin-top: 0; }
@@ -126,8 +126,10 @@
   .pg-stages li > :is(button, div) { position: static; min-height: 0; }
   .pg-stages li > button { min-height: 32px; }
   .pg-stages li::before { position: relative; display: block; margin-top: -12px; }
-  .pg-stages i, .pg-stages span, .pg-stages small { display: none; }
-  .pg-stages :is(.is-here, .is-end) span { display: block; position: absolute; inset: auto auto 0 0; }
+  .pg-stages i { display: none; }
+  /* The other steps are lines here. Their names stay for a screen reader. */
+  .pg-stages :is(span, small) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .pg-stages :is(.is-here, .is-end) span { width: auto; height: auto; clip-path: none; inset: auto auto 0 0; }
 }
 .pg-stages button.pg-stage-more { display: inline-flex; width: auto; white-space: nowrap; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 
@@ -244,10 +246,11 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* The head of a table stays in sight: under the top bar, or at the top of the box when the table is wider than its page. */
 .ss-content .ss-holds .ant-table-content { overflow: visible !important; }
-.ss-content .ss-holds .ant-table-thead > tr > th { position: sticky; top: var(--ss-top); z-index: 3; }
+.ss-content .ss-holds .ant-table-thead > tr > th { position: sticky; top: var(--ss-top); z-index: 3; background: var(--ant-color-bg-container); }
 .ss-content .ss-holds .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
 .ss-slides .ant-table-content { max-height: calc(100dvh - var(--ss-top, 0px) - 96px); overflow: auto !important; }
-.ss-slides .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 3; }
+.ss-slides .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 3; background: var(--ant-color-bg-container); }
+:is(.ant-drawer, .ant-modal) :is(.ss-holds, .ss-slides).ant-table-wrapper .ant-table-thead > tr > th { background: var(--ant-color-bg-elevated); }
 .ss-slides .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
 .ss-content :is(.ant-drawer, .ant-modal) .ss-holds .ant-table-thead > tr > th { top: 0; }
 .ss-print-frame { position: fixed; width: 0; height: 0; border: 0; visibility: hidden; }
@@ -276,3 +279,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .at-edited.ant-btn { height: auto; padding: 0 var(--ss-4); }
 .at-resolved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-top: var(--ss-4); }
 .pg-facts dd > .ant-btn-link { height: auto; padding: 0; }
+
+/* The picture a person chose for a board card, and choosing it (TASK-042). */
+.bd-cover { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--ant-border-radius); }
+.tk-covers { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ss-12); list-style: none; margin: 0; padding: 0; }
+.tk-covers button { display: grid; gap: var(--ss-4); width: 100%; padding: var(--ss-4); border: var(--ant-line-width) solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: none; color: var(--ss-ink); cursor: pointer; overflow-wrap: anywhere; }
+.tk-covers button[aria-pressed='true'] { border-color: var(--ant-color-primary); }
+.tk-covers img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }

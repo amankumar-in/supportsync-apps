@@ -66,10 +66,12 @@ export async function assertPapers(userId: string): Promise<void> { const proble
 const NIL = '00000000-0000-0000-0000-000000000000';
 /** Pages of the agency that show how somebody works or what leaves the product, and never help with a fault in a record. */
 const CLOSED = /^\/api\/(assistant|ai|reports|dashboards|setup\/(users|invitations)|admin|audit|data-exports|migrations|exchange|console|esign|sign|session)\b/;
+/** The assistant answers support from the rules library only (`toolsFor` in assistant/tools.ts). Its other addresses stay closed. */
+const ASSISTANT = new Set(['GET /api/assistant', 'GET /api/assistant/conversations/:id', 'POST /api/assistant/say', 'POST /api/assistant/conversations/:id/stop']);
 const COPIES = /(export|download|print|zip|csv|pdf|file|thumbnail|packet|label|raw|secret|password|token)/i;
 /** Whether this request only looks at something. A new route is closed when it changes anything, and an answer that is no plain data is stopped in `supportAnswers`. */
 export function supportMay(method: string, route: string, params: Record<string, string>, tags: string[]): boolean {
-  if (CLOSED.test(route) || COPIES.test(route)) return false; if (method === 'GET' || method === 'HEAD') return true; if (method !== 'POST') return false;
+  if (ASSISTANT.has(`${method} ${route}`)) return true; if (CLOSED.test(route) || COPIES.test(route)) return false; if (method === 'GET' || method === 'HEAD') return true; if (method !== 'POST') return false;
   if (/^\/api\/o\/:object\/(query|lookup|aggregate|count)$/.test(route)) return true;
   if (route !== '/api/actions/:name') return false; const name = params.name ?? '';
   if (tags.length && ['open_restricted_records', 'close_restricted_records'].includes(name)) return true;

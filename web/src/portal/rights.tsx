@@ -9,14 +9,14 @@ import { formatPhone } from '../lib/format';
 import { FormText } from '../platform/FormText';
 import { acting, papi, type Grievance, type Me, type RecordsRequest } from './api';
 import { longDate, usePortal } from './context';
-import { Card } from './parts';
+import { Card, InEnglish } from './parts';
 import { rightsWords } from './rights-words';
 import { say } from './say';
 
 /** The words of these two cards. Until somebody read the Spanish they stand in English, and a Spanish reader is told so. */
 function useRights() {
-  const { t, lang } = usePortal(); const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') }); const w = rightsWords(lang, me.data?.rights_spanish);
-  return { t: w.t, lang: w.lang, note: w.inEnglish && me.data ? <p className="pt-meta">{t.inEnglish}</p> : null };
+  const { lang } = usePortal(); const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') }); const w = rightsWords(lang, me.data?.rights_spanish);
+  return { t: w.t, lang: w.lang, note: w.inEnglish && me.data ? <InEnglish /> : null };
 }
 
 export function RecordsCard() {

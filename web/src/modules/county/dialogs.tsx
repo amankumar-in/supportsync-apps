@@ -18,7 +18,7 @@ const day = (v: unknown) => (v ? String(v).slice(0, 10) : undefined);
 export function ContactDialog({ r, onClose }: { r: RecordRow; onClose: () => void }) {
   return (
     <Ask title="Record contact" ok="Save contact" done="Contact saved" onClose={onClose} initial={{ first_attempt_at: r.first_attempt_at, reached_at: r.reached_at, booked_at: r.booked_at }} run={(v) => act('record_county_contact', { id: r.id, first_attempt_at: v.first_attempt_at ?? null, reached_at: v.reached_at ?? null, booked_at: v.booked_at ?? null })}>
-      <Form.Item name="first_attempt_at" label="First attempt"><DateInput showTime /></Form.Item><Form.Item name="reached_at" label="Reached"><DateInput showTime /></Form.Item><Form.Item name="booked_at" label="First session booked"><DateInput showTime /></Form.Item>
+      <Form.Item name="first_attempt_at" label="First attempt"><DateInput what="First attempt" max="today" showTime /></Form.Item><Form.Item name="reached_at" label="Reached"><DateInput what="Reached" max="today" showTime /></Form.Item><Form.Item name="booked_at" label="First session booked"><DateInput what="First session booked" max="today" showTime /></Form.Item>
     </Ask>
   );
 }

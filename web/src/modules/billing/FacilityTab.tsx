@@ -4,7 +4,7 @@ import { App, Button, Drawer, Form, Input, Select, Switch, type FormInstance } f
 import { useState, type ReactNode } from 'react';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { DateInput } from '../../platform/FieldInput';
+import { DateInput, DateSince } from '../../platform/FieldInput';
 import { billingPatch, useBillingRefresh } from './data';
 import { billTypeRule, MissingTables, CodeInput, CodeWords, CodeRows, CodeTags, HourInput, ProviderInput, providerRule, type FacilityValues, type Provider } from './facilityShared';
 import { Facts, Section } from '../../ui/Page';
@@ -29,7 +29,7 @@ export function FacilitySection({ claim, form, document, onEdit }: { claim: Clai
     <Section title="Institutional details" className="bl-fac" extra={onEdit && <Button size="small" onClick={onEdit}>Edit</Button>}>
       <MissingTables values={v} />
       {group('Bill', [
-        ['Type of bill', show('bill_type', v.bill_type && <span className="bl-code">{claim.frequency && claim.frequency !== '1' ? `${v.bill_type.slice(0, 3)}${claim.frequency}` : v.bill_type}</span>)],
+        ['Type of bill', show('bill_type', v.bill_type && <CodeWords set="type_of_bill" code={claim.frequency && claim.frequency !== '1' ? `${v.bill_type.slice(0, 3)}${claim.frequency}` : v.bill_type} />)],
         ['Statement period', show('statement_from', v.statement_from && span(v.statement_from, v.statement_to))],
         ['Medical record number', show('medical_record_number', v.medical_record_number)],
         ['DRG', show('drg', v.drg)],
@@ -105,7 +105,7 @@ export function FacilityDrawer({ claim, form: saved, diagnoses, focus, onClose }
           <Form.Item name="bill_type" label="Type of bill" required rules={[billTypeRule]}><CodeInput set="type_of_bill" max={4} label="Type of bill" /></Form.Item>
           <Form.Item name="medical_record_number" label="Medical record number"><Input maxLength={24} /></Form.Item>
           <Form.Item name="statement_from" label="Statement from" required><DateInput /></Form.Item>
-          <Form.Item name="statement_to" label="Statement through" required dependencies={['statement_from']} rules={[{ validator: async (_, x?: string) => { const f = form.getFieldValue('statement_from') as string | undefined; if (x && f && x < f) throw new Error('The statement period ends before it starts.'); } }]}><DateInput /></Form.Item>
+          <Form.Item name="statement_to" label="Statement through" required dependencies={['statement_from']} rules={[{ validator: async (_, x?: string) => { const f = form.getFieldValue('statement_from') as string | undefined; if (x && f && x < f) throw new Error('The statement period ends before it starts.'); } }]}><DateSince since="statement_from" what="Statement through" /></Form.Item>
           <Form.Item name="drg" label="DRG" rules={[{ pattern: /^\d{3,4}$/, message: 'Enter 3 or 4 digits.' }]}><Input maxLength={4} /></Form.Item>
         </div>
         <h3 className="bl-form-title">Admission and discharge</h3>

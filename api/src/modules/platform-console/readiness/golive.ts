@@ -1,11 +1,13 @@
 // Stores the go-live record of a cell: who checked each item with what evidence, the two approvals, the production
 // switch and the chain that proves nothing was changed afterwards. The rules themselves are in golive-rules.ts.
+import { count } from '../../../lib/words.js';
 import { query, transaction } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { SessionUser } from '../../../lib/context.js';
 import { inAgency } from '../../../db/scope.js';
 import { badRequest, logFailure, notFound } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
+import { missingSpanish } from '../../languages/review.js';
 import { FORMS_ITEM } from './review.js';
 import { chainHash, type Operator } from '../access.js';
 import { PLANS, planById, programByKey } from '../registry.js';
@@ -31,7 +33,7 @@ export async function saveChecklist(items: ChecklistItem[], operator: Operator):
   }
   if (!items.length) throw badRequest('The checklist needs at least one item.');
   await setSetting('checklist', items, operator);
-  await recordChange(operator, { action: 'checklist.save', area: 'readiness', summary: `Go-live checklist saved with ${items.length} items.`, after: items.map((i) => i.id) });
+  await recordChange(operator, { action: 'checklist.save', area: 'readiness', summary: `Go-live checklist saved with ${count(items.length, 'item')}.`, after: items.map((i) => i.id) });
 }
 
 type Side = 'agency' | 'supportsync';
@@ -75,7 +77,7 @@ export async function goLiveView(cellId: string, agencyId?: string) {
   const chain = await query<{ body: string; prev_hash: string | null; hash: string; at: Date }>(`select body, prev_hash, hash, at from pc_golive_chain where cell_id = $1 order by id`, [cellId]);
   const proof = verifyChain(chain.map((c) => ({ body: c.body, prevHash: c.prev_hash, hash: c.hash })), chainHash);
   return {
-    cell, approver: await goLiveApproverName(cell.agencyId), intact: proof.intact,
+    cell, spanish_missing: await missingSpanish(), approver: await goLiveApproverName(cell.agencyId), intact: proof.intact,
     formsReview: (await query<{ forms_review: string | null }>(`select forms_review from pc_cell where id = $1`, [cellId]))[0]?.forms_review ?? null,
     items: items.map((item) => { const c = checks.find((x) => x.item_id === item.id); return { ...item, check: c ? { by: c.by_name, at: new Date(c.at).toISOString(), evidenceRef: c.evidence_ref } : null }; }),
     history: chain.map((c) => ({ at: new Date(c.at).toISOString(), ...(JSON.parse(c.body) as { kind: string }) })).reverse(),
@@ -109,6 +111,8 @@ export async function approveGoLive(cellId: string, side: Side, typedName: strin
 
 export async function switchProductionOn(cellId: string, input: { goAheadRef: string; confirmed: boolean }, operator: Operator): Promise<void> {
   const view = await getCell(cellId);
+  // Members of a real agency read Spanish from the first day (NFR-184).
+  const missing = await missingSpanish(); if (missing.length) throw badRequest(`Spanish wording is not approved yet: ${missing.join(', ')}. Approve it under Spanish wording first.`);
   const cell = await withRecord(cellId, null, (record, c) => {
     const at = now().toISOString();
     record.switchOn({ by: operator.user.name, goAheadRef: input.goAheadRef, confirmed: input.confirmed, baaReference: platformInfo({ settings: c.settings }).baaReference, level: view.level, at });

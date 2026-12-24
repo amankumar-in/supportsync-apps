@@ -1,0 +1,8 @@
+# Critical findings that were looked at and cannot do anything here. Each says why. Take a line out as soon as the version that is named has moved on.
+ignore:
+  # Commands with crafted words on Windows only. The copy stands inside npm, which comes with Node; our server runs on Linux and starts nothing through it.
+  - vulnerability: GHSA-ghv9-86vm-4v8m
+    package: { name: cross-spawn, version: 7.0.6 }
+  # A fault in a part of zlib's extra code (contrib/infback9) as another program carries it. That part is not in the library that the web server loads. Goes with the next nginx image.
+  - vulnerability: CVE-2026-4738
+    package: { name: zlib, version: 1.3.2-r1 }

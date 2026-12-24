@@ -242,6 +242,10 @@ describe('spotting changes between checks', () => {
 
   it('says nothing when nothing changed, and never treats "payer did not answer" as a change', () => {
     expect(compareResults(active, active)).toEqual([]);
+    // What is on file already is no news; the same payer without it on file is.
+    const also = (name: string, insuranceType = '') => ({ ...active, otherPayers: [{ ...result(samples.otherInsurance).otherPayers[0]!, name, id: '', insuranceType }] }); const kinds = (r: typeof active, onFile: Array<{ name: string; type: string }>) => [compareResults(null, r, onFile), compareResults({ ...active, otherPayers: [] }, r, onFile)].map((l) => l.filter((c) => c.type === 'new_other_coverage').length);
+    expect(kinds(also('Medicaid', 'Medicaid'), [{ name: 'CenCal Health', type: 'medi_cal_mcp' }])).toEqual([0, 0]); expect(kinds(also('Medicaid', 'Medicaid'), [{ name: 'ZZTEST Commercial', type: 'commercial' }])).toEqual([1, 1]); expect(kinds(also('Medicare Part A'), [{ name: 'Medicare', type: 'medicare_b' }])).toEqual([0, 0]);
+    expect(kinds(also('ZZTEST Commercial'), [{ name: 'Zztest commercial', type: 'commercial' }])).toEqual([0, 0]); expect(kinds(also('ZZTEST Commercial'), [{ name: 'CenCal Health', type: 'medi_cal_mcp' }])).toEqual([1, 1]);
     expect(compareResults(active, result(samples.payerUnavailable))).toEqual([]);
     expect(compareResults(active, result(samples.providerNotOnFile))).toEqual([]);
   });

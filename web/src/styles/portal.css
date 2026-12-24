@@ -29,9 +29,8 @@
 .pt-sheet .pt-tab { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: var(--ss-text-section); border-bottom: 1px solid var(--ss-line); }
 .pt-sheet-own { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
 .pt-main { flex: 1; width: 100%; max-width: 47.5rem; margin: 0 auto; padding: 32px 24px; box-sizing: border-box; display: grid; gap: 8px; align-content: start; }
-.pt-foot { text-align: center; padding: 16px; font-size: var(--ss-text-section); color: var(--ant-color-text-secondary); }
+.pt-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--ss-16); text-align: center; padding: 16px; font-size: var(--ss-text-section); color: var(--ant-color-text-secondary); }
 .pt-foot a { color: inherit; font-weight: 600; }
-.pt-foot a + a { margin-inline-start: var(--ss-16); }
 .pt-center { max-width: 560px; margin: 0 auto; padding: 48px 16px; }
 .pt-hello { margin: 0 0 8px; color: var(--ss-ink); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
 .pt-section { margin: 16px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
@@ -121,6 +120,7 @@
 .pt-ask legend { padding: 0; font-weight: 600; font-size: var(--ss-text-section); }
 .pt-answer { display: grid; gap: var(--ss-4); margin-top: var(--ss-8); }
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pt-english { align-items: center; justify-content: space-between; margin: 0 0 var(--ss-16); }
 .pt-words { white-space: pre-line; overflow-wrap: anywhere; }
 .pt-app .pt-link.ant-btn { height: auto; white-space: normal; text-align: left; }
 
@@ -193,7 +193,7 @@
 .pt-picked span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pt-sent { display: grid; justify-items: center; gap: var(--ss-16); padding: var(--ss-32) 0; text-align: center; }
 .pt-sent-mark { display: grid; place-items: center; width: var(--ss-48); height: var(--ss-48); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-good); }
-.pt-known { font-size: var(--ss-20); font-weight: 600; overflow-wrap: anywhere; }
+.pt-known { font-size: var(--ss-text-lead); font-weight: 600; overflow-wrap: anywhere; }
 .pt-app button.pt-back-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ant-color-link); cursor: pointer; }
 .pt-doc-image { display: block; max-width: 100%; }
 .pt-main .ss-pdf-pages { margin-block: var(--ss-12); }
@@ -211,7 +211,7 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-notices th:not(:first-child), .pt-notices td { width: 72px; text-align: center; }
 /* A link that is the way forward, or a crisis number, is as easy to touch as a button. */
 .pt-gate-alt a { display: inline-block; padding-block: var(--ss-12); }
-.pt-emergency a { display: inline-block; padding: var(--ss-12) var(--ss-4); margin-block: calc(var(--ss-12) * -1); font-weight: 700; }
+.pt-emergency a { display: inline-block; padding: var(--ss-12) var(--ss-4); margin: calc(var(--ss-12) * -1) calc(var(--ss-4) * -1); font-weight: 700; }
 
 /* Settings and other short lists of pages: the whole row is the press. */
 .pt-index { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-8); }
@@ -222,7 +222,6 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-app .ant-form-vertical .ant-form-item-label, .pt-gate .ant-form-vertical .ant-form-item-label { padding-bottom: var(--ss-4); }
 .pt-app .ant-form-vertical .ant-form-item-label > label, .pt-gate .ant-form-vertical .ant-form-item-label > label { min-height: 0; height: auto; }
 .pt-label { margin-top: var(--ss-24); }
-.pt-app .ant-switch::after { content: ""; position: absolute; inset: calc(var(--ss-8) * -1) 0; }
 .pt-history summary { min-height: var(--ss-48); display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--ant-color-link); }
 .pt-choices { display: flex; flex-direction: column; gap: var(--ss-4); }
 .pt-choices .ant-radio-wrapper { min-height: var(--ss-48); align-items: center; }

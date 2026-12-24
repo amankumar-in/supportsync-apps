@@ -20,7 +20,7 @@ export async function outsideRecords(view: View) {
       (r.document_id is not null and d.id is null) or coalesce(d.sensitive, false) as closed,
       i.kind <> 'result' or exists (select 1 from o_lab_result l where l.agency_id = r.agency_id and l.id = i.target_id and l.member_id = r.member_id and l.released_at is not null and l.deleted_at is null) as shared
     from o_outside_record r join outside_item i on i.agency_id = r.agency_id and i.record_id = r.id left join o_document d on d.agency_id = r.agency_id and d.id = r.document_id and d.deleted_at is null
-   where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.via = 'connection' and r.status = 'done' order by coalesce(r.document_date, r.received_at::date) desc, r.id, i.position limit 2000`, [view.agency.id, view.member.id]);
+   where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.via = 'connection' and r.status = 'done' order by coalesce(r.document_date, agency_day(r.agency_id, r.received_at)) desc, r.id, i.position limit 2000`, [view.agency.id, view.member.id]);
   const label = await labeller(view.agency.id); const out = new Map<string, { id: string; title: string; from: string | null; date: string; groups: Map<Kind, Array<{ name: string; detail: string; date: string | null }>> }>();
   for (const r of rows) {
     const reviewed = OBJECT_OF[r.kind] ? ['added', 'updated', 'in_chart'].includes(r.state) : r.state !== 'left_out';

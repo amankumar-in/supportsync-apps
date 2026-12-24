@@ -29,7 +29,7 @@ const LIGHT = {
 };
 const DARK: typeof LIGHT = {
   ink: '#f2f5fa', text: '#e4e9f1', second: '#aab5c6', third: '#94a1b5', faint: '#6b7890', line: '#26313f', control: '#6b7890', edge: '#3a475a', hover: '#18212d', sunken: '#1a2430', track: '#1d2733',
-  surface: '#111820', raised: '#1a2430', coral: '#f0785f', step: '#d4563c', none: '#222d3a', mask: 'rgba(4, 8, 14, 0.66)',
+  surface: '#111820', raised: '#1a2430', coral: '#f0785f', step: '#c84d34', none: '#222d3a', mask: 'rgba(4, 8, 14, 0.66)',
   good: ['#5cc48d', '#12301f', '#23563a'], warn: ['#e3ab4d', '#332610', '#5f4619'], bad: ['#ff8fa6', '#3b1622', '#6e2a3d'], badDeep: '#ffadbe',
 };
 
@@ -82,7 +82,9 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
     },
     components: {
       Layout: { headerBg: t.surface, headerHeight: 56, headerPadding: 0, siderBg: 'transparent', bodyBg: t.surface },
-      Button: { fontWeight: 600, primaryShadow: 'none', dangerShadow: 'none', defaultShadow: dark ? 'none' : '0 1px 2px rgba(16,32,56,.07)', defaultBorderColor: t.edge, defaultHoverBorderColor: t.control, defaultHoverColor: t.text, defaultHoverBg: t.hover, defaultActiveBorderColor: t.control, defaultActiveColor: t.text, textHoverBg: t.sunken, paddingInline: 14 },
+      Button: { fontWeight: 600, primaryShadow: 'none', dangerShadow: 'none', defaultShadow: dark ? 'none' : '0 1px 2px rgba(16,32,56,.07)', defaultBorderColor: t.edge, defaultHoverBorderColor: t.control, defaultHoverColor: t.text, defaultHoverBg: t.hover, defaultActiveBorderColor: t.control, defaultActiveColor: t.text, textHoverBg: t.sunken, paddingInline: 14,
+        // White words on the lighter blue of a dark page are too faint (3.2:1): under the mouse a solid button gets darker, not lighter.
+        ...(dark ? { colorPrimaryHover: mix(blue.solid, '#000000', 0.82), colorPrimaryActive: mix(blue.solid, '#000000', 0.76) } : {}) },
       Table: { headerBg: t.surface, headerColor: t.third, headerSplitColor: 'transparent', headerBorderRadius: 0, headerSortActiveBg: t.surface, headerSortHoverBg: t.hover, bodySortBg: 'transparent', cellPaddingBlock: 9, cellPaddingInline: 12, cellPaddingBlockMD: 9, cellPaddingInlineMD: 12, cellPaddingBlockSM: 7, cellPaddingInlineSM: 12, cellFontSize: 14, cellFontSizeMD: 14, cellFontSizeSM: 14, rowHoverBg: t.hover, rowSelectedBg: blue.tint, rowSelectedHoverBg: blue.tint2, borderColor: t.line, footerBg: t.surface },
       Tabs: { horizontalItemPadding: '10px 0', horizontalItemGutter: 24, titleFontSize: 14, itemColor: t.second, itemSelectedColor: t.ink, itemHoverColor: t.ink, itemActiveColor: t.ink, inkBarColor: t.coral, lineWidthBold: 2 },
       Card: { headerFontSize: 16, headerHeight: 44, headerPadding: 16, bodyPadding: 16, extraColor: t.second },

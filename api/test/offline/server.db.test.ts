@@ -83,6 +83,17 @@ describe.skipIf(!url)('offline work on the server', () => {
     expect((await send('ana', d, bad))[0]).toMatchObject({ state: 'saved', record_id: ok.b.saved.id });
   });
 
+  it('saves a lead, a contact and an activity written without a connection once each (SCRM-207)', async () => {
+    await db.query(`update role set permissions = permissions || array['offline.use'] where agency_id = $1 and key = 'agency_admin'`, [agencyId]);
+    const d = await device('admin'); const lead = item('lead', { first_name: 'ZZTEST', last_name: 'Fair', phone: '(805) 555-0188', source: 'walk_in', note: 'Asked about housing help at the fair.' });
+    const [a] = await send('admin', d, lead); expect(a, JSON.stringify(a)).toMatchObject({ state: 'saved', object: 'lead' }); expect((await send('admin', d, lead))[0]!.record_id).toBe(a!.record_id);
+    expect(await count(`select count(*) as n from o_lead where agency_id = $1 and last_name = 'Fair'`, [agencyId])).toBe(1); expect(await count(`select count(*) as n from activity where record_id = $1`, [a!.record_id])).toBe(1);
+    const [c] = await send('admin', d, item('contact', { first_name: 'ZZTEST', last_name: 'Partner', job_title: 'Coordinator' })); expect(c).toMatchObject({ state: 'saved', object: 'contact' });
+    const [e] = await send('admin', d, item('activity', { object: 'contact', record_id: c!.record_id, type: 'call', body: 'Called back.' })); expect(e, JSON.stringify(e)).toMatchObject({ state: 'saved' });
+    // What the screen would refuse waits for its author, and nothing is made.
+    const [no] = await send('admin', d, item('lead', { first_name: 'ZZTEST', last_name: 'Nowhere', source: 'no_such_source' })); expect(no!.state).toBe('refused'); expect(await count(`select count(*) as n from o_lead where agency_id = $1 and last_name = 'Nowhere'`, [agencyId])).toBe(0);
+  });
+
   it('writes a note draft in steps, and asks the author when somebody changed it meanwhile', async () => {
     const d = await device('ana'); const event = await visit('ana', member, new Date(start.getTime() + 6 * 3_600_000)); const first = item('note', { member_id: member, event_id: event, patch: { narrative: 'First words.' } }); const second = item('note', { member_id: member, after_item: first.id, patch: { narrative: 'First words. More words.' } });
     const [a, b] = await send('ana', d, first, second); expect([a, b].map((x) => [x!.state, x!.reason])).toEqual([['saved', null], ['saved', null]]); expect(b!.record_id).toBe(a!.record_id);

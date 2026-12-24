@@ -159,7 +159,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
       if (c.type === 'text') {
         const text = entries.text[c.name] ?? '';
         const day = text && c.date ? dayWritten(text, c.date) : null;
-        if (text && c.date && (!day || (c.past && day > subject.today))) todo.push({ control: base.key, page: c.page, label: title, message: day ? 'Choose a date that isn’t in the future.' : 'This is not a date. Choose the day.', kind: 'entry' });
+        if (text && c.date && (!day || (c.past && day > subject.today))) todo.push({ control: base.key, page: c.page, label: title, message: day ? 'Date can’t be in the future.' : 'This is not a date. Choose the day.', kind: 'entry' });
         if (text) values.text[c.name] = text;
         else if (base.required || c.preset) todo.push({ control: base.key, page: c.page, label: title, message: c.preset ? 'The blank form came prefilled here, so it was cleared. Fill it in if true.' : 'The form marks this as required.', kind: 'entry' });
         controls.push({ ...base, mode: 'entry', text, ...(c.options ? { options: c.options } : {}) });

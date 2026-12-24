@@ -1,6 +1,7 @@
 // The objectives and actions under a goal belong to its wording. When a goal is reworded, from a template, the assessment, the AI or by hand, its steps are offered
 // again: the library's steps for goals of the same area, or steps written for the new wording. The person keeps, adds or removes each one. A goal remembers the wording
 // its steps were made for (`steps_for`), so that a goal whose steps are still those of another goal says so.
+import { assertAiOn } from '../ai/gate.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -36,8 +37,8 @@ export async function stepsMadeFor(ctx: Ctx, goal: { text: string; objectives: A
 
 const Written = z.object({ objectives: z.array(z.string().trim().min(3).max(300)).max(4), actions: z.array(z.object({ what: z.string().trim().min(3).max(300), who: z.enum(WHO) })).max(5) });
 async function written(ctx: Ctx, memberId: string, goal: { text: string; domain: string; problem?: string | null; measurable?: string | null }): Promise<Fits> {
-  const { generate, readerOf } = await import('../ai/generate.js'); const { memberFor, newNumbers } = await import('../ai/write.js'); const { aiSettings } = await import('../ai/settings.js');
-  if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off')); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, memberId);
+  const { generate, readerOf } = await import('../ai/generate.js'); const { memberFor, newNumbers } = await import('../ai/write.js');
+  await assertAiOn(ctx.agency.id, 'writing'); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, memberId);
   const data = { member, goal: goal.text, area: goal.domain, need: goal.problem ?? null, measured_by: goal.measurable ?? null };
   const r = await generate(reader, {
     kind: 'goal_steps', material: { data, pronouns }, schema: Written, form: '{"objectives": ["a small step that can be checked"], "actions": [{"what": "the action", "who": "staff | member | family | outside_provider"}]}',

@@ -1,5 +1,6 @@
 // The text of a required report. The AI writes sentences and puts the name of a figure where a number goes; the app fills in the count. A number
 // typed by the AI is refused. A draft is prepared two weeks before the due date once the period has figures.
+import { assertAiOn } from './gate.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -11,7 +12,6 @@ import { FIGURES } from '../reports/required-figures.js';
 import { countsOf, isOpen, openPeriod, periodName, TOKEN, tokenProblem } from '../reports/required.js';
 import { draftKind, type Found } from './drafts.js';
 import { closedToAi, generate, readerOf } from './generate.js';
-import { aiSettings } from './settings.js';
 import { newNumbers } from './write.js';
 import { aiText } from './texts.js';
 
@@ -27,7 +27,7 @@ async function write(reader: Ctx, periodId: string, section: string, words: stri
 defineAction({
   name: 'write_report_section', title: 'Write a report section with AI', effect: 'read', permission: ['reports.build'], description: 'Writes one section of a required report from its figures or from the person’s own words. Numbers stay tied to the table. Nothing is saved.',
   input: z.object({ id: z.uuid().describe('The period of the report.'), section: z.string().max(60).describe('Key of the section.'), words: z.string().max(8000).describe('What the person typed.'), how: z.enum(['write', 'shorter', 'again']).describe('Write it, write it shorter, or write it another way.'), before: z.string().max(8000).nullish().describe('The text it wrote before.') }),
-  run: async (ctx, i) => closedToAi(async () => { if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off')); isOpen((await openPeriod(ctx, i.id)).p); return { text: await write(readerOf(ctx), i.id, i.section, i.words.trim(), i.how, i.how === 'write' ? null : i.before ?? null) }; }),
+  run: async (ctx, i) => closedToAi(async () => { await assertAiOn(ctx.agency.id, 'writing'); isOpen((await openPeriod(ctx, i.id)).p); return { text: await write(readerOf(ctx), i.id, i.section, i.words.trim(), i.how, i.how === 'write' ? null : i.before ?? null) }; }),
 });
 
 draftKind('report', {

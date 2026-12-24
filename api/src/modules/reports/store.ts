@@ -1,10 +1,12 @@
 // Tables and saved items of the reporting module: reports, their versions, folders, dashboards,
 // favorites, recently opened items, schedules, run history and settings. Every query is limited to
 // one agency. Reports and dashboards are private to their owner unless shared.
+import { WITHIN_SQL } from '../../platform/within.js';
+import { type Mail, mailText } from '../messaging/mail.js';
 import { assertOurs } from '../../platform/ours.js';
 import { withOwnWords } from '../../lib/nouns.js';
 import { agencyWords, inOwnWords } from '../../platform/engine.js';
-import { hasRole } from '../../platform/by-role.js';
+import { hasRole, heldKeys } from '../../platform/by-role.js';
 import { roleOfRow, rolesOfRow } from '../../lib/context.js';
 import { MORE_ROLES, OWN_MEMBERS } from '../../platform/staff-roles.js';
 import { heldPermissions } from '../platform-console/holdings.js';
@@ -108,14 +110,14 @@ export interface SavedRow {
 export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number; view_of: string | null; view_name: string | null; preset: DashboardFilters | null; preset_of: string | null; moved_to: string | null; parent_name?: string | null }
 export interface DashboardRow extends SavedRow { definition: DashboardDefinition; version: number; /** Everybody sees the numbers of this person (widgets.ts). */ run_as: string | null; default_roles: string[]; official_at: string | null; archived_at: string | null }
 
-export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));
+export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && (!row.shared_roles.length || heldKeys(ctx).some((k) => row.shared_roles.includes(k)) || ctx.can('setup.roles')));
 /** A view that holds only filters is for everybody who reads reports; everything else is built. */
 export const canChange = (ctx: Ctx, row: SavedRow & { preset?: unknown }) => (ctx.can('reports.build') || Boolean(row.preset && row.owner_id === ctx.user.id)) && (row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && row.folder_level !== 'view'));
 
 export const visibleSql = (ctx: Ctx, params: unknown[], alias = 'r') => {
-  params.push(ctx.user.id, ctx.role.key, ctx.can('setup.roles'));
+  params.push(ctx.user.id, heldKeys(ctx), ctx.can('setup.roles'));
   const n = params.length; const filed = folderOpenSql(ctx, params, alias);
-  return `(${alias}.owner_id = $${n - 2} or (${alias}.visibility = 'shared' and (cardinality(${alias}.shared_roles) = 0 or $${n - 1} = any(${alias}.shared_roles) or $${n}::boolean) and ${filed}))`;
+  return `(${alias}.owner_id = $${n - 2} or (${alias}.visibility = 'shared' and (cardinality(${alias}.shared_roles) = 0 or $${n - 1}::text[] && ${alias}.shared_roles or $${n}::boolean) and ${filed}))`;
 };
 
 function checkSharing(visibility: unknown, roles: unknown): { visibility: 'private' | 'shared'; roles: string[] } {
@@ -370,7 +372,7 @@ export async function touchRecent(ctx: Ctx, kind: 'report' | 'dashboard', id: st
 /** The access a person has in an agency, built the same way as for a signed-in request. Null when they are no longer active there. */
 export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx | null> {
   const rows = await query<Record<string, unknown>>(
-    `select u.id as u_id, u.name as u_name, u.email as u_email, m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences, r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, ${MORE_ROLES}, ${OWN_MEMBERS}, row_to_json(a) as agency
+    `select u.id as u_id, u.name as u_name, u.email as u_email, m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences, r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, ${MORE_ROLES}, ${OWN_MEMBERS}, ${WITHIN_SQL}, row_to_json(a) as agency
        from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and (m.access_ends_on is null or m.access_ends_on >= agency_day(m.agency_id, now())) limit 1`,
     [agencyId, userId],
@@ -385,7 +387,7 @@ export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx 
     user: { id: row.u_id as string, name: row.u_name as string, email: row.u_email as string },
     agency,
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
-    role: roleOfRow(row, all), ownMembers: (row.own_members ?? []) as string[],
+    role: roleOfRow(row, all), ownMembers: (row.own_members ?? []) as string[], within: (row.within ?? null) as Ctx['within'],
     permissions, withheld,
     can: (permission) => permissions.has(permission),
     ip: 'scheduled',
@@ -397,20 +399,20 @@ export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx 
 
 let outboxColumns: Set<string> | null = null;
 /** Queues an email. Sending is the messaging module's job; this only adds a row with status "queued". */
-export async function queueEmail(input: { agencyId: string; to: string; subject: string; body: string; relatedId?: string | null; createdBy?: string | null; meta?: Record<string, unknown> }): Promise<void> {
+export async function queueEmail(input: { agencyId: string; to: string; subject: string; body: Mail; relatedId?: string | null; createdBy?: string | null; meta?: Record<string, unknown> }): Promise<void> {
   if (!outboxColumns) {
     const rows = await query<{ column_name: string }>(`select column_name from information_schema.columns where table_schema = current_schema() and table_name = 'outbox_message'`);
     outboxColumns = new Set(rows.map((r) => r.column_name));
   }
   const has = (name: string) => outboxColumns!.has(name);
-  const values: Record<string, unknown> = { agency_id: input.agencyId, channel: 'email', subject: input.subject, body: input.body, status: 'queued', created_at: now() };
+  const values: Record<string, unknown> = { agency_id: input.agencyId, channel: 'email', subject: input.subject, body: mailText(input.body), status: 'queued', created_at: now() };
   values[has('to_address') ? 'to_address' : '"to"'] = input.to;
   if (has('to_address') && has('to')) values['"to"'] = input.to;
   if (has('related_object')) values.related_object = 'report_run';
   if (has('related_id')) values.related_id = input.relatedId ?? null;
   if (has('created_by')) values.created_by = input.createdBy ?? null;
   if (has('kind')) values.kind = 'report_delivery';
-  if (has('meta')) values.meta = JSON.stringify(input.meta ?? {});
+  if (has('meta')) values.meta = JSON.stringify({ ...input.meta, mail: input.body });
   const names = Object.keys(values);
   await query(`insert into outbox_message (${names.join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(values));
 }

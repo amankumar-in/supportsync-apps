@@ -5,6 +5,7 @@ import { fieldError } from '../platform/actions.js';
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
 // current from the timeline, and public lead capture forms.
+import { mayMergeMembers } from '../modules/members/steward.js';
 import { openTags } from '../db/scope.js';
 import { dayIn, zoneOf } from '../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
@@ -193,7 +194,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!ctx.can(`${objectKey}.edit`) || !ctx.can(`${objectKey}.delete`)) throw forbidden('Merging needs permission to change and delete these records.');
     // Members are one person's chart: only an identity steward joins two, and says why (MEMB-111, MEMB-112, SCRM-163).
     if (objectKey === 'member') {
-      if (!ctx.can('data.merge_members')) throw forbidden('Member records are merged by a supervisor. Ask your supervisor to merge these two.');
+      if (!(await mayMergeMembers(ctx, [body.masterId, body.duplicateId]))) throw forbidden('Member records are merged by a supervisor. Ask your supervisor to merge these two.');
       if (!body.reason) throw fieldError('reason', 'Reason is required.');
     }
     if (body.masterId === body.duplicateId) throw badRequest('Choose two different records.');
@@ -269,7 +270,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!ctx.can(`${log.object}.edit`) || !ctx.can(`${log.object}.delete`)) throw forbidden();
     const { reason } = z.object({ reason: z.string().trim().max(500).optional() }).parse(request.body ?? {});
     if (log.object === 'member') {
-      if (!ctx.can('data.merge_members')) throw forbidden('A merge of members is undone by a supervisor.');
+      if (!(await mayMergeMembers(ctx, [log.master_id, log.duplicate_id]))) throw forbidden('A merge of members is undone by a supervisor.');
       if (!reason) throw fieldError('reason', 'Reason is required.');
     }
     const def = getObject(log.object)!;

@@ -2,11 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import { env } from '../../src/env.js';
 import { emailHtml } from '../../src/modules/messaging/email-html.js';
-import { button, calendarLinks, hello, type Mail, mailText, small, text } from '../../src/modules/messaging/mail.js';
+import { cleanDoc, docHtml } from '../../src/modules/messaging/rich-text.js';
+import { button, calendarLinks, eachWord, hello, type Mail, mailIn, mailText, small, text, withNumber } from '../../src/modules/messaging/mail.js';
 
 const base = 'https://api.example.test';
 const agency = (over: Record<string, unknown> = {}) => ({ name: 'ZZTEST Harbor Care', phone: null, address: null, branding: {}, settings: {}, ...over }) as any;
 const seen = (html: string) => html.replace(/<style>[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+const foot = (html: string) => seen(html.slice(html.lastIndexOf('ss-quiet ss-pad')));
 const visit: Mail = { lang: 'en', title: 'Appointment reminder', preview: 'Tomorrow at 10:00 AM', blocks: [
   hello('Zztest'), text('This is a reminder of your appointment.'),
   { kind: 'day', start: '2026-12-28T18:00:00Z', end: '2026-12-28T18:30:00Z', zone: 'America/Los_Angeles', facts: [{ label: 'With', value: 'Zztest Nurse' }] },
@@ -23,10 +25,29 @@ describe('emails made of parts', () => {
   });
   it('speaks Spanish throughout', () => {
     const es: Mail = { lang: 'es', blocks: [hello('Zztest', 'es'), { kind: 'day', start: '2026-12-28T18:00:00Z', end: null, zone: 'America/Los_Angeles' }, button('Confirmar', `${base}/a`, true)] };
-    const html = emailHtml(agency(), mailText(es), base, { mail: es }); expect(html).toContain('lang="es"'); expect(seen(html)).toMatch(/Hola, Zztest:.*Lunes, 28 de diciembre.*Confirmar.*Copie esta dirección.*Con tecnología de +SupportSync/);
+    const html = emailHtml(agency(), mailText(es), base, { mail: es }); expect(html).toContain('lang="es"'); expect(seen(html)).toMatch(/Hola, Zztest:.*Lunes 28 de diciembre.*Confirmar.*Copie esta dirección.*Con tecnología de +SupportSync/);
   });
   it('writes words as words, and an address inside them never as code', () => {
     const page = emailHtml(agency({ name: 'ZZTEST <b>A&B' }), 'Hello <script>x</script>', base); expect(page).not.toContain('<script'); expect(page).not.toContain('<b>A');
+  });
+  it('keeps the formatting that staff gave a letter, inside the same page', () => {
+    const doc = cleanDoc({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Bold words', marks: [{ type: 'bold' }] }] }] })!;
+    const html = emailHtml(agency({ phone: '+18055550123' }), 'Bold words\n\n--\nZZTEST Harbor Care', base, { inner: docHtml(doc, null) }); expect(html).toContain('<strong>Bold words</strong>'); expect(html.match(/<!doctype/g)).toHaveLength(1); expect(foot(html)).toMatch(/805.*Powered by/);
+  });
+  it('takes an agency’s own names for things in sentences and labels, never in values', async () => {
+    const m = await eachWord(mailIn('en', 'For your member', 'Hello member', { kind: 'facts', facts: [{ label: 'member', value: 'member 7' }] }, false, button('Open member', `${base}/member`)), async (w) => w.replace('member', 'client'));
+    expect(m.title).toBe('For your client'); expect(mailText(m)).toBe(`Hello client\n\nclient: member 7\n\nOpen client: ${base}/member`);
+  });
+  it('writes the agency’s phone line in the language of the email', () => {
+    const a = agency({ phone: '+18055550123' }); const of = (lang: 'en' | 'es') => { const m = mailIn(lang, 'Hola', 'Hola'); return foot(emailHtml(a, mailText(m), base, { mail: m })); };
+    expect(of('es')).toContain('Teléfono (805)'); expect(of('en')).toContain('Phone (805)');
+  });
+  it('tells the number once beside “call us”, in both languages, and not where it stands already', () => {
+    const of = (m: Mail) => mailText(withNumber(m, '(805) 555-0123'));
+    expect(of(mailIn('en', 'x', 'Questions? Please call us.', small('Or call us later.')))).toBe('Questions? Please call us at (805) 555-0123.\n\nOr call us later.');
+    expect(of(mailIn('es', 'x', 'Si no fue usted, llámenos lo antes posible.'))).toBe('Si no fue usted, llámenos al (805) 555-0123 lo antes posible.');
+    for (const said of ['Please call us at (805) 555-0123.', 'Call us at our office.', 'Nothing to do.']) expect(of(mailIn('en', 'x', said))).toBe(said);
+    expect(mailText(withNumber(mailIn('en', 'x', 'Please call us.'), null))).toBe('Please call us.');
   });
   it('puts two calendars on offer without details of the visit', () => {
     const cal = calendarLinks({ title: 'Appointment', start: new Date('2026-12-28T18:00:00Z'), end: new Date('2026-12-28T18:30:00Z'), file: null }); const links = JSON.stringify(cal); expect(links).toContain('calendar.google.com'); expect(links).toContain('outlook'); expect(links).toContain('Appointment');
@@ -34,7 +55,6 @@ describe('emails made of parts', () => {
 });
 
 describe('whose name stands on an email', () => {
-  const foot = (html: string) => seen(html.slice(html.lastIndexOf('ss-quiet ss-pad')));
   it('ends an agency’s email with what is on file and our mark, never with a name alone', () => {
     const bare = emailHtml(agency(), 'Hello', base); expect(foot(bare)).toMatch(/Powered by +SupportSync/); expect(foot(bare)).not.toContain('ZZTEST Harbor Care'); expect(bare).toContain('/brand/email-mark.png');
     const full = foot(emailHtml(agency({ phone: '+18055550123' }), 'Hello', base)); expect(full).toMatch(/ZZTEST Harbor Care.*805.*Powered by/);

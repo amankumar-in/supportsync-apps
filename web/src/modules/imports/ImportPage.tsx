@@ -6,7 +6,7 @@ import { Alert, App, Button, Grid, Progress, Space, Steps, Tabs, Typography } fr
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { download } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
 import { ColumnsStep } from './ColumnsStep';
@@ -28,7 +28,7 @@ export function ImportPage() {
   const b = v.batch; const at = b.status === 'matching' ? 0 : b.status === 'checking' || b.status === 'ready' ? 1 : 2;
   return (
     <Page>
-      <Head back={{ to: '/imports', label: 'Imports' }} title={b.source === 'list' ? `Update ${v.type.plural.toLowerCase()}` : `Import ${v.type.plural.toLowerCase()}`} status={<Tag tone={toneOf(STATUS[b.status][1])}>{STATUS[b.status][0]}</Tag>} about={`${b.source === 'list' ? `${b.row_count.toLocaleString('en-US')} records` : `${b.file_name} · ${b.row_count.toLocaleString('en-US')} rows`} · ${b.created_by_name}, ${formatDateTime(b.created_at)}`} />
+      <Head back={{ to: '/imports', label: 'Imports' }} title={b.source === 'list' ? `Update ${v.type.plural.toLowerCase()}` : `Import ${v.type.plural.toLowerCase()}`} status={<Tag tone={toneOf(STATUS[b.status][1])}>{STATUS[b.status][0]}</Tag>} about={`${b.source === 'list' ? `${formatNumber(b.row_count)} records` : `${b.file_name} · ${formatNumber(b.row_count)} rows`} · ${b.created_by_name}, ${formatDateTime(b.created_at)}`} />
       {b.source !== 'list' && !['cancelled', 'failed'].includes(b.status) && (wide ? <Steps size="small" className="im-steps" current={at} items={STEPS.map((title) => ({ title }))} /> : <Typography.Paragraph type="secondary">Step {at + 1} of 3 · {STEPS[at]}</Typography.Paragraph>)}
       {b.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={b.problem} />}
       {v.set.length > 0 && <div className="im-new"><Facts items={v.set.map((s) => { const f = v.type.fields.find((x) => x.key === s.key); return [`${f?.label ?? s.key}, new value`, s.value === null ? 'Empty' : f ? <FieldValue key={s.key} field={f} record={{ id: '', [s.key]: s.value, _labels: s.name ? { [s.key]: s.name } : {} } as unknown as RecordRow} /> : String(s.value)]; })} /></div>}
@@ -48,7 +48,7 @@ function Review({ view }: { view: View }) {
         extra={current === 'duplicate' && sum(b, 'duplicate') > 0 ? <Space><Button size="small" onClick={() => all('skip')}>Skip all</Button><Button size="small" onClick={() => all('create')}>Add all as new</Button></Space> : current === 'error' && sum(b, 'error') > 0 ? <Problems id={b.id} label="Download errors" /> : null} />
       <RowsTable key={current} view={view} states={states} editable />
       <footer className="im-actions">{b.source === 'list' ? <Button onClick={() => void step('control_import', { step: 'cancel' })}>Cancel update</Button> : <Button onClick={() => void step('set_import_columns', {})}>Back</Button>}<span className="im-missing">{sum(b, 'error', 'duplicate') ? `${sum(b, 'error', 'duplicate').toLocaleString('en-US')} ${sum(b, 'error', 'duplicate') === 1 ? 'row' : 'rows'} will not be ${b.source === 'list' ? 'updated' : 'imported'}` : ''}</span>
-        <Button type="primary" disabled={!ready} loading={busy === 'run_import'} onClick={() => void step('run_import')}>{sum(b, 'update') && !sum(b, 'create') ? 'Update' : 'Import'} {ready.toLocaleString('en-US')} {ready === 1 ? view.type.label.toLowerCase() : view.type.plural.toLowerCase()}</Button></footer>
+        <Button type="primary" disabled={!ready} loading={busy === 'run_import'} onClick={() => void step('run_import')}>{sum(b, 'update') && !sum(b, 'create') ? 'Update' : 'Import'} {formatNumber(ready)} {ready === 1 ? view.type.label.toLowerCase() : view.type.plural.toLowerCase()}</Button></footer>
     </>
   );
 }

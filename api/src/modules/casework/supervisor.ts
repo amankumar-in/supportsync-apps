@@ -74,9 +74,14 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
     one(`select count(*)::int as n from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and ${byCase('l')}`),
     ask<{ cause: string | null; n: number }>(
       `select w.root_cause as cause, count(*)::int as n from o_work_item w where w.agency_id = $1 and w.deleted_at is null and w.type = 'rejection' and coalesce(w.status, 'open') not in ('resolved', 'written_off') and (${whole} or exists (select 1 from o_service_line l where l.agency_id = $1 and l.claim_id = w.claim_id and l.deleted_at is null and ${byCase('l')})) group by 1 order by 2 desc, 1`),
-    ask<{ user_id: string; caseload: number; high_acuity: number; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number }>(
+    ask<{ user_id: string; caseload: number; high_acuity: number; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number; clocks_at_risk: number; holds: number }>(
       `select m.user_id, coalesce(c.caseload, 0) as caseload, coalesce(c.enrolled, 0) as enrolled, coalesce(c.contacts, 0) as contacts, coalesce(c.no_contact, 0) as no_contact, coalesce(c.high_acuity, 0) as high_acuity,
-              (select count(*)::int from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = m.user_id and t.status in ('open','in_progress','waiting') and t.due_date < $4::date) as overdue_tasks
+              (select count(*)::int from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = m.user_id and t.status in ('open','in_progress','waiting') and t.due_date < $4::date) as overdue_tasks,
+              -- Of the cases they lead: deadlines that are due soon or past, and holds on forms and on services to bill.
+              (select count(*)::int from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode' join o_episode ce on ce.id::text = i.subject_id::text
+                where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date <= $4::date + coalesce((s.deadline->>'warnDays')::int, 3) and ${mine('ce')} and ce.care_manager_id = m.user_id) as clocks_at_risk,
+              (select count(*)::int from form_hold h join o_episode ce on ce.id = h.episode_id where h.agency_id = $1 and h.cleared_at is null and ${mine('ce')} and ce.care_manager_id = m.user_id)
+                + (select count(*)::int from o_service_line l join o_episode ce on ce.id = l.episode_id where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and ${mine('ce')} and ce.care_manager_id = m.user_id) as holds
          from membership m join role r on r.id = m.role_id
          left join lateral (select count(*)::int as caseload, count(*) filter (where e.acuity in ('high', 'urgent'))::int as high_acuity, count(*) filter (where e.stage = 'enrolled')::int as enrolled, count(*) filter (where ${noContactSql('e', '$5::date')})::int as no_contact,
                                    (sum(${contactsSql('e', '$5::date', '$4::date')}) filter (where e.stage = 'enrolled'))::int as contacts

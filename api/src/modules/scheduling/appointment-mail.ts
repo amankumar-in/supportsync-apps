@@ -24,12 +24,19 @@ export async function officeAddress(agencyId: string, row: Pick<Booked, 'locatio
   return site?.line ? [site.line, site.city, [site.state, site.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
 }
 
+/** Where somebody sees, confirms or cancels the appointment. Null for an entry without an address of its own. */
+export const appointmentLink = (row: { confirm_token?: string | null }): string | null => (row.confirm_token ? `${publicBaseUrl()}/appointment/${row.confirm_token}` : null);
+const LINK = '{{link.appointment}}';
+/** The words of a template without the sentence that gives the link to the appointment. */
+export const withoutLink = (body: string): string => body.split('\n').map((line) => (line.includes(LINK) ? line.split(/(?<=[.!?]) +/).filter((sentence) => !sentence.includes(LINK)).join(' ') : line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
 /** Video, phone or the office. Nothing for an agency that writes under a neutral name or for a service whose place must stay secret. */
 async function where(agency: AgencyRow, row: Booked, lang: MailLang): Promise<Fact[]> {
   const es = lang === 'es'; const label = es ? 'Dónde' : 'Where';
   if (row.location_type === 'telehealth') return [{ label, value: es ? 'Videollamada' : 'Video call' }];
   if (row.location_type === 'phone') return [{ label, value: es ? 'Por teléfono' : 'Phone call' }];
   if (isDvService(row.group_service as string | null) || messagingSettings(agency).displayName !== agency.name) return [];
+  if (row.location_type === 'member_home') return [{ label, value: es ? 'En su casa' : 'Your home' }];
   const place = await officeAddress(agency.id, row); return place ? [{ label, value: place, url: `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: place })}` }] : [];
 }
 /** Day, time, who and where, in the way that somebody reads who has to be there. */
@@ -46,7 +53,7 @@ interface Page { slug: string; status?: string | null; calendar_title: string | 
 
 /** An email to somebody who booked on a booking page and has no record as a member. `note`: words the agency wrote for this page. */
 export async function bookerMail(agency: AgencyRow, row: EventRow, news: BookerNews, o: { name?: string | null; lang: MailLang; zone: string; note?: string | null; feedback?: string | null; /** What to fill in before the visit, for the forms that open without a sign-in. */ forms?: Array<{ title: string; url: string | null }> }): Promise<{ subject: string; mail: Mail }> {
-  const { lang } = o; const es = lang === 'es'; const base = publicBaseUrl(); const manage = `${base}/appointment/${row.confirm_token}`;
+  const { lang } = o; const es = lang === 'es'; const base = publicBaseUrl(); const manage = appointmentLink(row);
   const [page] = row.booking_page_id ? await query<Page>(`select slug, calendar_title, allow_reschedule, allow_cancel from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, agency.id]) : [];
   const demo = await demoOf(agency, page?.slug, row); const join = videoLink(row); const when = shortWhen(row.start_at, o.zone, lang); const again = page ? `${base}/book/${agency.slug}/${page.slug}` : null;
   // "your demo", "your appointment with Harbor Community Care": the kind of appointment is never named, except for our own demo.
@@ -56,7 +63,7 @@ export async function bookerMail(agency: AgencyRow, row: EventRow, news: BookerN
   const enter = join ? [button(es ? 'Entrar a la videollamada' : 'Join the video call', join)] : [];
   const calendar = () => intoCalendar(row, page?.calendar_title || (demo ? calendarTitle(demo, es) : es ? 'Cita' : 'Appointment'));
   const move = page?.allow_reschedule !== false; const drop = page?.allow_cancel !== false;
-  const change: MailBlock[] = !move && !drop ? [] : [{ kind: 'link', before: es ? '¿Necesita hacer un cambio?' : 'Need to make a change?', label: es ? (move ? (drop ? 'Cambiar o cancelar' : 'Cambiar la hora') : 'Cancelar') : move ? (drop ? 'Reschedule or cancel' : 'Reschedule') : 'Cancel', url: manage }];
+  const change: MailBlock[] = !manage || (!move && !drop) ? [] : [{ kind: 'link', before: es ? '¿Necesita hacer un cambio?' : 'Need to make a change?', label: es ? (move ? (drop ? 'Cambiar o cancelar' : 'Cambiar la hora') : 'Cancelar') : move ? (drop ? 'Reschedule or cancel' : 'Reschedule') : 'Cancel', url: manage }];
   const note = o.note?.trim() ? [text(o.note.trim())] : []; const hi = hello(o.name, lang); const call = agency.phone ? phoneText(agency.phone) : null;
   const open = (o.forms ?? []).filter((f) => f.url); const papers: MailBlock[] = open.length ? [text(es ? 'Complete antes de su cita:' : 'Please fill in before your visit:'), ...open.map((f): MailBlock => ({ kind: 'link', before: '', label: f.title, url: f.url! }))] : [];
   const make = (subject: string, title: string, preview: string | undefined, ...blocks: MailBlock[]) => ({ subject, mail: { lang, title, ...(preview ? { preview } : {}), blocks: [hi, ...blocks] } });
@@ -68,10 +75,10 @@ export async function bookerMail(agency: AgencyRow, row: EventRow, news: BookerN
     case 'moved': return make(es ? `Nueva hora de ${full}: ${when}` : `New time for ${full}: ${when}`, es ? `${What} tiene una nueva hora` : `${What} has a new time`, when, text(es ? `Cambiamos la hora de ${full}. Estos son los nuevos datos.` : `We moved ${full} to a new time. Here are the updated details.`), await card(), ...enter, calendar(), ...change);
     case 'canceled': return make(es ? `Cancelada: ${full}` : `Canceled: ${full}`, es ? `${What} fue cancelada` : `${What} was canceled`, undefined, text(es ? `${Full} fue cancelada. Lamentamos el cambio.` : `${Full} was canceled. We’re sorry for the change.`), await card({ off: true }), ...(again ? [text(es ? 'Si desea otra hora, puede elegirla en línea cuando guste.' : 'If you’d like another time, you can choose one online whenever it suits you.'), button(es ? 'Elegir otra hora' : 'Choose another time', again)] : call ? [text(es ? `Si desea otra hora, llámenos al ${call}.` : `If you’d like another time, please call us at ${call}.`)] : []));
     case 'reminder': {
-      const day = (d: Date) => Date.parse(localDate(d, o.zone)) / 86_400_000; const days = day(row.start_at) - day(now()); const soon = days === 0 ? (es ? `${What} es hoy` : `${What} is today`) : days === 1 ? (es ? `${What} es mañana` : `${What} is tomorrow`) : es ? `${What} es pronto` : `${What} is coming up`;
+      const day = (d: Date) => Date.parse(localDate(d, o.zone)) / 86_400_000; const days = day(row.start_at) - day(now()); const soon = days === 0 ? (es ? `${What} es hoy` : `${What} is today`) : days === 1 ? (es ? `${What} es mañana` : `${What} is tomorrow`) : es ? `${What} se acerca` : `${What} is coming up`;
       return make(es ? `Recordatorio: ${full}, ${when}` : `Reminder: ${full}, ${when}`, soon, when, text(es ? `Le recordamos ${full}. ${talk}` : `This is a friendly reminder of ${full}. ${talk}`), await card(), ...enter, calendar(), ...change);
     }
-    case 'proposed': return make(es ? `Un horario para ${full}` : `A time for ${full}`, es ? '¿Le funciona esta hora?' : 'Does this time work for you?', when, text(es ? `Podemos ofrecerle esta hora para ${full}.` : `We can offer you this time for ${full}.`), await card(), button(es ? 'Aceptar o rechazar' : 'Accept or decline', manage));
+    case 'proposed': return make(es ? `Un horario para ${full}` : `A time for ${full}`, es ? '¿Le funciona esta hora?' : 'Does this time work for you?', when, text(es ? `Podemos ofrecerle esta hora para ${full}.` : `We can offer you this time for ${full}.`), await card(), manage ? button(es ? 'Aceptar o rechazar' : 'Accept or decline', manage) : text(es ? `Llámenos${call ? ` al ${call}` : ''} para decirnos si le funciona.` : `Please call us${call ? ` at ${call}` : ''} to let us know.`));
     case 'declined': return make(es ? `Su solicitud de cita con ${agency.name}` : `Your appointment request with ${agency.name}`, es ? 'Sobre su solicitud de cita' : 'About your appointment request', undefined, text(es ? `Gracias por su solicitud. Lamentablemente, la hora que pidió no está disponible. ${call ? `Llámenos al ${call}` : 'Llámenos'} y con gusto buscaremos otra que le funcione.` : `Thank you for your request. Unfortunately, the time you asked for isn’t available. Please call us${call ? ` at ${call}` : ''}, and we’ll be happy to find one that works for you.`));
     case 'follow_up': return make(es ? `Gracias por su tiempo: ${agency.name}` : `Thank you for your time: ${agency.name}`, es ? 'Gracias por su tiempo' : 'Thank you for your time', undefined, ...note, ...(o.feedback ? [...(note.length ? [] : [text(es ? 'Nos gustaría saber cómo le fue. Solo toma un minuto.' : 'We’d love to hear how it went. It only takes a minute.')]), button(es ? 'Contarnos cómo le fue' : 'Tell us how it went', o.feedback)] : []));
     case 'missed': return make(es ? `No pudimos vernos: ${full}` : `We missed you: ${full}`, es ? 'No pudimos vernos' : 'Sorry we missed you', undefined, ...(note.length ? note : [text(es ? 'Lamentamos no haber podido vernos. Puede elegir otra hora cuando guste.' : 'We’re sorry we missed each other. You can choose another time whenever it suits you.')]), ...(again ? [button(es ? 'Elegir otra hora' : 'Choose another time', again)] : []));

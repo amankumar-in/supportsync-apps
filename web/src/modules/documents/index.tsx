@@ -1,6 +1,7 @@
 // Documents: the workspace (files and folders), the signing inbox and each signature request (module 09). The public
 // signing page is routed in App.tsx.
 import { lazy } from '../../lib/ahead';
+import { Navigate } from 'react-router';
 import { registerModule } from '../registry';
 
 registerModule({
@@ -9,6 +10,8 @@ registerModule({
     { path: 'documents/templates', element: lazy(() => import('./templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))) },
     { path: 'documents/templates/:id', element: lazy(() => import('./templates/TemplatePage').then((m) => ({ default: m.TemplatePage }))) },
     { path: 'admin/documents', element: lazy(() => import('./AdminPage').then((m) => ({ default: m.DocumentAdminPage }))) },
+    // Older links and saved favorites.
+    { path: 'documents/sent', element: () => <Navigate to="/o/document_send" replace /> },
     { path: 'documents/signing', element: lazy(() => import('./sign/SigningInboxPage').then((m) => ({ default: m.SigningInboxPage }))) },
     { path: 'documents/signing/reports', element: lazy(() => import('./sign/ReportsPage').then((m) => ({ default: m.ReportsPage }))) },
     { path: 'documents/signing/:id', element: lazy(() => import('./sign/SignRequestPage').then((m) => ({ default: m.SignRequestPage }))) },

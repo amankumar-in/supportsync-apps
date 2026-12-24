@@ -1,4 +1,4 @@
-import { formatDate } from '../../lib/format';
+import { formatDate, formatNumber } from '../../lib/format';
 import type { GridCell, Highlight, MeasureMeta, ReportResult, ValueFormat } from './api';
 
 export function formatValue(value: number | string | boolean | null | undefined, format: ValueFormat | undefined, decimals = 0): string {
@@ -40,7 +40,7 @@ export const NOT_SHOWN_NOTE = 'Values are not shown to protect confidentiality o
 /** What an average or a rate rests on, in words: "of 20 referrals". */
 export function baseText(cell: GridCell | undefined, index: number, result: Pick<ReportResult, 'measures' | 'objectLabel' | 'objectPlural'>): string | null {
   const measure = result.measures[index]; const n = cell?.b?.[index]; if (!measure?.base || n === null || n === undefined) return null;
-  return `of ${n.toLocaleString('en-US')} ${measure.base === 'records' ? (n === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : measure.base.toLowerCase()}`;
+  return `of ${formatNumber(n)} ${measure.base === 'records' ? (n === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : measure.base.toLowerCase()}`;
 }
 export const slugId = (label: string, taken: string[]) => {
   const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^[^a-z]+/, '') || 'item';
@@ -49,4 +49,4 @@ export const slugId = (label: string, taken: string[]) => {
   return id;
 };
 /** "1 schedule", "3 schedules". */
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;

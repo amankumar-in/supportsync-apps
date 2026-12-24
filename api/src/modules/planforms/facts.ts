@@ -95,7 +95,8 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
 
   const authorization = member && payer ? await first<RecordRow>(
     `select * from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(type, 'initial') <> 'outreach' and status in ('approved', 'partial')
-       and ($4::uuid is null or episode_id is null or episode_id = $4) order by coalesce(decision_on, start_date, agency_day(agency_id, created_at)) desc limit 1`, [A, member.id, payer.id, episode?.id ?? null]) : null;
+       and ($4::uuid is null or episode_id = $4 or (episode_id is null and not exists (select 1 from o_episode x where x.agency_id = $1 and x.member_id = $2 and x.id <> $4 and x.deleted_at is null and x.program_id is distinct from $5)))
+     order by coalesce(decision_on, start_date, agency_day(agency_id, created_at)) desc limit 1`, [A, member.id, payer.id, episode?.id ?? null, programId]) : null;
 
   // Identity is verified by an active eligibility answer from this payer, or by a person confirming it on the referral.
   const recheck = Number(payer?.eligibility_recheck_days) > 0 ? Number(payer!.eligibility_recheck_days) : 30;
@@ -152,10 +153,15 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   m('member.language', label('language', member?.spoken_language ?? referral?.person_language));
   const pcpOrg = person.pcp_organization_id ? await first<{ name: string; phone: string | null }>(`select name, phone from o_organization where id = $1 and agency_id = $2`, [person.pcp_organization_id, A]) : null;
   m('member.pcp_name', person.pcp_name ?? pcpOrg?.name);
+  m('member.pcp_clinic', pcpOrg?.name);
   m('member.pcp_phone', pcpOrg?.phone);
   const hidden = unsafe ?? (person.confidential_address ? CONFIDENTIAL_ADDRESS_WHY : undefined);
   const noFixed = person.no_fixed_address === true;
   m('member.address.line', noFixed ? null : [str(person.street), str(person.unit)].filter(Boolean).join(' ') || (member ? null : referral?.person_address), { blocked: hidden });
+  // Forms with a box of its own for the unit and the state. A referral keeps the address as one line.
+  m('member.address.street', noFixed ? null : person.street ?? (member ? null : referral?.person_address), { blocked: hidden });
+  m('member.address.unit', noFixed ? null : person.unit, { blocked: hidden });
+  m('member.address.state', noFixed ? null : person.state, { blocked: hidden });
   m('member.address.city', noFixed ? null : person.city, { blocked: hidden });
   m('member.address.full', noFixed ? null : [[str(person.street), str(person.unit)].filter(Boolean).join(' '), str(person.city), [str(person.state), str(person.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null, { blocked: hidden });
   m('member.address.zip', noFixed ? null : person.zip, { blocked: hidden });
@@ -250,7 +256,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   // The agency and the lead care manager.
   out['ecm_org.name'] = { value: ctx.agency.legal_name ?? ctx.agency.name, ok: true };
   out['ecm_org.npi'] = ctx.agency.npi ? { value: ctx.agency.npi, ok: true } : { value: null, ok: false };
-  out['ecm_org.phone'] = ctx.agency.phone ? { value: ctx.agency.phone, ok: true } : { value: null, ok: false, why: 'The agency’s phone number is not set.', fix: { label: 'Open agency settings', path: '/admin/agency' } };
+  out['ecm_org.phone'] = ctx.agency.phone ? { value: ctx.agency.phone, ok: true } : { value: null, ok: false, why: 'The agency’s phone number is not set.', fix: { label: 'Open agency settings', path: '/setup/agency' } };
   const lcmId = str(episode?.care_manager_id) ?? str(member?.care_manager_id);
   const lcm = lcmId ? await first<{ name: string; email: string; work_phone: string | null; work_email: string | null }>(
     `select u.name, u.email, sp.work_phone, sp.work_email from "user" u left join o_staff_profile sp on sp.user_id = u.id and sp.agency_id = $2 and sp.deleted_at is null where u.id = $1`, [lcmId, A]) : null;

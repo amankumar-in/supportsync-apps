@@ -165,6 +165,8 @@ export interface ObjectDef {
   key: string;
   label: string;
   plural: string;
+  /** What one counts in it, when the plural names the whole: “No disclosures” for the Disclosure log. */
+  items?: string;
   description?: string;
   /** Navigation group this record type is listed under. */
   group: string;

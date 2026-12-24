@@ -1,7 +1,6 @@
 // The questions asked while a follow-up item is worked: what was sent, what the payer decided, how it ends, and what the author of a note is asked to amend.
 import { AiText } from '../ai/AiText';
 import { App, Form, Input, InputNumber, Select } from 'antd';
-import dayjs from 'dayjs';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
@@ -30,7 +29,6 @@ export const KIND: Record<LetterKind, string> = { appeal: 'Appeal', dispute: 'Pa
 export const DECISION: Record<NonNullable<Step['decision']>, string> = { overturned_full: 'Overturned in full', overturned_part: 'Overturned in part', upheld: 'Upheld', withdrawn: 'Withdrawn' };
 const DECIDED: Record<NonNullable<Step['decision']>, string> = { overturned_full: 'The payer pays the whole amount', overturned_part: 'The payer pays part of it', upheld: 'The payer does not change its decision', withdrawn: 'Withdrawn by us' };
 const OUTCOME: Record<string, string> = { paid: 'Paid', partially_paid: 'Partly paid', upheld_written_off: 'Denial upheld, written off', withdrawn: 'Withdrawn', accepted: 'Corrected and accepted', answered: 'The payer answered', returned: 'Refunded to the payer' };
-const future = (d: dayjs.Dayjs) => d.isAfter(dayjs(agencyToday()), 'day');
 
 function useSave() { const { message } = App.useApp(); const refresh = useBillingRefresh(); return async (work: Promise<unknown>, said: string) => { await work; refresh(); message.success(said); }; }
 
@@ -42,7 +40,7 @@ export function SentDialog({ item, work, kind, letter, onClose }: { item: WorkIt
       onSave={(v) => save(billingPost(`/follow-up/${item.id}/steps`, { kind: v.kind, sentOn: v.sent, method: v.method || null, reference: v.reference?.trim() || null, note: v.note?.trim() || null, letter: letter ?? null }), `${KIND[v.kind]} recorded as sent`)}>
       <Form.Item name="kind" label="What was sent" rules={[required('What was sent')]}><Choose options={LETTER_KINDS} label="What was sent" /></Form.Item>
       <Form.Item noStyle dependencies={['kind', 'sent']}>{({ getFieldValue }) => { const w = work?.ways.find((x) => x.key === (getFieldValue('kind') === 'appeal' ? 'appeal' : 'dispute')); const sent = getFieldValue('sent') as string | undefined; return (
-        <Form.Item name="sent" label="Date sent" rules={[required('Date sent')]} extra={w?.deadline ? `Last day ${formatDate(w.deadline)}${sent && sent > w.deadline ? ', so this was sent late' : ''}` : 'No last day on the contract'}><DateInput disabledDate={future} /></Form.Item>
+        <Form.Item name="sent" label="Date sent" rules={[required('Date sent')]} extra={w?.deadline ? `Last day ${formatDate(w.deadline)}${sent && sent > w.deadline ? ', so this was sent late' : ''}` : 'No last day on the contract'}><DateInput what="Date sent" max="today" /></Form.Item>
       ); }}</Form.Item>
       <Form.Item name="method" label="Submission method"><Select allowClear placeholder="Select" options={ways.map((m) => ({ value: m, label: m }))} /></Form.Item>
       <Form.Item name="reference" label="Payer reference number"><Input maxLength={80} /></Form.Item>
@@ -55,7 +53,7 @@ export function AcknowledgedDialog({ step, onClose }: { step: Step; onClose: () 
   const save = useSave();
   return (
     <FormDialog<{ on: string }> title="Record acknowledgment" ok="Record acknowledgment" initial={{ on: agencyToday() }} onClose={onClose} onSave={(v) => save(billingPost(`/follow-up/steps/${step.id}/acknowledged`, { on: v.on }), 'Acknowledgment recorded')}>
-      <Form.Item name="on" label="Date of the payer’s letter" rules={[required('Date of the payer’s letter')]}><DateInput disabledDate={(d) => future(d) || d.isBefore(dayjs(step.sent_on), 'day')} /></Form.Item>
+      <Form.Item name="on" label="Date of the payer’s letter" rules={[required('Date of the payer’s letter')]}><DateInput what="Date of the payer’s letter" min={step.sent_on} max="today" /></Form.Item>
     </FormDialog>
   );
 }
@@ -66,7 +64,7 @@ export function DecisionDialog({ step, item, onClose }: { step: Step; item: Work
     <FormDialog<{ decision: NonNullable<Step['decision']>; on: string; amount?: number | null; note?: string }> title="Record decision" ok="Record decision" initial={{ on: agencyToday(), amount: item.amount }} onClose={onClose}
       onSave={(v) => save(billingPost(`/follow-up/steps/${step.id}/decision`, { decision: v.decision, on: v.on, amount: v.decision.startsWith('overturned') ? v.amount ?? null : null, note: v.note?.trim() || null }), 'Decision recorded')}>
       <Form.Item name="decision" label="Decision" rules={[required('Decision')]}><Choose label="Decision" options={(Object.keys(DECISION) as Array<NonNullable<Step['decision']>>).map((d) => ({ value: d, label: DECISION[d], note: DECIDED[d] }))} /></Form.Item>
-      <Form.Item name="on" label="Decision date" rules={[required('Decision date')]}><DateInput disabledDate={(d) => future(d) || d.isBefore(dayjs(step.sent_on), 'day')} /></Form.Item>
+      <Form.Item name="on" label="Decision date" rules={[required('Decision date')]}><DateInput what="Decision date" min={step.sent_on} max="today" /></Form.Item>
       <Form.Item noStyle dependencies={['decision']}>{({ getFieldValue }) => (String(getFieldValue('decision') ?? '').startsWith('overturned') ? (
         <Form.Item name="amount" label="Overturned amount" rules={[{ required: true, message: 'Overturned amount is required.' }]} extra="The item stays open until the payment is posted."><InputNumber className="ss-full" min={0.01} max={item.amount ?? undefined} precision={2} prefix="$" /></Form.Item>
       ) : null)}</Form.Item>

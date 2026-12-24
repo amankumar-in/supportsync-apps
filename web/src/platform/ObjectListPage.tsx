@@ -1,4 +1,5 @@
 import { DataTable } from './DataTable';
+import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Checkbox, Dropdown, Grid, Input, Segmented, Select, Space, Tabs } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
@@ -14,6 +15,7 @@ import { useRecent } from '../lib/recent';
 import { usePreference } from '../lib/preference';
 import { listRecords, useAggregate, useInvalidateRecords, useRecords } from '../lib/records';
 import type { FieldDef, Filter, FilterSet, ObjectDef, RecordRow, SavedView, Sort, ViewConfig } from '../lib/types';
+import { itemsOf } from '../lib/types';
 import { BoardView } from './BoardView';
 import { ChangeOwner } from './ChangeOwner';
 import { FieldValue, recordPath } from './FieldValue';
@@ -46,8 +48,8 @@ const MOST_CHOSEN = 5000;
 
 /** Built-in views every list has, before any saved ones. */
 function standardViews(def: ObjectDef, team: boolean): Array<{ id: string; name: string; config: ViewConfig }> {
-  const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: def.outOfUse ? `Current ${def.plural.toLowerCase()}` : `All ${def.plural.toLowerCase()}`, config: {} }];
-  views.push({ id: 'mine', name: `My ${def.plural.toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
+  const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: def.outOfUse ? `Current ${itemsOf(def)}` : `All ${itemsOf(def)}`, config: {} }];
+  views.push({ id: 'mine', name: `My ${itemsOf(def)}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
   if (team) views.push({ id: 'team', name: 'My team', config: { filters: [{ field: 'owner_id', op: 'in', value: ['my_team'] }] } });
   views.push({ id: 'recent', name: 'Added this week', config: { filters: [{ field: 'created_at', op: 'relative', value: 'last_7_days' }] } });
   views.push(...listViewsFor(def.key));
@@ -365,7 +367,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && def.imports !== 'no' && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }, ...(def.imports === 'change' && can('data.bulk_edit') && canEdit && total > 0 ? [{ key: 'mass', icon: <Icon name="edit" />, label: `Update ${total.toLocaleString('en-US')} ${(total === 1 ? def.label : def.plural).toLowerCase()}`, onClick: () => setMassOpen(true) }] : [])] : []),
             ...(can('data.bulk_edit') && !embedded ? [{ key: 'bulk', icon: <Icon name="history" />, label: 'Bulk changes', onClick: () => navigate('/bulk-changes') }] : []),
             ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(saved?.shared && can('setup.customize') ? [{ key: 'everyone', icon: <Icon name="pin" />, label: saved.config.forEveryone ? 'Remove as everyone’s default' : 'Make everyone’s default', onClick: () => void setForEveryone(!saved.config.forEveryone) }] : []), ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', disabled: Boolean(saved?.config.locked), onClick: deleteView }] : [])] : []),
-            ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
+            ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${itemsOf(def)}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
   // A list that is a tab of its own page keeps its actions; a list inside one record does not.
   const more = <MoreActions items={items}>{!noCreate && !(embedded && fixedFilters) && listActionFor(object)}</MoreActions>;
@@ -383,7 +385,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
       {/* A handful of rows needs no search. */}
-      {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
+      {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
         content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
@@ -434,7 +436,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
+        <Nothing title={`No ${itemsOf(def)}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
@@ -452,12 +454,12 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           footer={whole.some((x) => x.value) && total > 1 ? () => <SumLine sums={whole} count={total} plural={def.plural} /> : undefined}
           rowClassName={(record) => (beside && picked === record.id ? 'is-picked' : '')}
           rowSelection={embedded || !mayChoose ? undefined : { selectedRowKeys: selected, onChange: (keys) => { setSelected(keys as string[]); setEveryone(null); }, preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
-          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
+          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${formatNumber(total)}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id), ...(beside ? { run: (record: RecordRow) => setPicked(record.id) } : {}) }}
           locale={{
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (
               <Nothing
-                title={q || filterCount ? `No ${def.plural.toLowerCase()} found` : `No ${def.plural.toLowerCase()} yet`}
+                title={q || filterCount ? `No ${itemsOf(def)} found` : `No ${itemsOf(def)} yet`}
                 action={q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); setWithin([]); }}>Clear filters</Button> : begin}
               >{!q && !filterCount && viewId === 'all' && !fixedFilters?.length ? def.description : undefined}</Nothing>
             ),

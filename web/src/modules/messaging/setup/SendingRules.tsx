@@ -38,30 +38,28 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         <Form.Item name="discreetName" label="Name in discreet notifications" extra="A name that does not say what your agency does, such as its initials."><Input maxLength={30} /></Form.Item>
       </Section>
       <Section title="Always on">
-        <p className="msg-quiet">No setting, template, rule or role can switch these off.</p>
         <ul className="msg-quiet">
-          <li>Wording levels and approved templates</li><li>The checks before every message</li><li>Stop and other opt-out replies</li><li>Quiet hours</li>
-          <li>Limits on texts sent without a written agreement</li><li>No health details in notifications</li><li>The most careful wording for sensitive matters</li>
+          <li>Replies to STOP and other opt-outs</li><li>Federal limits on texts without written consent</li><li>No health details in notifications</li><li>Approved templates for sensitive matters</li>
         </ul>
       </Section>
       <Section title="Quiet hours and limits" extra={unsure}>
         <Form.Item label="No texts between" extra="In the person’s time zone. Quiet hours on their record come first."><div className="msg-inline"><Form.Item name="quietStart" noStyle><Time label="Quiet hours start" /></Form.Item><span>and</span><Form.Item name="quietEnd" noStyle dependencies={['quietStart']} rules={[({ getFieldValue }) => ({ validator: (_, end) => (Boolean(end) === Boolean(getFieldValue('quietStart')) ? Promise.resolve() : Promise.reject(new Error('Enter both times, or neither.'))) })]}><Time label="Quiet hours end" /></Form.Item></div></Form.Item>
-        <div className="msg-pair"><Form.Item name="capPerDay" label="Texts to one number in a day"><InputNumber min={0} max={50} precision={0} placeholder="No limit" /></Form.Item><Form.Item name="capPerWeek" label="Texts to one number in a week"><InputNumber min={0} max={200} precision={0} placeholder="No limit" /></Form.Item></div>
-        <p className="msg-quiet">Without a written agreement the federal limits always hold: 1 text a day, 3 a week, under 160 characters, nothing about bills.</p>
-        <Form.Item name="maxSmsLength" label="Longest text" extra="In characters, with the agency name and the way to opt out."><InputNumber min={70} max={1600} precision={0} placeholder="No limit" /></Form.Item>
+        <div className="msg-pair"><Form.Item name="capPerDay" label="Maximum texts per number per day"><InputNumber min={0} max={50} precision={0} placeholder="No limit" /></Form.Item><Form.Item name="capPerWeek" label="Maximum texts per number per week"><InputNumber min={0} max={200} precision={0} placeholder="No limit" /></Form.Item></div>
+        <p className="msg-quiet">Without written consent, federal limits apply: 1 text a day, 3 a week, up to 160 characters, nothing about bills.</p>
+        <Form.Item name="maxSmsLength" label="Maximum length (characters)" extra="Includes the agency name and how to opt out."><InputNumber min={70} max={1600} precision={0} placeholder="No limit" /></Form.Item>
       </Section>
-      <Section title="Agreement to texts" extra={unsure}>
-        <Form.Item name="givenTopics" label="Allowed without a written agreement" extra="Only to a number that the person gave for their care. Everything else needs a written agreement."><Checkbox.Group className="msg-topics" options={data.topics.filter((t) => !t.always_written)} /></Form.Item>
+      <Section title="Text consent" extra={unsure}>
+        <Form.Item name="givenTopics" label="Allowed without written consent" extra="Only to a number that the person gave for their care. Everything else needs written consent."><Checkbox.Group className="msg-topics" options={data.topics.filter((t) => !t.always_written)} /></Form.Item>
         <Form.Item name="requireVerified" valuePropName="checked"><Checkbox>Only to numbers and addresses that were confirmed</Checkbox></Form.Item>
         <Form.Item name="startRestores" valuePropName="checked"><Checkbox>A reply of START turns texts on again after an opt-out</Checkbox></Form.Item>
         <Form.Item name="textDetails" label="Day, time and place of an appointment in a text" rules={[{ required: true, message: 'Choose who gets the details.' }]}><Choose options={[{ value: 'agreed', label: 'Members who agreed', note: 'After the warning that texts are not encrypted.' }, { value: 'all', label: 'Everyone', note: 'Not confirmed. Ask your counsel first.' }]} /></Form.Item>
-        <Form.Item name="capsConfirmed" valuePropName="checked"><Checkbox>Counsel reviewed the quiet hours, the limits and the texts without a written agreement</Checkbox></Form.Item>
+        <Form.Item name="capsConfirmed" valuePropName="checked"><Checkbox>Counsel reviewed the quiet hours, the limits and the texts without written consent</Checkbox></Form.Item>
       </Section>
       <Section title="Wording">
         <Form.Item name="freeTextSms" valuePropName="checked" extra="A member gets them only after hearing that texts are not encrypted and still wanting them. Never from a sensitive conversation. Off: every text starts from an approved template."><Checkbox>Staff may write their own texts</Checkbox></Form.Item>
         <Form.Item name="defaultLanguage" label="Language when the person’s is not known" rules={[{ required: true, message: 'Language is required.' }]}><PicklistInput picklist="language" /></Form.Item>
         <Form.Item name="emailNotice" label="Notice under every email" extra="Have your counsel approve the words."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
-        <Form.Item name="languageNotice" label="Language help notice" extra="Under every email and on the member website’s messages. Write it in each language your members read. Empty: none."><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>
+        <Form.Item name="languageNotice" label="Language help notice" extra="Under every email, on appointment and signing pages, and on the member website where people set up their account, read messages and give consent. Write it in each language your members read. Empty: none."><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>
       </Section>
       <Section title="Broadcasts">
         <Form.Item name="broadcastTo" label="May also go to" extra="Contacts and organizations can always be chosen."><Checkbox.Group options={[{ value: 'member', label: 'Members' }, { value: 'lead', label: 'Leads' }]} /></Form.Item>

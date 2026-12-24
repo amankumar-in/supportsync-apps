@@ -2,18 +2,24 @@
 # Every tool stands with its version and its fingerprint. A tag of an action can be moved to other code; a commit cannot.
 name: Checks
 on:
-  # Started by hand only until the product is finished and every check passes: each failed run emails the owner.
   workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 11 * * 1"
 permissions:
   contents: read
+# One group for each version: in a shared one GitHub cancels the waiting run when the next version arrives, and a release needs the checks of its own version.
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  group: checks-${{ github.sha }}
+  cancel-in-progress: false
 
+# A finding marks its job as failed and the run stays green, so GitHub sends no mail. The jobs are what counts: server/release.py refuses a version whose jobs did not all succeed.
 jobs:
   code:
     name: Types, style and known faults in packages
     runs-on: ubuntu-24.04
+    continue-on-error: true
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +45,7 @@ jobs:
   protections:
     name: Agencies apart, access and signing in
     runs-on: ubuntu-24.04
+    continue-on-error: true
     timeout-minutes: 45
     services:
       postgres:
@@ -57,7 +64,9 @@ jobs:
       - run: bash ../scripts/say-why.sh npm ci --no-fund
         working-directory: api
       - run: for d in checks checks_reports; do psql "postgres://postgres:only-for-this-run@127.0.0.1:5432/postgres" -c "create database $d"; done
+      # A step that takes too long fails its job; a job that takes too long is canceled, and with it the run.
       - name: Tests
+        timeout-minutes: 35
         working-directory: api
         run: |
           set -o pipefail
@@ -72,6 +81,7 @@ jobs:
   secrets:
     name: No secret in the code
     runs-on: ubuntu-24.04
+    continue-on-error: true
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +93,7 @@ jobs:
   images:
     name: What the host builds
     runs-on: ubuntu-24.04
+    continue-on-error: true
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -90,14 +101,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: for t in nixpacks grype gitleaks; do bash scripts/get-tool.sh $t; done
-      # The same builder as the host, from the same folder.
-      - run: bash scripts/say-why.sh ./.tools/nixpacks build ${{ matrix.part }} --name checked-${{ matrix.part }}
-      # Stops at a critical fault that has a repair. The full list stands in the log.
-      - run: bash scripts/say-why.sh ./.tools/grype docker:checked-${{ matrix.part }} --only-fixed --fail-on critical
+      - run: for t in railpack grype gitleaks; do bash scripts/get-tool.sh $t; done
+      # The same builder and version as the host (its build log names them), from the same folder. Another builder puts other packages in, and then this judges an image that never runs.
+      - run: |
+          (cd ${{ matrix.part }} && RAILPACK_DEPLOY_APT_PACKAGES='... curl wget' ../.tools/railpack prepare . --plan-out ../plan.json --info-out ../info.json)
+          docker buildx create --use --name look-builder
+          bash scripts/say-why.sh docker buildx build --load -t built-${{ matrix.part }} -f plan.json --build-arg BUILDKIT_SYNTAX=ghcr.io/railwayapp/railpack-frontend:v0.43.0@sha256:355ef61fae6f2551103cd8b10c710cb07167dd353d561f15c69b8d7ac1c676cc ${{ matrix.part }}
+        timeout-minutes: 25
+      # The server runs what was built. Of the pages, the host keeps only the finished files and puts them into the plain web server.
+      - run: |
+          if [ ${{ matrix.part }} = api ]; then docker tag built-api checked-api
+          else printf 'FROM nginx:alpine\nCOPY --from=built-web /app/dist /app\n' | docker buildx --builder default build --pull=false -t checked-web - ; fi
+      # Stops at a critical fault that has a repair. What was looked at and cannot do anything here stands with its reason in .grype.yaml.
+      - run: bash scripts/say-why.sh bash scripts/look-image.sh checked-${{ matrix.part }}
       - name: No secret in the image
         run: |
-          mkdir image && docker create --name look checked-${{ matrix.part }} && docker cp look:/app image/ && docker rm look
-          rm -rf image/app/node_modules image/app/node_modules/.cache
-          bash scripts/say-why.sh ./.tools/gitleaks dir image -v --no-banner --redact
+          mkdir image && docker create --name look checked-${{ matrix.part }} && docker cp look:/app image/${{ matrix.part }} && docker rm look # under the folder's own name, so that .gitleaks.toml knows the tests
+          rm -rf image/${{ matrix.part }}/node_modules
+          bash scripts/say-why.sh ./.tools/gitleaks dir image -c .gitleaks.toml -v --no-banner --redact
           docker history --no-trunc --format '{{ '{{' }}.CreatedBy{{ '}}' }}' checked-${{ matrix.part }} | ./.tools/gitleaks stdin --no-banner --redact

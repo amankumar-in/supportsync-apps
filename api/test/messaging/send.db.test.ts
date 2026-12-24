@@ -42,7 +42,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   });
   it('has a neutral notice for the member website: a link, in their language, never what it is about', async () => {
     const notice = { use: 'member_notice' as const, words: undefined }; const en = await person(); const sms = await row(((await ask(en.id, notice)) as any).messageId); expect(sms.body).toMatch(/^ZZTEST Send Agency: You have 1 item to review \S+\/my\?agency=zztest-send-\d+\. Reply STOP to opt out\.$/);
-    const es = await person({ written_language: 'spanish' }); expect((await row(((await ask(es.id, { ...notice, count: 2 })) as any).messageId)).body).toMatch(/: Tiene 1 elemento para revisar \S+\/my\?agency=\S+ Responda STOP para no recibir más mensajes\.$/);
+    const es = await person({ written_language: 'spanish' }); expect((await row(((await ask(es.id, { ...notice, count: 2 })) as any).messageId)).body).toMatch(/: Tiene 1 cosa por revisar \S+\/my\?agency=\S+ Responda STOP para no recibir más mensajes\.$/);
     const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe(`ZZTEST Send Agency: tiene algo por revisar`); expect(mail.body).toMatch(/^Tiene algo nuevo por revisar en su cuenta\.\n\nInicie sesión para revisar: \S+[\s\S]*ZZTEST Send Agency/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed text');
   });
   it('warns the number that is being replaced, and the warning still goes after the record has changed', async () => {
@@ -58,6 +58,11 @@ describe.skipIf(!url)('sendToPerson', () => {
     expect(await why(m.id, invite)).toMatch(/agreement/);
     await agree(m.id, m.phone, ['todos']); const sent = await row(((await ask(m.id, invite)) as any).messageId);
     expect(sent.body).toBe(`ZZTEST Send Agency: ${link}. Reply STOP to opt out.`);
+  });
+  it('sends the email made of parts by email, its short words by text, and the page says what the text says', async () => {
+    const { mailIn, mailText } = await import('../../src/modules/messaging/mail.js'); const parts = { en: mailIn('en', 'Your receipt', 'Thank you for your payment.', { kind: 'amount', label: 'Amount paid', amount: '$90.00' }), es: mailIn('es', 'Su recibo', 'Gracias por su pago.') };
+    const m = await person(); const by = async (channel: 'sms' | 'email') => row(((await ask(m.id, { channel, use: 'payment_receipt', words: { en: 'We received $90.00.', es: 'Recibimos $90.00.' }, mail: parts, subject: 'Your receipt' })) as any).messageId);
+    const mail = await by('email'); expect(mail.body.startsWith(mailText(parts.en))).toBe(true); expect(mail.meta.mail).toEqual(parts.en); const text = await by('sms'); expect(text.body).toContain('We received $90.00.'); expect(text.meta.mail).toBeUndefined();
   });
   it('sends the same key once, waits for quiet hours, and gives up when it would come too late', async () => {
     const m = await person(); const a = await ask(m.id, { key: 'plan-1' }); expect(await ask(m.id, { key: 'plan-1' })).toMatchObject({ sent: true, again: true, messageId: (a as any).messageId }); const late = await person(); clock.setClockOffset(new Date('2026-12-24T06:00:00Z').getTime() - Date.now()); const held = await ask(late.id); expect(held).toMatchObject({ sent: true, waits: expect.stringMatching(/quiet hours/) }); expect((held as any).at.toISOString()).toBe('2026-12-24T17:00:00.000Z');

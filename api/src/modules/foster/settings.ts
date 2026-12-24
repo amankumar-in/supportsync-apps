@@ -1,5 +1,6 @@
 // Foster care settings, kept with the other agency settings. Foster care stays off until a person records the agency's own
 // foster family agency license and confirms it (PROG-236).
+import { ableTo } from '../../platform/by-role.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
@@ -52,6 +53,5 @@ export async function turnOff(ctx: Ctx): Promise<FosterSettings> {
 /** Who supervises foster care: the person named in settings, else the first person whose role can, never the person excluded. */
 export async function supervisorFor(agencyId: string, not?: unknown): Promise<string | null> {
   const s = await fosterSettings(agencyId);
-  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'foster.manage' = any(held_permissions(m.agency_id, m.user_id)) order by (m.user_id = $2) desc, (coalesce(r.based_on, r.key) = 'supervisor') desc, m.created_at`, [agencyId, s.supervisor_id]);
-  return people.find((p) => p.user_id !== not)?.user_id ?? null;
+  return (await ableTo(agencyId, 'foster.manage', { prefer: s.supervisor_id, first: ['supervisor'], not: not as string }))[0] ?? null;
 }

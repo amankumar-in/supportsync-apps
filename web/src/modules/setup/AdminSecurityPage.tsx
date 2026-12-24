@@ -9,10 +9,11 @@ import { Link, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { phoneCells } from '../../lib/phoneTable';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatIp } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { SingleSignOn } from './SingleSignOn';
+import { ProgramAccess } from './ProgramAccess';
 import { PolicyTab, useSecurity } from './SecurityPolicy';
 import { Head, Page } from '../../ui/Page';
 import { DataTable } from '../../platform/DataTable';
@@ -36,6 +37,7 @@ export function AdminSecurityPage() {
       <Tabs activeKey={params.get('tab') ?? 'policy'} onChange={(t) => setParams(t === 'policy' ? {} : { tab: t }, { replace: true })} items={[
         { key: 'policy', label: 'Policy', children: <PolicyTab /> },
         { key: 'single-sign-on', label: 'Single sign-on', children: <SingleSignOn /> },
+        ...(can('setup.users') ? [{ key: 'member-access', label: 'Member access', children: <ProgramAccess /> }] : []),
         { key: 'people', label: 'Users', children: <PeopleTab /> },
         { key: 'history', label: 'Sign-in history', children: <HistoryTab /> },
         { key: 'after-hours', label: 'After-hours access', children: <AfterHoursTab /> },
@@ -97,7 +99,7 @@ function HistoryTab() {
             { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <><Tag color="red">Failed</Tag>{e.detail && <div className="sec-note">{e.detail}</div>}</> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : e.outcome === 'signed_out' ? <Tag>Signed out</Tag> : <Tag color="gold">Pending code</Tag>) },
             { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code', passkey: 'Passkey', text_code: 'Texted code', sso: 'Single sign-on', sign_out: 'Signed out', admin: 'Administrator' }[e.method] ?? 'Other') },
             { title: 'Location', key: 'p', render: (_, e) => e.place ?? 'Not known' },
-            { title: 'IP address', dataIndex: 'ip' },
+            { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) },
             { title: 'Device', key: 'd', render: (_, e) => device(e.user_agent) },
           ])} />
         </div>
@@ -113,7 +115,7 @@ function AfterHoursTab() {
   return (
     <div className="ss-list ss-list-embedded">
       <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([
-        { title: 'User', key: 'u', render: (_, r) => <strong>{r.user_name}</strong> }, { title: 'Started', key: 'a', render: (_, r) => formatDateTime(r.at) }, { title: 'Reason', dataIndex: 'reason' }, { title: 'IP address', dataIndex: 'ip' },
+        { title: 'User', key: 'u', render: (_, r) => <strong>{r.user_name}</strong> }, { title: 'Started', key: 'a', render: (_, r) => formatDateTime(r.at) }, { title: 'Reason', dataIndex: 'reason' }, { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) },
       ])} />
     </div>
   );

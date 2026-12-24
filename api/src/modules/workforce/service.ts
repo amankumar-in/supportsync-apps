@@ -72,8 +72,10 @@ export async function directory(ctx: Ctx) {
   const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id)]);
   const names = new Map(staff.map((s) => [s.user_id, s.name]));
   const sites = new Map((await query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and deleted_at is null`, [ctx.agency.id])).map((r) => [r.id, r.name]));
+  const further = new Map((await query<{ user_id: string; names: string[] }>(`select s.user_id, array_agg(r.name order by r.name) as names from staff_role s join role r on r.id = s.role_id where s.agency_id = $1 and (s.ends_on is null or s.ends_on >= $2::date) group by s.user_id`, [ctx.agency.id, todayIn(ctx.agency.timezone)])).map((r) => [r.user_id, r.names]));
+  const tags = ctx.can('setup.users') ? await (await import('./people-list.js')).tagsOfStaff(ctx) : null;
   return {
-    people: staff.map((s) => ({ ...s, site_name: s.site_id ? sites.get(s.site_id) ?? null : null, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id)?.led ?? 0, caseload_backup: loads.get(s.user_id)?.backup ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
+    people: staff.map((s) => ({ ...s, more_roles: further.get(s.user_id) ?? [], tags: tags ? tags.get(s.user_id) ?? [] : undefined, site_name: s.site_id ? sites.get(s.site_id) ?? null : null, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id)?.led ?? 0, caseload_backup: loads.get(s.user_id)?.backup ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
   };
 }
 
@@ -1056,7 +1058,7 @@ export async function runWorkforceReminders(): Promise<number> {
     // A trainee's placement is ending: the trainee, their supervisors and the agency admins hear at each lead time (WORK-146).
     const ending = await query<{ user_id: string; name: string; ends: string; supervisors: string[] }>(
       `select s.supervisee_id as user_id, u.name, to_char(max(s.end_date), 'YYYY-MM-DD') as ends, array_agg(distinct s.supervisor_id) as supervisors from o_supervision_assignment s
-         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and coalesce(r.based_on, r.key) = 'trainee' join "user" u on u.id = s.supervisee_id
+         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and 'trainee' = any(held_role_keys(m.agency_id, m.user_id)) join "user" u on u.id = s.supervisee_id
         where s.agency_id = $1 and s.deleted_at is null group by s.supervisee_id, u.name having bool_and(s.end_date is not null) and max(s.end_date) between $2::date and $3::date`,
       [agency.id, today, addDays(today, Math.max(1, ...settings.placementReminderDays))]);
     for (const p of ending) {

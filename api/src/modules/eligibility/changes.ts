@@ -24,12 +24,17 @@ const money = (value: number | null | undefined) => (value == null ? 'none' : `$
 const payerKey = (p: { name: string; id: string; insuranceType: string }) => norm(p.id) || norm(p.name) || norm(p.insuranceType);
 const definitive = (status: string) => status === 'active' || status === 'inactive' || status === 'not_found';
 
+/** Coverage the member already has on file with another payer. */
+export interface OnFile { name: string; type: string }
+/** Whether what a payer names as other coverage is on file already: Medicaid is the member's Medi-Cal, whichever plan runs it, and Medicare its parts. Anything else by its name. */
+const isOnFile = (p: { name: string; insuranceType: string }, onFile: OnFile[]) => { const said = `${p.name} ${p.insuranceType}`; return onFile.some((c) => (/\b(medicaid|medi-?cal)\b/i.test(said) ? c.type.startsWith('medi_cal') : /^medicare part [ab]\b/i.test(p.name) ? c.type.startsWith('medicare') : Boolean(norm(p.name)) && norm(p.name) === norm(c.name))); };
+
 /**
  * `previous` is the last check that gave a real answer (active, inactive or not found) for the same
  * member and payer, or null when this is the first. A check the payer could not answer never counts
  * as a change: nothing is known from it.
  */
-export function compareResults(previous: ComparableResult | null, current: ComparableResult): EligibilityChange[] {
+export function compareResults(previous: ComparableResult | null, current: ComparableResult, onFile: OnFile[] = []): EligibilityChange[] {
   const changes: EligibilityChange[] = [];
   if (!definitive(current.status)) return changes;
 
@@ -37,7 +42,8 @@ export function compareResults(previous: ComparableResult | null, current: Compa
     if (current.status === 'inactive') changes.push({ type: 'not_active', importance: 'important', message: 'The payer says coverage is not active on this date.' });
     if (current.status === 'not_found') changes.push({ type: 'not_found', importance: 'important', message: 'The payer could not find this member. Check the member ID, name and date of birth.' });
     if (current.status === 'active' && current.shareOfCost) changes.push({ type: 'share_of_cost', importance: 'important', message: `The member has a share of cost of ${money(current.shareOfCost)} this month.`, to: money(current.shareOfCost) });
-    if (current.status === 'active' && current.otherPayers.length) changes.push({ type: 'new_other_coverage', importance: 'important', message: `The payer shows other health coverage: ${current.otherPayers.map((p) => p.name || p.insuranceType).join(', ')}.`, to: current.otherPayers.map((p) => p.name || p.insuranceType).join(', ') });
+    const others = current.otherPayers.filter((p) => !isOnFile(p, onFile));
+    if (current.status === 'active' && others.length) changes.push({ type: 'new_other_coverage', importance: 'important', message: `The payer shows other health coverage: ${others.map((p) => p.name || p.insuranceType).join(', ')}.`, to: others.map((p) => p.name || p.insuranceType).join(', ') });
     return changes;
   }
 
@@ -59,7 +65,7 @@ export function compareResults(previous: ComparableResult | null, current: Compa
   }
   const before = new Set(previous.otherPayers.map(payerKey));
   const after = new Set(current.otherPayers.map(payerKey));
-  const added = current.otherPayers.filter((p) => !before.has(payerKey(p)));
+  const added = current.otherPayers.filter((p) => !before.has(payerKey(p)) && !isOnFile(p, onFile));
   const removed = previous.otherPayers.filter((p) => !after.has(payerKey(p)));
   if (added.length) changes.push({ type: 'new_other_coverage', importance: 'important', to: added.map((p) => p.name || p.insuranceType).join(', '), message: `New other health coverage: ${added.map((p) => p.name || p.insuranceType).join(', ')}. This may change who is billed first.` });
   if (removed.length) changes.push({ type: 'other_coverage_ended', importance: 'worth_knowing', from: removed.map((p) => p.name || p.insuranceType).join(', '), message: `Other health coverage no longer shown: ${removed.map((p) => p.name || p.insuranceType).join(', ')}.` });

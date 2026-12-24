@@ -2,7 +2,7 @@
 .fs-plain { color: var(--ant-color-text); font-weight: 500; }
 .fs-two, .fs-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
 .fs-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fs-was { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
+.fs-was { display: block; font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
 .fs-show { min-width: 14em; }
 .fs-formula textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .fs-insert { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin: 0 0 var(--ss-16); }
@@ -68,6 +68,7 @@
 .fs-compare { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-16); }
 .fs-compare .ant-select { min-width: 14em; }
 .fs-used { overflow-wrap: anywhere; }
+.fs-used a { text-decoration: underline; text-underline-offset: 2px; }
 .crm-q > li > .ant-btn { border-color: transparent; box-shadow: none; background: none; }
 /* Agency profile */
 .ap .pg-columns { grid-template-columns: minmax(0, 1fr) var(--ss-panel); }

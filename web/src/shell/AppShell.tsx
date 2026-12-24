@@ -7,6 +7,7 @@ import { lockScreen } from '../lib/lock';
 import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
+import { OpeningReason } from '../modules/security/OpeningReason';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App as AntApp, Avatar, Button, Dropdown, Input, Spin, Tooltip, Watermark } from 'antd';
@@ -48,9 +49,13 @@ import { Viewers } from './Viewers';
 import { loadPage, loadParts } from '../lib/ahead';
 import { useLive, useServiceNotice } from '../lib/live';
 import { BulkBar, FileBar } from './BulkBar';
+import { PausedServices } from './Paused';
+import { TemplateApprovals } from './TemplateApproval';
+import { FixFirst } from './FixFirst';
 import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
 import { GlobalSearch } from './Search';
+import { Writing } from './Writing';
 import '../styles/nav.css';
 import '../styles/supervision.css';
 
@@ -204,7 +209,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
+      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}
@@ -224,7 +229,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <OfflineMark />
           <Bell />
           <Dropdown trigger={['click']} menu={accountMenu}>
-            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
+            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label={`Account ${initials(meta.user.name)}`}><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
           </Dropdown>
         </>
       )}
@@ -252,6 +257,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </TitleMark>
           </AppearanceContext.Provider>
       <SigningCheck />
+      <OpeningReason />
+      <Writing />
+      <FixFirst />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
         defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}

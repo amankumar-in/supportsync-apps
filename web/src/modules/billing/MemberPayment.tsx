@@ -3,7 +3,7 @@
 import { Button, Drawer, Form, Input, InputNumber, type FormInstance } from 'antd';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
+import { agencyToday, formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
@@ -11,7 +11,7 @@ import { Choose } from '../../ui/Choose';
 import { Facts, MoreActions, Nothing, Notice, Section } from '../../ui/Page';
 import { useBilling } from './data';
 import { changeReceipt, giveReceipt, HOW_LABEL, takePayment, voidReceipt, type Account, type OwedLine, type Receipt, type Receipts } from './memberData';
-import { DateRange, future, openPaper, PickFilter, SearchBox, Toolbar, useDone, type Filters } from './memberShared';
+import { DateRange, openPaper, PickFilter, SearchBox, Toolbar, useDone, type Filters } from './memberShared';
 import { count, errorText, FormDialog, FormError, LoadError, Money, money, paths, PickTag, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -31,7 +31,7 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
       }}>
       {(form) => <>
         {!receipt && !memberId && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" /></Form.Item>}
-        <div className="bl-form-row"><Form.Item name="amount" label="Amount received" rules={[{ required: true, message: 'Amount received is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item><Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput disabledDate={future} /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="amount" label="Amount received" rules={[{ required: true, message: 'Amount received is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item><Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput what="Date received" max="today" /></Form.Item></div>
         <Form.Item name="method" label="Payment method" rules={[required('Payment method')]}><Choose options={METHODS} /></Form.Item>
         <Form.Item noStyle dependencies={['method']}>{(f) => { const m = f.getFieldValue('method') as string; if (m === 'cash') return null; const words = m === 'money_order' ? 'Money order number' : m === 'check' ? 'Check number' : 'Reference'; return <Form.Item name="reference" label={words} rules={m === 'other' ? undefined : [required(words)]}><Input maxLength={60} /></Form.Item>; }}</Form.Item>
         <div className="bl-form-row"><Form.Item name="payment_for" label="Payment for"><PicklistInput picklist="receipt_for" /></Form.Item><Form.Item name="provider_id" label="Provider"><UserInput /></Form.Item></div>
@@ -101,7 +101,7 @@ export function ReceiptsTab({ filters, canTake }: { filters: Filters; canTake: b
         <DateRange filters={filters} words="Received" label="Date received" /><PickFilter filters={filters} name="method" label="Payment method" options={options('receipt_method')} /><PickFilter filters={filters} name="status" label="Status" options={options('receipt_status')} />
       </Toolbar>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load receipts" /> : <>
-        {q.data && q.data.count > 0 && <div className="bl-totals"><Facts items={[['Receipts', q.data.count.toLocaleString('en-US')], ['Total without voided', money(q.data.total)]]} /></div>}
+        {q.data && q.data.count > 0 && <div className="bl-totals"><Facts items={[['Receipts', formatNumber(q.data.count)], ['Total without voided', money(q.data.total)]]} /></div>}
         <ReceiptTable rows={q.data?.receipts ?? []} loading={q.isLoading} onOpen={setOpen} empty={asked.size ? 'Nothing found' : 'No receipts yet'} />
       </>}
       {open && <ReceiptPanel receipt={open} onClose={() => setOpen(null)} canTake={canTake} />}

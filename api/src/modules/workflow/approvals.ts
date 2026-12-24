@@ -28,7 +28,7 @@ import { templateProblems } from './messages.js';
 import { approvalBodySchema, messageProblems, type Action, type ApprovalBody, type ApproverRule } from './types.js';
 
 // Everybody hears of a request in the app and by a neutral email or browser notice (which carry no details); each person can change that in their own settings (CUST-135).
-registerNotificationEvent({ key: 'approval.waiting', group: 'Approvals', label: 'Something waits for my approval', defaults: { email: 'instant', push: true } });
+registerNotificationEvent({ key: 'approval.waiting', group: 'Approvals', label: 'Approval request assigned to me', defaults: { email: 'instant', push: true } });
 registerNotificationEvent({ key: 'approval.decided', group: 'Approvals', label: 'My request was approved or rejected', defaults: { push: true } });
 
 /** Approvals whose approver is given by the rules and not by the agency: the module that owns one names the roles that may decide. Nobody can choose other approvers, let the asker decide, or turn it off (CUST-138). */

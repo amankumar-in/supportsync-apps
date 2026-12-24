@@ -10,8 +10,8 @@ export async function teamRole(view: View): Promise<(userId: string | null | und
   const team = new Set(rows.map((r) => r.user_id));
   return (userId) => {
     if (!userId) return null;
-    if (userId === view.member.care_manager_id) return es ? 'coordinador de cuidado' : 'care manager';
-    if (userId === view.member.backup_care_manager_id) return es ? 'coordinador suplente' : 'backup care manager';
+    if (userId === view.member.care_manager_id) return es ? 'coordinación de atención' : 'care manager';
+    if (userId === view.member.backup_care_manager_id) return es ? 'coordinación de atención, suplente' : 'backup care manager';
     return team.has(userId) ? (es ? 'equipo de atención' : 'care team') : null;
   };
 }

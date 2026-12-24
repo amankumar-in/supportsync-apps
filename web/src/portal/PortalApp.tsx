@@ -17,7 +17,7 @@ import { FormFillPage } from './forms';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
-import { formatPhone } from '../lib/format';
+import { displayTimeZone, formatPhone, setDisplayTimeZone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
@@ -25,6 +25,7 @@ import { ConsentsPage } from './consents';
 import { dropTyped, holdTyped } from '../lib/typed';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
+import { InEnglish } from './parts';
 import { ProveGate } from './prove';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
@@ -38,6 +39,7 @@ import { ProfilePage } from './profile';
 import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
+import { useSpanish } from '../lib/spanish';
 
 // Kept on the home screen of a phone, the member website opens at its own first page, under its own name.
 document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/my.webmanifest');
@@ -54,7 +56,7 @@ function Elsewhere({ children }: { children: ReactNode }) {
 const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
 function Shell({ me, children }: { me: Me; children: ReactNode }) {
-  const { t, setLang, lang } = usePortal();
+  const { t, setLang, lang, wanted } = usePortal();
   const navigate = useNavigate();
   const queries = useQueryClient();
   const person = me.acting;
@@ -79,6 +81,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   useEffect(() => { if (me.typed_key) void holdTyped(me.typed_key, me.acting?.member_id ?? '').catch(() => undefined); }, [me.typed_key, me.acting?.member_id]);
   // The session ended while a page stood open: to signing in, and back to this page afterwards.
   useEffect(() => { const over = () => window.location.assign(signInFor(window.location, 'session_idle')); window.addEventListener('supportsync:my-ended', over); return () => window.removeEventListener('supportsync:my-ended', over); }, []);
+  if (me.agency?.timezone !== displayTimeZone()) setDisplayTimeZone(me.agency?.timezone); // the member's days and times are the agency's, wherever the phone is
   useBrand(me.agency?.color, me.agency?.icon); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
@@ -86,9 +89,11 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // every page at every width: it is a safety control.
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [pathname]);
-  const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || pathname.startsWith(`${x.to}/`))?.label; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
+  // Pages that no tab names. A form, a paper or a to-do is not named here: a tab title stays in the browser's history.
+  const pages: Record<string, string> = { '/my/privacy': t.privacyNotice, '/my/consents': t.consents, '/my/profile': t.profile, '/my/bills': t.bills };
+  const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || (x.to !== '/my' && pathname.startsWith(`${x.to}/`)))?.label ?? pages[pathname]; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
   const first = ['/my', '/my/messages', '/my/appointments', '/my/documents'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
-  const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
+  const language = <Select value={wanted} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
   // Somebody who also works here, or runs SupportSync, goes back to that side from the same place as signing out.
   const other = mine.find((p) => p !== 'member');
   const out = <>{other && <Button icon={<Icon name="swap" />} onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></>;
@@ -122,7 +127,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         )}
         {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>}
       </header>
-      <main className="pt-main"><RouteBoundary>{children}</RouteBoundary></main>
+      <main className="pt-main">{wanted === 'es' && lang === 'en' && <InEnglish />}<RouteBoundary>{children}</RouteBoundary></main>
       <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
       {phone && (
         <nav className="pt-bottom" aria-label={t.appName}>
@@ -208,12 +213,13 @@ function SignedIn() {
 }
 
 export function PortalApp() {
-  const [lang, setLangState] = useState<Lang>(() => {
+  const [wanted, setLangState] = useState<Lang>(() => {
     const first: Lang = (localStorage.getItem('ss-portal-lang') === 'es' || (!localStorage.getItem('ss-portal-lang') && navigator.language.toLowerCase().startsWith('es'))) ? 'es' : 'en';
     setScreenLanguage(first);
     return first;
   });
-  const value = useMemo(() => ({ lang, t: STRINGS[lang], setLang: (next: Lang) => { localStorage.setItem('ss-portal-lang', next); setScreenLanguage(next); setLangState(next); void client.invalidateQueries(); } }), [lang]);
+  const lang = useSpanish('site', wanted); useEffect(() => { setScreenLanguage(lang); }, [lang]);
+  const value = useMemo(() => ({ lang, wanted, t: STRINGS[lang], setLang: (next: Lang) => { localStorage.setItem('ss-portal-lang', next); setScreenLanguage(next); setLangState(next); void client.invalidateQueries(); } }), [lang, wanted]);
   useEffect(() => { document.documentElement.lang = lang; return () => { document.documentElement.lang = 'en'; }; }, [lang]);
   return (
     <QueryClientProvider client={client}>

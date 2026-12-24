@@ -15,8 +15,11 @@ import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { auditorClause } from './auditor-scope.js';
+import { programLimitSql } from './program-limit.js';
 import { recordLimitSql } from './record-limits.js';
 import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
+import { reasonFor } from './opening-reason.js';
+import { endedClause, withinClause, withinSays } from './within.js';
 import { forget, query, rehearsing, transaction } from '../db/client.js';
 import { myQueuesSql } from './queue-access.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
@@ -53,6 +56,8 @@ export interface ObjectConfig {
   sections?: SectionDef[];
   /** The agency's own fields that its page layout leaves out on purpose. One that stands in neither was added after the layout. */
   offPage?: string[];
+  /** Another arrangement of the page for one role, by the role's ID (modules/setup/role-layouts.ts). What is required or read-only stays as on everyone's page. */
+  roleLayouts?: Record<string, { sections: SectionDef[]; offPage: string[] }>;
   listColumns?: string[];
   /** Settings on a field of the product (its default, an example, which choices go with another answer). */
   fieldSettings?: Record<string, Partial<Pick<FieldDef, (typeof STANDARD_SETTINGS)[number]>>>;
@@ -73,6 +78,8 @@ export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
   locked: boolean;
   /** Standard fields that this person's role does not see (platform/fields.ts). */
   concealed?: string[];
+  /** The page as arranged for one role, ready to use, by the role's ID. */
+  roleSections?: Record<string, SectionDef[]>;
 }
 
 const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]>; timezone: string; words: OwnWords | null }>();
@@ -131,6 +138,9 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     for (const f of fields) if (locked.has(f.key) && !f.readOnly) f.locked = true;
     const visibleFields = fields.filter((f) => !hidden.has(f.key) || f.required);
     const known = new Set(visibleFields.map((f) => f.key));
+    const page = (of: SectionDef[], offPage: string[] | undefined, always = false) => placeRest(of.map((s) => ({ ...s, ...(words && def.sections.some((x) => x.label === s.label) ? { label: own(s.label) } : {}), fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) })),
+      custom.filter((c) => known.has(c.key)), offPage, visibleFields.filter((f) => !f.readOnly && !off.has(f.key) && (always ? f.required : !f.custom && required.has(f.key))), def.sections);
+    const roleSections = Object.fromEntries(Object.entries(config.roleLayouts ?? {}).map(([role, l]) => [role, page(l.sections, l.offPage, true)]));
     let sections = (config.sections ?? def.sections).map((s) => ({ ...s, ...(words && def.sections.some((x) => x.label === s.label) ? { label: own(s.label) } : {}), fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
     sections = placeRest(sections, custom.filter((c) => known.has(c.key)), config.offPage, visibleFields.filter((f) => !f.custom && !f.readOnly && required.has(f.key) && !off.has(f.key)), def.sections);
     const { hooks: _hooks, ...plain } = def;
@@ -138,9 +148,11 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
       ...plain,
       label: config.label ?? own(def.label),
       plural: config.plural ?? own(def.plural),
+      items: config.plural || !def.items ? undefined : own(def.items),
       ...(def.description ? { description: own(def.description) } : {}),
       fields: visibleFields,
       sections,
+      ...(Object.keys(roleSections).length ? { roleSections } : {}),
       listColumns: (config.listColumns ?? def.listColumns).filter((k) => known.has(k) || k === 'owner_id' || k === 'created_at' || k === 'updated_at'),
       base: def,
       fieldMap: new Map(fields.map((f) => [f.key, f])),
@@ -183,8 +195,9 @@ export async function agencyObjects(agencyId: string) {
   return [...(await loadAgencySetup(agencyId)).objects.values()];
 }
 /** The record types as this person's role has them (see `fieldsFor`): for screens, exports, reports and the assistant. */
-export const objectsFor = async (ctx: Ctx) => (await agencyObjects(ctx.agency.id)).map((o) => fieldsFor(ctx, o));
-export const objectFor = async (ctx: Ctx, key: string) => fieldsFor(ctx, await resolveObject(ctx.agency.id, key));
+const pageOf = (ctx: Ctx, { roleSections, ...o }: ResolvedObject): ResolvedObject => ({ ...o, sections: roleSections?.[ctx.role.id] ?? o.sections });
+export const objectsFor = async (ctx: Ctx) => (await agencyObjects(ctx.agency.id)).map((o) => fieldsFor(ctx, o.roleSections ? pageOf(ctx, o) : o));
+export const objectFor = async (ctx: Ctx, key: string) => { const o = await resolveObject(ctx.agency.id, key); return fieldsFor(ctx, o.roleSections ? pageOf(ctx, o) : o); };
 
 /** What a person sends from a form for a field that the agency's page only shows. The steps of the product (`updateRecord` in code) still set such a field. */
 export async function refuseLocked(ctx: Ctx, key: string, sent: Record<string, unknown>, id?: string): Promise<void> {
@@ -250,6 +263,7 @@ function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = fal
   return col;
 }
 function asked(ctx: Ctx, object: ResolvedObject, field: FieldDef, system: boolean, alias: string): string {
+  if (field.sealed) throw badRequest(`“${field.label}” is stored encrypted, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
@@ -466,6 +480,8 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
 export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   let reach = reachSql(ctx, sql, def, alias, asIf);
+  // Programs kept apart, where the agency turned that on: on top of whatever the role reaches.
+  if (!asIf && !ctx.support && !ctx.auditor && def && !AGENCY_WIDE.has(def.key)) { const apart = programLimitSql(ctx, def, sql, alias); if (apart) reach = reach ? `(${reach} and ${apart})` : apart; }
   // An administrator's limit on whose leads and referrals a person sees holds whatever the role reaches.
   if (!asIf && !ctx.support && !ctx.auditor && (def?.key === 'lead' || def?.key === 'referral')) { const limit = recordLimitSql(def.key, alias, sql.p(ctx.user.id)); reach = reach ? `(${reach} and ${limit})` : limit; }
   if (!ctx.ownMembers?.length || !def) return reach;
@@ -474,7 +490,7 @@ export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?
   const others = `(${alias}.${f} is null or ${alias}.${f} <> all(${sql.p(ctx.ownMembers)}::uuid[]))`; return reach ? `(${reach} and ${others})` : others;
 }
 function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
-  const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
+  const reaches = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access); const sees = reaches === 'within' && !(def && ctx.within && withinSays(def, ctx.within)) ? 'all' : reaches;
   if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
   if (!asIf && ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
   // Asked first without parameters: one that no part of the statement uses makes the database refuse the question.
@@ -491,14 +507,20 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
   // Whose caseload counts as mine: me, or everyone on my team.
   const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
   const care = def && linked ? careTeamClause(def, alias, agency, users) : null;
+  // What somebody wrote while they cared for a member closes for them when that ends (within.ts).
+  const ended = def && !asIf && linked ? endedClause(def, alias, agency, me, `agency_day(${agency}, '${now().toISOString()}'::timestamptz)`) : null;
+  const mine = `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`; const named = ended ? `((${mine}) and not coalesce(${ended}, false))` : mine;
   // A record of nobody belongs to every team, but it is not what a person means by "my team's records".
   const own = team
-    ? `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})`
-    : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
+    ? `${asIf ? '' : `${alias}.owner_id is null or `}${named} or ${alias}.owner_id in (${users}${ended ? ` and user_id <> ${me}` : ''})`
+    : named;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   // A CRM record that waits in a queue of mine is mine to see and accept.
   const queue = def && !asIf && def.key !== 'task' && def.fields.some((f) => f.key === 'queue_id' && f.type === 'lookup' && f.ref === 'task_queue') ? `${alias}.queue_id in ${myQueuesSql(agency || sql.p(ctx.agency.id), me)}` : null;
-  const reach = `(${own}${care ? ` or ${care}` : ''}${queue ? ` or (${alias}.owner_id is null and ${queue})` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  // Held to some programs and sites: what is theirs by name stays, and of the rest only what belongs there.
+  const theirs = team && ctx.within && def && !asIf && withinSays(def, ctx.within) ? [named, careTeamClause(def, alias, agency, `select ${me}::text`), emergency] : null;
+  const wide = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''}${queue ? ` or (${alias}.owner_id is null and ${queue})` : ''}${sees === 'within' ? ` or (${withinClause(def!, alias, ctx.within!, ctx.agency.id, (v) => sql.p(v))})` : ''})`;
+  const reach = theirs ? `(${theirs.filter(Boolean).join(' or ')} or (${wide} and (${withinClause(def!, alias, ctx.within!, ctx.agency.id, (v) => sql.p(v))})))` : wide;
   // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
   if (asIf) return reach;
   const held = isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, agency || sql.p(ctx.agency.id), me, sql.p(agencyToday(ctx))) : null;
@@ -640,6 +662,14 @@ async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = fal
   return names;
 }
 
+/** For a route that answers its own rows of a record type: the names of the records and people they link to, by the same rules as the engine's own answers. */
+export async function labelsOf(ctx: Ctx, key: string, rows: object[]): Promise<Array<Record<string, string>>> {
+  const object = await resolveObject(ctx.agency.id, key); const people = [...object.fields.filter((f) => f.type === 'user').map((f) => f.key), 'owner_id', 'created_by', 'updated_by']; const links = object.fields.filter((f) => f.type === 'lookup' && f.ref);
+  const at = (row: object, k: string) => { const v = (row as Record<string, unknown>)[k]; return typeof v === 'string' ? v : ''; }; const names = new Map<string, string>();
+  for (const f of links) for (const [id, name] of await linkedNames(ctx, f.ref!, [...new Set(rows.map((r) => at(r, f.key)).filter(isUuid))])) names.set(id, name);
+  const staff = [...new Set(rows.flatMap((r) => people.map((k) => at(r, k))).filter(Boolean))]; if (staff.length) for (const u of await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [staff])) names.set(u.id, u.name);
+  return rows.map((row) => Object.fromEntries([...links.map((f) => f.key), ...people].flatMap((k) => { const name = names.get(at(row, k)); return name ? [[k, name]] : []; })));
+}
 /** Takes fields that a role does not see out of every answer, list and copy of a record. The product's own steps still read them there, so that a check never goes silent because an administrator hid a field. */
 function conceal(record: Record<string, unknown>, keys: string[] | undefined): void {
   for (const k of keys ?? []) if (record[k] !== undefined) Object.defineProperty(record, k, { value: record[k], enumerable: false, configurable: true, writable: true });
@@ -795,9 +825,10 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (restricted) where.push(restricted);
   const rows = await query(`select t.*, ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${tableOf(object.base)} t where ${where.join(' and ')}`, sql.params);
   if (!rows[0]) throw notFound(object.label);
+  const why = options.audit && !options.system && object.base.restrictedField && rows[0][object.base.restrictedField] === true && !rows[0].sensitive_tags ? await reasonFor(ctx, key, rows[0]) : null;
   const [record] = await present(ctx, object, rows, options.system, true, options.shown);
   if (options.audit && object.phi) {
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, ...(why ? { reason: why } : {}), action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return record!;
 }

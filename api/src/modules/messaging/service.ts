@@ -1,6 +1,8 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { withinClause } from '../../platform/within.js';
+import { heldKeys } from '../../platform/by-role.js';
 import { an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { apiBaseUrl, publicBaseUrl } from '../scheduling/access.js';
@@ -9,7 +11,8 @@ import { addressLine, contactOf } from '../setup/brand.js';
 import { memberContentSql } from './member-content.js';
 import { auditPrivate } from './private-mail.js';
 import { keepSecureEmail, newSecureEmail, type SecureInput } from './secure-email.js';
-import { cleanDoc, docText, emailHtml, isFormatted, textDoc, withPictures, type RichDoc } from './rich-text.js';
+import { emailHtml } from './email-html.js';
+import { cleanDoc, docHtml, docText, isFormatted, textDoc, withPictures, type RichDoc } from './rich-text.js';
 import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
 import { agreementFacts, agreementsOf } from './agreements.js';
@@ -35,7 +38,7 @@ import { adapterFor, channelStatus } from './adapters.js';
 import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
 import { agreementProblem, formatClock, langOf, quietHours, restsOnNumber, validTimeZone, TOPICS, topicOf, type Topic, type MergeData,
-  type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, emailFoot, evaluateSend, reasonsOf, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
+  type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, evaluateSend, reasonsOf, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
   type NoticeEvent, type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
 import { loadAgency, messagingSettings, type MessagingSettings, userSetting } from './settings.js';
@@ -72,13 +75,15 @@ const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim(
 
 // ---------- Who may see which conversation ----------
 
+/** The roles that count for what a team inbox says about roles: with several, the widest one, among those that open conversations at all. An inbox that says nothing about a role is open to it. */
+export function inboxRoles(ctx: Ctx): string[] { const open = (ctx.role.held ?? []).filter((r) => r.permissions?.includes('conversation.view')).map((r) => r.key); return open.length ? open : heldKeys(ctx); }
+
 /** SQL condition (alias t) for the conversations this person may see. Adds its values to `params`. */
 export function visibleSql(ctx: Ctx, params: unknown[]): string {
   const kept = memberContentSql(ctx, (value) => { params.push(value); return `$${params.length}`; });
   // What the team inbox says about this person's role (COMM-276). "None" shuts the inbox to the role, also for those who otherwise see every conversation.
-  params.push(ctx.role.key, ctx.user.id);
-  const role = `$${params.length - 1}::text`; const who = `$${params.length}::text`;
-  const open = `not exists (select 1 from o_message_queue nq where nq.id = t.queue_id and nq.role_access ->> ${role} = 'none' and not coalesce(nq.member_ids ? ${who}, false) and t.assignee_id is distinct from ${who} and not exists (select 1 from msg_participant np where np.thread_id = t.id and np.user_id = ${who}))`;
+  params.push(inboxRoles(ctx), ctx.user.id); const roles = `$${params.length - 1}::text[]`; const who = `$${params.length}::text`;
+  const open = `not exists (select 1 from o_message_queue nq where nq.id = t.queue_id and not exists (select 1 from unnest(${roles}) k where nq.role_access ->> k is distinct from 'none') and not coalesce(nq.member_ids ? ${who}, false) and t.assignee_id is distinct from ${who} and not exists (select 1 from msg_participant np where np.thread_id = t.id and np.user_id = ${who}))`;
   if (reachOf(ctx, 'conversation') === 'all' && ctx.can('member.view')) return kept ? `${kept} and ${open}` : open;
   params.push(ctx.user.id);
   const me = `$${params.length}`;
@@ -86,11 +91,13 @@ export function visibleSql(ctx: Ctx, params: unknown[]): string {
   if (reachOf(ctx, 'conversation') === 'all') return `${kept ? `${kept} and ` : ''}${open} and (t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
   const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
     or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
-    or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and (vq.member_ids ? ${me} or vq.role_access ->> ${role} in ('view','reply','manage'))))`;
+    or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and (vq.member_ids ? ${me} or exists (select 1 from unnest(${roles}) k where vq.role_access ->> k in ('view', 'reply', 'manage')))))`;
   if (reachOf(ctx, 'conversation') === 'team' && ctx.membership.team_id) {
     params.push(ctx.membership.team_id);
     return `${kept ? `${kept} and ` : ''}${open} and (${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
   }
+  // Held to some programs and sites: beside their own, the conversations about members there.
+  if (reachOf(ctx, 'conversation') === 'within' && ctx.within && ctx.can('member.view')) return `${kept ? `${kept} and ` : ''}${open} and (${mine} or (t.member_id is not null and ${withinClause(getObject('conversation')!, 't', ctx.within, ctx.agency.id, (v) => `$${params.push(v)}`)}))`;
   return `${kept ? `${kept} and ` : ''}${open} and ${mine}`;
 }
 
@@ -102,7 +109,7 @@ export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 
   const own = (rows[0] as ThreadRow & { private_to?: string | null }).private_to;
   if (action === 'edit' && own && own !== ctx.user.id && rows[0].assignee_id !== ctx.user.id && !(await query(`select 1 from msg_participant where thread_id = $1 and user_id = $2`, [id, ctx.user.id])).length) throw forbidden('You can read this private inbox but not work in it.');
   if (action === 'edit' && rows[0].queue_id && rows[0].assignee_id !== ctx.user.id) {
-    const [only] = await query(`select 1 from o_message_queue where id = $1 and role_access ->> $2 = 'view' and not coalesce(member_ids ? $3, false)`, [rows[0].queue_id, ctx.role.key, ctx.user.id]);
+    const [only] = await query(`select 1 from o_message_queue where id = $1 and exists (select 1 from unnest($2::text[]) k where role_access ->> k = 'view') and not exists (select 1 from unnest($2::text[]) k where coalesce(role_access ->> k, 'reply') in ('reply', 'manage')) and not coalesce(member_ids ? $3, false)`, [rows[0].queue_id, inboxRoles(ctx), ctx.user.id]);
     if (only) throw forbidden('Your role can read this team inbox but not reply in it.');
   }
   return rows[0];
@@ -136,7 +143,7 @@ const STARTER_TEMPLATES: Array<{ name: string; channel: string; purpose: Purpose
   { name: 'Please call us', channel: 'sms', purpose: 'operational', folder: 'follow_up', shortcut: 'call', approved: true, body: 'Hi {{person.preferred_name|there}}, please call us at {{agency.phone}} when you have a moment.', es: 'Hola {{person.preferred_name|}}, por favor llámenos al {{agency.phone}} cuando pueda.' },
   { name: 'We tried to reach you', channel: 'sms', purpose: 'operational', folder: 'outreach', shortcut: 'tried', approved: true, body: 'Hi {{person.preferred_name|there}}, we tried to reach you today. Call us at {{agency.phone}}.', es: 'Hola {{person.preferred_name|}}, hoy intentamos comunicarnos con usted. Llámenos al {{agency.phone}}.' },
   { name: 'New secure message', channel: 'sms', purpose: 'secure_prompt', folder: 'general', shortcut: 'secure', approved: true, body: 'You have a new secure message {{link.secure}}', es: 'Tiene un nuevo mensaje seguro {{link.secure}}' },
-  { name: 'Something to review', channel: 'sms', purpose: 'action_prompt', folder: 'documents', shortcut: 'review', approved: true, body: 'You have 1 item to review {{link.secure}}', es: 'Tiene 1 elemento por revisar {{link.secure}}' },
+  { name: 'Something to review', channel: 'sms', purpose: 'action_prompt', folder: 'documents', shortcut: 'review', approved: true, body: 'You have 1 item to review {{link.secure}}', es: 'Tiene 1 cosa por revisar {{link.secure}}' },
   { name: 'Thanks, we got it', channel: 'secure', purpose: 'operational', folder: 'general', shortcut: 'thanks', approved: false, body: 'Thank you, {{person.preferred_name|}}. We received your message and {{me.first_name}} will get back to you.', es: 'Gracias, {{person.preferred_name|}}. Recibimos su mensaje y {{me.first_name}} le responderá.' },
   { name: 'Partner follow-up', channel: 'email', purpose: 'operational', folder: 'partners', shortcut: 'partner', approved: true, subject: 'Following up from {{agency.name}}', body: 'Hello {{person.first_name|}},\n\nThank you for speaking with us. Please reply to this email or call {{agency.phone}} if we can help with anything.\n\n{{me.name}}\n{{me.title}}', es: 'Hola {{person.first_name|}},\n\nGracias por hablar con nosotros. Responda a este correo o llame al {{agency.phone}} si podemos ayudarle en algo.\n\n{{me.name}}\n{{me.title}}' },
   { name: 'Please call us (private matter)', channel: 'sms', purpose: 'sensitive', folder: 'general', shortcut: 'private', approved: true, body: 'Please call us at {{agency.phone}}.', es: 'Por favor llámenos al {{agency.phone}}.' },
@@ -163,7 +170,7 @@ export async function ensureDefaults(agencyId: string, userId: string | null): P
   }
   const rules = await query(`select 1 from msg_rule where agency_id = $1 limit 1`, [agencyId]);
   if (!rules.length) {
-    await query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,'Give a member’s messages to their lead care manager',1,true,$2,$3,$4,$5)`,
+    await query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,'Assign member messages to the care manager',1,true,$2,$3,$4,$5)`,
       [agencyId, JSON.stringify({ hasMember: true }), JSON.stringify({ assign: 'care_manager' }), userId, at]);
   }
 }
@@ -573,7 +580,10 @@ export async function composeOptions(ctx: Ctx, input: { object?: string; id?: st
   if (!address) throw badRequest('Choose who the message is for.');
   const email = address.includes('@');
   const participant = { kind: 'external', name: input.name ?? null, phone: email ? null : normalizeAddress('sms', address), email: email ? normalizeAddress('email', address) : null } as unknown as ParticipantRow;
-  return channelOptions(ctx.agency, null as unknown as ThreadRow, participant);
+  // Whose number or address this is. Only the people whose record this person may open: that somebody else has it is not told.
+  const at = normalizeAddress(email ? 'email' : 'sms', address); const people: Array<{ object: string; id: string; name: string }> = [];
+  for (const one of at ? await peopleOnAddress(ctx.agency.id, email ? 'email' : 'sms', at) : []) if (await getRecord(ctx, one.object, one.id, { audit: false }).catch(ifMissing(null))) people.push({ object: one.object, id: one.id, name: one.name || 'No name' });
+  return { ...await channelOptions(ctx.agency, null as unknown as ThreadRow, participant), people };
 }
 
 export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRow> {
@@ -661,7 +671,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
     agencyName: settings.displayName, urgent: input.urgentReason != null, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl, postal,
   }) : null;
   if (outside && !discreet && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
-    outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice, postal));
+    outside.html = emailHtml(agency, outside.body, publicApiUrl(), { inner: docHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null)) });
   // A text that rests on the number given for care carries a number to call (COMM-149); a message that fell back to English says where to call in Spanish (COMM-260).
   if (outside && !discreet && channel === 'sms' && settings.helpPhone && (purpose !== 'sensitive' || onNumber)) {
     const digits = settings.helpPhone.replace(/\D/g, ''); const has = outside.body.replace(/\D/g, '').includes(digits);
@@ -720,7 +730,9 @@ export async function renderFor(agency: AgencyRow, templates: TemplateRow[], tem
   const { template, usedFallback } = pickVariant(templates, templateId, person?.language, settings.defaultLanguage);
   if (!template) throw badRequest('That template no longer exists.');
   const member = person?.kind === 'helper' && person.memberName ? { firstName: person.memberName.split(' ')[0] ?? '', lastName: person.memberName.split(' ').slice(1).join(' '), name: person.memberName } : null;
-  const data = { ...more, ...mergeData(person, { agency: { name: settings.displayName, phone: settings.helpPhone }, me, link: settings.secureLink, member }) };
+  const own = mergeData(person, { agency: { name: settings.displayName, phone: settings.helpPhone }, me, link: settings.secureLink, member });
+  // The links of a particular appointment stand beside the member website's own.
+  const data = { ...more, ...own, link: { ...(more as { link?: Record<string, unknown> } | undefined)?.link, ...own.link } };
   const body = renderTemplate(template.body, data);
   const subject = template.subject ? renderTemplate(template.subject, data) : null;
   return { template, usedFallback, body: body.text, subject: subject?.text ?? null, missing: [...new Set([...body.missing, ...(subject?.missing ?? [])])] };
@@ -1230,7 +1242,7 @@ export async function callAboutMessage(ctx: Ctx, messageId: string, why?: string
   // A message the rules stopped never left; one the carrier could not hand over did.
   const stopped = m.status === 'blocked';
   const facts: Line[] = member ? await callFacts(ctx.agency.id, member) : [['Phone', to?.phone ? phoneWords(to.phone) : 'Not on file']];
-  await createTask(ctx, { subject: `Call${name ? ` ${name}` : ''}: ${sentToo && m.status !== 'failed' ? `no answer to urgent ${what}` : `${what} not ${stopped ? 'sent' : 'delivered'}`}`, lines: [why ? ['Urgent', why] : null, m.reasons?.length ? [stopped ? 'Why it wasn’t sent' : 'Delivery error', m.reasons.join(' ')] : null, ...facts, { open: 'Open conversation', to: `/inbox?c=${thread.id}` }],
+  await createTask(ctx, { subject: `Call${name ? ` ${name}` : ''}: ${sentToo && m.status !== 'failed' ? `no answer to urgent ${what}` : `${what} not ${stopped ? 'sent' : 'delivered'}`}`, lines: [why ? ['Urgent', why] : null, m.reasons?.length ? [stopped ? 'Why it wasn’t sent' : 'Delivery error', m.reasons[0] ?? ''] : null, ...facts, { open: 'Open conversation', to: `/inbox?c=${thread.id}` }],
     member_id: thread.member_id, assignee_id: thread.assignee_id ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), type: 'call', priority: why ? 'urgent' : 'high', source: 'messaging', source_key: key });
   const [task] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, key]);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, thread.id, task!.id, task!.subject, ctx.user.id, now()]);
@@ -1406,7 +1418,7 @@ async function awayReply(agencyId: string, thread: ThreadRow, channel: string, p
   const { sendToPerson } = await import('./send.js');
   const answer = await sendToPerson({ agencyId, userId: null, to: { person: { object: person.object, id: person.id } }, channel: 'email', use: 'away_reply', words, subject: { en: 'Automatic reply', es: 'Respuesta automática' }, about: { object: 'conversation', id: thread.id }, key: `${thread.id}:away:${ooo.from ?? ''}:${ooo.until ?? ''}`,
     ...(person.quietStart ? {} : { urgent: 'Reply to a message that just arrived' }) });
-  await addEvent(agencyId, thread.id, answer.sent ? (answer.again ? 'The automatic reply was already sent.' : `Automatic reply sent: “${words}”`) : `No automatic reply. ${answer.reasons.join(' ')}`, null);
+  await addEvent(agencyId, thread.id, answer.sent ? (answer.again ? 'The automatic reply was already sent.' : `Automatic reply sent: “${words}”`) : `No automatic reply. ${answer.reasons[0] ?? ''}`, null);
 }
 
 // ---------- A member's communication log ----------

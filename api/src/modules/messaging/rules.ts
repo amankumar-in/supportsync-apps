@@ -1,3 +1,5 @@
+import { spanishIn } from '../languages/review.js';
+import { stateNumber } from '../../lib/state-values.js';
 import { count } from '../../lib/words.js';
 // The sending rules. Everything here is pure (no database, no clock of its own) so it can be tested
 // with fictional data. The rules run when a message is about to leave, not when it is drafted.
@@ -47,9 +49,11 @@ export function parseClock(value: string | null | undefined): number | null {
   return h > 23 || m > 59 ? null : h * 60 + m;
 }
 
+/** A time zone as people say it: "Pacific Time". */
+const zoneWords = (zone: string, at: Date): string => { const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value; return !name || name.startsWith('GMT') ? zone.split('/').pop()!.replace(/_/g, ' ') : name; };
 export const formatClock = (minutes: number): string => {
   const h = Math.floor(minutes / 60); const m = minutes % 60;
-  return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'a.m.' : 'p.m.'}`;
+  return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
 export interface QuietResult { quiet: boolean; allowedAt: Date; startMinutes: number | null; endMinutes: number | null }
@@ -120,7 +124,7 @@ export const helpReply = (agencyName: string, phone: string | null | undefined) 
 
 export interface FrequencyCaps { perDay: number | null; perWeek: number | null }
 /** Texts to a number given for care, without a written agreement: 47 CFR 64.1200(a)(9)(iv), one a day and three a week. An agency can only be stricter. */
-export const GIVEN_CAPS = { perDay: 1, perWeek: 3 } as const; const GIVEN_LENGTH = 160;
+export const givenCaps = () => ({ perDay: stateNumber('text_day_limit'), perWeek: stateNumber('text_week_limit') });
 /** Money may not be a subject of such a text. */
 const MONEY = /\$\s?\d|(?<![\p{L}\p{N}])(?:(?<!utility |electric |electricity |water |gas |phone )bills?|billing|invoices?|payments?|co-?pays?|account balance|balance due|your balance|(?:billing|account) statements?|you owe|past due|amount due|facturas?|pagos?|saldo|adeuda|debe pagar|su estado de cuenta)(?![\p{L}\p{N}])/iu;
 export const moneyIn = (text: string): string | null => MONEY.exec(text)?.[0] ?? null;
@@ -128,6 +132,7 @@ export const moneyIn = (text: string): string | null => MONEY.exec(text)?.[0] ??
 /** Counts are messages already sent or waiting for this phone number or email address. */
 /** `given`: the text rests on a number that the person gave for their care. The federal limits then hold, whatever the agency allows. */
 export function frequencyCheck(sentLastDay: number, sentLastWeek: number, caps: FrequencyCaps, given = false): { allowed: boolean; reason: string | null } {
+  const GIVEN_CAPS = givenCaps();
   if (given && sentLastDay >= GIVEN_CAPS.perDay) return { allowed: false, reason: `This number already got a text in the last 24 hours. Without a written agreement the limit is ${GIVEN_CAPS.perDay} a day.` };
   if (given && sentLastWeek >= GIVEN_CAPS.perWeek) return { allowed: false, reason: `This number already got ${count(sentLastWeek, 'text')} in the last 7 days. Without a written agreement the limit is ${GIVEN_CAPS.perWeek} a week.` };
   if (caps.perDay !== null && caps.perDay >= 0 && sentLastDay >= caps.perDay) {
@@ -215,7 +220,7 @@ export const detectDetails = (text: string): string[] => [...new Set(DETAIL_PATT
 
 /** The words the product writes by itself, in English and Spanish. The person's written language decides. */
 export type Lang = 'en' | 'es';
-export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') ? 'es' : 'en');
+export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') && spanishIn('messages') ? 'es' : 'en');
 export const optOutLine = 'Reply STOP to opt out.';
 export const optOutIn = (lang: Lang) => (lang === 'es' ? 'Responda STOP para no recibir más mensajes.' : optOutLine);
 export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un mensaje nuevo' : 'You have a new message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
@@ -228,7 +233,7 @@ export const neutralEmail = (agencyName: string, link?: string | null, lang: Lan
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
-  const sms = lang === 'es' ? `Tiene 1 elemento para revisar ${link}` : `You have 1 item to review ${link}`;
+  const sms = lang === 'es' ? `Tiene 1 cosa por revisar ${link}` : `You have 1 item to review ${link}`;
   return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `${count === 1 ? 'Tiene algo nuevo' : `Tiene ${count} cosas`} por revisar en su cuenta.\n\nInicie sesión para revisar: ${link}` : `You have ${count === 1 ? 'something new' : `${count} things`} to review in your account.\n\nSign in to review: ${link}` };
 };
 
@@ -249,7 +254,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     // Something that waits: one fixed sentence and the link, whatever was written (COMM-142). Urgent adds “today” (COMM-143).
     if (purpose === 'action_prompt') {
       const link = linkIn(body) ?? options.link; const today = options.urgent ? (lang === 'es' ? ' hoy' : ' today') : '';
-      return { subject: null, body: `${name}: ${lang === 'es' ? 'Tiene 1 elemento para revisar' : 'You have 1 item to review'}${today}${link ? ` ${link}` : ''}. ${optOutIn(lang)}` };
+      return { subject: null, body: `${name}: ${lang === 'es' ? 'Tiene 1 cosa por revisar' : 'You have 1 item to review'}${today}${link ? ` ${link}` : ''}. ${optOutIn(lang)}` };
     }
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;
@@ -272,11 +277,11 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
 export const TOPICS = {
   appointments: { label: 'Appointments', es: 'Citas', given: true },
   care_notices: { label: 'Follow-up after a visit or hospital stay', es: 'Seguimiento después de una visita o estancia en el hospital', given: true },
-  conversation: { label: 'Answers from staff', es: 'Respuestas del personal', given: true },
+  conversation: { label: 'Staff replies', es: 'Respuestas del personal', given: true },
   todos: { label: 'Tasks and documents to sign', es: 'Tareas y documentos por firmar', given: false },
   secure_notice: { label: 'Notice of a new secure message', es: 'Aviso de un nuevo mensaje seguro', given: false },
   notices: { label: 'Agency news and notices', es: 'Avisos de la agencia', given: false },
-  safety_call: { label: 'Requests to call us', es: 'Avisos para que nos llame', given: false },
+  safety_call: { label: 'Asking the person to call us', es: 'Avisos para que nos llame', given: false },
   billing: { label: 'Payments and statements', es: 'Pagos y estados de cuenta', given: false, never: true },
 } as const satisfies Record<string, { label: string; es: string; given: boolean; never?: true }>;
 export type Topic = keyof typeof TOPICS;
@@ -296,7 +301,7 @@ export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopic
   if (!restsOnNumber(facts, topic)) return null;
   if ('never' in t || !givenTopics.includes(topic)) return facts.basis === 'written' ? `The person’s agreement to texts does not cover ${about}.` : `Texts about ${about} need a written agreement that names them.`;
   // Answers in a conversation are written by a person, one at a time.
-  if (topic !== 'conversation' && text.length >= GIVEN_LENGTH) return `Without a written agreement a text must be under ${GIVEN_LENGTH} characters. This one is ${text.length}.`;
+  if (topic !== 'conversation' && text.length >= stateNumber('text_length')) return `Without a written agreement a text must be under ${stateNumber('text_length')} characters. This one is ${text.length}.`;
   const money = moneyIn(text); if (money) return `Without a written agreement a text may not be about bills or payments (“${money}”). Take it out, or ask for the agreement.`;
   if (!callable) return 'Without a written agreement a text must say which number to call, and your agency has none on file. Add “Phone number for help” in Setup, Texting and email.';
   return paid;
@@ -342,7 +347,7 @@ export interface SendInput {
   postal?: string | null;
 }
 
-/** What to tell the person: a message that may not go at all does not also “wait until 9 a.m.” */
+/** What to tell the person: a message that may not go at all does not also “wait until 9 AM” */
 export const reasonsOf = (checks: Check[]): string[] => { const failed = checks.filter((c) => !c.passed); const blocks = failed.filter((c) => c.effect === 'block'); return (blocks.length ? blocks : failed).map((c) => c.message!).filter(Boolean); };
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
 export interface SendDecision {
@@ -456,7 +461,7 @@ export function evaluateSend(input: SendInput): SendDecision {
         const reason = input.urgent?.reason?.trim();
         if (input.urgent && !reason) fail('quiet_hours', 'Give a reason for sending during quiet hours.');
         else if (!input.urgent) {
-          fail('quiet_hours', `It is quiet hours for this person (${formatClock(quiet.startMinutes!)} to ${formatClock(quiet.endMinutes!)}, ${timeZone.replace(/_/g, ' ')}). The message will wait until ${formatClock(quiet.endMinutes!)} their time.`, 'hold');
+          fail('quiet_hours', `It is quiet hours for this person (${formatClock(quiet.startMinutes!)} to ${formatClock(quiet.endMinutes!)}, ${zoneWords(timeZone, input.now)}). The message will wait until ${formatClock(quiet.endMinutes!)}.`, 'hold');
         }
       }
     } else if (channel === 'secure') {

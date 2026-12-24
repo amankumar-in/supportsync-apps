@@ -29,9 +29,9 @@ import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { nameInLog } from '../../lib/safe-log.js';
-import { approvedWords } from '../platform-console/wording-review.js';
+import { spanishIn } from '../languages/review.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, logFailure, notFound, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
@@ -57,7 +57,7 @@ import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, sentAlready, st
 import './tables.js';
 import { canDisclose } from '../clinical/consents.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
-import { approveAsked, askForApproval, mayApprove, withdrawApproval } from '../members/grant-approval.js';
+import { approveAsked, askForApproval, mayApprove, mayDoBoth, withdrawApproval } from '../members/grant-approval.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { fieldError } from '../../platform/actions.js';
@@ -289,12 +289,13 @@ async function viewOf(request: FastifyRequest): Promise<View> {
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);
-  return viewFor(user, accounts, { account: wantedAccount, member: request.headers['x-portal-member'], lang: request.headers['x-language'], ip: request.ip });
+  const account = accounts.find((a) => a.id === wantedAccount) ?? accounts[0]; if (account) request.outsider = { agencyId: account.agency.id, id: user.id, name: user.name, kind: 'member website' };
+  return viewFor(user, accounts, { account: wantedAccount, member: request.headers['x-portal-member'], lang: request.headers['x-language'], ip: request.ip, signedIn: (agency) => { request.outsider = { agencyId: agency.id, id: user.id, name: user.name, kind: 'member website' }; } });
 }
-async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency: AgencyRow }>, from: { account?: unknown; member?: unknown; lang?: unknown; ip: string }): Promise<View> {
+async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency: AgencyRow }>, from: { account?: unknown; member?: unknown; lang?: unknown; ip: string; signedIn?: (agency: AgencyRow) => void }): Promise<View> {
   const account = accounts.find((a) => a.id === from.account) ?? accounts[0];
   if (!account) throw new HttpError(403, 'no_portal_account', 'This sign-in is not set up for the member website. Please call your care team.');
-  const agency = account.agency;
+  const agency = account.agency; from.signedIn?.(agency);
   if (agency.status === 'suspended' || !agencyHas(agency, 'portal')) throw notAvailable();
   const today = todayIn(agency.timezone);
 
@@ -317,7 +318,7 @@ async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency:
 
   const wantedMember = from.member;
   const screen = from.lang;
-  const lang = screen === 'es' || screen === 'en' ? screen : account.lang === 'es' ? 'es' as const : 'en' as const;
+  const lang = (screen === 'es' || screen === 'en' ? screen : account.lang) === 'es' && spanishIn('site', agency.id) ? 'es' as const : 'en' as const;
   const places = accounts.map((a) => ({ id: a.id, name: a.agency.name }));
   const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: from.ip, preview: false, people, lang, places };
   if (isUuid(wantedMember) && wantedMember !== own?.id) {
@@ -383,7 +384,7 @@ export async function describeMe(request: FastifyRequest) {
     /** Only this agency: when it is everybody, the notice at the top says it already (PublicService). */
     read_only: !(await switchedOff('read_only', null)) && Boolean(await switchedOff('read_only', view.agency.id)),
     typed_key: typedKey(account.user_id!), signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
+    agency: { slug: view.agency.slug, timezone: view.agency.timezone, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     labels: Object.fromEntries(Object.entries(view.settings.labels ?? {}).map(([part, l]) => [part, (view.lang === 'es' ? (spanishApproved(view.settings) ? l.es : null) : l.en)?.trim() || null]).filter(([, v]) => v)),
@@ -393,7 +394,7 @@ export async function describeMe(request: FastifyRequest) {
     // Spanish readers see the Spanish words or nothing: no English is put in front of them as the agency’s welcome.
     welcome_text: (view.lang === 'es' ? (spanishApproved(view.settings) ? view.settings.welcome_text_es : null) : view.settings.welcome_text) || null,
     /** The Spanish about a member's rights that a named person read. A real agency shows only those words; made-up records see everything. */
-    rights_spanish: isFictionalOnly(view.agency) ? 'any' : await approvedWords('rights'),
+    rights_spanish: spanishIn('rights', view.agency.id),
     confirm_contact: view.self && !account.contact_confirmed_at,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
@@ -460,6 +461,13 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 }
 
 /** A person who cannot read the electronic documents terms, and whose device cannot read them aloud, asks to hear them (PORT-105). */
+/** Somebody whose language the website does not show asks to be called in it (NFR-183). The task gives their spoken language and whether they need an interpreter. */
+export async function askLanguageCall(view: View) {
+  noPreview(view);
+  const task = await followUp(view, 'Call the member in their language', 'The member asked for a call because a page is in English only.', 'call', `language_call:${view.member.id}`);
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
+  return { ok: true };
+}
 export async function askTermsCall(view: View) {
   noPreview(view);
   const task = await followUp(view, 'Call the member about electronic documents', `The member asked to hear the electronic document terms in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
@@ -916,7 +924,7 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
     const [grant] = await query(`select 1 from portal_grant where agency_id = $1 and contact_id = $2 and revoked_at is null`, [ctx.agency.id, contact.id]);
     if (!grant) throw badRequest('Record what this helper may see first. You can invite only a helper who has a grant.');
   } else {
-    if (!member.date_of_birth) throw badRequest('Add the member’s date of birth first.');
+    if (!member.date_of_birth) throw needs('Add the member’s date of birth first.', { to: `/o/member/${member.id}?edit=1&field=date_of_birth`, label: 'Add date of birth', may: 'member.edit' });
     if (!memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age)) throw badRequest(`A member under ${settings.min_member_age} does not get a sign-in of their own. Invite a parent or guardian as a helper instead.`);
     const [active] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active'`, [ctx.agency.id, memberId]);
     if (active) throw conflict('This member already has member website access.');
@@ -969,9 +977,11 @@ export async function faceOf(slug: string | null) {
 /** Before sign-in the pages name nobody unless the agency chooses to (PORT-040), and give the help line the agency set (PORT-237). */
 const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url }) };
 
+/** The free language help an agency offers, on a page before the sign-in: without its name where it keeps that back. */
+function noticeBefore(agency: AgencyRow): string | null { const text = messagingSettings(agency).languageNotice; return text && (portalSettings(agency).name_before_sign_in === true || !text.toLowerCase().includes(agency.name.toLowerCase())) ? text : null; }
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
+  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, language_help: noticeBefore(invite.agency), terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
 }
 
 /** "I would rather talk to someone": one call for staff, whatever happens with the link. */
@@ -1179,11 +1189,11 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   if (member.is_minor_consent) throw badRequest('This member consents to their own care. Their record cannot be shared with a helper.');
   const age = ageOn(member.date_of_birth, today);
   if (basis === 'parent_guardian_of_minor' && emancipatedOf(member, todayIn(ctx.agency.timezone))) throw fieldError('basis', 'This member is emancipated, so a parent’s or guardian’s grant does not apply. They may choose a helper themselves.');
-  if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw fieldError('basis', 'Add the member’s date of birth first.');
+  if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw needs('Add the member’s date of birth first.', { to: `/o/member/${memberId}?edit=1&field=date_of_birth`, label: 'Add date of birth', may: 'member.edit' }, 'basis');
   if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older, so a parent’s or guardian’s grant no longer applies. Choose Conservator, Court order, or Chosen by the member.');
   if (basis === 'member_choice') {
     if (age! < 18) throw fieldError('basis', 'A member under 18 cannot choose a helper. Choose the parent’s or guardian’s basis, or a court order.');
-    if (!(await permits(ctx, memberId, contact, 'general_medical'))) throw fieldError('basis', `Record the member’s signed permission (release of information) naming ${fullName(contact)} first, under Consents.`);
+    if (!(await permits(ctx, memberId, contact, 'general_medical'))) throw needs(`Record the member’s signed permission (release of information) naming ${fullName(contact)} first, under Consents.`, { to: `/o/member/${memberId}?tab=chart-consents`, label: 'Open Consents' }, 'basis');
   }
   let expires = input.expires_on === undefined ? existing?.expires_on ?? null : dateOrNull(input.expires_on);
   if (!expires) throw fieldError('expires_on', 'Choose the date this grant ends.');
@@ -1209,7 +1219,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
       if (!info) continue;
       if (info.never) throw fieldError('episodes', 'An Episode the member consented to alone as a minor is never shared.');
       if (basis !== 'member_choice') throw fieldError('episodes', 'A sensitive Episode can be named only when an adult member chose the helper.');
-      for (const category of info.categories) if (!(await permits(ctx, memberId, contact, category))) throw fieldError('episodes', `The member’s signed permission naming ${fullName(contact)} does not cover everything in a sensitive Episode. Add it under Consents first.`);
+      for (const category of info.categories) if (!(await permits(ctx, memberId, contact, category))) throw needs(`The member’s signed permission naming ${fullName(contact)} does not cover everything in a sensitive Episode. Add it under Consents first.`, { to: `/o/member/${memberId}?tab=chart-consents`, label: 'Open Consents' }, 'episodes');
     }
   }
   const starts = input.starts_on === undefined ? existing?.starts_on ?? today : dateOrNull(input.starts_on) ?? today;
@@ -1217,7 +1227,9 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   // A change that lets the helper see more, or longer, is approved again. Taking something away is not.
   const widens = !existing || existing.basis !== basis || proof !== existing.proof || scopes.some((s) => !existing!.scopes.includes(s)) || expires > String(existing.expires_on) || starts < String(existing.starts_on)
     || (existing.episodes.length > 0 && (!episodes.length || episodes.some((e) => !existing!.episodes.includes(e)))) || episodes.some((e) => !existing!.episodes.includes(e));
-  const approval = !widens ? null : settings.two_people ? { at: null, by: null, name: null } : { at: now(), by: ctx.user.id, name: ctx.user.name };
+  // Always two people (PLAT-045). One person does both only at an agency that allows it, while nobody else who may approve is at work, and the audit trail says so.
+  const alone = widens && !settings.two_people && (await mayDoBoth(ctx));
+  const approval = !widens ? null : alone ? { at: now(), by: ctx.user.id, name: ctx.user.name } : { at: null, by: null, name: null };
   const at = now();
   let id = existing?.id ?? null;
   if (existing) {
@@ -1234,7 +1246,10 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   }
   const waiting = Boolean(approval && !approval.at);
   if (waiting) await askForApproval(ctx, contact.id, `${BASIS_WORDS[basis]}. Proof: ${proof}. May see: ${scopes.map((s) => SCOPE_WORDS[s]).join(', ')}. Ends ${formatDay(expires)}.`.slice(0, 2000));
-  else if (approval) await withdrawApproval(ctx, contact.id);
+  else if (approval) {
+    await withdrawApproval(ctx, contact.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'approve', object: 'member', recordId: memberId, summary: 'One person checked the proof and approved a helper’s access, because nobody else who may approve it was on duty', reason: `${BASIS_WORDS[basis]}. Proof: ${proof}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  }
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${existing ? 'Changed' : 'Recorded'} what a helper may see in the member website`, reason: `${BASIS_WORDS[basis]}. Proof: ${proof}`, ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: existing ? 'grant_changed' : 'grant_created', detail: { grant: id, scopes, basis, expires_on: expires, episodes } });
   return { ok: true, id, note, waiting };
@@ -1537,6 +1552,17 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
           and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18:' || g.member_id)`, [agency.id, today]);
     for (const member of grown) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: member.lead, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`,
       description: 'Parent and guardian access to the member website has ended. Ask the member who may be told about their care and how, and have the member re-sign consents that were signed for them as a minor.' });
+    // Someone else's authority over an adult is looked at anew: a conservatorship or court order for a child does not go on by itself (PLAT-114).
+    const kept = await query<{ member_id: string; lead: string | null }>(`select distinct g.member_id, m.care_manager_id as lead from portal_grant g join o_member m on m.id = g.member_id and m.deleted_at is null
+        where g.agency_id = $1 and g.revoked_at is null and g.basis in ('conservator', 'court_order', 'conservator_or_court') and (m.date_of_birth + interval '18 years')::date between $2::date - 30 and $2::date
+          and g.created_at < (m.date_of_birth + interval '18 years') and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18_authority:' || g.member_id)`, [agency.id, today]);
+    for (const m of kept) await createTask(systemCtxFor(agency), { subject: 'Check the conservatorship or court order: the member turned 18', member_id: m.member_id, assignee_id: m.lead, due_date: today, source: 'Member website', source_key: `turned_18_authority:${m.member_id}`,
+      description: 'A helper still sees this member’s information under a conservatorship or court order from before the 18th birthday. Check that it applies to an adult. If it does not, end the helper’s access.' });
+    // Old enough for a sign-in of their own. A member born on 29 February has their birthday on 28 February in other years, as in every date the database counts by years.
+    const young = agencyHas(agency, 'portal') ? await query<{ member_id: string; lead: string | null }>(`select m.id as member_id, m.care_manager_id as lead from o_member m where m.agency_id = $1 and m.deleted_at is null and coalesce(m.status, 'active') not in ('inactive', 'deceased') and (m.date_of_birth + make_interval(years => $3))::date between $2::date - 30 and $2::date
+          and not exists (select 1 from portal_account pa where pa.agency_id = m.agency_id and pa.member_id = m.id) and not exists (select 1 from o_task t where t.agency_id = m.agency_id and t.source_key = 'own_login:' || m.id)`, [agency.id, today, portalSettings(agency).min_member_age]) : [];
+    for (const m of young) await createTask(systemCtxFor(agency), { subject: 'Offer the member their own sign-in to the member website', member_id: m.member_id, assignee_id: m.lead, due_date: addDays(today, 14), source: 'Member website', source_key: `own_login:${m.member_id}`,
+      description: 'The member is now old enough for a sign-in of their own. Talk with them alone about what a parent or guardian can see, and then invite them on the Member website tab.' });
     // A consent signed for a minor ends at 18: the adult member gets one to-do to sign again (PORT-006). The to-do names no form.
     const ended = await query<{ member_id: string }>(
       `select distinct c.member_id from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null

@@ -30,7 +30,7 @@ const useTools = () => useContext(NoteToolsContext)!;
 export const Down = () => <Icon name="down" size={12} />;
 /** A value that opens what changes it; plain text for everyone who may not. */
 export function Chip({ label, children, on, menu, content, open, onOpen, id }: { label: string; children: ReactNode; on: boolean; menu?: MenuProps['items']; content?: ReactNode; open?: boolean; onOpen?: (open: boolean) => void; id?: string }) {
-  if (!on) return <span className="pl-value">{children}</span>; const button = <button type="button" id={id} className="pl-chip" aria-label={label}>{children}<Down /></button>;
+  if (!on) return <span className="pl-value">{children}</span>; const button = <button type="button" id={id} className="pl-chip"><span className="ss-sr-only">{`${label}: `}</span>{children}<Down /></button>;
   return menu ? <Dropdown trigger={['click']} menu={{ items: menu, className: 'nt-menu' }}>{button}</Dropdown> : <Popover trigger="click" open={open} onOpenChange={onOpen} title={label} content={<div className="nt-pop">{content}</div>}>{button}</Popover>;
 }
 const More = ({ items, label }: { items: MenuProps['items']; label: string }) => (items?.length ? <Dropdown trigger={['click']} menu={{ items }} placement="bottomRight"><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={label} /></Dropdown> : null);

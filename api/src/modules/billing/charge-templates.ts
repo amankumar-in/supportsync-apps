@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { forbidden, notFound } from '../../lib/errors.js';
+import { forbidden, notFound, needs } from '../../lib/errors.js';
 import { defineAction, fieldError } from './access.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -34,7 +34,7 @@ async function known(ctx: Ctx, lines: Array<{ service_code: string; modifiers: s
   const codes = await loadCodes(ctx);
   for (const l of lines) {
     const status = codeStatus(codes, l.service_code, l.modifiers);
-    if (status === 'unknown_code') throw fieldError(path, `Procedure code ${l.service_code} is not in the code library. Add it under Service codes first.`);
+    if (status === 'unknown_code') throw needs(`Procedure code ${l.service_code} is not in the code library. Add it under Service codes first.`, { to: '/billing/setup/codes', label: 'Open Service codes', may: 'service_code.create' }, path);
     if (status === 'unlisted_modifiers') throw fieldError(path, `${l.service_code} with ${l.modifiers.length ? `modifiers ${l.modifiers.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
   }
 }

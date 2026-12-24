@@ -4,6 +4,7 @@ import { registerListAction, registerListColumn, registerListViews, registerModu
 import { DisclosureActions, DisclosureNotice, useEntryStates } from './Disclosures';
 import { useTimeLeft } from './timeLeft';
 import { LogAttempts } from './LogAttempts';
+import { GrievanceLayout } from './GrievanceLayout';
 import { ProgramActions } from './ProgramActions';
 import { MemberActions } from './MemberCompliance';
 import '../../styles/compliance.css';
@@ -22,6 +23,7 @@ registerModule({ routes: [
   { path: '/admin/compliance', element: lazy(() => import('./SettingsPage').then((m) => ({ default: m.SettingsPage }))) },
 ] });
 
+registerRecordExtras('plan_requirement', (record, _def, can) => ({ tabs: can('compliance.manage') && record.payer_id ? [{ key: 'grievance-log', label: 'Grievance log', children: <GrievanceLayout payerId={String(record.payer_id)} /> }] : [] }));
 registerRecordExtras('disclosure', (record) => ({ actions: <DisclosureActions record={record} />, banner: <DisclosureNotice record={record} /> }));
 registerListColumn('disclosure', { title: 'Status', useValues: useEntryStates });
 for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request']) registerListColumn(register, { title: 'Time left', useValues: useTimeLeft });
@@ -30,7 +32,8 @@ registerListAction('privacy_incident', () => <LogAttempts />);
 registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: ['records_request', 'grievance', 'incident_report'].some((o) => can(`${o}.view`)) ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
 for (const object of ['compliance_duty', 'policy', 'corrective_action', 'access_review']) {
   registerRecordExtras(object, (record, _def, can) => ({
-    actions: <ProgramActions object={object} record={record} />,
+    // Signing is the point of an open access review: it takes the place of Edit, which moves to the menu.
+    ...(object === 'access_review' && !record.signed_at ? { head: { buttons: <ProgramActions object={object} record={record} /> } } : { actions: <ProgramActions object={object} record={record} /> }),
     tabs: object === 'policy' && record.status === 'active' && can('compliance.manage') ? [{ key: 'acks', label: 'Acknowledgments', children: <PolicyAcks id={record.id} /> }]
       : object === 'compliance_duty' ? [{ key: 'completions', label: 'Completions', children: <DutyHistory record={record} /> }]
       : object === 'access_review' ? [{ key: 'people', label: 'Staff', children: <ReviewPeople record={record} /> }] : [],

@@ -82,7 +82,7 @@ export function installTaskEvents(): void {
     // Workflow steps tell their owner themselves (with the step's name), so their tasks are not announced twice.
     if (typeof assignee === 'string' && assignee !== actor.id && t.source !== 'workflow') {
       const open = await mayHear(event.ctx.agency.id, assignee, t);
-      const title = !open ? 'A task is assigned to you' : !isSystem(event.ctx) ? `${actor.name} assigned you a task` : aboutSomeone(t) ? 'You have a new task' : `New task: ${subject}`;
+      const title = !open ? 'A task is assigned to you' : !isSystem(event.ctx) ? `${actor.name} assigned you a task` : aboutSomeone(t) ? 'New task assigned to you' : `New task: ${subject}`;
       await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title, body: open && (!isSystem(event.ctx) || aboutSomeone(t)) ? subject : null, link: link(String(t.id)) });
       // Given to someone who is off today: the backup hears at once (TASK-065).
       const backup = typeof t.backup_assignee_id === 'string' ? t.backup_assignee_id : null;

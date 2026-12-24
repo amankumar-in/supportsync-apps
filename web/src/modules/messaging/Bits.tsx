@@ -45,7 +45,7 @@ export function Attachments({ items }: { items: Attachment[] }) {
 }
 
 export interface PersonChoice { object: string; id: string; name: string }
-const OBJECT_WORD: Record<string, string> = { member: 'Member', member_contact: 'Helper', contact: 'Contact', lead: 'Lead' };
+export const OBJECT_WORD: Record<string, string> = { member: 'Member', member_contact: 'Helper', contact: 'Contact', lead: 'Lead' };
 
 /** Search members, helpers, contacts and leads the person may see. */
 export function PersonPicker({ value, onChange, placeholder, id, autoFocus }: { value?: PersonChoice | null; onChange?: (value: PersonChoice | null) => void; placeholder?: string; id?: string; autoFocus?: boolean }) {

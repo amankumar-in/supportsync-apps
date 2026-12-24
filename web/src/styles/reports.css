@@ -157,7 +157,7 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .ss-widget-metric .ss-metric-label { display: none; }
 .ss-dash .react-grid-item.react-grid-placeholder { background: var(--ant-color-primary); opacity: 0.12; border-radius: var(--ant-border-radius-lg); }
 .ss-dash .react-grid-item > .react-resizable-handle::after { border-color: var(--ant-color-text-tertiary); }
-.ss-dash-stack { display: grid; gap: 12px; }
+.ss-dash-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .ss-dash-stack-item { min-height: 120px; }
 .ss-dash-stack-item.is-figure { min-height: 0; }
 .ss-dash-h-3 .ss-widget, .ss-dash-h-4 .ss-widget { min-height: 260px; }

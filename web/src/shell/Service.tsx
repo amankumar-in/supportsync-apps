@@ -9,16 +9,17 @@ import { reopened, useClosed } from '../lib/closed';
 import { formatClock, formatDate, zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import '../styles/lock.css';
+import { hearSpanish, useSpanish } from '../lib/spanish';
 
 export interface ServiceNotice { /** Nobody can save, all can look up. */ read_only?: boolean; maintenance: Array<{ id: string; title: string; text: string | null; starts_at: string; ends_at: string; closed: boolean; now: boolean }>; incidents: Array<{ id: string; title: string; severity: number }> }
 type Lang = 'en' | 'es';
 const WORDS = {
   en: { reading: 'Read-only for now. You can look up, print and export, but not save.', readingPlain: 'You can read everything here, but nothing can be sent or changed right now. Please call if it cannot wait.', planned: 'Planned maintenance', running: 'Maintenance is under way until', closed: 'The app will be closed.', slow: 'Some pages may be slow.', hide: 'Dismiss', status: 'System status', trouble: 'Some pages may not work right now. We are working on it.', to: 'to' },
-  es: { reading: '', readingPlain: 'Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.', planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
+  es: { reading: 'Por ahora solo se puede leer. Puede buscar, imprimir y descargar, pero no guardar.', readingPlain: 'Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.', planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
 };
 const HIDDEN = 'ss.maintenanceSeen';
 const seen = (): string[] => { try { return JSON.parse(localStorage.getItem(HIDDEN) ?? '[]') as string[]; } catch { return []; } };
-const ask = async (): Promise<ServiceNotice> => { const r = await fetch(`${API_URL}/api/status/notice`); if (!r.ok) throw new Error('The status could not be read.'); return r.json() as Promise<ServiceNotice>; };
+const ask = async (): Promise<ServiceNotice> => { const r = await fetch(`${API_URL}/api/status/notice`); hearSpanish(r, true); if (!r.ok) throw new Error('The status could not be read.'); return r.json() as Promise<ServiceNotice>; };
 
 /** The lines themselves. A plan can be dismissed until it starts; what happens now cannot. `plain` leaves out the names we give our incidents. */
 export function ServiceLines({ notice, lang = 'en', plain }: { notice: ServiceNotice | undefined; lang?: Lang; plain?: boolean }) {
@@ -35,7 +36,8 @@ export function ServiceLines({ notice, lang = 'en', plain }: { notice: ServiceNo
   </>;
 }
 /** For pages without a sign-in and for the member website, which have no live connection to an agency. */
-export function PublicService({ lang }: { lang?: Lang }) {
+export function PublicService({ lang: wanted = 'en' }: { lang?: Lang }) {
+  const lang = useSpanish<Lang>('public', wanted);
   const query = useQuery({ queryKey: ['service-notice'], queryFn: ask, refetchInterval: 60_000, retry: false }); return <ServiceLines notice={query.data} lang={lang} plain />;
 }
 

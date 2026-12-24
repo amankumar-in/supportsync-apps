@@ -1,3 +1,4 @@
+import { useMeta } from '../../lib/meta';
 // Clinical › Immunization registry: every vaccine to report to the state, what is missing, and what the registry answered.
 // Precedent: the registry submission queues of athenaOne and Office Practicum.
 import { SettingOutlined } from '@ant-design/icons';
@@ -42,12 +43,12 @@ export function RegistryPage() {
 }
 
 function ReportDialog({ report, canSend, onOpenMember, onClose }: { report: Report; canSend: boolean; onOpenMember: () => void; onClose: () => void }) {
-  const { message } = App.useApp(); const [sharing, setSharing] = useState(false);
+  const { message } = App.useApp(); const { can } = useMeta(); const [sharing, setSharing] = useState(false);
   const { data } = useQuery({ queryKey: ['immunization-registry', 'message', report.id, report.state], queryFn: () => act<{ sent: boolean; message: string; answer: string | null; sent_at: string | null }>('get_registry_message', { immunization_id: report.id }) });
   const again = async () => { try { await act('retry_registry_report', { immunization_id: report.id }); void message.success('Requeue'); onClose(); } catch (e) { void message.error(errorText(e)); } };
   const lines = (t: string) => t.split(/\r\n|\r|\n/).filter(Boolean).join('\n'); const needsChoice = report.messages.some((m) => m.message.startsWith('Sharing choice'));
   return (
-    <Modal open title={`${report.vaccine}, ${report.member_name}`} width={760} onCancel={onClose} footer={<>{canSend && ['rejected', 'warning'].includes(report.state) && <Button onClick={() => void again()}>Check again</Button>}{needsChoice && <Button onClick={() => setSharing(true)}>Record sharing choice</Button>}<Button type="primary" onClick={onOpenMember}>Open immunizations</Button></>}>
+    <Modal open title={`${report.vaccine}, ${report.member_name}`} width={760} onCancel={onClose} footer={<>{canSend && ['rejected', 'warning'].includes(report.state) && <Button onClick={() => void again()}>Check again</Button>}{needsChoice && can('member.edit') && <Button onClick={() => setSharing(true)}>Record sharing choice</Button>}<Button type="primary" onClick={onOpenMember}>Open immunizations</Button></>}>
       <p><Tag color={STATE[report.state][1]}>{STATE[report.state][0]}</Tag>{data?.sent_at && formatDateTime(data.sent_at)}</p>
       {report.messages.length > 0 && <ul className="ir-problems">{report.messages.map((m) => <li key={m.message}>{m.message}</li>)}</ul>}
       {data && <><h4 className="ir-h">{data.sent ? 'Message sent' : 'Message to send'}</h4><pre className="ir-hl7">{lines(data.message)}</pre>{data.answer && <><h4 className="ir-h">Registry’s answer</h4><pre className="ir-hl7">{lines(data.answer)}</pre></>}</>}

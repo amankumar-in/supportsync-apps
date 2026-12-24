@@ -2,7 +2,7 @@
 // who have not signed after it is sent. Precedent: the DocuSign prepare page.
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Tooltip, type MenuProps } from 'antd';
-import dayjs from 'dayjs';
+import { agencyDay } from '../../../lib/format';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
@@ -297,7 +297,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 <Form.Item label="Signing order"><Choose value={settings.order_mode} onChange={(v) => set('order_mode', v)} options={[{ value: 'sequential', label: 'In order' }, { value: 'parallel', label: 'All at once' }]} /></Form.Item>
                 <Form.Item label="Identity check"><Select value={settings.identity_check} onChange={(v) => set('identity_check', v)} options={identityOptions(detail.ways, 'request')} /></Form.Item>
                 <Form.Item label="Message" extra="No health information."><Input.TextArea value={settings.message} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(e) => set('message', e.target.value)} /></Form.Item>
-                <Form.Item label="Expires"><DateInput showTime value={settings.expires_at ?? undefined} disabledDate={(d) => d.isBefore(dayjs().startOf('day'))} onChange={(v) => set('expires_at', v)} /></Form.Item>
+                <Form.Item label="Expires"><DateInput showTime value={settings.expires_at ?? undefined} disabledDate={(d) => d.isBefore(agencyDay(), 'day')} onChange={(v) => set('expires_at', v)} /></Form.Item>
                 {days('First reminder after (days)', 'first_reminder_days', 60)}
                 {days('Then every (days)', 'remind_every_days', 30)}
                 {days('Warn me before it expires (days)', 'expiry_warning_days', 60)}

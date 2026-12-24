@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { act } from '../../modules/cards/data';
+import { DataTable } from '../../platform/DataTable';
 import { LoadError } from '../../modules/clinical/shared';
 import '../../styles/portal-staff.css';
 
@@ -37,17 +38,15 @@ export function MemberAppSettingsPage() {
           <Section title="Sections">
           <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="pa-parts" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
           </Section>
-          <Section title="Names of sections">
-          <p>Leave a name empty to use the standard one. A Spanish reader sees your Spanish name, or the standard Spanish one.</p>
-          {data.parts.map((p) => (
-            <div key={p.value} className="pa-pair">
-              <Form.Item name={['labels', p.value, 'en']} label={`${p.label} in English`}><Input maxLength={30} /></Form.Item>
-              <Form.Item name={['labels', p.value, 'es']} label={`${p.label} in Spanish`}><Input maxLength={30} lang="es" /></Form.Item>
-            </div>
-          ))}
+          <Section title="Section names">
+          <DataTable opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.parts} cards={['English name', 'Spanish name']} columns={[
+            { title: 'Section', render: (_, p) => <strong>{p.label}</strong> },
+            { title: 'English name', render: (_, p) => <Form.Item name={['labels', p.value, 'en']} noStyle><Input maxLength={30} aria-label={`${p.label}, English name`} placeholder="Standard name" /></Form.Item> },
+            { title: 'Spanish name', render: (_, p) => <Form.Item name={['labels', p.value, 'es']} noStyle><Input maxLength={30} lang="es" aria-label={`${p.label}, Spanish name`} placeholder="Standard name" /></Form.Item> },
+          ]} />
           </Section>
-          {data.programs.length > 0 && <Section title="Sections left out for a program">
-          {data.programs.map((g) => <Form.Item key={g.value} name={['hidden_by_program', g.value]} label={g.label}><Select mode="multiple" placeholder="Everything chosen above is shown" options={data.parts.map((p) => ({ value: p.value, label: p.label }))} /></Form.Item>)}
+          {data.programs.length > 0 && <Section title="Hidden sections by program">
+          {data.programs.map((g) => <Form.Item key={g.value} name={['hidden_by_program', g.value]} label={g.label}><Select mode="multiple" placeholder="None" options={data.parts.map((p) => ({ value: p.value, label: p.label }))} /></Form.Item>)}
           </Section>}
           <Section title="Conditions and refills">
           <Form.Item name="show_conditions" valuePropName="checked"><Checkbox>Members can read their list of conditions</Checkbox></Form.Item>
@@ -58,19 +57,18 @@ export function MemberAppSettingsPage() {
           { key: 'notes', label: 'Notes and scores', forceRender: true, children: <>
           <Section title="Notes">
           <Form.Item name="show_notes" valuePropName="checked"><Checkbox>Members can read signed notes</Checkbox></Form.Item>
-          <Form.Item name="notes_off_types" label="Kinds of note not shown" extra="To hold back a single note, a clinician does it from the note."><Select mode="multiple" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
-          <Form.Item name="notes_off_programs" label="Programs whose notes are not shown"><Select mode="multiple" showSearch optionFilterProp="label" options={data.programs} /></Form.Item>
-          <Form.Item name="note_delay_days" label="Days after signing before a note is shown" extra="0 shows it at once."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
-          <details className="ps-why"><summary>A different wait for one kind of note</summary>
+          <Form.Item name="notes_off_types" label="Hidden note types" extra="A clinician can hide a single note from that note."><Select mode="multiple" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
+          <Form.Item name="notes_off_programs" label="Hidden notes by program"><Select mode="multiple" showSearch optionFilterProp="label" options={data.programs} /></Form.Item>
+          <Form.Item name="note_delay_days" label="Delay after signing" extra="0 = immediately."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
+          <details className="ps-why"><summary>Delay by note type</summary>
             {data.noteTypes.map((x) => <Form.Item key={x.value} name={['note_delay_types', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} /></Form.Item>)}
           </details>
-          <details className="ps-why"><summary>A longer wait for one program</summary>
+          <details className="ps-why"><summary>Delay by program</summary>
             {data.programs.map((x) => <Form.Item key={x.value} name={['note_delay_programs', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} /></Form.Item>)}
           </details>
-          <Form.Item name="notes_off_reason" label="Reason for excluding or delaying notes" extra="Members have a right to read their notes, so an exception needs its reason."><Input maxLength={500} /></Form.Item>
+          <Form.Item name="notes_off_reason" label="Reason for hiding or delaying notes" extra="Required if any notes are hidden or delayed."><Input maxLength={500} /></Form.Item>
           </Section>
           <Section title="Scores members see">
-          <p>Choose a questionnaire and say in plain words what its total means. Members see the total and its history.</p>
           <Form.List name="score_forms">
             {(fields, { add, remove }) => <>
               {fields.map((f) => (
@@ -89,22 +87,21 @@ export function MemberAppSettingsPage() {
           { key: 'todo', label: 'To-dos and check-in', forceRender: true, children: <>
           <Section title="To-dos">
           <Form.Item name="todo_templates_only" valuePropName="checked"><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
-          <p>Templates are added, renamed and retired under Message templates. Here, choose when each is due and who may send it.</p>
-          {data.templates.map((x) => (
-              <div key={x.value} className="pa-pair">
-                <Form.Item name={['todo_rules', x.value, 'due_days']} label={`${x.label}: days until due`}><InputNumber min={1} max={365} /></Form.Item>
-                <Form.Item name={['todo_rules', x.value, 'roles']} label="Roles that may send it"><Select mode="multiple" placeholder="Every role" optionFilterProp="label" options={data.roles} /></Form.Item>
-              </div>
-            ))}
+          <p>Edit templates in Message templates.</p>
+          {data.templates.length > 0 && <DataTable className="pa-table" opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.templates} cards={['Due in', 'Roles']} columns={[
+            { title: 'Template', render: (_, x) => <strong>{x.label}</strong> },
+            { title: 'Due in', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'due_days']} noStyle><InputNumber min={1} max={365} suffix="days" aria-label={`${x.label}: due in days`} /></Form.Item> },
+            { title: 'Roles', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'roles']} noStyle><Select className="ss-full" mode="multiple" placeholder="Every role" optionFilterProp="label" options={data.roles} aria-label={`${x.label}: roles that may send it`} /></Form.Item> },
+          ]} />}
           </Section>
           <Section title="Check-in and changes">
-          <Form.Item name="prepare_days" label="Check-in before a visit" extra="This many days ahead, members can check their details, insurance, medicines, and papers. Enter 0 to turn off."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
+          <Form.Item name="prepare_days" label="Check-in before a visit" extra="This many days ahead, members can check their details, insurance, medications, and documents. Enter 0 to turn off."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
           <Form.Item name="review_skip" label="Member changes that need no review" extra="Phone, email, and anything not selected here are held until staff verify them."><Select mode="multiple" options={[{ value: 'preferred_name', label: 'Preferred name' }, { value: 'pronouns', label: 'Pronouns' }, { value: 'home_address', label: 'Home address' }, { value: 'mailing_address', label: 'Mailing address' }]} /></Form.Item>
           </Section>
           </> },
-          { key: 'words', label: 'Messages and words', forceRender: true, children: <>
+          { key: 'words', label: 'Messages and notices', forceRender: true, children: <>
           <Section title="Messages">
-          <Form.Item name="message_topics" valuePropName="checked" extra="The member picks a question about care, an appointment, a bill or papers. Set which team takes each one under Admin, in Team inboxes."><Checkbox>Members choose a topic for a new message</Checkbox></Form.Item>
+          <Form.Item name="message_topics" valuePropName="checked" extra="Topics are Care question, Appointment, Bill, and Documents. Assign them to teams in Texting and email, Team inboxes."><Checkbox>Members choose a topic for a new message</Checkbox></Form.Item>
           <div className="pa-two">
           <Form.Item name="response_time_text" label="Response time, English"><Input.TextArea rows={2} maxLength={300} placeholder="We answer within 2 business days. For an emergency, call 911." /></Form.Item>
           <Form.Item name="response_time_text_es" label="Response time, Spanish"><Input.TextArea rows={2} maxLength={300} /></Form.Item>
@@ -113,7 +110,7 @@ export function MemberAppSettingsPage() {
           <Section title="Welcome and privacy notice">
           <div className="pa-two">
           <Form.Item name="welcome_text" label="Welcome, English" extra="Shown at the top of the member’s first page. Say nothing about a health condition or service."><Input.TextArea rows={2} maxLength={400} /></Form.Item>
-          <Form.Item name="welcome_text_es" label="Welcome, Spanish" extra="Written by a qualified person. Without it, Spanish readers see no welcome."><Input.TextArea rows={2} maxLength={400} /></Form.Item>
+          <Form.Item name="welcome_text_es" label="Welcome, Spanish" extra="Use a qualified translator. If blank, Spanish readers see no welcome."><Input.TextArea rows={2} maxLength={400} /></Form.Item>
           <Form.Item name="privacy_notice" label="Privacy notice, English" extra="Members can always read it from Documents and Settings."><Input.TextArea rows={4} maxLength={20000} /></Form.Item>
           <Form.Item name="privacy_notice_es" label="Privacy notice, Spanish"><Input.TextArea rows={4} maxLength={20000} /></Form.Item>
           </div>
@@ -121,30 +118,30 @@ export function MemberAppSettingsPage() {
           </> },
           { key: 'sign', label: 'Sign-in and safety', forceRender: true, children: <>
           <Section title="Before sign-in">
-          <Form.Item name="name_before_sign_in" valuePropName="checked" extra="Off: the pages before sign-in say only Member website, so that a person looking over a shoulder learns nothing."><Checkbox>Show our name and logo before sign-in</Checkbox></Form.Item>
-          <Form.Item name="help_line" label="Help line before sign-in" extra="Without a number here, the organization’s main number is shown."><Input maxLength={30} /></Form.Item>
-          <Form.Item name="quick_exit_url" label="Quick exit opens" rules={[...need('Quick exit address'), { pattern: /^https:\/\//, message: 'Enter an address that starts with https://.' }]}><Input /></Form.Item>
+          <Form.Item name="name_before_sign_in" valuePropName="checked" extra="When off, pages before sign-in say only “Member website”."><Checkbox>Show our name and logo before sign-in</Checkbox></Form.Item>
+          <Form.Item name="help_line" label="Help line before sign-in" extra="Without a number here, the agency’s main number is shown."><Input maxLength={30} /></Form.Item>
+          <Form.Item name="quick_exit_url" label="“Leave quickly” opens" rules={[...need('Address'), { pattern: /^https:\/\//, message: 'Enter an address that starts with https://.' }]}><Input /></Form.Item>
           </Section>
           <Section title="Sign-in">
-          <Form.Item name="second_step" valuePropName="checked"><Checkbox>Ask for a texted code after a member’s password</Checkbox></Form.Item>
-          <Form.Item name="remember_days" label="Days a device is remembered" extra="0 asks for the code every time. Never offered during a safety hold. A member who signs in with face or fingerprint is not asked, and one who cannot get texts signs in with the password alone."><InputNumber min={0} max={90} /></Form.Item>
+          <Form.Item name="second_step" valuePropName="checked"><Checkbox>Require a code by text after the password</Checkbox></Form.Item>
+          <Form.Item name="remember_days" label="Remember device (days)" extra="0 asks for the code every time. Never offered during a safety hold. A member who signs in with face or fingerprint is not asked, and one who cannot get texts signs in with the password alone."><InputNumber min={0} max={90} /></Form.Item>
           </Section>
           <Section title="Sign-up">
           <div className="pa-two">
-          <Form.Item name="invite_tries" label="Wrong tries before an invitation locks" rules={need('Number of tries')}><InputNumber min={3} max={10} precision={0} /></Form.Item>
+          <Form.Item name="invite_tries" label="Failed attempts before an invitation locks" rules={need('Number of tries')}><InputNumber min={3} max={10} precision={0} /></Form.Item>
           <Form.Item name="invite_hours" label={unsure('Invitation link works for')} rules={need('Invitation link time')}><InputNumber min={1} max={336} precision={0} suffix="hours" /></Form.Item>
           <Form.Item name="assisted_minutes" label={unsure('In-person setup code works for')} rules={need('In-person setup code time')}><InputNumber min={5} max={120} precision={0} suffix="minutes" /></Form.Item>
-          <Form.Item name="min_member_age" label={unsure('Youngest age for a member’s own account')} rules={need('Youngest age')}><InputNumber min={12} max={18} precision={0} suffix="years" /></Form.Item>
+          <Form.Item name="min_member_age" label={unsure('Minimum age for a member’s own account')} rules={need('Minimum age')}><InputNumber min={12} max={18} precision={0} suffix="years" /></Form.Item>
           <Form.Item name="terms_version" label="Terms version" rules={need('Terms version')}><Input maxLength={40} /></Form.Item>
           </div>
           </Section>
           </> },
           { key: 'helpers', label: 'Family and helpers', forceRender: true, children: <>
           <Section title="Family and helper access">
-          <Form.Item name="two_people" valuePropName="checked" extra="The person who checks the proof cannot approve the access."><Checkbox>A second person approves each helper’s access</Checkbox></Form.Item>
+          <Form.Item name="two_people" valuePropName="checked" extra="A second person approves each helper’s access. Without this, one person may do both while nobody else who can approve is on duty. The audit log says so."><Checkbox>Always wait for the second person</Checkbox></Form.Item>
           <Form.Item name="grant_reminder_days" label={unsure('Remind staff before access ends')} rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
           <div className="pa-two">
-            {([['parent_guardian_of_minor', 'Proof accepted from a parent or guardian'], ['conservator', 'Proof accepted from a conservator'], ['court_order', 'Proof accepted for a court order'], ['member_choice', 'Proof accepted when the member chooses']] as const).map(([key, label]) => <Form.Item key={key} name={['proof_policy', key]} label={label}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} placeholder="Proof policy not set" /></Form.Item>)}
+            {([['parent_guardian_of_minor', 'Proof accepted from a parent or guardian'], ['conservator', 'Proof accepted from a conservator'], ['court_order', 'Proof accepted for a court order'], ['member_choice', 'Proof accepted for a helper the member chooses']] as const).map(([key, label]) => <Form.Item key={key} name={['proof_policy', key]} label={label}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} placeholder="Proof policy not set" /></Form.Item>)}
           </div>
           </Section>
           </> },

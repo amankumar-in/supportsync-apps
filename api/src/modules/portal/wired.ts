@@ -50,7 +50,7 @@ export interface PortalAppointment {
   /** The address or video link is held back until the person shows again that it is them. */
   place_locked?: boolean;
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
-  how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
+  how: string | null; where: string | null; /** The agency’s preparation notes. */ prep?: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean; /** The agency asks the member to get ready for this visit. */ prepare: boolean;
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
@@ -60,7 +60,7 @@ const own = <T>(view: View, run: () => Promise<T>): Promise<T> => (view.self ? o
 const consentFor = (how: unknown): VisitConsent | null => (how === 'video' || how === 'telehealth' ? 'telehealth_video' : how === 'phone' ? 'telehealth_audio' : null);
 
 /** The address and the video link are shown only after the person showed recently that it is them (SCHD-225); signing in counts. */
-export const withoutPlaces = (list: PortalAppointment[]): PortalAppointment[] => list.map((a) => (a.where || a.video_link ? { ...a, where: null, video_link: null, place_locked: true } : a));
+export const withoutPlaces = (list: PortalAppointment[]): PortalAppointment[] => list.map((a) => (a.where || a.video_link || a.prep ? { ...a, where: null, video_link: null, prep: null, place_locked: true } : a));
 
 export async function listAppointments(view: View): Promise<{ available: boolean; upcoming: PortalAppointment[]; past: PortalAppointment[] }> {
   if (!has(view, 'scheduling')) return { available: false, upcoming: [], past: [] };
@@ -451,12 +451,12 @@ export const readUpload = (agencyId: string, sha256: string) => readBlob(agencyI
 
 /** A stored value in the reader's words. A code never reaches a member's screen, and Spanish gets Spanish. */
 const WORDS: Record<string, [string, string]> = {
-  staff: ['Your care team', 'Su equipo de atención'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Proveedor de otra oficina'],
+  staff: ['Your care team', 'Su equipo de atención'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Profesional de otra oficina'],
   not_started: ['Not started', 'Sin empezar'], in_progress: ['In progress', 'En curso'], on_hold: ['On hold', 'En pausa'], met: ['Met', 'Logrado'], partly_met: ['Partly met', 'Logrado en parte'], not_met: ['Not met', 'No logrado'], discontinued: ['Stopped', 'Terminado'],
   planned: ['Planned', 'Planeado'], done: ['Done', 'Hecho'], cancelled: ['Canceled', 'Cancelado'],
-  'Lead care manager': ['Lead care manager', 'Coordinador principal'], 'Care manager': ['Care manager', 'Coordinador de atención'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Médico de cabecera'],
-  'Behavioral health provider': ['Behavioral health provider', 'Proveedor de salud mental'], Psychiatrist: ['Psychiatrist', 'Psiquiatra'], Specialist: ['Specialist', 'Especialista'], 'Housing provider': ['Housing provider', 'Ayuda con vivienda'], 'Probation or parole contact': ['Probation or parole contact', 'Contacto de libertad condicional'],
-  'Social worker': ['Social worker', 'Trabajador social'], 'Family supporter': ['Family supporter', 'Apoyo familiar'], Caregiver: ['Caregiver', 'Cuidador'], Pharmacy: ['Pharmacy', 'Farmacia'], 'Health plan contact': ['Health plan contact', 'Contacto del plan de salud'], 'School contact': ['School contact', 'Contacto de la escuela'], Other: ['Other', 'Otro'],
+  'Lead care manager': ['Lead care manager', 'Coordinación de atención, principal'], 'Care manager': ['Care manager', 'Coordinación de atención'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Atención primaria'],
+  'Behavioral health provider': ['Behavioral health provider', 'Profesional de salud mental'], Psychiatrist: ['Psychiatrist', 'Psiquiatra'], Specialist: ['Specialist', 'Especialista'], 'Housing provider': ['Housing provider', 'Ayuda con vivienda'], 'Probation or parole contact': ['Probation or parole contact', 'Contacto de libertad condicional'],
+  'Social worker': ['Social worker', 'Trabajo social'], 'Family supporter': ['Family supporter', 'Apoyo familiar'], Caregiver: ['Caregiver', 'Persona que le cuida'], Pharmacy: ['Pharmacy', 'Farmacia'], 'Health plan contact': ['Health plan contact', 'Contacto del plan de salud'], 'School contact': ['School contact', 'Contacto de la escuela'], Other: ['Other', 'Otro'],
 };
 const words = (value: string | null | undefined, lang: string) => (value ? WORDS[value]?.[lang === 'es' ? 1 : 0] ?? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : null);
 
@@ -527,9 +527,9 @@ export async function careTeam(view: View) {
   const people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> = [];
   const staff = await staffNames(view.agency.id, [view.member.care_manager_id, view.member.backup_care_manager_id]);
   const lead = view.member.care_manager_id ? staff.get(view.member.care_manager_id) : undefined;
-  if (lead) people.push({ name: lead.name, role: view.lang === 'es' ? 'Coordinador de atención' : 'Care manager', phone: view.agency.phone, lead: true });
+  if (lead) people.push({ name: lead.name, role: view.lang === 'es' ? 'Coordinación de atención' : 'Care manager', phone: view.agency.phone, lead: true });
   const backup = view.member.backup_care_manager_id ? staff.get(view.member.backup_care_manager_id) : undefined;
-  if (backup && backup.name !== lead?.name) people.push({ name: backup.name, role: view.lang === 'es' ? 'Coordinador suplente' : 'Backup care manager', phone: view.agency.phone, lead: false });
+  if (backup && backup.name !== lead?.name) people.push({ name: backup.name, role: view.lang === 'es' ? 'Coordinación de atención, suplente' : 'Backup care manager', phone: view.agency.phone, lead: false });
   if (has(view, 'clinical')) {
     const extra = await safely('care team', [], () => query<{ name: string; role: string | null; phone: string | null; user_id: string | null; episode_id: string | null }>(
       `select name, role, phone, user_id, episode_id from o_care_team_member where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(active, true) and (end_date is null or end_date >= $3::date) order by is_primary desc nulls last, name limit 30`, [view.agency.id, view.member.id, view.today]));

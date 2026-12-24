@@ -1,6 +1,7 @@
 // Video visits: the staff screens, the public join page and the live room connection.
+import { callIsOver, REPEATED } from '../modules/integrations/repeated-calls.js';
 import { settingWords } from '../lib/words.js';
-import { answerCall, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
+import { answerCall, callGuest, guestAnswered, lineChanged, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
 import { validTwilioSignature } from '../modules/messaging/adapters.js';
 import { publicApiUrl } from '../modules/messaging/service.js';
 import { callClosed, callDone, connectCall } from '../modules/visits/phone-line.js';
@@ -23,6 +24,7 @@ import { processorProblem } from '../modules/platform-console/processors.js';
 import * as share from '../modules/visits/share.js';
 import * as more from '../modules/visits/scribe-more.js';
 import * as visits from '../modules/visits/service.js';
+import { hearReminder } from '../modules/scheduling/voice.js';
 
 const id = z.object({ id: z.string().uuid() });
 const room = z.object({ room: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/) });
@@ -40,12 +42,21 @@ function limit(request: FastifyRequest, bucket: string, max: number, windowMs: n
 async function callHooks(app: FastifyInstance) {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, body));
+  // The person who answered a reminder call pressed a key (SCHD-190).
+  app.post<{ Params: { id: string } }>('/api/public/voice-reminder/:id/hear', async (request, reply) => {
+    const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
+    if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'This request was not signed by the phone service.' });
+    return reply.header('content-type', 'text/xml').send(await hearReminder(request.params.id, params.Digits ?? ''));
+  });
   // A call to the agency's number, to join a video visit by phone (TELE-012).
-  for (const step of ['answer', 'pin', 'agree/:id'] as const) {
+  for (const step of ['answer', 'pin', 'agree/:id', 'guest/:id', 'line/:id'] as const) {
     app.post<{ Params: { id?: string } }>(`/api/public/visit-dial/${step}`, async (request, reply) => {
       const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
       if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
-      const answer = step === 'answer' ? answerCall() : step === 'pin' ? await pinEntered(params.To ?? '', params.Digits ?? '') : await phoneAgreed(request.params.id ?? '', params.Digits ?? '');
+      if (await callIsOver(params.CallSid)) return reply.code(409).send(REPEATED);
+      const seat = request.params.id ?? ''; const digits = params.Digits ?? '';
+      const answer = step === 'answer' ? answerCall() : step === 'pin' ? await pinEntered(params.To ?? '', digits) : step === 'guest/:id' ? await guestAnswered(seat, digits)
+        : step === 'line/:id' ? (await lineChanged(seat, params.CallStatus ?? ''), '<?xml version="1.0" encoding="UTF-8"?><Response/>') : await phoneAgreed(seat, digits);
       return reply.header('content-type', 'text/xml').send(answer);
     });
   }
@@ -53,6 +64,7 @@ async function callHooks(app: FastifyInstance) {
     app.post<{ Params: { id: string } }>(`/api/public/visit-call/:id/${step}`, async (request, reply) => {
       const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
       if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+      if (await callIsOver(params.CallSid)) return reply.code(409).send(REPEATED);
       const { id } = request.params;
       const answer = step === 'connect' ? await connectCall(id, params.Digits ?? '') : step === 'done' ? await callDone(id, params.DialCallStatus ?? '', Number(params.DialCallDuration ?? 0)) : (await callClosed(id), '<?xml version="1.0" encoding="UTF-8"?><Response/>');
       return reply.header('content-type', 'text/xml').send(answer);
@@ -112,9 +124,10 @@ export async function visitRoutes(app: FastifyInstance) {
   app.post<{ Querystring: { kinds?: string } }>('/api/speech/worker/next', async (request, reply) => {
     speechWorker(request);
     const { nextJob } = await import('../modules/visits/speech.js');
+    // The end of this answer is listened for, not the end of the connection: the service asks again and again on the same one.
     // Short waits: a proxy on the way may close a quiet connection after about ten seconds.
     const job = await nextJob(String(request.query.kinds ?? '').split(',').filter((k) => k === 'live' || k === 'final'), (request.body ?? {}) as Record<string, unknown>, 8_000,
-      () => request.raw.destroyed || request.raw.socket.destroyed, (stop) => { request.raw.socket.once('close', stop); });
+      () => request.raw.destroyed || request.raw.socket.destroyed, (stop) => { reply.raw.once('close', stop); });
     if (!job) return reply.code(204).send();
     return reply.header('x-job-id', job.id).header('x-job-kind', job.kind).header('x-job-language', job.language).header('x-job-mime', job.mime).header('x-job-prompt', encodeURIComponent(job.prompt)).type('application/octet-stream').send(job.audio);
   });
@@ -131,6 +144,7 @@ export async function visitRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent'], z.object({ ask_consent: z.boolean().optional() }).parse(request.body ?? {}).ask_consent === true));
   app.post<{ Params: { id: string } }>('/api/visits/:id/lock', async (request) => visits.setLock(await requireMember(request), id.parse(request.params).id, z.object({ locked: z.boolean() }).parse(request.body).locked));
   app.post<{ Params: { id: string } }>('/api/visits/:id/passcode', async (request) => visits.setPasscode(await requireMember(request), id.parse(request.params).id, z.object({ code: z.string().max(12).nullable() }).parse(request.body).code));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/guest-calls', async (request) => callGuest(await requireMember(request), id.parse(request.params).id, z.object({ phone: z.string().min(1).max(40), role: z.string().min(1).max(60) }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/visits/:id/guest-links', async (request) => { const b = z.object({ role: z.string().min(1).max(60), contact_id: z.string().uuid().nullable().optional() }).parse(request.body); return visits.guestLink(await requireMember(request), id.parse(request.params).id, b.role, b.contact_id); });
   app.post<{ Params: { id: string } }>('/api/visits/:id/checks', async (request) => visits.saveChecks(await requireMember(request), id.parse(request.params).id, z.object({
     identity: z.object({ identifiers: z.array(z.string().max(200)).max(20) }).nullable().optional(),
@@ -185,7 +199,7 @@ export async function visitRoutes(app: FastifyInstance) {
   });
 
   // The join page: no sign-in. Nothing here names the member or the kind of care.
-  app.get<{ Params: { room: string } }>('/api/public/visit/:room', async (request) => { limit(request, 'visit-read', 60, 60_000); return visits.publicInfo(room.parse(request.params).room, z.object({ g: z.string().max(64).optional() }).parse(request.query).g); });
+  app.get<{ Params: { room: string } }>('/api/public/visit/:room', async (request) => { limit(request, 'visit-read', 60, 60_000); const q = z.object({ g: z.string().max(64).optional(), seat: z.string().max(64).optional() }).parse(request.query); return visits.publicInfo(room.parse(request.params).room, q.g, q.seat); });
   app.post<{ Params: { room: string } }>('/api/public/visit/:room/join', async (request) => {
     limit(request, 'visit-join', 12, 60_000);
     const body = z.object({ name: z.string().min(1).max(80), passcode: z.string().max(12).nullable().optional(), consentAccepted: z.boolean().optional(), askStaff: z.boolean().optional(), language: z.enum(['en', 'es']).nullable().optional(), guest: z.string().max(64).nullable().optional(), resume: z.string().max(80).nullable().optional() }).parse(request.body);

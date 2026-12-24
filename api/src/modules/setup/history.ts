@@ -1,6 +1,7 @@
 // The page "Setup history" and putting an earlier state back. Two sources stand in one list: the numbered versions of the items that can be put back
 // (setup_change), and from the audit trail the settings of the modules and the records that are setup, such as programs, payers and templates.
 // Precedent: Salesforce "View setup audit trail", with the old and the new state of each item.
+import { count } from '../../lib/words.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -116,7 +117,7 @@ defineAction({
     const { entries, total } = await setupHistory(ctx, i, 1, 5000); const day = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
     const line = (l: ChangeLine) => (l.inside?.length ? `${l.label}: ${l.inside.join('; ')}` : `${l.label}: ${l.from ?? 'empty'} to ${l.to ?? 'empty'}`);
     const csv = toCsv([['When', 'Kind', 'Item', 'Version', 'Change', 'What changed', 'Note', 'By'], ...entries.map((e) => [day.format(new Date(e.at)), e.kind_label, e.label, e.number || '', { added: 'Added', changed: 'Changed', deleted: 'Deleted', restored: 'Restored' }[e.what], e.lines.map(line).join('\n'), e.note ?? '', e.user_name ?? ''])]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', summary: `Exported ${entries.length} lines of the setup history${i.from || i.to ? `, ${i.from ? usDay(i.from) : 'start'} to ${i.to ? usDay(i.to) : 'today'}` : ''}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', summary: `Exported ${count(entries.length, 'line')} of the setup history${i.from || i.to ? `, ${i.from ? usDay(i.from) : 'start'} to ${i.to ? usDay(i.to) : 'today'}` : ''}`, ip: ctx.ip });
     return { name: 'setup-history.csv', csv: `\uFEFF${csv}`, lines: entries.length, total };
   },
 });

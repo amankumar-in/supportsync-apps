@@ -72,7 +72,7 @@ describe.skipIf(!url)('documents shared and arriving', () => {
     expect((await post(`${at}/code`, { email: 'eve@partner.example.org' })).json()).toEqual({ sent: true });
     expect((await post(`${at}/code`, { email: 'pat@partner.example.org' })).json()).toEqual({ sent: true });
     const mails = await db.query(`select to_address, body, meta from outbox_message where agency_id = $1 and kind = 'document_code'`, [agencyId]);
-    expect(mails).toHaveLength(1); expect(mails[0].meta.secret).toBe(true); const code = /is (\d{6})\./.exec(mails[0].body)![1]!;
+    expect(mails).toHaveLength(1); expect(mails[0].meta.secret).toBe(true); const code = /^(\d{6})$/m.exec(mails[0].body)![1]!;
     expect((await post(`${at}/confirm`, { email: 'eve@partner.example.org', code })).statusCode).toBe(401);
     expect((await post(`${at}/confirm`, { email: 'pat@partner.example.org', code: code === '000000' ? '000001' : '000000' })).statusCode).toBe(401);
     const { guest } = (await post(`${at}/confirm`, { email: 'pat@partner.example.org', code })).json(); expect(guest).toBeTruthy();
@@ -88,7 +88,7 @@ describe.skipIf(!url)('documents shared and arriving', () => {
     await save({ guest_links: true }); const doc = await add(ana, 'second.pdf');
     const { path } = await act(ana, 'invite_to_document', { document_id: doc.id, emails: ['lee@partner.example.org'], days: 7 }); const at = `/api/public/files/${path.split('/').pop()}`;
     await post(`${at}/code`, { email: 'lee@partner.example.org' });
-    const [mail] = await db.query(`select body from outbox_message where agency_id = $1 and kind = 'document_code' and to_address = 'lee@partner.example.org'`, [agencyId]); const code = /is (\d{6})\./.exec(mail.body)![1]!;
+    const [mail] = await db.query(`select body from outbox_message where agency_id = $1 and kind = 'document_code' and to_address = 'lee@partner.example.org'`, [agencyId]); const code = /^(\d{6})$/m.exec(mail.body)![1]!;
     for (let i = 0; i < 5; i++) expect((await post(`${at}/confirm`, { email: 'lee@partner.example.org', code: String((Number(code) + 1 + i) % 1_000_000).padStart(6, '0') })).statusCode).toBe(401);
     expect((await post(`${at}/confirm`, { email: 'lee@partner.example.org', code })).statusCode).toBe(401);
   });

@@ -1,5 +1,6 @@
 // Words, colors and small pieces shared by the eligibility screens.
 import { CheckCircleFilled, ClockCircleFilled, CloseCircleFilled, ExclamationCircleFilled, QuestionCircleFilled } from '@ant-design/icons';
+import { formatNumber } from '../../lib/format';
 import type { ReactNode } from 'react';
 import { Status } from '../../ui/Page';
 import { toneOf } from '../../ui/tone';
@@ -54,7 +55,7 @@ const TRANSPORTS: Record<string, string> = {
 };
 export const transportLabel = (transport: string | null | undefined) => (transport ? TRANSPORTS[transport] ?? transport : 'None');
 
-const REASONS: Record<string, string> = { on_demand: 'Single check', recheck: 'Rechecked', batch: 'Batch check', monthly: 'Monthly run', manual: 'Manual lookup' };
+const REASONS: Record<string, string> = { on_demand: 'Single check', recheck: 'Rechecked', batch: 'Batch check', monthly: 'Monthly run', manual: 'Manual lookup', medicare_number: 'Medicare number lookup' };
 export const reasonLabel = (reason: string | null | undefined) => (reason ? REASONS[reason] ?? reason : '');
 
 export const rankLabel = (rank: number | string | null | undefined) => {
@@ -104,4 +105,4 @@ export const coverageIsCurrent = (coverage: CoverageRow, date: string) =>
 export const resultIsActive = (text: string | null | undefined) => /^active/i.test(text ?? '');
 
 /** A number with its noun, right for 1: "1 day", "3 days". */
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;

@@ -109,6 +109,11 @@ describe.skipIf(!url)('the assistant', () => {
     const links = got.events.filter((e) => e.type === 'private').flatMap((e) => e.items); expect(links).toHaveLength(1); const secret = String(links[0].value).split('/').at(-1)!; expect(secret.length).toBeGreaterThan(17); expect(await kept()).not.toContain(secret); expect(toolText()).toContain('shown only to the person');
   });
 
+  it('starts a new record where its form starts, unless the person named another status', async () => {
+    const add = async (text: string, last: string) => { await say('admin', text, [{ calls: [['create_record', { record_type: 'member', values: { first_name: 'ZZTEST', last_name: last, date_of_birth: '1980-01-01', status: 'active' } }]] }, { content: 'Added.' }]); return (await db.query<any>(`select status from o_member where agency_id = $1 and last_name = $2`, [agencyId, last]))[0]?.status; };
+    expect(await add('Add a member ZZTEST Starter, born January 1, 1980', 'Starter')).toBe('prospect'); expect(await add('Add an active member ZZTEST Runner, born January 1, 1980', 'Runner')).toBe('active');
+  });
+
   it('never decides about coverage, signs, or writes to a member in danger: the person does, on a card that says so', async () => {
     const m = await make('member', { first_name: 'ZZTEST', last_name: 'Covered', date_of_birth: '1980-01-01', status: 'active' }); const payer = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp', status: 'active' }); const count = async () => (await db.query(`select 1 from o_coverage where member_id = $1`, [m.id])).length;
     const step = cardOf(await say('admin', 'Add the coverage', [{ calls: [['create_record', { record_type: 'coverage', values: { member_id: m.id, payer_id: payer.id, member_number: 'ZZ1', start_date: '2026-01-01' } }]] }])); expect(step.title).toMatch(/^Add /); expect(JSON.stringify(step.details)).toContain('ZZ1'); expect(await count()).toBe(0); script = [{ content: 'Saved.' }]; const yes = await request('admin', 'POST', `/api/assistant/steps/${step.id}`, { confirm: true }); expect(cardOf(yes)).toMatchObject({ status: 'done' }); expect(await count()).toBe(1);

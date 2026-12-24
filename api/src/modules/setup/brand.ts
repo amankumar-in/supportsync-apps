@@ -67,7 +67,7 @@ export const secondOf = (b: Branding): string | null => (/^#[0-9a-f]{6}$/i.test(
 // ---------- Paper ----------
 type Named = Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 'settings'>;
 /** The line under the name: the agency's own words, or its address, phone and fax. */
-export const headLine = (a: Named): string => { const c = contactOf(a); const own = (a.branding as Branding).printHeader?.trim(); return own || [addressLine(c.mailing?.street ? c.mailing : a.address), a.phone && `Phone ${phoneText(a.phone)}`, c.fax && `Fax ${phoneText(c.fax)}`].filter(Boolean).join(' · '); };
+export const headLine = (a: Named, spanish = false): string => { const c = contactOf(a); const own = (a.branding as Branding).printHeader?.trim(); return own || [addressLine(c.mailing?.street ? c.mailing : a.address), a.phone && `${spanish ? 'Teléfono' : 'Phone'} ${phoneText(a.phone)}`, c.fax && `Fax ${phoneText(c.fax)}`].filter(Boolean).join(' · '); };
 /** The kinds of documents whose address an agency can choose (CUST-162). */
 export const PAPERS = { letter: 'Letters', statement: 'Statements and receipts', records: 'Copies of records', form: 'Forms to sign', order: 'Lab and clinical orders' } as const;
 export type Paper = keyof typeof PAPERS;

@@ -17,12 +17,14 @@ export interface Summary {
   aidCode: string; countyCode: string; shareOfCost: number | null; shareOfCostRemaining: number | null;
   managedCarePlan: string; primaryCareProvider: string; primaryCareProviderPhone: string;
   otherPayers: OtherPayer[];
-  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; advantageContract?: string; partDPlan?: string; partAEnd?: string | null; partBEnd?: string | null; deductibleRemaining?: number | null; primaryToMedicare?: boolean } | null;
+  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; advantageContract?: string; partDPlan?: string; partAEnd?: string | null; partBEnd?: string | null; deductibleRemaining?: number | null; primaryToMedicare?: boolean; advantageStart?: string | null; advantageEnd?: string | null } | null;
+  qmb?: { from: string | null; to: string | null } | null;
   costShares: CostShare[];
   periods?: Array<{ plan: string; insuranceType: string; status: 'active' | 'inactive'; from: string | null; to: string | null }>; identifiers?: Array<{ label: string; value: string }>; contacts?: Array<{ role: string; name: string; id: string; phone: string }>;
   serviceTypes: Array<{ code: string; label: string; status: 'active' | 'inactive' | 'not_covered' | 'unknown' }>;
   messages: string[]; rejections: Rejection[];
   payerName: string; payerId: string; traceNumber: string; payerTraceNumber: string; retryable: boolean;
+  unanswered?: Array<{ code: string; label: string; why: string }>;
 }
 export interface Change { type: string; importance: 'important' | 'worth_knowing'; message: string; from?: string | null; to?: string | null }
 
@@ -34,7 +36,7 @@ export interface Check extends RecordRow {
   pcp: string | null; other_coverage: string | null; medicare: boolean | null; trace_number: string | null;
   reject_code: string | null; reject_reason: string | null; reject_fix: string | null; request_x12?: string | null; response_x12?: string | null;
   changes: Change[] | null; has_changes: boolean | null; change_summary: string | null; previous_check_id: string | null; task_id: string | null; batch_id: string | null;
-  run_by: string | null; scheduled_by?: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
+  run_by: string | null; scheduled_by?: string | null; route_approved_by?: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
   evidence_note: string | null; evidence_reference: string | null; evidence_document_id?: string | null; corrects_id?: string | null; correction_reason?: string | null; replaced_by_id?: string | null;
   status_label?: string; payer_name?: string | null; run_by_name?: string | null;
 }
@@ -44,8 +46,8 @@ export interface CheckResult { check: Check; statusLabel: string; summary: Summa
 export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null; takesFiles?: boolean; steps?: { lines: string[]; source: string } | null }
 export interface RecheckRule { id: string; payerId: string; programId: string | null; every: 'none' | 'daily' | 'weekly' | 'monthly' | 'before_visit'; day: number | null; daysBefore: number | null; hour: number; intervalDays: number | null; on: boolean }
 export interface Options {
-  canRun: boolean; today: string;
-  settings: { notEligibleReport: string | null; recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[]; answerHours: number };
+  canRun: boolean; today: string; findsMedicareNumber?: boolean;
+  settings: { medicareNumberLookup?: boolean; notEligibleReport: string | null; recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[]; answerHours: number };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];
@@ -61,7 +63,7 @@ export interface CoverageRow {
   part_a_start?: string | null; part_a_end?: string | null; part_b_start?: string | null; part_b_end?: string | null; advantage_plan?: string | null; advantage_contract?: string | null; advantage_start?: string | null; advantage_end?: string | null; part_d_plan?: string | null; medicare_secondary?: boolean | null; qmb_from?: string | null; qmb_to?: string | null; payer_facts?: Record<string, { value: string; source: string; on: string; check_id?: string | null }> | null; county?: string | null; ohc_code?: string | null; card_issue_date?: string | null; subscriber_name?: string | null; msp_answered_on?: string | null; msp_answers?: { answers: Record<string, string>; answered_by: string; details: string | null } | null;
 }
 export type ChangeRow = RecordRow & { urgent: boolean };
-export interface MemberHistory { memberId: string; coverage: CoverageRow[]; warnings: Array<{ key: string; message: string }>; changes: ChangeRow[]; checks: Check[] }
+export interface MemberHistory { memberId: string; coverage: CoverageRow[]; /** Coverage in force whose last answer no longer counts, or that has none. */ unverified: string[]; warnings: Array<{ key: string; message: string }>; changes: ChangeRow[]; checks: Check[] }
 
 export interface BatchItem { member_id: string; member_name: string; state: 'queued' | 'waiting' | 'done' | 'skipped' | 'failed'; check_id: string | null; result: string | null; result_label: string | null; message: string | null; changed: boolean }
 export interface Batch extends RecordRow {

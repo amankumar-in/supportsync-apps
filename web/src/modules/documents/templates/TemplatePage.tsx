@@ -1,7 +1,8 @@
 // One template: the text with its merge fields and a preview with a real member, or an agency's own PDF with merge fields
 // dragged onto its boxes. A health plan's form is never mapped here.
+import { count } from '../../../lib/format';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
+import { Alert, App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -20,10 +21,11 @@ import { MergeEditor } from '../merge/MergeEditor';
 import type { Group } from '../merge/model';
 import { PdfPages } from '../PdfPages';
 import { SendManyDrawer } from '../sign/SigningDialogs';
-import { KINDS, STATUS } from './TemplatesPage';
+import { ApproveTemplate } from '../../../shell/TemplateApproval';
+import { approvalOf, KINDS, STATUS } from './TemplatesPage';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
-interface Template { id: string; name: string; kind: string; status: string; folder: string | null; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null; program_ids: string[] | null; role_ids: string[] | null }
+interface Template { id: string; name: string; kind: string; status: string; folder: string | null; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; consent_type: string | null; approved_at: string | null; approved_by: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null; program_ids: string[] | null; role_ids: string[] | null }
 interface State { next: { values: Partial<Template>; starts_on: string | null; written_by_name: string | null; written_at: string } | null; versions: Array<{ version: number; created_at: string; created_by_name: string | null }>; uses: Array<{ kind: string; name: string; to: string | null }> }
 const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'Entered manually' }, { value: 'attested', label: 'Checked by reviewer' }, { value: 'never_fill', label: 'Completed by hand' }];
 const NONE: Group[] = [];
@@ -32,7 +34,7 @@ const DRAG = 'application/x-supportsync-field';
 export function TemplatePage() {
   const { id } = useParams();
   const { message, modal } = App.useApp();
-  const { can, picklist } = useMeta();
+  const { can, personName, picklist } = useMeta();
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['document-template', id], queryFn: () => api<Template>(`/api/o/document_template/${id}`) });
   const fields = useQuery({ queryKey: ['merge-fields'], queryFn: () => api<{ groups: Group[] }>('/api/documents/merge-fields').then((r) => r.groups) });
@@ -96,13 +98,16 @@ export function TemplatePage() {
       void message.success(starts_on ? `New version starts on ${formatDate(starts_on)}` : 'New version in use');
     } catch (error) { setPublishing(false); setProblem(errorText(error)); if (error instanceof ApiError) setRefused(Object.fromEntries(error.fields.map((f) => [f.path, f.message]))); }
   };
+  const [approving, setApproving] = useState(false); const refreshAll = async () => { await client.invalidateQueries({ queryKey: ['document-template', id] }); await client.invalidateQueries({ queryKey: ['document-template-state', id] }); void client.invalidateQueries({ queryKey: ['document-templates'] }); };
   const discard = async () => { try { await act('discard_document_template_draft', { template_id: id }); setDraft({}); await client.invalidateQueries({ queryKey: ['document-template-state', id] }); void message.success('Draft discarded'); } catch (error) { setProblem(errorText(error)); } };
 
   if (q.isLoading || state.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (q.error || !t) return <Page><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const set = (patch: Partial<Template>) => { setDraft((d) => ({ ...d, ...patch })); setRefused((r) => Object.fromEntries(Object.entries(r).filter(([path]) => !(path in patch)))); };
   const red = (path: keyof Template) => (refused[path] ? { validateStatus: 'error' as const, help: refused[path] } : {});
-  const status = STATUS[t.status] ?? { tone: 'none' as const, label: t.status };
+  const status = STATUS[t.status] ?? { tone: 'none' as const, label: t.status }; 
+  // New words in the draft take the approval of the version in use away, until the draft has its own.
+  const reworded = next && (['body', 'summary', 'what_it_means', 'verbal_script', 'language'] as const).some((k) => k in next.values && (next.values[k] ?? null) !== (q.data?.[k] ?? null)); const approval = approvalOf(reworded ? { ...t, approved_at: next.values.approved_at ?? null, lawyer_approval: next.values.lawyer_approval ?? null } : t);
   const signable = t.kind === 'signable'; const sends = t.status === 'active' && !dirty && ['signable', 'letter'].includes(t.kind);
   // An open link is for people we do not know yet, so its text can name no member.
   const forAnyone = !/\{\{[^}]*\b(member|episode|record|staff)\./.test(t.body ?? '');
@@ -118,7 +123,7 @@ export function TemplatePage() {
 
   return (
     <Page>
-      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{t.kind === 'signable' && !t.lawyer_approval && <Status tone="warn">Not approved for real members</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${t.placed_fields.length} fields placed` : ''}`}
+      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{approval && ' '}{approval && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${count(t.placed_fields.length, 'field')} placed` : ''}`}
         actions={editable ? (
           <>
             <Dropdown trigger={['click']} menu={{ items: [
@@ -132,6 +137,8 @@ export function TemplatePage() {
           </>
         ) : undefined} />
       <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }]} />
+      {approval?.tone === 'warn' && !dirty && <Alert type="info" showIcon className="ss-gap-bottom" title={next ? 'This draft is not approved for real members' : 'Not approved for real members'} action={can('setup.customize') ? <Button size="small" onClick={() => setApproving(true)}>Approve</Button> : undefined} />}
+      {approving && <ApproveTemplate template={{ template_id: t.id, name: t.name, language: t.language ?? 'English', can_approve: true }} draft={Boolean(next)} onClose={(done) => { setApproving(false); if (done) void refreshAll(); }} />}
       {t.kind === 'pdf_form' ? <Mapping template={t} groups={fields.data ?? []} editable={editable} onBlank={(blank) => void save({ blank_document_id: blank }, 'Form chosen')} onChange={(mapping) => set({ mapping })} /> : (
         <Columns side={(
           <>
@@ -145,6 +152,7 @@ export function TemplatePage() {
               </>
             ) : <p className="dx-quiet">{shown ? 'Loading' : 'No text yet'}</p>}
           </Side>
+          {approval?.tone === 'good' && <Side title="Approval"><p>{t.approved_at ? `Approved${t.approved_by ? ` by ${personName(t.approved_by)}` : ''}, ${formatDate(t.approved_at)}` : 'Approved'}</p>{t.lawyer_approval && <p className="dx-quiet">Lawyer: {t.lawyer_approval}</p>}{t.translator_review && <p className="dx-quiet">Translation: {t.translator_review}</p>}<p className="dx-quiet">New wording needs a new approval.</p></Side>}
           {state.data && <Side title="Where it is used">{state.data.uses.length ? <ul className="dx-uses">{state.data.uses.map((u, i) => <li key={i}><span className="dx-quiet">{u.kind}</span> {u.to ? <Link to={u.to}>{u.name}</Link> : u.name}</li>)}</ul> : <p className="dx-quiet">No rule, workflow or packet uses it.</p>}</Side>}
           {state.data && state.data.versions.length > 0 && <Side title="Versions"><ul className="dx-uses">{state.data.versions.map((v) => <li key={v.version}><b>Version {v.version}</b>{v.version === q.data!.version && q.data!.status === 'active' ? ' · In use' : ''}<div className="dx-quiet">From {formatDate(v.created_at)}{v.created_by_name && ` · ${v.created_by_name}`}{editable && v.version !== q.data!.version && <> · <Button type="link" size="small" className="dx-inline" onClick={() => void bringBack(v.version)}>Use this wording</Button></>}</div></li>)}</ul></Side>}
           </>
@@ -166,8 +174,6 @@ export function TemplatePage() {
                 <Form.Item><Checkbox checked={t.verbal_allowed === true} onChange={(e) => set({ verbal_allowed: e.target.checked })}>Verbal consent allowed</Checkbox></Form.Item>
                 {t.verbal_allowed && <Form.Item label="Verbal consent script"><Input.TextArea value={t.verbal_script ?? ''} onChange={(e) => set({ verbal_script: e.target.value })} autoSize={{ minRows: 2 }} /></Form.Item>}
                 <Form.Item label="Message to signers"><Input.TextArea value={t.signing_message ?? ''} onChange={(e) => set({ signing_message: e.target.value })} autoSize /></Form.Item>
-                <Form.Item label="Lawyer approval reference"><Input value={t.lawyer_approval ?? ''} maxLength={300} onChange={(e) => set({ lawyer_approval: e.target.value })} /></Form.Item>
-                <Form.Item label="Translator review"><Input value={t.translator_review ?? ''} maxLength={300} onChange={(e) => set({ translator_review: e.target.value })} /></Form.Item>
               </>
             )}
           </Form>

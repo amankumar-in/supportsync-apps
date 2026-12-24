@@ -5,11 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { markActivity } from '../../lib/activity';
 import type { LocalMedia } from './devices';
 import { Live, type LiveStatus, type Msg } from './live';
-import { Mesh, type IceServer, type PeerMedia, type Quality } from './mesh';
+import { Mesh, type IceServer, type PeerMedia, type Quality, type Transport } from './mesh';
+import type { Sfu } from './sfu';
 
 export const LEAVE_NOW = 'visit-leave-now';
 export type Role = 'host' | 'staff' | 'member' | 'guest';
-export interface RoomPeer { id: string; name: string; role: Role; guestRole: string | null; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null; media: PeerMedia | null }
+export interface RoomPeer { id: string; name: string; role: Role; guestRole: string | null; /** On the phone: sound only, no screen. */ phone: boolean; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null; media: PeerMedia | null }
 export interface WaitingPerson { id: string; name: string; role: string; since: string; consent: { accepted?: boolean; askedForStaff?: boolean } | null }
 export interface ChatLine { id: number; from: string; name: string; text: string; at: string; mine: boolean; file: { id: string; name: string; mime: string; size: number } | null }
 export interface Reaction { id: number; from: string; kind: string }
@@ -21,22 +22,22 @@ export interface BoardState { open: boolean; everyone: boolean; strokes: BoardSt
 export type RoomStatus = 'connecting' | 'waiting' | 'in' | 'removed' | 'ended' | 'left' | 'invalid';
 export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected' | 'info' | 'withdrawn'; name?: string; text?: string }
 
-interface PeerInfo { id: string; name: string; role: Role; guestRole: string | null; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null }
+interface PeerInfo { id: string; name: string; role: Role; guestRole: string | null; /** On the phone: sound only, no screen. */ phone: boolean; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null }
 const asPeer = (raw: Record<string, unknown>): PeerInfo => ({
-  id: String(raw.id), name: String(raw.name ?? ''), role: (raw.role as Role) ?? 'guest', guestRole: (raw.guestRole as string | null) ?? null, mic: raw.mic === true, cam: raw.cam === true, sharing: raw.sharing === true,
+  id: String(raw.id), name: String(raw.name ?? ''), role: (raw.role as Role) ?? 'guest', guestRole: (raw.guestRole as string | null) ?? null, phone: raw.phone === true, mic: raw.mic === true, cam: raw.cam === true, sharing: raw.sharing === true,
   hand: typeof raw.hand === 'number' ? raw.hand : null, audioOnly: raw.audioOnly === true, quality: (raw.quality as Quality | null) ?? null,
 });
 
-export interface RecordingState { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; hostSeat: string | null; /** Why people are asked again: somebody came in while it was on. */ why: 'host' | 'joined' | null; /** What is said is also written down. */ words: boolean; refusedBy: string[]; endedId: string | null; waitingFor: string[]; consents: Array<{ name: string; role: string; agreed: boolean; at: string }>; reason?: string; who?: string }
+export interface RecordingState { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; hostSeat: string | null; /** Why people are asked again: somebody came in while it was on. */ why: 'host' | 'joined' | null; /** What is said is also written down. */ words: boolean; refusedBy: string[]; endedId: string | null; waitingFor: string[]; /** People on the phone, whose spoken answer the host writes down. */ onPhone: Array<{ id: string; name: string }>; consents: Array<{ name: string; role: string; agreed: boolean; at: string }>; reason?: string; who?: string }
 export interface RoomOptions { ticket: string; seatId: string; iceServers: IceServer[]; media: LocalMedia; onEnded?: () => void }
 
-const recordingOf = (m: Record<string, unknown>): RecordingState => ({ state: (m.state as RecordingState['state']) ?? 'off', id: (m.id as string | null) ?? null, by: (m.by as string | null) ?? null, hostSeat: (m.hostSeat as string | null) ?? null, why: (m.why as RecordingState['why']) ?? null, words: m.words === true, refusedBy: (m.refusedBy as string[]) ?? [], endedId: (m.endedId as string | null) ?? null, waitingFor: (m.waitingFor as string[]) ?? [], consents: (m.consents as RecordingState['consents']) ?? [], reason: m.reason as string | undefined, who: m.who as string | undefined });
+const recordingOf = (m: Record<string, unknown>): RecordingState => ({ state: (m.state as RecordingState['state']) ?? 'off', id: (m.id as string | null) ?? null, by: (m.by as string | null) ?? null, hostSeat: (m.hostSeat as string | null) ?? null, why: (m.why as RecordingState['why']) ?? null, words: m.words === true, refusedBy: (m.refusedBy as string[]) ?? [], endedId: (m.endedId as string | null) ?? null, waitingFor: (m.waitingFor as string[]) ?? [], onPhone: (m.onPhone as RecordingState['onPhone']) ?? [], consents: (m.consents as RecordingState['consents']) ?? [], reason: m.reason as string | undefined, who: m.who as string | undefined });
 /** What this person sees under the picture: what was said, or its translation. */
 export type CaptionLang = 'spoken' | 'en' | 'es';
 export interface CaptionState { on: boolean; test: boolean; live: boolean; /** This person's own choice, or null when they have captions off. */ mine: CaptionLang | null; lines: Array<{ id: string; name: string; text: string; translated: boolean; language: string | null; shown: number }> }
 const mineOf = (x: unknown): CaptionLang | null => (x === 'spoken' || x === 'en' || x === 'es' ? x : null);
 export interface Observe { state: 'asking' | 'waiting' | 'agreed' | 'declined'; seat: string; name: string }
-export interface VisitTask { id: number; kind: 'sign' | 'pay'; url: string; title: string; from: string }
+export interface VisitTask { id: number; kind: 'sign' | 'form' | 'pay'; url: string; title: string; from: string }
 export interface Closing { next: { start: string; timeZone: string; video: boolean } | null; feedback: string | null; todos: string | null }
 
 export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOptions) {
@@ -69,7 +70,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [streams, setStreams] = useState<Record<string, PeerMedia | null>>({});
 
   const live = useRef<Live | null>(null);
-  const mesh = useRef<Mesh | null>(null);
+  const mesh = useRef<Transport | null>(null); const seen = useRef<[string[], string | null] | null>(null); const screenRef = useRef<MediaStream | null>(null);
   const seq = useRef(0);
   const poor = useRef(0);
   const chatOpen = useRef(false);
@@ -78,25 +79,34 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const peersRef = useRef<PeerInfo[]>([]);
   const statusRef = useRef<RoomStatus>('connecting');
   const endedRef = useRef(onEnded);
-  useEffect(() => { mediaRef.current = media; peersRef.current = peers; statusRef.current = status; endedRef.current = onEnded; });
+  useEffect(() => { mediaRef.current = media; screenRef.current = screen; peersRef.current = peers; statusRef.current = status; endedRef.current = onEnded; });
   const wasReconnecting = useRef(false);
 
   const note = useCallback((n: Omit<Notice, 'id'>) => { const id = ++seq.current; setNotices((all) => [...all.slice(-3), { ...n, id }]); window.setTimeout(() => setNotices((all) => all.filter((x) => x.id !== id)), 9000); }, []);
 
   useEffect(() => {
-    const m = new Mesh({
-      selfId: seatId, iceServers,
-      send: (to, data) => live.current?.send({ t: 'signal', to, data }),
-      onChange: () => setStreams(Object.fromEntries(peersRef.current.map((p) => [p.id, m.media(p.id)]))),
-      onQuality: (worst) => {
-        setQuality(worst);
-        // Three poor readings in a row (about ten seconds): the picture is turned off so the sound stays clear.
-        poor.current = worst === 'poor' ? poor.current + 1 : 0;
-        if (poor.current >= 3 && mediaRef.current.cam) { mediaRef.current.setCam(false); setAudioOnly(true); note({ kind: 'audio_only_self' }); poor.current = 0; }
-      },
-    });
-    mesh.current = m;
-    if (import.meta.env.DEV) (window as unknown as { __vvMesh?: Mesh }).__vvMesh = m;
+    const onChange = () => setStreams(Object.fromEntries(peersRef.current.map((p) => [p.id, m.media(p.id)])));
+    const onQuality = (worst: Quality | null) => {
+      setQuality(worst);
+      // Three poor readings in a row (about ten seconds): the picture is turned off so the sound stays clear.
+      poor.current = worst === 'poor' ? poor.current + 1 : 0;
+      if (poor.current >= 3 && mediaRef.current.cam) { mediaRef.current.setCam(false); setAudioOnly(true); note({ kind: 'audio_only_self' }); poor.current = 0; }
+    };
+    const direct = () => new Mesh({ selfId: seatId, iceServers, send: (to, data) => live.current?.send({ t: 'signal', to, data }), onChange, onQuality });
+    let m: Transport = direct(); let server: Sfu | null = null; let turn = 0; let over = false;
+    const switchTo = (next: Transport) => {
+      if (next !== m) { m.close(); m = next; }
+      mesh.current = m; m.setCamera(mediaRef.current.stream); m.setScreen(screenRef.current); if (seen.current) m.watch?.(...seen.current);
+      if (import.meta.env.DEV) (window as unknown as { __vvMesh?: Transport }).__vvMesh = m;
+    };
+    switchTo(m);
+    // With a pass, sound and picture go through the media server; without one, straight between the devices.
+    const carry = async (pass: { url: string; token: string } | undefined) => {
+      const mine = ++turn;
+      if (!pass) { if (server) { server = null; switchTo(direct()); } return; }
+      if (!server) { const made = await import('./sfu').catch(() => null); if (mine !== turn || over) return; if (!made) { note({ kind: 'error', text: 'The video part of this page did not load. Reload the page.' }); return; } server = new made.Sfu({ ask: () => live.current?.send({ t: 'media' }), onChange, onQuality }); switchTo(server); for (const p of peersRef.current) server.add(p.id); }
+      void server.open(pass.url, pass.token);
+    };
     const handle = (msg: Msg) => {
       switch (msg.t) {
         case 'welcome': {
@@ -113,7 +123,8 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
           peersRef.current = list; setPeers(list); setSpotlight((msg.spotlight as string | null) ?? null);
           if (Array.isArray(msg.waiting)) setWaiting(msg.waiting as WaitingPerson[]);
           if (msg.board) setBoard(msg.board as BoardState);
-          if (inRoom) for (const p of list) m.add(p.id);
+          void carry(inRoom ? msg.media as { url: string; token: string } | undefined : undefined);
+          if (inRoom && (!msg.media || server)) for (const p of list) m.add(p.id);
           if (inRoom && wasReconnecting.current) note({ kind: 'reconnected' });
           wasReconnecting.current = false;
           return;
@@ -148,7 +159,8 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'observe': setObserve({ state: msg.state as Observe['state'], seat: String(msg.seat), name: String(msg.name ?? '') }); return;
         case 'snapshot_ask': setSnapshotAsk({ id: String(msg.id), by: String(msg.by ?? '') }); return;
         case 'snapshot': setSnapshot({ id: String(msg.id), seat: String(msg.seat), name: String(msg.name ?? ''), agreed: msg.state === 'agreed' }); return;
-        case 'private': setPrivate(msg.on === true); return;
+        case 'media': void carry(msg as unknown as { url: string; token: string }); return;
+        case 'private': setPrivate(msg.on === true); { const before = m; void carry(msg.media as { url: string; token: string } | undefined); if (m !== before) for (const p of peersRef.current) m.add(p.id); } return;
         case 'task': setTasks((all) => [...all, { id: ++seq.current, kind: msg.kind as VisitTask['kind'], url: String(msg.url), title: String(msg.title ?? ''), from: String(msg.from ?? '') }]); return;
         case 'dropped': setDropped({ seat: String(msg.seat), name: String(msg.name ?? ''), member: msg.role === 'member' }); return;
         case 'closing': setClosing({ next: (msg.next as Closing['next']) ?? null, feedback: (msg.feedback as string | null) ?? null, todos: (msg.todos as string | null) ?? null }); return;
@@ -178,7 +190,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     window.addEventListener('pagehide', unload);
     // "Leave quickly": the others see that this person left, not that the connection broke, so nobody calls them back.
     const quick = () => l.leave(); window.addEventListener(LEAVE_NOW, quick);
-    return () => { window.removeEventListener('pagehide', unload); window.removeEventListener(LEAVE_NOW, quick); if (statusRef.current === 'in' || statusRef.current === 'waiting') l.leave(); else l.stop(); m.close(); };
+    return () => { window.removeEventListener('pagehide', unload); window.removeEventListener(LEAVE_NOW, quick); if (statusRef.current === 'in' || statusRef.current === 'waiting') l.leave(); else l.stop(); over = true; m.close(); };
     // The seat does not change for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticket, seatId]);
@@ -222,6 +234,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   useEffect(() => () => { screen?.getTracks().forEach((t) => t.stop()); }, [screen]);
 
   const actions = useMemo(() => ({
+    watch: (ids: string[], large: string | null) => { seen.current = [ids, large]; mesh.current?.watch?.(ids, large); },
     toggleHand: () => setHand((h) => !h),
     shareScreen, stopShare,
     sendChat: (text: string) => send({ t: 'chat', text }),
@@ -243,7 +256,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     boardOpen: (on: boolean, everyone: boolean) => send({ t: 'board_open', on, everyone }),
     boardClear: () => send({ t: 'board_clear' }),
     // Recording for the visit note: the host asks, each person answers, and anyone who agreed can take it back.
-    recordingAsk: () => send({ t: 'recording_ask' }), recordingAnswer: (agree: boolean) => send({ t: 'recording_answer', agree }), recordingStop: () => send({ t: 'recording_stop' }),
+    recordingAsk: () => send({ t: 'recording_ask' }), recordingAnswer: (agree: boolean, /** Somebody on the phone, whose spoken answer the host writes down. */ seat?: string) => send({ t: 'recording_answer', agree, seat }), recordingStop: () => send({ t: 'recording_stop' }),
     recordingPause: () => send({ t: 'recording_pause' }), recordingResume: () => send({ t: 'recording_resume' }), withdrawnAnswer: (choice: 'keep' | 'delete') => { send({ t: 'withdrawn_answer', choice }); setWithdrawn(null); },
     captions: (on: boolean, lang: CaptionLang = 'spoken') => send({ t: 'captions', on, lang }),
     observeAnswer: (seat: string, agree: boolean) => { send({ t: 'observe_answer', seat, agree }); setObserve(null); }, clearObserve: () => setObserve(null), clearDropped: () => setDropped(null),

@@ -31,5 +31,9 @@ for (const [name, counts] of Object.entries(now)) for (const [rule, n] of Object
   sum[rule] = (sum[rule] ?? 0) + n; const was = allowed[name]?.[rule] ?? 0;
   if (n > was) { bad += 1; console.error(`${name}: ${n - was} new hand-typed ${rule}${n - was === 1 ? '' : 's'}. Use ${RULES[rule].use}.`); }
 }
+// A name that nobody defined drops the color or size without a word, in dark mode too.
+const whole = files('src').filter((n) => /\.(css|tsx?)$/.test(n)).map((n) => [n, readFileSync(path.join(root, n), 'utf8')]);
+const made = new Set(whole.flatMap(([, text]) => [...text.matchAll(/(--ss-[\w-]+)['"]?\s*[:,]/g)].filter((m) => !/var\(\s*$/.test(text.slice(0, m.index).slice(-6))).map((m) => m[1])));
+for (const [name, text] of whole) for (const [, used] of text.matchAll(/var\(\s*(--ss-[\w]+(?:-[\w]+)*)\s*[,)]/g)) if (!made.has(used)) { bad += 1; console.error(`${name}: ${used} is defined nowhere. The names are in src/styles/tokens.css.`); }
 if (bad) process.exit(1);
 console.log(`Style check passed. Still typed by hand: ${Object.entries(sum).map(([k, n]) => `${k} ${n}`).join(', ')}.`);

@@ -1,6 +1,7 @@
 // Outages (NFR-161): when the agency worked on paper, and what was entered afterwards. Nobody ticks a box: a record counts as entered after an outage when it took
 // place while the system was down and was saved once it was back. The record keeps its own time. Precedent: the downtime log and reconciliation of an EHR (ONC SAFER
 // guide "Contingency Planning", practice 2.1 to 2.4), where a supervisor compares the paper log with what is in the chart.
+import { mailIn } from '../messaging/mail.js';
 import { z } from 'zod';
 import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -52,11 +53,11 @@ defineAction({
 });
 /** What was entered after one outage. Counts are of everything; the lines are only what this person may open. */
 async function entered(ctx: Ctx, o: Pick<Outage, 'started_at' | 'ended_at'>, lines = false) {
-  const out: Array<{ object: string; plural: string; count: number; rows: Array<{ id: string; number: string | null; took_place: Date; entered_at: Date; member: string | null }> }> = [];
+  const out: Array<{ object: string; plural: string; count: number; rows: Array<{ id: string; number: string | null; took_place: Date; /** False: only the day is on file. */ timed: boolean; entered_at: Date; member: string | null }> }> = [];
   for (const [key, w] of Object.entries(WHEN)) {
     const def = getObject(key); if (!def) continue; const where = `x.agency_id = $1 and x.deleted_at is null and ${w.to('x')} >= $2 and ${w.from('x')} <= $3 and x.created_at >= $3`; const p: unknown[] = [ctx.agency.id, o.started_at, o.ended_at];
-    const [n] = await query<{ n: number }>(`select count(*)::int as n from ${tableOf(def)} x where ${where}`, p); if (!n!.n) continue; let rows: Array<{ id: string; number: string | null; took_place: Date; entered_at: Date; member: string | null }> = [];
-    if (lines && ctx.can(`${key}.view`)) rows = await query(`select x.id, ${def.numberPrefix ? 'x.number' : 'null'} as number, ${w.from('x')} as took_place, x.created_at as entered_at, m.last_name || ', ' || m.first_name as member from ${tableOf(def)} x left join o_member m on m.id = x.member_id where ${where} and ${openSql(ctx, key, 'x.id', (v) => `$${p.push(v)}`)} order by 3 limit 200`, p);
+    const [n] = await query<{ n: number }>(`select count(*)::int as n from ${tableOf(def)} x where ${where}`, p); if (!n!.n) continue; let rows: Array<{ id: string; number: string | null; took_place: Date; /** False: only the day is on file. */ timed: boolean; entered_at: Date; member: string | null }> = [];
+    if (lines && ctx.can(`${key}.view`)) rows = await query(`select x.id, ${def.numberPrefix ? 'x.number' : 'null'} as number, ${w.from('x')} as took_place, ${key === 'note' ? 'x.start_time is not null' : 'true'} as timed, x.created_at as entered_at, m.last_name || ', ' || m.first_name as member from ${tableOf(def)} x left join o_member m on m.id = x.member_id where ${where} and ${openSql(ctx, key, 'x.id', (v) => `$${p.push(v)}`)} order by 3 limit 200`, p);
     out.push({ object: key, plural: def.plural, count: n!.n, rows });
   }
   return out;
@@ -82,5 +83,6 @@ defineAction({
 /** Once the system is back: an email to the people the agency named, who may not be able to open the app at that moment. It names no person and no record. */
 export async function tellContacts(agencyId: string, subject: string, body: string): Promise<number> {
   const { settingsFor } = await import('./settings.js'); const { queueOutbox } = await import('../scheduling/tables.js'); const to = [...new Set((await settingsFor(agencyId)).incident_contacts.map((c) => c.email?.trim().toLowerCase()).filter((e): e is string => Boolean(e)))];
-  for (const address of to) await queueOutbox({ agencyId, channel: 'email', to: address, kind: 'service_notice', meta: { staff: true }, at: now(), subject, body }); return to.length;
+  const title = subject.replace(/^SupportSync: /, '');
+  for (const address of to) await queueOutbox({ agencyId, channel: 'email', to: address, kind: 'service_notice', meta: { staff: true, product: true }, at: now(), subject, body: mailIn('en', title.charAt(0).toUpperCase() + title.slice(1), ...body.split(/\n{2,}/)) }); return to.length;
 }

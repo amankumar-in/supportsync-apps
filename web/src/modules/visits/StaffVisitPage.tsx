@@ -13,6 +13,7 @@ import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Fold, Folds, Head, Lead, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { MemberFacts } from '../members/Head';
+import { RestrictedRecord } from '../security/RestrictedRecords';
 import { errorText } from './Ask';
 import { NewDictation, useMyDictations } from './Dictations';
 import { Brief } from './Brief';
@@ -54,8 +55,10 @@ function Visit({ id }: { id: string }) {
   // The link of a notification leads to the draft.
   useEffect(() => { if (params.get('tab') === 'note' && status) document.getElementById('visit-draft')?.scrollIntoView({ block: 'start' }); }, [params, status]);
 
-  if (q.isPending) return <Page><Skeleton active /></Page>;
-  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; return <Page><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; }
+  const closed = useQuery({ queryKey: ['visit-restricted', id], queryFn: () => act<{ record_id: string | null }>('find_restricted_visit', { visit_id: id }), enabled: q.error instanceof ApiError && q.error.status === 404, retry: false });
+
+  if (q.isPending || closed.isLoading) return <Page><Skeleton active /></Page>;
+  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Visits' }} other={page} /> : page; }
 
   const tools: Tools = { v, set, refresh, run, busy }; const video = v.place === 'video';
   const enter = async (later: boolean) => { setSeat(await takeSeat(id, later)); refresh(); };
@@ -102,7 +105,7 @@ function Visit({ id }: { id: string }) {
   const pathOf = (x: DraftPassage) => (x.recording && recs.data?.recordings.find((r) => r.id === x.recording)?.has_audio ? `/api/visits/${id}/recordings/${x.recording}/audio` : null); const lines = words.data?.lines.length ?? 0; const count = recs.data?.recordings.length ?? 0;
   const rest = (
     <Folds>
-      {(count > 0 || Boolean(recs.data?.captures.length) || recs.data?.enabled) && <Fold title="Recordings" open={Boolean(recs.data?.captures.length)} summary={count ? `${count} ${count === 1 ? 'recording' : 'recordings'}` : 'None'}><RecordingRows {...tools} /></Fold>}
+      {(count > 0 || Boolean(recs.data?.captures.length) || Boolean(recs.data?.open_with) || recs.data?.enabled) && <Fold title="Recordings" open={Boolean(recs.data?.captures.length)} summary={count ? `${count} ${count === 1 ? 'recording' : 'recordings'}` : recs.data?.open_with ? 'Restricted' : 'None'}><RecordingRows {...tools} /></Fold>}
       {lines > 0 && <Fold title="Live transcript" summary={`${lines} ${lines === 1 ? 'line' : 'lines'}`}><LiveWords v={v} live={false} /></Fold>}
       <Fold title="Participants" summary={video ? `${v.times.length} ${v.times.length === 1 ? 'person' : 'people'}` : (v.byHand?.people ?? v.people).map((p) => p.name).join(', ') || 'No participants'}><Attendance v={v} /></Fold><Fold title="Visit log" summary={logSummary(v)}><VisitLog {...tools} /></Fold>
     </Folds>

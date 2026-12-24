@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily full copy of the SupportSync database and files, at a quiet hour in California
+[Timer]
+OnCalendar=*-*-* 10:20:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target

@@ -1,13 +1,14 @@
 // A person's own Google or Microsoft 365 mailbox, connected so that mail with known contacts is logged on their records
 // (HubSpot's connected inbox), and the administrator's rules for it.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Dropdown, Form, Select, Switch } from 'antd';
+import { App, Button, Dropdown, Empty, Form, Select, Switch } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
 import { Nothing, Section, Status } from '../../ui/Page';
+import { Section as Card } from '../calendar/settings/common';
 import { act } from '../cards/data';
 import { errorText } from './data';
 
@@ -28,15 +29,16 @@ export function MailLogging() {
     if (refused) { void message.info('The mailbox was not connected.'); return; }
     act('finish_mail_logging', { state, code }).then(() => { void message.success('Mailbox connected'); void list.refetch(); }).catch((e) => void message.error(errorText(e)));
   }, [params, setParams, message, list]);
-  if (list.error) return <Section title="Email logging"><Nothing title="Email logging could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} /></Section>;
+  if (list.error) return <Card title="Email logging"><Nothing title="Email logging could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} /></Card>;
   const run = async (id: string, name: string, done: string) => { setBusy(id); try { await act(name, { id }); void message.success(done); } catch (e) { void message.error(errorText(e)); } setBusy(null); void list.refetch(); };
   const connect = async (provider: string) => {
     try { const r = await act('start_mail_logging', { provider, redirect_uri: `${window.location.origin}/settings/accounts` }) as { url: string }; location.assign(r.url); } catch (e) { void message.error(errorText(e)); }
   };
   const providers = list.data?.providers ?? [];
   return (
-    <Section title="Email logging" extra={<Dropdown trigger={['click']} menu={{ onClick: ({ key }) => void connect(key), items: providers.map((p) => ({ key: p.provider, disabled: !p.available, label: p.available ? p.name : `${p.name} (not connected)` })) }}><Button>Connect mailbox</Button></Dropdown>}>
-      <DataTable<Own['connections'][number]> opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.connections ?? []} cards={['Status', 'Last read']} locale={{ emptyText: <Nothing title="No connected mailboxes" /> }} columns={[
+    <Card title="Email logging" flush extra={<Dropdown trigger={['click']} menu={{ onClick: ({ key }) => void connect(key), items: providers.map((p) => ({ key: p.provider, disabled: !p.available, label: p.available ? p.name : `${p.name} (not connected)` })) }}><Button>Connect mailbox</Button></Dropdown>}>
+      {!list.isPending && !list.data?.connections.length ? <div className="cals-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No connected mailboxes" /></div> : (
+      <DataTable<Own['connections'][number]> opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.connections ?? []} cards={['Status', 'Last read']} columns={[
         { title: 'Mailbox', render: (_, c) => <><strong>{c.address}</strong><br />{c.provider_name}</> },
         { title: 'Status', render: (_, c) => <Status tone={c.needs_sign_in || c.last_error ? 'warn' : 'good'}>{c.needs_sign_in ? 'Sign in again' : c.last_error ?? 'Connected'}</Status> },
         { title: 'Last read', render: (_, c) => (c.last_synced_at ? formatDateTime(c.last_synced_at) : 'Not yet') },
@@ -47,7 +49,8 @@ export function MailLogging() {
           ] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${c.address}`} /></Dropdown>
         ) },
       ]} />
-    </Section>
+      )}
+    </Card>
   );
 }
 

@@ -401,7 +401,7 @@ describe.skipIf(!url)('member app journey', () => {
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> }; const key = forms.find((x) => x.name === 'Text messages')!.key; const prefs = async () => (await call('GET', '/api/portal/prefs', member)).json(); const open = async () => (await agreementsOf(agencyId, 'member', memberId)).filter((x) => x.channel === 'sms' && !x.ended_at);
     await db.query(`update o_member set phone = '+18055550199' where id = $1`, [memberId]); await call('PUT', '/api/portal/prefs', member, { texts: false }); expect((await call('PUT', '/api/portal/prefs', member, { texts: true })).statusCode).toBe(200);
     // This agency holds fictional records, so the draft form is offered. "Send text messages" alone allows only what needs no written agreement.
-    expect(await prefs()).toMatchObject({ texts: true, text_form: true, text_topics: ['Appointments', 'Follow-up after a visit or hospital stay', 'Answers from staff'] }); expect(await open()).toMatchObject([{ basis: 'number_given', how: 'website' }]);
+    expect(await prefs()).toMatchObject({ texts: true, text_form: true, text_topics: ['Appointments', 'Follow-up after a visit or hospital stay', 'Staff replies'] }); expect(await open()).toMatchObject([{ basis: 'number_given', how: 'website' }]);
     const body = starter.body.replace(/\[[^\]]+\]/g, 'Filled in by the agency.'); const saved = await act('save_consent_form', { form_key: key, name: 'Text messages', consent_type: 'text_messaging', body, questions: starter.questions, summary: starter.summary, what_it_means: starter.what_it_means, check_question: starter.check_question, check_options: starter.check_options, check_answer: starter.check_answer }); expect(saved.statusCode, saved.body).toBe(200); const okd = await act('approve_consent_wording', { form_key: key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' }); expect(okd.statusCode, okd.body).toBe(200);
     expect((await prefs()).text_form).toBe(true); const path = (await call('POST', '/api/portal/prefs/texts', member, {})).json().path as string; const token = path.split('/').pop()!; expect((await call('POST', `/api/public/sign/${token}/identity`, {}, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200); const done = await (await signWith(token, ['Yes', 'Yes', 'Yes', 'No', 'No'])).sign(); expect(done.statusCode, done.body).toBe(200);
     expect(await open()).toMatchObject([{ basis: 'written', how: 'consent_form', topics: ['appointments', 'todos', 'secure_notice'], address: '+18055550199' }]); expect(await prefs()).toMatchObject({ text_form: false, text_topics: expect.arrayContaining(['Tasks and documents to sign']) });
@@ -449,6 +449,9 @@ describe.skipIf(!url)('member app journey', () => {
     await aged('-'); await db.query(`delete from portal_step_up`);
     expect(await place()).toMatchObject({ where: null, place_locked: true });
     expect((await call('POST', '/api/portal/appointments/unlock', member, {})).statusCode).toBe(403);
+    // Once the proof is older than the limit, documents and the health record ask again too (PORT-028, 149).
+    for (const path of ['documents', 'care-plan', 'notes', 'health', 'health/outside']) expect((await call('GET', `/api/portal/${path}`, member)).json().code, path).toBe('prove_again');
+    expect((await call('GET', '/api/portal/home', member)).statusCode).toBe(200);
     await aged('+');
     // "I'm here" is offered only for an in-person visit that starts within the hour.
     expect([of(soon).can_check_in, of(later).can_check_in, of(video).can_check_in]).toEqual([true, false, false]);

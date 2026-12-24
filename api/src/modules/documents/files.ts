@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { withinClause } from '../../platform/within.js';
 import { withWords } from '../../platform/audit-words.js';
 import { An, an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
@@ -121,7 +122,7 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
     const shared = () => `${sharedFile()} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[])`;
     if (reachOf(ctx, 'document') === 'team' && ctx.membership.team_id) {
       where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}) or ${shared()})`);
-    } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or ${shared()})`);
+    } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or ${shared()}${ctx.within && reachOf(ctx, 'document') === 'within' ? ` or (d.member_id is not null and ${withinClause(getObject('document')!, 'd', ctx.within, ctx.agency.id, (v) => params.p(v))})` : ''})`);
   }
   return where;
 }

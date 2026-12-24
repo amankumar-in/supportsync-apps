@@ -336,7 +336,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', group: 'billing', icon: 'read', hidden: true, route: '/billing/playbook',
+  key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', items: 'Denial playbook entries', group: 'billing', icon: 'read', hidden: true, route: '/billing/playbook',
   description: 'Denial reason guidance',
   nameTemplate: '{reason_code}',
   fields: [
@@ -484,7 +484,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
+  key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', items: 'Fee schedule charges', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
   description: 'Agency standard charges',
   nameTemplate: '{service_code} {modifier_1} {amount}',
   fields: [
@@ -572,7 +572,7 @@ definePicklist('printed_form', 'Printed claim form', [o('not_confirmed', 'Not co
 definePicklist('route_stage', 'Step', [o('research', 'Research', 'default'), o('evidence', 'Evidence review', 'blue'), o('mapping', 'Mapping', 'blue'), o('test', 'Test with made-up data', 'blue'), o('acceptance', 'Payer acceptance', 'gold'), o('active', 'Activated', 'green')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
 defineObject({
-  key: 'billing_route', label: 'Route', plural: 'Route register', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
+  key: 'billing_route', label: 'Route', plural: 'Route register', items: 'Routes', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
   description: 'Payer connection by transaction type',
   nameField: 'number',
   fields: [
@@ -583,11 +583,11 @@ defineObject({
     text('enrollment_evidence', 'Enrollment evidence', { maxLength: 500 }), text('agreement_reference', 'Trading partner agreement', { maxLength: 500 }),
     text('acceptance_evidence', 'Plan’s written confirmation', { maxLength: 500, help: 'Location of the plan’s written approval to invoice' }), json('invoice_template', 'Plan invoice template', { readOnly: true }),
     pick('printed_form', 'Printed claim form', 'printed_form', { default: 'not_confirmed' }), text('signature_wording', 'Wording in the signature boxes', { maxLength: 60 }),
-    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
+    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), date('starts_on', 'In effect from'), date('ends_on', 'In effect until'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
     pick('stage', 'Step', 'route_stage', { default: 'research', readOnly: true }), json('stage_log', 'Steps so far', { readOnly: true }),
     pick('enrollment_state', 'Medicare enrollment', 'enrollment_state'), text('registered_npis', 'NPIs registered for Medicare', { maxLength: 500, help: 'Ten digits each, separated by commas. A Medicare check for any other NPI is not sent.' }),
     date('agreement_renews_on', 'Agreement renews on'), bool('data_use_accepted', 'Medicare data-use rule accepted'),
-    json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
+    json('onboarding', 'Onboarding checklist', { readOnly: true }), json('approved_ways', 'Kinds of eligibility check approved', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
     datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Status reason', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Route', columns: 2, fields: ['payer_id', 'transaction', 'route_type', 'status', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'notes'] }],

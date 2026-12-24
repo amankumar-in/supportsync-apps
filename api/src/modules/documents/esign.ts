@@ -6,7 +6,9 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
+import { messagingSettings } from '../messaging/settings.js';
 export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
 import { count } from '../../lib/words.js';
 import { query, queryAs, transaction } from '../../db/client.js';
@@ -18,7 +20,6 @@ import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from 
 import { verifyPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { audit } from '../../platform/audit.js';
-import { draftAllowed } from '../consents/forms.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { checkIdentity, MEANINGS } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
@@ -57,7 +58,7 @@ import {
 } from './signing.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { assertOffered } from '../setup/offered.js';
-import { getTemplate } from './templates.js';
+import { assertWordingApproved, getTemplate } from './templates.js';
 import { renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
 
@@ -161,20 +162,20 @@ export async function record(agencyId: string, requestId: string, signerId: stri
 export const OTHER_WAYS = 'They can sign on the member website, in person or on paper.';
 type Delivery = { sent: true } | { sent: false; reasons: string[] };
 /** A message to a signer. Members and their helpers go through the one send function, which checks every sending rule; staff and outside parties are queued as they are. */
-export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, use: 'signature_request' | 'signed_copy' | 'sign_in_code', requestId: string, urgent?: string): Promise<Delivery> {
+export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, use: 'signature_request' | 'signed_copy' | 'sign_in_code', requestId: string, urgent?: string, mail?: Mail): Promise<Delivery> {
   const about = { object: 'signature_request', id: requestId };
   if (signer.kind === 'member' || signer.kind === 'helper') {
     const to = signer.kind === 'member' && signer.member_id ? { memberId: signer.member_id } : signer.contact_id ? { helperId: signer.contact_id } : null;
     if (!to) return { sent: false, reasons: [`${signer.name} is not on the member’s record.`] };
     const reach = signer.kind === 'member' && signer.member_id && (await query(`select 1 from o_signature_request where id = $1 and agency_id = $2 and (keys->>'own_part2')::boolean`, [requestId, agencyId])).length ? await (await import('../consents/send.js')).ownContact(agencyId, signer.member_id) : null;
     if (reach?.problem) return { sent: false, reasons: [reach.problem] };
-    const answer = await sendToPerson({ agencyId, userId: null, to, channel: reach && !(reach.sms && reach.email) ? (reach.sms ? 'sms' : 'email') : 'either', use, words: body, subject, about, urgent });
+    const answer = await sendToPerson({ agencyId, userId: null, to, channel: reach && !(reach.sms && reach.email) ? (reach.sms ? 'sms' : 'email') : 'either', use, words: body, ...(mail ? { mail: { en: mail, es: mail } } : {}), subject, about, urgent });
     // Quiet hours only delay a message; they are not why it cannot go.
     if (!answer.sent) return { sent: false, reasons: answer.reasons.filter((r) => !/quiet hours/.test(r)) };
   } else {
     const to = signer.email ?? signer.phone;
     if (!to) return { sent: false, reasons: [`${signer.name} has no email address or phone number.`] };
-    const id = await queueOutbox({ agencyId, channel: signer.email ? 'email' : 'sms', to, subject, body, memberId: null, userId: null, kind: use, at: now(), ...(use === 'sign_in_code' ? { meta: { secret: true } } : {}) });
+    const id = await queueOutbox({ agencyId, channel: signer.email ? 'email' : 'sms', to, subject, body: signer.email && mail ? mail : body, memberId: null, userId: null, kind: use, at: now(), ...(use === 'sign_in_code' ? { meta: { secret: true } } : {}) });
     await query(`update outbox_message set related_object = 'signature_request', related_id = $2 where id = $1`, [id, requestId]);
   }
   await query(`update sig_signer set last_notified_at = $2, not_sent = null where id = $1`, [signer.id, now()]);
@@ -285,16 +286,12 @@ export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentR
 }
 
 /** What a signable template must carry before it is used, and the reviews real members need (FORM-188 to FORM-191). Consent forms are held to the same rules when their wording is approved. */
-async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTemplate>>, memberId: string | null) {
+async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTemplate>>, memberId: string | null, episodeId: string | null = null) {
+  await assertWordingApproved(ctx, template, { memberId, episodeId });
   if (template.kind !== 'signable' || template.consent_type) return;
   const facts = { title: template.name, body: template.body, file: Boolean(template.blank_document_id), summary: template.summary, what_it_means: template.what_it_means, check_question: template.check_question, check_options: template.check_options, check_answer: template.check_answer, font_size: template.font_size, release: template.category === 'release' };
   const problem = signableProblem(facts) ?? releaseProblem(facts);
   if (problem) throw badRequest(problem);
-  const member = memberId ? await getRecord(ctx, 'member', memberId, { system: true }).catch(ifMissing(null)) : null;
-  // Without a member (people outside, or a member not named yet) only an agency that works with fictional people may use wording nobody approved.
-  if (draftAllowed(ctx.agency, (member ?? {}) as Record<string, unknown>)) return;
-  if (!String(template.lawyer_approval ?? '').trim()) throw badRequest('This template has no lawyer approval on record, so it can be used with fictional members only. Add the approval reference on the template.');
-  if (String(template.language ?? 'English').toLowerCase() !== 'english' && !String(template.translator_review ?? '').trim()) throw badRequest('This template has no translator review on record. Add who reviewed the translation before using it.');
 }
 
 export async function createRequest(ctx: Ctx, input: CreateInput): Promise<RequestRow> {
@@ -310,7 +307,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
-    await templateGate(ctx, template, subject.memberId); await assertOffered(ctx, template, subject);
+    await templateGate(ctx, template, subject.memberId, subject.episodeId); await assertOffered(ctx, template, subject);
     const explain = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, verbal_script: template.verbal_script ?? undefined, placed: (template.placed_fields as FieldInput[] | null) ?? undefined };
     if (file) {
       document = await signablePdf(ctx, await getDocument(ctx, file));
@@ -355,7 +352,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     else {
       const joined = await joinPdfs(await Promise.all(files.map(async (f) => ({ bytes: await readBlob(ctx.agency.id, f.sha256), id: f.id, name: f.name }))));
       parts = joined.parts;
-      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${files.length} documents joined for signing: ${files.map((f) => f.name).join(', ')}.` });
+      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${count(files.length, 'document')} joined for signing: ${files.map((f) => f.name).join(', ')}.` });
     }
   } else throw badRequest('Choose a document or a template to sign.');
 
@@ -587,14 +584,17 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   const body = spanish
     ? `${wordingOf(ctx.agency, true, 'ask')} Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
     : `${wordingOf(ctx.agency, false, 'ask')} Open: ${url}\nThe link is only for you. It expires ${until}.`;
-  const answer = await queueMessage(ctx.agency.id, signer, `${reminder ? (spanish ? 'Recordatorio: ' : 'Reminder: ') : ''}${wordingOf(ctx.agency, spanish, 'ask_subject')}`, body, 'signature_request', request.id);
+  const own = wordingOf(ctx.agency, spanish, 'ask');
+  const answer = await queueMessage(ctx.agency.id, signer, `${reminder ? (spanish ? 'Recordatorio: ' : 'Reminder: ') : ''}${wordingOf(ctx.agency, spanish, 'ask_subject')}`, body, 'signature_request', request.id, undefined,
+    spanish ? mailIn('es', 'Un documento para firmar', reminder ? 'Le recordamos que todavía puede firmar este documento.' : null, `${own} Puede leerlo y firmarlo en línea.`, button('Leer y firmar', url, true), small(`Este enlace es solo para usted. No lo comparta. Vence ${until}.`))
+      : mailIn('en', 'A document to sign', reminder ? 'This is a friendly reminder that a document is waiting for you.' : null, `${own} You can read and sign it online.`, button('Review and sign', url, true), small(`This link is only for you, so please don’t share it. It expires ${until}.`)));
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
   const handOver = !answer.sent && !signer.email && !signer.phone && (signer.kind === 'outside' || signer.kind === 'staff');
   if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
   if (answer.sent) return { signer_id: signer.id, url: null, delivered: true };
   if (handOver) return { signer_id: signer.id, url, delivered: false };
-  const refused = `Not sent. ${answer.reasons.join(' ')} ${OTHER_WAYS}`;
+  const refused = `Not sent. ${answer.reasons[0] ?? ''} ${OTHER_WAYS}`;
   await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, refused]);
   return { signer_id: signer.id, url: null, delivered: false, refused };
 }
@@ -850,12 +850,12 @@ export async function verifyRequest(ctx: Ctx, id: string) {
     { label: 'The audit trail is unbroken', ok: chain.ok, detail: chain.ok ? `${count(chain.checked, 'event')} checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
   ];
   const anchors = await query<{ hash: string; found: boolean }>(`select a.hash, exists (select 1 from sig_event e where e.agency_id = a.agency_id and e.hash = a.hash) as found from sig_anchor a where a.agency_id = $1`, [ctx.agency.id]);
-  if (anchors.length) { const ok = anchors.every((a) => a.found); checks.push({ label: 'The trail matches the daily anchors', ok, detail: ok ? `${count(anchors.length, 'daily copy')} of the newest hash still found in the trail.` : 'A hash copied into the audit log is no longer in the trail.' }); }
+  if (anchors.length) { const ok = anchors.every((a) => a.found); checks.push({ label: 'The trail matches the daily anchors', ok, detail: ok ? `${count(anchors.length, 'daily copy', 'daily copies')} of the newest hash still found in the trail.` : 'A hash copied into the audit log is no longer in the trail.' }); }
   const files = await keptAnchors(ctx.agency.id); const noted = await query<{ day: string; hash: string }>(`select to_char(day, 'YYYY-MM-DD') as day, hash from sig_anchor where agency_id = $1 and kept`, [ctx.agency.id]);
   if (files.length || noted.length) {
     const byDay = new Map(files.map((f) => [f.day, f.hash])); const known = new Set((await query<{ hash: string }>(`select hash from sig_event where agency_id = $1 and hash = any($2::text[])`, [ctx.agency.id, files.map((f) => f.hash)])).map((x) => x.hash));
     const ok = noted.every((n) => byDay.get(n.day) === n.hash) && files.every((f) => known.has(f.hash));
-    checks.push({ label: 'The trail matches the copies kept outside the database', ok, detail: ok ? `${count(files.length, 'daily copy')} compared.` : 'A copy kept outside the database is missing or differs from the trail.' });
+    checks.push({ label: 'The trail matches the copies kept outside the database', ok, detail: ok ? `${count(files.length, 'daily copy', 'daily copies')} compared.` : 'A copy kept outside the database is missing or differs from the trail.' });
   }
   const source = await readBlob(ctx.agency.id, String(request.source_sha256)).then(() => true, () => false);
   checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file has changed since it was saved.' });
@@ -922,7 +922,7 @@ export async function publicState(token: string) {
   const s = await session(token);
   const { request, signer, agency } = s;
   const base = {
-    agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true },
+    agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true, language_help: messagingSettings(agency).languageNotice },
     signer: { name: signer.name, kind: signer.kind, language: signer.language }, in_person: Boolean(signer.in_person_host), host: signer.in_person_host, agency_id: agency.id,
     own_words: { en: { welcome: wordingOf(agency, false, 'welcome'), thanks: wordingOf(agency, false, 'thanks') }, es: { welcome: wordingOf(agency, true, 'welcome'), thanks: wordingOf(agency, true, 'thanks') } },
   };
@@ -1024,7 +1024,8 @@ export async function publicSendCode(token: string, ip: string) {
     // Outside production nobody is really rung: the page says the code itself, so the step can be tried.
     return { sent_to: called.to, ...(called.simulated ? { simulated_code: code } : {}) };
   }
-  const answer = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'sign_in_code', request.id, 'The signer asked for a code on the signing page');
+  const answer = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'sign_in_code', request.id, 'The signer asked for a code on the signing page',
+    spanish ? mailIn('es', 'Su código', `Escriba este código para abrir el documento de ${agency.name}.`, { kind: 'code', code }, small('El código vence en 10 minutos. No lo comparta con nadie.')) : mailIn('en', 'Your code', `Enter this code to open your document from ${agency.name}.`, { kind: 'code', code }, small('The code expires in 10 minutes. Please don’t share it with anyone.')));
   if (!answer.sent) throw badRequest(spanish ? 'No podemos enviarle un código. Llame a la persona que le envió este enlace.' : 'We may not send you a code. Call the person who sent you this link.');
   await record(agency.id, request.id, signer.id, 'code_sent', { to: maskContact(signer), ip });
   return { sent_to: maskContact(signer) };
@@ -1356,7 +1357,7 @@ export async function afterSignature(agencyId: string, requestId: string, signer
     // Everyone has signed. A seal service that does not answer keeps nobody waiting: the hourly run finishes the copy.
     try { await complete(agency!, request!); }
     catch (error) {
-      if (!(error instanceof SealProblem || (error instanceof HttpError && ['service_not_approved', 'fictional'].includes(error.code)))) throw error;
+      if (!(error instanceof SealProblem || (error instanceof HttpError && ['service_not_approved', 'fictional', 'switched_off'].includes(error.code)))) throw error;
       console.error('A signed copy waits for its seal', requestId, error.message);
       const [told] = await query(`select 1 from sig_event where request_id = $1 and kind = 'seal_waiting' limit 1`, [requestId]);
       if (!told) { await record(agencyId, requestId, null, 'seal_waiting', { by_name: 'SupportSync' }); await tellSender(request!, 'Everyone has signed. The signed copy is waiting for its digital seal', `Request ${request!.number}. SupportSync tries again every hour.`); }
@@ -1439,9 +1440,11 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     const subject = wordingOf(agency, spanish, 'copy_subject'); const ready = wordingOf(agency, spanish, 'copy');
     if (signer.role === 'copy') {
       const url = signingUrl(await issueToken(signer, new Date(completedAt.getTime() + 30 * 86400_000)));
-      await queueMessage(agency.id, signer, subject, spanish ? `${ready} Abra: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `${ready} Open: ${url}\n\nThe link is only for you and works for 30 days.`, 'signed_copy', request.id);
+      await queueMessage(agency.id, signer, subject, spanish ? `${ready} Abra: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `${ready} Open: ${url}\n\nThe link is only for you and works for 30 days.`, 'signed_copy', request.id, undefined,
+        spanish ? mailIn('es', 'Su copia firmada está lista', `Todos firmaron el documento de ${agency.name}. ${ready}`, button('Abrir su copia', url, true), small('Este enlace es solo para usted y funciona durante 30 días.')) : mailIn('en', 'Your signed copy is ready', `Everyone has signed the document from ${agency.name}. ${ready}`, button('Open your copy', url, true), small('This link is only for you and works for 30 days.')));
     } else if (signer.token_hash) await queueMessage(agency.id, signer, subject,
-      spanish ? `${ready} Puede descargarla durante 30 días con el mismo enlace privado que usó para firmar.` : `${ready} You can download it for 30 days using the same private link you used to sign.`, 'signed_copy', request.id);
+      spanish ? `${ready} Puede descargarla durante 30 días con el mismo enlace privado que usó para firmar.` : `${ready} You can download it for 30 days using the same private link you used to sign.`, 'signed_copy', request.id, undefined,
+      spanish ? mailIn('es', 'Todos firmaron', `Gracias. Todos firmaron el documento de ${agency.name}. ${ready}`, 'Durante 30 días puede descargarla con el mismo enlace privado que usó para firmar.') : mailIn('en', 'Everyone has signed', `Thank you. Everyone has signed the document from ${agency.name}. ${ready}`, 'For the next 30 days, you can download it with the private link you used to sign.'));
   }
 }
 

@@ -96,6 +96,7 @@ export function ConsentsPage() {
       <h1 className="pt-hello">{t.consents}</h1>
       {q.data.consents.length === 0 ? <Card><p className="pt-quiet">{t.consentsNone}</p></Card> : q.data.consents.map((c) => <ConsentCard key={c.id} consent={c} onDone={done} />)}
       {(q.data.electronic.on || q.data.electronic.terms) && <Electronic electronic={q.data.electronic} onDone={done} />}
+      {q.data.language_help && <p className="pt-quiet pt-lines">{q.data.language_help}</p>}
     </>
   );
 }

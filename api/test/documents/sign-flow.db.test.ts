@@ -154,7 +154,7 @@ describe.skipIf(!url)('the way of a signature request', () => {
     const es = { ask: '{agency} necesita su firma, por favor.' }; await words({ en: { ask_subject: 'Please sign for {agency}', ask: 'Hello from {agency}.', welcome: 'Welcome.', thanks: 'Thanks from all of us.' }, es, es_reviewed_by: '' });
     const last = async (id: string) => (await db.query<any>(`select subject, body from outbox_message where related_id = $1 order by created_at desc limit 1`, [id]))[0];
     const ask = async (language: string) => { const r = await made([outsider('Pat First', 1, { language })], [box(0, 'signature', 0.3)]); await esign.sendRequest(ana, r.id); return r.id; };
-    const first = await ask('en'); const mail = await last(first); expect(mail.subject).toBe(`Please sign for ${ana.agency.name}`); expect(mail.body).toContain(`Hello from ${ana.agency.name}. Open: http`); expect(mail.body).toContain('only for you');
+    const first = await ask('en'); const mail = await last(first); expect(mail.subject).toBe(`Please sign for ${ana.agency.name}`); expect(mail.body).toContain(`Hello from ${ana.agency.name}. You can read and sign it online.`); expect(mail.body).toContain('only for you');
     expect((await esign.publicState(await open(first, 'Pat First')) as any).own_words.en).toEqual({ welcome: 'Welcome.', thanks: 'Thanks from all of us.' });
     expect((await last(await ask('es'))).body).toContain('le pide su firma'); await words({ en: {}, es, es_reviewed_by: 'ZZTEST Translator, Dec 1' }); expect((await last(await ask('es'))).body).toContain('necesita su firma, por favor');
     // Changed Spanish has to be read again.

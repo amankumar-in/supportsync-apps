@@ -16,6 +16,7 @@ import type { Answers, Lang } from '../forms-eval';
 import { Filling, themeClass, type FillView, type FormTheme, type Sent } from './Filling';
 import '../../../styles/calendar-public.css';
 import '../../../styles/clinical.css';
+import { useSpanish } from '../../../lib/spanish';
 
 interface ListView { list: { title: string; agency: string; language: Lang; theme: FormTheme; items: Array<{ index: number; kind: string; name: string; state: string; required: boolean }> } }
 
@@ -32,7 +33,7 @@ export function PublicFormPage() {
   const [params] = useSearchParams();
   const kiosk = params.get('kiosk') === '1';
   const [item, setItem] = useState<number | null>(null);
-  const [chosen, setChosen] = useState<Lang | null>(null);
+  const [chosen, setChosen] = useState<Lang | null>(params.get('lang') === 'es' ? 'es' : null); // The page it was opened from was in Spanish.
   const [proof, setProof] = useState(() => sessionStorage.getItem(`ss-form-proof:${token}`) ?? '');
   const client = useQueryClient();
   const address = item === null ? token : `${token}.${item}`;
@@ -48,18 +49,18 @@ export function PublicFormPage() {
     void api(`/api/public/forms/${token}/end`, { json: {} }).catch(() => undefined); sessionStorage.removeItem(`ss-form-proof:${token}`); setOver(true); client.removeQueries({ queryKey: ['public-clinical-form'] }); }, [client, token]);
   const [idle, stay] = useIdle(kiosk && !over, end);
   const data = q.data;
-  const lang: Lang = chosen ?? (data ? ('list' in data ? data.list.language : data.language) : speaks);
+  const lang: Lang = useSpanish('forms', chosen ?? (data ? ('list' in data ? data.list.language : data.language) : speaks));
   const t = wordsOf(lang);
   const needs = q.error instanceof ApiError && (q.error.code === 'needs_birth_date' || q.error.code === 'needs_code') ? q.error.code : null;
   const list = data && 'list' in data ? data.list : null;
   const form = data && !('list' in data) ? data : null;
   const theme = list?.theme ?? form?.theme;
-  // On a handed-over device: a list of one form is that form, and a list with nothing left to do ends the turn.
+  // A list of one form is that form. On a handed-over device a list with nothing left to do ends the turn.
   const [only, setOnly] = useState(false);
   useEffect(() => {
-    if (!kiosk || !list || over) return;
-    if (list.items.every((x) => x.state === 'done' || x.state === 'waiting_signature' || !x.required)) end();
-    else if (list.items.length === 1 && list.items[0]!.kind === 'form') { setOnly(true); setItem(list.items[0]!.index); }
+    if (!list || over) return;
+    if (kiosk && list.items.every((x) => x.state === 'done' || x.state === 'waiting_signature' || !x.required)) end();
+    else if (list.items.length === 1 && list.items[0]!.kind === 'form' && ['open', 'started'].includes(list.items[0]!.state)) { setOnly(true); setItem(list.items[0]!.index); }
   }, [kiosk, list, over, end]);
   const languages = list ? (['en', 'es'] as Lang[]) : form?.definition.languages ?? ['en', 'es'];
   const save = (answers: Answers, submit: boolean, confirmed: string[]) => api<Sent>(`/api/public/forms/${address}`, { json: { answers, submit, confirmed }, headers });

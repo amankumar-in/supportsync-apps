@@ -8,7 +8,8 @@ import type { AgencyRow } from '../../lib/context.js';
 import { badRequest, logFailure, notFound } from '../../lib/errors.js';
 import { callInstead, tellInstead } from './call-instead.js';
 import { loadPerson, peopleOnAddress, type PersonObject } from './people.js';
-import { messagingSettings } from './settings.js';
+import { eachWord, type Mail, mailText, withNumber } from './mail.js';
+import { messagingSettings, numberOf } from './settings.js';
 import { memberLink } from '../portal/links.js';
 import { composeOutside, itemWords, langOf, STAFF_ASSISTED, type Check, type MergeData, type NoticeEvent } from './rules.js';
 import { decide, logBlocked, missingText, renderFor, templatesFor, type TemplateRow } from './service.js';
@@ -24,6 +25,7 @@ export interface SendToPerson {
   /** For a use that serves several kinds, such as `member_notice`: what it is about, for the choices of the member, and what staff tell a staff-assisted member ("a new document"). */ event?: NoticeEvent; tell?: string;
   /** For `member_notice`: how many things wait. The words are the product's own ("You have 1 item to review" with the link to the member website) and never say what it is. */ count?: number;
   /** Fixed wording of the product, without a name, a service or any health detail. The agency's name and the way to opt out are added here. */ words?: Words; subject?: Words; /** False: the words were typed for this message and nobody approved them. */ approved?: boolean; /** Many people get these words: the rules for lists apply. */ bulk?: boolean;
+  /** The email made of its parts, in place of `words` when it goes by email. `words` is then the text message. */ mail?: { en: Mail; es: Mail };
   /** Instead of words: a message template that somebody approved, with more merge fields when it needs them. */ templateId?: string; data?: MergeData;
   /** The record it is about, shown in the message log. */ about?: { object: string; id: string }; episodeId?: string | null;
   /** Not before this time, and not at all when it could only go after this one. */ notBefore?: Date | null; notAfter?: Date | null;
@@ -65,7 +67,8 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
 
   async function one(channel: 'sms' | 'email', ask: boolean): Promise<SendAnswer> {
     const lang = langOf(person!.language); const es = lang === 'es'; let body = pick(input.words, es) ?? ''; let subject = pick(input.subject, es) ?? null; let approved = input.approved !== false; let templateId: string | null = null;
-    if (!es && input.words) { body = await inOwnWords(agency!.id, body); subject = subject && await inOwnWords(agency!.id, subject); }
+    let mail = channel === 'email' ? input.mail?.[es ? 'es' : 'en'] ?? null : null; if (mail) { if (!es) mail = await eachWord(mail, (w) => inOwnWords(agency!.id, w)); mail = withNumber(mail, numberOf(agency!)); body = mailText(mail); }
+    if (!es && input.words) { if (!mail) body = await inOwnWords(agency!.id, body); subject = subject && await inOwnWords(agency!.id, subject); }
     if (rule.neutral) {
       const at = (page: string) => itemWords(memberLink(agency!, page), lang, input.count, messagingSettings(agency!).displayName); let w = at(input.page?.item ?? '');
       if (channel === 'sms' && input.page && composeOutside('sms', rule.purpose, w.sms, { agencyName: messagingSettings(agency!).displayName, lang }).body.length >= 160) w = at(input.page.section);
@@ -89,10 +92,10 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };
     const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, attachments, meta, scheduled_at, next_attempt_at, created_by, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12,$13,$13,$9,$14) returning id`,
       [agency!.id, channel, d.address, d.outside!.subject, d.outside!.body, input.about?.object ?? null, input.about?.id ?? null, person!.memberId, input.userId, input.use, JSON.stringify(input.attachments ?? []),
-        JSON.stringify({ checks: d.decision.checks.map((c) => ({ code: c.code, passed: c.passed, effect: c.effect })), recheck: !input.beforeItChanges, use: input.use, ...(rule.secret ? { secret: true } : {}), ...(input.event ? { notice: input.event } : {}), ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: rule.secret ? HIDDEN : body, staff_subject: subject, from_template: approved, ...(!input.templateId && input.approved === false ? { typed: true } : {}), template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
+        JSON.stringify({ checks: d.decision.checks.map((c) => ({ code: c.code, passed: c.passed, effect: c.effect })), recheck: !input.beforeItChanges, use: input.use, ...(mail && d.outside!.body.startsWith(body) ? { mail } : {}), ...(rule.secret ? { secret: true } : {}), ...(input.event ? { notice: input.event } : {}), ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: rule.secret ? HIDDEN : body, staff_subject: subject, from_template: approved, ...(!input.templateId && input.approved === false ? { typed: true } : {}), template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
     if (waits) await logBlocked({ ...log, outcome: 'held', reasons: [waits], messageId: null }); if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
     return { sent: true, channel, messageId: row!.id, at: later, waits };
   }
 }
 /** The refusal as one sentence for a screen: "Not sent. …" */
-export const notSent = (a: Extract<SendAnswer, { sent: false }>): string => `Not sent. ${a.reasons.join(' ')}`;
+export const notSent = (a: Extract<SendAnswer, { sent: false }>): string => `Not sent. ${a.reasons[0] ?? ''}`;

@@ -39,17 +39,17 @@ function DeliveryPanel({ row, d, onClose }: { row: RecordRow | null; d: CaseWork
   const run = (v: Values) => { const none = ['cancelled', 'refused'].includes(v.outcome); return save.mutateAsync({ id: row?.id, values: { ...(row ? {} : { member_id: d.episode.member_id, episode_id: d.episode.id }), ...Object.fromEntries(FIELDS.map((k) => [k, (none && GIVEN.includes(k)) || (v.outcome === 'delivered' && k === 'reason') ? null : v[k] ?? null])) } }); };
   return (
     <FormPanel title={row ? 'Delivery' : `Record delivery: ${d.program?.service?.label ?? ''}`} ok={row ? 'Save delivery' : 'Record delivery'} done={row ? 'Delivery saved' : 'Delivery recorded'} readOnly={Boolean(row) && !can('service_delivery.edit')} onClose={onClose} run={run}
-      initial={row ? Object.fromEntries(FIELDS.map((k) => [k, row[k] ?? undefined])) : { outcome: 'delivered', delivered_on: d.today, staff_id: meta.user.id }}><DeliveryFields row={row} today={d.today} memberId={d.episode.member_id} /></FormPanel>
+      initial={row ? Object.fromEntries(FIELDS.map((k) => [k, row[k] ?? undefined])) : { outcome: 'delivered', delivered_on: d.today, staff_id: meta.user.id }}><DeliveryFields row={row} memberId={d.episode.member_id} /></FormPanel>
   );
 }
-function DeliveryFields({ row, today, memberId }: { row: RecordRow | null; today: string; memberId: string }) {
-  const form = Form.useFormInstance(); const v = (Form.useWatch([], form) ?? {}) as Values; const { field } = useMeta(); const f = (k: string) => <FieldInput field={field('service_delivery', k)!} />; const given = v.outcome !== 'cancelled' && v.outcome !== 'refused'; const later = (x: { format: (f: string) => string }) => x.format('YYYY-MM-DD') > today; const mine = [{ field: 'member_id', op: 'eq' as const, value: memberId }];
+function DeliveryFields({ row, memberId }: { row: RecordRow | null; memberId: string }) {
+  const form = Form.useFormInstance(); const v = (Form.useWatch([], form) ?? {}) as Values; const { field } = useMeta(); const f = (k: string) => <FieldInput field={field('service_delivery', k)!} />; const given = v.outcome !== 'cancelled' && v.outcome !== 'refused'; const mine = [{ field: 'member_id', op: 'eq' as const, value: memberId }];
   // The server wants one proof of any of the three kinds, so the question stands once.
   const proof = [{ validator: () => (v.evidence?.trim() || v.document_id || v.note_id ? Promise.resolve() : Promise.reject(new Error('Describe the evidence, or attach a document or the note.'))) }];
   return (
     <>
       <Form.Item name="outcome" label="Outcome" rules={need('Outcome')}><Choose options={[{ value: 'delivered', label: 'Delivered' }, { value: 'partial', label: 'Partly' }, { value: 'cancelled', label: 'Canceled' }, { value: 'refused', label: 'Refused' }]} /></Form.Item>
-      <div className="pr-pair"><Form.Item name="delivered_on" label={given ? 'First day' : 'Day'} rules={need(given ? 'First day' : 'Day')}><DateInput disabledDate={later} /></Form.Item>{given && <Form.Item name="delivered_to" label="Last day"><DateInput disabledDate={later} /></Form.Item>}</div>
+      <div className="pr-pair"><Form.Item name="delivered_on" label={given ? 'First day' : 'Day'} rules={need(given ? 'First day' : 'Day')}><DateInput max="today" /></Form.Item>{given && <Form.Item name="delivered_to" label="Last day"><DateInput what="Last day" max="today" /></Form.Item>}</div>
       {given && <div className="pr-pair"><Form.Item name="quantity" label="Quantity" rules={need('Quantity')}><InputNumber min={0.01} className="ss-full" /></Form.Item><Form.Item name="unit" label="Unit" rules={need('Unit')}>{f('unit')}</Form.Item></div>}
       {given && <Form.Item name="cost" label="Cost">{f('cost')}</Form.Item>}
       <Form.Item name="staff_id" label="Staff" rules={need('Staff')}><UserInput /></Form.Item>

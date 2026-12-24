@@ -48,7 +48,7 @@ describe('simulator and status', () => {
     const status = adapters.channelStatus('sms');
     if (status.mode === 'live') return; // a developer has real keys in this shell
     expect(status.connected).toBe(false);
-    expect(status.message).toContain('Texting is not connected yet');
+    expect(status.message).toContain('Texting is not connected. Messages are not sent');
     const adapter = adapters.adapterFor('sms')!;
     const ok = await adapter.send({ id: '1', channel: 'sms', to: '+18055550142', subject: null, body: 'Hello' });
     expect(ok).toMatchObject({ ok: true, simulated: true, status: 'delivered' });

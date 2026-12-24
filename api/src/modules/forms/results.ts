@@ -1,5 +1,6 @@
 // The responses to one form: the table with chosen questions as columns, a summary of each question, export, comments, correction and deletion.
 // Precedent: Jotform Tables and REDCap's data exports.
+import { count } from '../../lib/words.js';
 import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { assertExport } from '../../platform/record-rights.js';
 import { query } from '../../db/client.js';
@@ -111,7 +112,7 @@ export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & 
     ['Form number', 'Member', 'Date given', 'Status', 'Version', 'Score', ...fields.map((f) => (q.values === 'labels' ? tr(f.label, 'en') || f.key : f.key))],
     ...rows.map((r) => [String(r.number), String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), q.format === 'pdf' ? dayWords(r.administered_on) : String(r.administered_on ?? '').slice(0, 10), q.values === 'labels' ? STATUS_WORDS[String(r.status)] ?? String(r.status) : String(r.status), String(r.version), r.total_score == null ? '' : String(r.total_score), ...fields.map((f) => cell(f, answers.get(r.id)?.[f.key]))]),
   ];
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rows.length, object: 'form_response', recordId: formId, recordLabel: String(form.name), summary: `Exported ${rows.length} responses as ${q.format.toUpperCase()} with ${q.values}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rows.length, object: 'form_response', recordId: formId, recordLabel: String(form.name), summary: `Exported ${count(rows.length, 'response')} as ${q.format.toUpperCase()} with ${q.values}`, ip: ctx.ip, userAgent: ctx.userAgent });
   const name = `${String(form.key)}-${agencyToday(ctx)}.${q.format}`;
   // On paper a column nobody has anything in only takes room from the answers.
   const paper = () => { const score = table[0]!.indexOf('Score'); return table.slice(1).some((row) => row[score]) ? table : table.map((row) => row.filter((_, i) => i !== score)); };

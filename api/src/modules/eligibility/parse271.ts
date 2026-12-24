@@ -310,6 +310,8 @@ export interface EligibilitySummary {
   payerName: string; payerId: string;
   traceNumber: string; payerTraceNumber: string;
   retryable: boolean;
+  /** Service types that were asked about one by one and got no answer. */
+  unanswered?: Array<{ code: string; label: string; why: string }>;
 }
 
 const inWords = (d: string): string => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });

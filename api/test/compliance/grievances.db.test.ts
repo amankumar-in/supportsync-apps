@@ -111,8 +111,19 @@ const { mkdtempSync, writeFileSync } = await import('node:fs'); const file = `${
     const m = await import('../../src/modules/compliance/grievance-report.js');
     for (const by of m.GRIEVANCE_BY) { const { rows, total } = await m.grievanceReport(officer, by, '2026-01-01', '2027-12-31', '2027-02-01'); expect(rows.reduce((n, x) => n + x.grievances + x.appeals, 0)).toBe(total.grievances + total.appeals); }
     const { rows } = await m.grievanceReport(officer, 'plan', '2026-01-01', '2027-12-31', '2027-02-01'); expect(rows[0]).toMatchObject({ name: 'ZZTEST Plan', appeals: 1 });
-    const log = await m.grievanceLog(officer, '2026-01-01', '2027-12-31'); expect(log.csv).toContain('ZZ-77'); expect(log.csv).toMatch(/State hearing 2027-01-25, Appeal granted/);
+    const log = await m.grievanceLog(officer, '2026-01-01', '2027-12-31'); const csv = log.bytes.toString(); expect(csv).toContain('ZZ-77'); expect(csv).toMatch(/State hearing 2027-01-25, Appeal granted/);
     await expect(m.grievanceLog(worker, '2026-01-01', '2027-12-31')).rejects.toThrow(/role/); await expect(m.grievanceReport(worker, 'plan', '2026-01-01', '2027-12-31', '2027-02-01')).rejects.toThrow(/role/);
+  });
+  it('writes the log in a plan’s own columns once the plan confirmed them', async () => {
+    const m = await import('../../src/modules/compliance/grievance-report.js'); const l = await import('../../src/modules/compliance/grievance-layout.js'); const { runAction } = await import('../../src/platform/actions.js');
+    const read = await l.readLayout(officer, Buffer.from('Case Number,Enrollee Name,Date Received,Disposition,Days to Resolve,Reporting Entity,Internal Use\n'), 'plan.csv');
+    expect(read.columns.map((c) => c.field)).toEqual(['number', 'member', 'received_on', 'outcome', 'days', null, null]); await expect(l.readLayout(worker, Buffer.from('a,b'), 'x.csv')).rejects.toThrow(/role/);
+    const columns = read.columns.map((c) => (c.heading === 'Reporting Entity' ? { ...c, text: 'ZZTEST Agency' } : c.field === 'outcome' ? { ...c, words: { 'Appeal granted': 'OVERTURNED' } } : c)); const save = (more: object) => runAction(officer, 'save_grievance_layout', { payer_id: payer, edition: 'Template 2026', file_type: 'csv', date_format: 'MMDDYYYY', columns, ...more });
+    const lines = async () => (await m.grievanceLog(officer, '2026-01-01', '2027-12-31', payer)).bytes.toString().replace('\uFEFF', '').split('\r\n');
+    await save({}); expect((await lines())[0]).toMatch(/^Number,Type,Priority/); await expect(save({ confirmed_with: 'ZZTEST Plan, provider relations' })).rejects.toThrow('Date confirmed is required');
+    await save({ confirmed_with: 'ZZTEST Plan, provider relations', confirmed_on: '2026-12-01' }); const [head, first] = await lines(); expect(head).toBe('Case Number,Enrollee Name,Date Received,Disposition,Days to Resolve,Reporting Entity,Internal Use'); expect(first).toMatch(/^GRV-\d+,.*,\d{8},.*,ZZTEST Agency,$/);
+    await save({ file_type: 'xlsx', confirmed_with: 'ZZTEST Plan', confirmed_on: '2026-12-01' }); const book = await m.grievanceLog(officer, '2026-01-01', '2027-12-31', payer); expect(book.name).toMatch(/ZZTEST Plan .*\.xlsx$/); const { readTable } = await import('../../src/modules/exchange/table.js'); expect((await readTable(book.bytes, book.name)).headers[1]).toBe('Enrollee Name');
+    await runAction(officer, 'delete_grievance_layout', { payer_id: payer }); expect((await lines())[0]).toMatch(/^Number,Type,Priority/);
   });
   it('gives another screen the last day to appeal', async () => { expect(await appealDates(officer, payer, '2026-12-01')).toMatchObject({ appeal_by: '2027-01-30', days: 60 }); });
 });

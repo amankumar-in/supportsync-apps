@@ -34,13 +34,13 @@ export function LogContact({ enrollment, small }: { enrollment: { id: string }; 
         <FormDialog<EntryForm> title="Log payer contact" ok="Save contact" initial={{ date: agencyToday(), method: 'phone' }} onClose={() => setOpen(false)}
           onSave={async (v) => { await act('log_enrollment_contact', { enrollment_id: enrollment.id, date: v.date, method: v.method, note: v.note, ...(v.person ? { person: v.person } : {}), ...(v.reference ? { reference: v.reference } : {}), follow_up: v.follow_up || null }); refresh(); await client.invalidateQueries(); }}>
           <div className="bl-two">
-            <Form.Item name="date" label="Contact date" rules={[{ required: true, message: 'Contact date is required.' }]}><DateInput /></Form.Item>
+            <Form.Item name="date" label="Contact date" rules={[{ required: true, message: 'Contact date is required.' }]}><DateInput what="Contact date" max="today" /></Form.Item>
             <Form.Item name="method" label="Method" rules={[{ required: true, message: 'Method is required.' }]}><Select options={METHODS} /></Form.Item>
             <Form.Item name="person" label="Spoke with"><Input maxLength={120} /></Form.Item>
             <Form.Item name="reference" label="Call or ticket number"><Input maxLength={80} /></Form.Item>
           </div>
           <Form.Item name="note" label="Notes" rules={[{ required: true, whitespace: true, message: 'Notes is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
-          <Form.Item name="follow_up" label="Next follow-up date"><DateInput /></Form.Item>
+          <Form.Item name="follow_up" label="Next follow-up date"><DateInput what="Next follow-up date" min="today" /></Form.Item>
         </FormDialog>
       )}
     </>
@@ -107,7 +107,7 @@ function TemplateDialog({ template, onClose, onSaved }: { template: Template | n
         <Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={120} /></Form.Item>
         <Form.Item name="payer_id" label="Payer" rules={[{ required: true, message: 'Payer is required.' }]}><RecordSelect object="payer" /></Form.Item>
         <Form.Item name="source_title" label="Payer document" rules={[required('Payer document')]}><Input maxLength={200} placeholder="Title and edition" /></Form.Item>
-        <Form.Item name="source_checked_on" label="Document read on" rules={[{ required: true, message: 'Document read on is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="source_checked_on" label="Document read on" rules={[{ required: true, message: 'Document read on is required.' }]}><DateInput what="Document read on" max="today" /></Form.Item>
       </div>
       <Form.Item name="source_url" label="Link to the document"><Input type="url" maxLength={500} /></Form.Item>
       <div className="wf-choices">

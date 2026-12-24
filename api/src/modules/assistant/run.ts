@@ -9,7 +9,7 @@ import { HttpError, conflict, notFound } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { audit } from '../../platform/audit.js';
 import { complete, processor, ProviderError, type ChatMessage, type ToolCall } from './provider.js';
-import { citationProblems, fallback, readsIn } from '../guidance/citations.js';
+import { citationProblems, citedIn, fallback, readsIn } from '../guidance/citations.js';
 import { addMessage, conversationOf, history, type Shown, type Step } from './store.js';
 import { assertAssistant } from './settings.js';
 import { ordersInside } from '../ai/orders.js';
@@ -18,11 +18,10 @@ import { cardWords } from './cards.js';
 import type { Ask, CardSpec } from './catalog.js';
 import { agencyPicklists, agencyWords } from '../../platform/engine.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, TOOLS, withoutOwn, wrap, type Caller } from './tools.js';
+import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, toolsFor, withoutOwn, wrap, type Caller } from './tools.js';
 import { aiText } from '../ai/texts.js';
+import { endRun, startRun, type Outcome, type Source } from '../ai/log.js';
 
-/** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
-export const CONFIG_VERSION = '2026-12-24.2';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
 
 /** The agency's own nouns. Tools and record types keep their keys. */
@@ -184,19 +183,21 @@ export async function reportCard(base: Base, stepId: string, ok: boolean, told: 
 
 /** The line above a card, when the model wrote none. */
 const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? aiText('card_download') : card?.asks?.some((a) => a.kind === 'file') ? aiText('card_choose_file') : card?.asks?.some((a) => a.kind === 'secret') ? 'Type it here. I can’t see it.' : card?.does === 'sign' ? 'Read it first, then sign here.' : 'Check this before you confirm.');
+const ENDED: Record<string, Outcome> = { done: 'answered', asked: 'asked', waiting: 'waiting', stopped: 'stopped' };
+const SUPPORT_LINE = '\n\nThis person is from SupportSync and is reading the agency’s records under a support access. Answer only what the rules library says: use search_guidance, and run_action only for read_guidance_pages. You cannot see any record, screen or setting of the agency here. Asked about one, say that during support access you answer questions about rules only.';
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
-  const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
-  const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, started_at) values ($1, $2, $3, $4, 'running', $5, $6) returning id`, [ctx.agency.id, conversationId, ctx.user.id, ctx.role.key, CONFIG_VERSION, now()]);
-  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let judgedBack = false; let reworded = 0; let searches = 0; let chart: Extract<Shown, { kind: 'report' }> | null = null;
+  const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let outcome: Outcome | null = null; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
+  const runId = await startRun({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key, conversationId }); const sources = new Map<string, Source>();
+  const c: Caller = { ...base, runId, members: new Set() }; const all = doables(ctx); let rules = false; let sentBack = false; let judgedBack = false; let reworded = 0; let searches = 0; let chart: Extract<Shown, { kind: 'report' }> | null = null;
   try {
     // The same first words every time, so that the provider can reuse what it has already read.
-    const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}` };
+    const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}${ctx.support ? SUPPORT_LINE : ''}` };
     for (let turn = 0; ; turn++) {
       if (turn >= MAX_CALLS) { error = 'This took too many steps, so I stopped. Tell me to go on, or ask for a smaller part.'; status = 'stopped'; await addMessage(conversationId, null, [{ kind: 'error', text: error }]); emit({ type: 'shown', item: { kind: 'error', text: error } }); break; }
       const past = trim(await history(conversationId)); c.told ||= past.some((m) => m.role === 'tool' && toldIn(m.content));
       const asked = turn === 0 && past.at(-1)?.role === 'user' ? translationRefusal(String(past.at(-1)!.content).split('\n\n<context>')[0]!) : null;
-      if (asked) { await addMessage(conversationId, { role: 'assistant', content: asked }, [{ kind: 'text', text: asked }]); emit({ type: 'shown', item: { kind: 'text', text: asked } }); break; }
-      const reply = await complete({ agencyId: ctx.agency.id, feature: 'assistant', messages: [system, ...past], tools: TOOLS, userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
+      if (asked) { outcome = 'refused'; await addMessage(conversationId, { role: 'assistant', content: asked }, [{ kind: 'text', text: asked }]); emit({ type: 'shown', item: { kind: 'text', text: asked } }); break; }
+      const reply = await complete({ agencyId: ctx.agency.id, feature: 'assistant', messages: [system, ...past], tools: toolsFor(ctx), userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
       used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const said: ChatMessage = reply.message.tool_calls ? { ...reply.message, tool_calls: reply.message.tool_calls.map((t) => ({ ...t, function: { ...t.function, arguments: keptArguments(t.function.arguments, all) } })) } : reply.message; const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
       // An answer about rules is checked against what was read before anyone sees it.
@@ -205,7 +206,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         if (wrong.length) {
           await addMessage(conversationId, said, null);
           if (!sentBack) { sentBack = true; await addMessage(conversationId, { role: 'user', content: `<check>The person has not seen your answer. It has these problems:\n- ${wrong.join('\n- ')}\nWrite the whole answer again without them. Do not mention this check.</check>` }, null); continue; }
-          const names = new Map((await query<{ id: string; title: string }>(`select id::text, title from guidance_source where id = any($1::uuid[])`, [[...new Set(reads.map((r) => r.source_id))]])).map((s) => [s.id, s.title])); const text = fallback(reads.slice(-8), names);
+          const names = new Map((await query<{ id: string; title: string }>(`select id::text, title from guidance_source where id = any($1::uuid[])`, [[...new Set(reads.map((r) => r.source_id))]])).map((s) => [s.id, s.title])); const text = fallback(reads.slice(-8), names); outcome = 'fallback';
           await addMessage(conversationId, null, [{ kind: 'text', text }]); emit({ type: 'shown', item: { kind: 'text', text } }); break;
         }
       }
@@ -220,7 +221,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
             judgedBack = true; emit({ type: 'clear' }); await addMessage(conversationId, said, null);
             await addMessage(conversationId, { role: 'user', content: `<check>The person has not seen your answer. ${made.length ? `It gives a number, address or link that nothing you were given holds: ${made.join(', ')}. Leave it out. ` : ''}${judged.length ? `It decides what a person must decide: “${judged[0]!.slice(0, 160)}”. List the recorded facts and the rule, and name who decides. ` : ''}Write the whole answer again. Do not mention this check.</check>` }, null); continue;
           }
-          checked = judged.length ? JUDGMENT_REFUSAL : withoutContacts(words, made); emit({ type: 'clear' });
+          checked = judged.length ? JUDGMENT_REFUSAL : withoutContacts(words, made); if (judged.length) outcome = 'refused'; emit({ type: 'clear' });
         }
       }
       // The person is about to read this: a guessed gender goes back once, with every open call answered.
@@ -230,7 +231,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       }
       const shown = rules && !calls.length ? withSpanishLabel(checked) : checked;
       await addMessage(conversationId, checked === words ? said : { ...said, content: checked }, shown ? [{ kind: 'text', text: shown }] : null); if (shown) emit({ type: 'shown', item: { kind: 'text', text: shown } });
-      if (!calls.length) { if (chart) { await addMessage(conversationId, null, [chart]); emit({ type: 'shown', item: chart }); } break; }
+      if (!calls.length) { for (const s of citedIn(checked)) { const had = sources.get(`${s.source_id}:${s.page}`); if (had) had.cited = true; } if (chart) { await addMessage(conversationId, null, [chart]); emit({ type: 'shown', item: chart }); } break; }
       let pause: string | null = null;
       for (const t of calls) {
         if (abort.signal.aborted) throw abort.signal.reason; emit({ type: 'working', title: all.get(callName(t))?.title ?? 'Working' });
@@ -241,15 +242,15 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
           const before: Shown[] = [...(own?.steps ?? []).map((title) => ({ kind: 'step' as const, title, ok: true, one: `card:${t.id}:${title}` })), ...(own?.lead || !words ? [{ kind: 'text' as const, text: own?.lead ?? leadOf(o.confirm.card) }] : [])];
           if (before.length) { await addMessage(conversationId, null, before); for (const item of before) emit({ type: 'shown', item }); } const made = o.confirm.card ? await cardFor(ctx, o.confirm.card, o.confirm.input) : { card: null, input: o.confirm.input }; const file = made.card?.does === 'file'; const button = own?.button ?? made.card?.button ?? null;
           const details = [...(o.confirm.warn ?? []), ...(own?.details ?? await cardDetails(ctx, o.confirm.doable, made.input))]; const expires = file ? null : new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
-          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at, button, card) values ($1, $2, $3, $4, $5, $6, $7, $13, $8, $9, $14, $10, $11, $12, $15) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, own?.title ?? o.title, JSON.stringify(made.input), JSON.stringify(details), now(), expires, button, file ? 'read' : 'final', file ? 'ready' : 'waiting', made.card ? JSON.stringify(made.card) : null]);
+          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at, button, card) values ($1, $2, $3, $4, $5, $6, $7, $13, $8, $9, $14, $10, $11, $12, $15) returning *`, [ctx.agency.id, conversationId, runId, ctx.user.id, t.id, o.confirm.doable.name, own?.title ?? o.title, JSON.stringify(made.input), JSON.stringify(details), now(), expires, button, file ? 'read' : 'final', file ? 'ready' : 'waiting', made.card ? JSON.stringify(made.card) : null]);
           const item: Shown = { kind: 'confirm', step_id: s!.id }; await addMessage(conversationId, file ? { role: 'tool', tool_call_id: t.id, content: JSON.stringify({ ready: true, note: 'A card with the file is in the chat. The person downloads it there. You do not see the file. Do not say that it was downloaded.' }) } : null, [item]); emit({ type: 'shown', item, step: publicStep(s!) }); if (!file) pause = 'waiting'; continue;
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }
-        if (['search_guidance', 'read_guidance_pages'].includes(callName(t))) rules = true;
+        if (['search_guidance', 'read_guidance_pages'].includes(callName(t))) rules = true; for (const r of readsIn(o.model)) sources.set(`${r.source_id}:${r.page}`, { source_id: r.source_id, page: r.page, cited: sources.get(`${r.source_id}:${r.page}`)?.cited ?? false });
         chart = o.ok ? reportOf(t) ?? chart : chart;
         const quiet = ['find_actions', 'describe_record_type', 'get_help'].includes(t.function.name); const items: Shown[] = [...(quiet ? [] : [{ kind: 'step' as const, title: o.title, ok: o.ok, ...(o.read ? { read: o.read } : {}), ...(o.did ? { did: o.did } : {}), ...(o.one ? { one: o.one, link: o.link } : {}) }]), ...(o.open ? [{ kind: 'open' as const, ...o.open }] : [])].filter((x) => !(x.kind === 'step' && o.open));
         await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: o.model }, items.length ? items : null); for (const item of items) emit({ type: 'shown', item }); if (o.changed && o.ok) emit({ type: 'changed' }); if (o.private) emit({ type: 'private', items: o.private });
-        if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments, all), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
+        if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, runId, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments, all), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
       }
       if (pause) { status = pause; break; }
       await assertAssistant(ctx);
@@ -261,7 +262,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
   } finally {
     running.delete(conversationId);
     if (status === 'done') await forgetRecords(conversationId).catch((e) => console.error('Assistant: could not clear what was read', e));
-    await query(`update assistant_run set status = $2, error = $3, model = $4, input_tokens = $5, cached_tokens = $6, output_tokens = $7, ended_at = $8 where id = $1`, [run!.id, status, error, model, used.input, used.cached, used.output, now()]).catch((e) => console.error('Assistant: could not close the run', e)); emit({ type: 'done', status });
+    await endRun(ctx.agency.id, runId, { status, outcome: outcome ?? ENDED[status] ?? 'failed', error, model, used, members: c.members, sources: [...sources.values()] }).catch((e) => console.error('Assistant: could not close the run', e)); emit({ type: 'done', status });
   }
 }
 /** The last report that was run for an answer is shown under it, with how it was asked. */

@@ -94,3 +94,13 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 @media (max-width: 767px) { .cp-contact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
 .cp-steps { margin: 0; white-space: pre-line; max-width: 80ch; }
 .cp-kit { display: flex; flex-direction: column; gap: var(--ss-8); }
+.cp-access { width: 38%; }
+
+/* The columns of a health plan's grievance log */
+.cp-map { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.cp-map-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px; gap: var(--ss-12); align-items: center; }
+.cp-map-row strong { overflow-wrap: anywhere; }
+.cp-words { display: grid; gap: var(--ss-8); width: var(--ss-card); max-width: 80vw; max-height: 320px; overflow-y: auto; }
+.cp-words label { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ss-8); align-items: center; }
+@media (max-width: 767px) { .cp-map-row { grid-template-columns: 1fr; padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .cp-map-row > span:empty { display: none; } }
+.cp-row { display: flex; gap: var(--ss-8); }

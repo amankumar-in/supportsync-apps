@@ -11,7 +11,6 @@ import { FormDialog, required } from '../../billing/shared';
 import { cPost, useClinicalSettings, useRefreshClinical } from '../api';
 import type { OwnEntry } from './data';
 
-const future = (d: { format: (f: string) => string }) => d.format('YYYY-MM-DD') > agencyToday();
 /** The statuses this referral can take next: the state's five, or the agency's own. */
 export function useStatuses() {
   const { picklist } = useMeta();
@@ -28,7 +27,7 @@ export function StatusDialog({ referral, preset, reason, onClose }: { referral: 
   return (
     <FormDialog<Record<string, string>> title="Record status" ok="Record status" initial={{ on: agencyToday(), ...(preset ? { status: preset } : {}), ...(reason ? { closureReason: reason } : {}) }} onClose={onClose} onSave={save}>
       <Form.Item name="status" label="Status" rules={[required('Status')]}><Select placeholder="Select" showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} options={options.filter((o) => o.value !== now).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-      <Form.Item name="on" label="Date of status" rules={[required('Date of status')]} extra={last ? `Last status date: ${formatDate(last.on)}` : undefined}><DateInput disabledDate={future} /></Form.Item>
+      <Form.Item name="on" label="Date of status" rules={[required('Date of status')]} extra={last ? `Last status date: ${formatDate(last.on)}` : undefined}><DateInput what="Date of status" max="today" /></Form.Item>
       <Form.Item noStyle dependencies={['status']}>{(f) => { const s = of(f.getFieldValue('status')); if (!s) return null; const closing = Boolean(s.closed); return <>
         {tracked && (closing || s.value === 'declined') && <Form.Item name="closureReason" label="Closure reason" rules={closing ? [required('Closure reason')] : undefined}><Select placeholder="Select" allowClear options={answers('referral_loop_closure', ['7'])} /></Form.Item>}
         {!tracked && s.required?.includes('decline_reason') && <Form.Item name="reason" label="Reason declined" rules={[required('Reason declined')]}><Input maxLength={500} /></Form.Item>}
@@ -45,7 +44,7 @@ export function FollowUpDialog({ referral, onClose }: { referral: RecordRow; onC
   return (
     <FormDialog<{ note: string; nextDate?: string }> title="Record follow-up" ok="Save follow-up" onClose={onClose} onSave={async (v) => { await cPost(`/referrals-out/${referral.id}/follow-up`, { note: v.note.trim(), nextDate: v.nextDate ?? null }); refresh(); message.success('Follow-up saved'); }}>
       <AiText place="referral" name="note" label="Comments" rules={[required('Comments')]} rows={[3, 10]} max={4000} autoFocus />
-      <Form.Item name="nextDate" label="Next follow-up date" extra={days ? `Leave blank for ${days} ${days === 1 ? 'day' : 'days'} from today.` : undefined}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>
+      <Form.Item name="nextDate" label="Next follow-up date" extra={days ? `Leave blank for ${days} ${days === 1 ? 'day' : 'days'} from today.` : undefined}><DateInput what="Next follow-up date" min="today" /></Form.Item>
     </FormDialog>
   );
 }

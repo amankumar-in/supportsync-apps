@@ -1,10 +1,11 @@
 // Shows a report result: the chart, the grouped table (also the pivot and heat map) and the records.
 // Precedent: Looker's Explore and Salesforce report results. A figure opens its records; a rate says what it is out of.
+import { count } from '../../lib/format';
 import { Button, Drawer, Progress, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
 import { useMeta } from '../../lib/meta';
@@ -126,7 +127,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
   const groupTitle = result.rowGroups.map((g) => g.label).join(' › ') || result.objectPlural;
 
   return (
-    <div className="ss-rt-wrap" tabIndex={0} role="region" aria-label="Report table">
+    <div className="ss-rt-wrap" tabIndex={0} role="region" aria-label={`${result.objectPlural} by ${groupTitle}`}>
       <table className={`ss-rt${heat ? ' ss-rt-heat' : ''}`}>
         <thead>
           {head.map((cells, level) => (
@@ -162,7 +163,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                   return (
                     <td key={key} className={classes}>
                       {drillable
-                        ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${cell.n} records`}>{text}</button>
+                        ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${count(cell.n ?? 0, 'record')}`}>{text}</button>
                         : text}
                       {base && <small className="ss-rt-base">{base}</small>}
                       {before && <Against now={value} was={was(row, column.id, m)} words={(v) => formatMeasure(v, measure)} />}
@@ -224,7 +225,7 @@ export function DetailTable({ result, highlights, onPage, loading, size, view, o
       columns={columns}
       scroll={{ x: 'max-content' }}
       locale={{ emptyText: `No ${result.objectPlural.toLowerCase()}` }}
-      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, showSizeChanger: details.total > 25, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
+      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, showSizeChanger: details.total > 25, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${formatNumber(total)} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
     />
   );
 }

@@ -12,11 +12,10 @@ import { createRecord, picklistOptions, updateRecord, visibleIds } from '../../p
 import { bookingLanguage } from '../../lib/booking-language.js';
 import { cancelEvent, changeStatus, createEvent, updateEvent } from './actions.js';
 import { asInstance, loadEventRow, loadRows, presentAll, type EventRow, freshRow } from './events.js';
-import { bookerMail } from './appointment-mail.js';
+import { appointmentLink, bookerMail } from './appointment-mail.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, messageMember, notifyUsers, toIcsEvent, eventLink, type MemberMessageResult } from './notify.js';
 import { requestWords, type RequestOutcome } from './message-language.js';
-import { publicBaseUrl } from './access.js';
 import { queueOutbox } from './tables.js';
 
 interface Contact { first_name?: string; last_name?: string; email?: string; phone?: string }
@@ -33,7 +32,7 @@ async function tell(agency: AgencyRow, row: EventRow, outcome: RequestOutcome): 
   const language = bookingLanguage(answers.language) ?? 'en';
   const channel = contact?.email ? 'email' as const : contact?.phone && answers.ok_text ? 'sms' as const : null;
   if (!channel) return { queued: false, reason: contact?.phone ? 'no_permission' : 'no_contact_details' };
-  const words = requestWords(outcome, language, agency.name, formatWhen(row.start_at, row.time_zone || agency.timezone, false, language), `${publicBaseUrl()}/appointment/${row.confirm_token}`);
+  const words = requestWords(outcome, language, agency.name, formatWhen(row.start_at, row.time_zone || agency.timezone, false, language), appointmentLink(row));
   const made = channel === 'email' ? await bookerMail(agency, row, outcome === 'request_accepted' ? 'accepted' : outcome === 'request_proposed' ? 'proposed' : 'declined', { name: contact!.first_name, lang: language === 'es' ? 'es' : 'en', zone: (row.booking_answers as { time_zone?: string | null } | null)?.time_zone || row.time_zone || agency.timezone }) : null;
   const ics = outcome === 'request_accepted' && channel === 'email' ? buildIcs([toIcsEvent(row, agency.timezone, { title: language === 'es' ? `Cita con ${agency.name}` : `Appointment with ${agency.name}`, minimal: true })], { method: 'PUBLISH', now: now() }) : null;
   await queueOutbox({

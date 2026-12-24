@@ -9,6 +9,7 @@ import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-desig
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
+import { useChosen } from '../lib/lookup';
 import { useMeta } from '../lib/meta';
 import { zoneName } from '../modules/calendar/time';
 import type { FieldDef, RecordRow } from '../lib/types';
@@ -16,6 +17,9 @@ import type { FieldDef, RecordRow } from '../lib/types';
 const RichText = lazy(() => import('../lib/richtext').then((m) => ({ default: m.RichTextView })));
 /** The words of a formatted text, for a line of a list. */
 const plainOf = (html: string): string => new DOMParser().parseFromString(html.replace(/<(\/(p|li|h\d|div)|br\s*\/?)>/gi, '$& '), 'text/html').body.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+/** The name of a linked record that the answer did not name: asked for, never a word for its type. */
+function RecordName({ object, id }: { object: string; id: string }) { return <>{useChosen(object, [id]).get(id) ?? '…'}</>; }
 
 export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : object === 'resource' ? `/directory/${id}` : object === 'resource_share' ? `/directory/shared/${id}` : `/o/${object}/${id}`);
 
@@ -46,7 +50,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'tags':
       return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
     case 'lookup': {
-      const label = record._labels?.[field.key] ?? 'Record';
+      const label = record._labels?.[field.key] ?? (field.ref ? <RecordName object={field.ref} id={String(value)} /> : 'Restricted');
       return field.ref && can(`${field.ref}.view`) ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
     }
     case 'user': {

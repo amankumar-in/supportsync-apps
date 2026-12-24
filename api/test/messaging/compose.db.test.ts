@@ -58,6 +58,13 @@ describe.skipIf(!url)('compose a new message', () => {
     expect(await conversations()).toBe(0);
   });
 
+  it('names whose number was typed, and only to somebody who may open that record', async () => {
+    const ask = async (who: Record<string, string>, address: string) => (await app.inject({ method: 'POST', url: '/api/messaging/compose/options', headers: who, payload: { person: { address } } })).json() as { people: Array<{ object: string; id: string; name: string }> };
+    expect((await ask(headers, '(805) 555-0142')).people).toEqual([{ object: 'member', id: memberId, name: 'Rosa ZZTEST' }]);
+    expect((await ask(headers, '(805) 555-0177')).people).toEqual([]);
+    expect((await ask(other, '(805) 555-0142')).people).toEqual([]);
+  });
+
   it('creates the conversation with its first message; a refused first message leaves nothing behind', async () => {
     // Email to a member with no confirmed address is refused: no conversation is left.
     const refused = await app.inject({ method: 'POST', url: '/api/messaging/threads', headers, payload: { person: { object: 'member', id: memberId }, message: { channel: 'email', body: 'Hello', subject: 'Hi', purpose: 'operational' } } });

@@ -202,7 +202,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         )}
         {channel === 'secure' && detail.person?.object === 'member' && (
           <Select size="small" value={purpose === 'sensitive' ? 'sensitive' : 'operational'} onChange={(v) => setPurpose(v as Purpose)} className="msg-purpose-select" aria-label="Privacy" disabled={Boolean(detail.thread.sensitive)}
-            options={[{ value: 'operational', label: 'Private' }, { value: 'sensitive', label: 'Sensitive', title: 'The notice only says “Please call us”. The member confirms who they are before reading. No preview in lists.' }]} />
+            options={[{ value: 'operational', label: 'Private message' }, { value: 'sensitive', label: 'Sensitive message', title: 'The notice only says “Please call us”. The member confirms who they are before reading. No preview in lists.' }]} />
         )}
         {channel === 'secure' && (
           <Select size="small" value={promptBy ?? 'none'} onChange={(v) => setPromptBy(v === 'none' ? null : (v as 'auto' | 'sms' | 'email'))} className="msg-purpose-select" aria-label="Notify"

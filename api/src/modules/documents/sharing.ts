@@ -1,4 +1,5 @@
 import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
+import { button, mailIn, small } from '../messaging/mail.js';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 // Sharing files and folders, as Google Drive and Box do it: people, roles and teams with a level; rights that flow down
 // folders and can be limited; access requests; ownership; links for outside people; and sends outside the agency, which
@@ -223,7 +224,7 @@ export async function createPublicLink(ctx: Ctx, input: LinkInput): Promise<{ id
     await query(`insert into doc_link_guest (agency_id, link_id, email) values ($1,$2,$3) on conflict do nothing`, [ctx.agency.id, row!.id, email]);
     // The email says nothing about the document: a title can tell too much, and a wrong address reads it.
     await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, subject: `${ctx.agency.name} shared a document with you`, kind: 'document_invite', userId: ctx.user.id, at: now(),
-      body: `${ctx.user.name} at ${ctx.agency.name} shared a document with you.\n\nOpen it here: ${publicBaseUrl()}${path}\n\nWe will email you a code to confirm that this address is yours. The link works for ${count(input.days, 'day')}.` });
+      body: mailIn('en', 'A document for you', `${ctx.user.name} at ${ctx.agency.name} shared a document with you.`, button('Open document', `${publicBaseUrl()}${path}`, true), small(`To keep it private, we’ll email you a code when you open it. The link works for ${count(input.days, 'day')}.`)) });
   }
   // The token is shown once; only its hash is kept.
   return { id: row!.id, path };
@@ -314,7 +315,7 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
     number = String((await approvedRoute(ctx, input.payerId, 'fax'))?.destination ?? '').trim();
     if (!number) throw badRequest('This health plan has no approved fax route, so nothing can be faxed to it.');
   }
-  if (number.replace(/\D/g, '').length < 10) throw fieldError('number', 'Fax number is required.');
+  else { const { recordedFax } = await import('../integrations/fax-numbers.js'); number = (await recordedFax(ctx, number)).number; }
   const { faxAdapter } = await import('./fax.js');
   const fax = faxAdapter();
   if (!fax.connected) throw new HttpError(409, 'fax_not_connected', 'Fax is not connected.');
@@ -462,9 +463,9 @@ defineAction({
   run: (ctx, i) => sendOutside(ctx, { reference: i.reference, proofDocumentId: i.proof_document_id, part2Notice: i.part2_notice, happened: i.already_sent, documentId: i.document_id, recipient: i.recipient, detail: i.detail, route: i.route, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason, note: i.note }),
 });
 defineAction({
-  name: 'fax_document', title: 'Send a document by fax', effect: 'final', permission: ['document.view', 'document_send.create'], description: 'Faxes a PDF and records the send. A health plan is faxed only at its approved number.',
+  name: 'fax_document', title: 'Send a document by fax', effect: 'final', waits: 'fax', permission: ['document.view', 'document_send.create'], description: 'Faxes a PDF and records the send. It goes only to a number that was confirmed with the receiver (list_fax_numbers), and to a health plan only at its approved number.',
   input: z.object({
-    document_id: z.string().uuid().describe('The document.'), recipient: z.string().trim().min(1, 'Recipient is required.').max(200).describe('Who receives it.'), number: z.string().max(30).optional().describe('Fax number.'), payer_id: z.string().uuid().optional().describe('Health plan, instead of a number.'),
+    document_id: z.string().uuid().describe('The document.'), recipient: z.string().trim().min(1, 'Recipient is required.').max(200).describe('Who receives it.'), number: z.string().max(30).optional().describe('Fax number, one of list_fax_numbers.'), payer_id: z.string().uuid().optional().describe('Health plan, instead of a number.'),
     purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'mistake', 'other']).optional().describe('Why (member documents).'), categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'),
   }),
   run: (ctx, i) => faxDocument(ctx, { documentId: i.document_id, recipient: i.recipient, number: i.number, payerId: i.payer_id, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason }),

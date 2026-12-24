@@ -2,7 +2,7 @@
 import { App, Button, Checkbox, Descriptions, Drawer, Form, Input, Popconfirm, Select, Space, Tabs, Upload } from 'antd';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { formatDate } from '../../lib/format';
+import { agencyToday, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { capi, errorText, useConsole, useOperator } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
@@ -22,7 +22,7 @@ export function GuidancePage() {
     <Page>
       <PageHead title="Guidance" actions={may ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add document</Button> : undefined} />
       <QueryState query={query}>{({ sources, labels }) => {
-        const today = new Date().toISOString().slice(0, 10); const due = (s: Source) => s.status === 'active' && Boolean(s.check_due && s.check_due < today); const lists: Record<string, Source[]> = { active: sources.filter((s) => s.status === 'active'), staged: sources.filter((s) => s.status === 'staged'), due: sources.filter(due), retired: sources.filter((s) => s.status === 'retired') };
+        const today = agencyToday(); const due = (s: Source) => s.status === 'active' && Boolean(s.check_due && s.check_due < today); const lists: Record<string, Source[]> = { active: sources.filter((s) => s.status === 'active'), staged: sources.filter((s) => s.status === 'staged'), due: sources.filter(due), retired: sources.filter((s) => s.status === 'retired') };
         return (<>
           <Tabs activeKey={tab} onChange={setTab} items={[['active', 'In use'], ['staged', 'Waiting'], ['due', 'Check overdue'], ['retired', 'Retired']].map(([key, label]) => ({ key: key!, label: `${label} (${lists[key!]!.length})` })).concat([{ key: 'reports', label: 'Reports' }])} />
           {tab === 'reports' ? <GuidanceReports /> : (

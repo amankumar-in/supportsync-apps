@@ -15,6 +15,12 @@ import { sendToPerson } from '../messaging/send.js';
 import { logBlocked, missingText, publicApiUrl, renderFor, templatesFor, unsubscribeToken, type TemplateRow } from '../messaging/service.js';
 import { loadAgency, messagingSettings } from '../messaging/settings.js';
 import { queueOutbox } from '../scheduling/tables.js';
+import { publicBaseUrl } from '../scheduling/access.js';
+import type { EventRow } from '../scheduling/events.js';
+import { feedbackUrl } from '../scheduling/feedback.js';
+import { videoLink } from '../scheduling/appointment-mail.js';
+import { formatWhen, locationText } from '../scheduling/notify.js';
+import { isDvService } from '../programs/services-list.js';
 import type { ActionEnv, ActionResult } from './actions.js';
 import { formatValue, readPath } from './conditions.js';
 import type { Action } from './types.js';
@@ -59,6 +65,7 @@ async function targetOf(a: MessageAction, env: ActionEnv): Promise<Target> {
 /** Values for the merge fields a template asks for: labels instead of stored codes, and never a field marked sensitive. */
 async function dataFor(texts: string[], env: ActionEnv): Promise<MergeData> {
   const out: Record<string, Record<string, unknown>> = {};
+  if (env.object === 'calendar_event' && /\{\{\s*(appointment|link)\./.test(texts.join('\n'))) await visitWords(env, out);
   for (const [, group, key] of texts.join('\n').matchAll(/\{\{\s*([a-z_]+)\.([a-z0-9_]+)\s*(?:\|[^}]*)?\}\}/gi)) {
     const g = group!.toLowerCase(); const k = key!.toLowerCase(); if (out[g] && k in out[g]) continue;
     if (g === 'date' && k === 'today') { (out.date ??= {}).today = formatValue(env.options.today); continue; }
@@ -67,6 +74,16 @@ async function dataFor(texts: string[], env: ActionEnv): Promise<MergeData> {
     (out[g] ??= {})[k] = formatValue(label ?? found.record[k] ?? custom?.[k]);
   }
   return out;
+}
+
+/** The words about an appointment that a rule on the calendar may use: day, time, person, place and the member's links, among them the question after the visit (SCHD-249). */
+async function visitWords(env: ActionEnv, out: Record<string, Record<string, unknown>>): Promise<void> {
+  const [row] = await query<EventRow>(`select * from o_calendar_event where agency_id = $1 and id = $2 and deleted_at is null and kind = 'appointment'`, [env.ctx.agency.id, String(env.record.id)]);
+  if (!row?.confirm_token) return;
+  const when = formatWhen(row.start_at, row.time_zone || env.ctx.agency.timezone, row.all_day === true);
+  const [staff] = row.staff_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [row.staff_id]) : [];
+  out.appointment = { date: when.date, time: when.time, staff: staff?.name ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' };
+  out.link = { appointment: `${publicBaseUrl()}/appointment/${row.confirm_token}`, video: videoLink(row) ?? '', feedback: feedbackUrl(row) };
 }
 
 /** What is wrong with the templates among these actions for this type of record: a message that a rule sends never holds health information. Asked when a rule, an approval or a workflow is saved. */
@@ -95,7 +112,7 @@ export async function sendWorkflowMessage(a: MessageAction, env: ActionEnv): Pro
     // The day of something, such as a visit, goes by text only to a member who agreed to details by text.
     if (a.channel === 'sms' && target.person.object === 'member' && datesIn(versions.map((t) => t.body), env.object).length && !(await detailsAllowed({ ...env.ctx.agency }, target.person.id))) return await refuse('This text includes a date, and the member hasn’t agreed to details by text.', false, target.person);
     const r = await sendToPerson({ agencyId, userId: by, to: { person: target.person }, channel: a.channel, use: 'workflow_notice', templateId: template.id, data, about, episodeId, ask: env.dryRun === true });
-    if (!r.sent) return await refuse(r.reasons.join(' '), r.checks.length > 0, target.person);
+    if (!r.sent) return await refuse(r.reasons[0] ?? '', r.checks.length > 0, target.person);
     return { status: 'done', detail: `${env.dryRun ? `Would send ${kind}` : `${a.channel === 'email' ? 'Email' : 'Text'} queued`} with the template “${template.name}”.${r.waits ? ` ${r.waits}` : ''}`, data: { sent: true, message_id: r.messageId, template_id: template.id } };
   }
   const agency = await loadAgency(agencyId); if (!agency) return await refuse('The agency couldn’t be loaded.');

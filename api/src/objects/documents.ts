@@ -165,7 +165,7 @@ defineObject({
     text('check_question', 'Comprehension question'), json('check_options', 'Answer options'), text('check_answer', 'Correct answer'),
     bool('verbal_allowed', 'Verbal consent allowed'), area('verbal_script', 'Verbal consent script'),
     json('signer_roles', 'Signer roles'), json('placed_fields', 'Placed fields'), area('signing_message', 'Message to signers'),
-    text('lawyer_approval', 'Lawyer approval reference', { maxLength: 300 }), text('translator_review', 'Translator review', { maxLength: 300 }),
+    text('lawyer_approval', 'Lawyer approval reference', { maxLength: 300 }), text('translator_review', 'Translator review', { maxLength: 300 }), datetime('approved_at', 'Approved', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     pick('consent_type', 'Consent type', 'consent_type'), num('valid_months', 'Ends after (months)', { min: 1, max: 120 }), json('questions', 'Questions for the signer'), area('wording_source', 'Wording source'),
     ref('blank_document_id', 'Blank form', 'document'), text('blank_sha256', 'Blank form hash', { readOnly: true }),
     json('mapping', 'Form mapping'), num('mapping_version', 'Mapping version', { readOnly: true }), bool('flatten_on_finalize', 'Flatten on finalize', { default: true }),
@@ -180,7 +180,7 @@ defineObject({
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },
     { key: 'form', label: 'PDF form', columns: 2, fields: ['blank_document_id', 'blank_sha256', 'mapping_version', 'flatten_on_finalize'] },
   ],
-  listColumns: ['name', 'folder', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'updated_at'],
+  listColumns: ['name', 'folder', 'kind', 'status', 'category', 'language', 'version', 'approved_at', 'times_used', 'updated_at'],
   hooks: {
     async beforeSave(ctx, next, existing) {
       takeInternal(next);
@@ -209,6 +209,7 @@ defineObject({
         const problem = signableProblem(facts);
         if (problem) throw fieldErrors(problem, signableFields(facts));
       }
+      if (existing && (changed(REVIEWED) || changed(['language'])) && next.approved_at === undefined) { next.approved_at = null; next.approved_by = null; }
       if (existing && changed(REVIEWED)) for (const key of ['lawyer_approval', 'translator_review']) if (next[key] === undefined || next[key] === existing[key]) next[key] = null;
       if (!existing) {
         next.version = 1;
@@ -270,7 +271,7 @@ defineObject({
 const OUTCOMES = new Set(['accepted', 'rejected']);
 
 defineObject({
-  key: 'document_send', label: 'Sent document', plural: 'Sent documents', group: 'documents', icon: 'send', numberPrefix: 'SND', phi: true, route: '/documents/sent', dateField: 'sent_at',
+  key: 'document_send', label: 'Sent document', plural: 'Sent documents', group: 'documents', icon: 'send', numberPrefix: 'SND', phi: true, dateField: 'sent_at',
   description: 'Document transmissions',
   nameField: 'number', stageField: 'status',
   fields: [
@@ -318,6 +319,9 @@ defineObject({
         }
         const failed = earlier.find((row) => normalize(row.destination) === normalize(next.destination));
         if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier attempt to send this file failed (${failed.number}). Enter a reason to send it again.`);
+        // A second try goes to the same receiver. Somebody else gets it as a send of its own, with its own check.
+        const tried = next.retry_of_id ? earlier.find((row) => row.id === next.retry_of_id) : null;
+        if (next.retry_of_id && normalize(tried?.destination) !== normalize(next.destination)) throw conflict(tried ? `${tried.number} went to ${tried.destination}. Trying it again cannot change the receiver. Record a new send instead.` : 'The earlier send is not of this file. Record a new send instead.');
         if (same || failed) next.retry_of_id ??= (same ?? failed)!.id;
         if (OUTCOMES.has(String(next.status)) && !String(next.ack_reference ?? '').trim()) throw badRequest('Record the confirmation number before recording that it was accepted or rejected.');
         if (String(next.ack_reference ?? '').trim()) { next.ack_recorded_by = ctx.userId; next.ack_date ??= await todayAt(ctx.query, ctx.agencyId); if (!next.status || next.status === 'sent') next.status = 'acknowledged'; }

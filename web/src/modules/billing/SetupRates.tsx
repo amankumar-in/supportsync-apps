@@ -8,7 +8,7 @@ import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput, PicklistInput } from '../../platform/FieldInput';
+import { DateInput, PicklistInput, DateSince } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { MoreActions, Nothing, Notice, Section, Status } from '../../ui/Page';
 import { useAll, useBillingRefresh } from './data';
@@ -78,7 +78,7 @@ function RatePanel({ contract, row, like, groups, onRemove, onClose }: { contrac
           <Form.Item noStyle dependencies={['payment_basis']}>{() => (unpaid(form.getFieldsValue(true) as RateValues) ? null : <Form.Item name="amount" label="Rate" extra="If blank, charges are on hold until it’s entered."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>)}</Form.Item>
           <Form.Item name="charge_amount" label="Amount charged" extra="Leave blank to use the rate."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>
         </div>
-        <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateSince since="effective_from" what="To" /></Form.Item></div>
         <h3>Rate conditions</h3>
         <Form.Item name="staff_classification" label="Staff classification" extra="If blank, applies to all staff."><PicklistInput picklist="staff_classification" /></Form.Item>
         <div className="bl-form-row"><YesNo name="telehealth" label="Contact" no="In person" yes="Telehealth" /><YesNo name="outreach" label="Purpose" no="Service" yes="Outreach" /></div>

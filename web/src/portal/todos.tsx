@@ -10,6 +10,7 @@ import { formatMoney } from '../lib/format';
 import { ReadAloud } from '../platform/ReadAloud';
 import { Icon, type IconName } from '../ui/Icon';
 import { formatPhone } from '../lib/format';
+import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
 import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { Loading, Trouble, VisitLines } from './pages';
@@ -36,6 +37,22 @@ export function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string
 
 /** "Not now" hides the offer on this device; the choice stays under Settings. */
 const LATER_TEXTS = 'ss-portal-texts-later';
+
+/** Offered once on a device with no passkey, so that signing in with a face or fingerprint becomes the usual way (PORT-023). */
+function PasskeyOffer() {
+  const { t } = usePortal();
+  const [hidden, setHidden] = useState(() => !passkeysHere() || passkeyNote() !== null);
+  const q = useQuery({ queryKey: ['portal-passkeys'], queryFn: () => papi<unknown[]>('/api/auth/passkey/list-user-passkeys'), enabled: !hidden });
+  if (hidden || !q.data || q.data.length) return null;
+  return (
+    <Card>
+      <h2 className="pt-section">{t.passkeyOffer}</h2>
+      <p>{t.passkeyOfferWhy}</p>
+      <Link to="/my/settings/sign-in"><Button size="large">{t.passkeyAdd}</Button></Link>
+      <Button size="large" type="link" onClick={() => { notePasskey('declined'); setHidden(true); }}>{t.notNow}</Button>
+    </Card>
+  );
+}
 export function HomePage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
@@ -107,6 +124,7 @@ export function HomePage({ me }: { me: Me }) {
           <Button size="large" type="link" onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }}>{t.notNow}</Button>
         </Card>
       )}
+      {me.acting?.self !== false && <PasskeyOffer />}
       {d.sent.length > 0 && (
         <>
           <h2 className="pt-section">{t.sentTitle}</h2>

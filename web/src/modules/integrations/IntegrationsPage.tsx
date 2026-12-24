@@ -12,11 +12,12 @@ import { Icon } from '../../ui/Icon';
 import { Count, Facts, Head, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { OutsideServices } from './OutsideServices';
+import { FailedTab, RoutesTab, SentTab } from './Sends';
 import '../../styles/integrations.css';
 import { errorText } from '../visits/Ask';
 
 type State = 'connected' | 'test' | 'missing' | 'off' | 'paused' | 'trouble';
-interface Row { key: string; name: string; group: string; group_name: string; does: string; shares: string; state: State; note: string; provider: string | null; needs: string[]; facts: Array<[string, string]>; by: 'agency' | 'supportsync' | 'person'; setup: { label: string; to: string } | null; good: string | null; simulated: string | null; failed: number; waiting: number; logs: boolean; testable: boolean; checked: { at: string; ok: boolean; message: string; by: string | null } | null }
+interface Row { key: string; name: string; group: string; group_name: string; agreement: string; does: string; shares: string; state: State; note: string; provider: string | null; needs: string[]; facts: Array<[string, string]>; by: 'agency' | 'supportsync' | 'person'; setup: { label: string; to: string } | null; good: string | null; simulated: string | null; failed: number; waiting: number; logs: boolean; testable: boolean; checked: { at: string; ok: boolean; message: string; by: string | null } | null }
 interface Exchange { at: string; ok: boolean | null; simulated: boolean; what: string; why: string | null }
 
 const STATE: Record<State, [string, Tone]> = { trouble: ['Not working', 'bad'], connected: ['Connected', 'good'], test: ['Test only', 'info'], missing: ['Not connected', 'none'], paused: ['Paused', 'warn'], off: ['Off', 'none'] };
@@ -30,14 +31,14 @@ export function IntegrationsPage() {
   const [params, setParams] = useSearchParams(); const [find, setFind] = useState(''); const q = useQuery({ queryKey: ['integrations'], queryFn: () => act<{ integrations: Row[] }>('list_integrations', {}) });
   const set = (next: Record<string, string | null>) => setParams((p) => { for (const [k, v] of Object.entries(next)) if (v) p.set(k, v); else p.delete(k); return p; }, { replace: true });
   const head = <Head title="Integrations" />; if (q.error) return <Page>{head}<Nothing title="The integrations could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Page>;
-  const all = q.data?.integrations ?? []; const tab = ['available', 'services'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'used'; const of = (t: string) => all.filter((r) => USED.includes(r.state) === (t === 'used')); const words = find.trim().toLowerCase();
+  const all = q.data?.integrations ?? []; const tab = ['available', 'routes', 'sent', 'failed', 'services'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'used'; const of = (t: string) => all.filter((r) => USED.includes(r.state) === (t === 'used')); const words = find.trim().toLowerCase();
   const rows = of(tab).filter((r) => `${r.name} ${r.group_name} ${r.provider ?? ''} ${r.does}`.toLowerCase().includes(words)).sort((a, b) => Number(b.state === 'trouble') - Number(a.state === 'trouble')); const bad = all.filter((r) => r.state === 'trouble'); const label = (name: string, t: string) => <>{name}{q.data && <Count n={of(t).length} />}</>;
   return (
     <Page>
       {head}
       <Notice of={bad.length > 1 ? [{ tone: 'bad', title: `${bad.length} connections are not working`, why: bad.map((r) => r.name).join(', ') }] : bad.map((r) => ({ tone: 'bad' as const, title: `${r.name} is not working`, why: r.note, action: <Button onClick={() => set({ open: r.key })}>Show errors</Button> }))} />
-      <Tabs activeKey={tab} onChange={(t) => set({ tab: t === 'used' ? null : t })} items={[{ key: 'used', label: label('In use', 'used') }, { key: 'available', label: label('Not connected', 'available') }, ...(can('setup.agency') ? [{ key: 'services', label: 'Outside services' }] : [])]} />
-      {tab === 'services' ? <OutsideServices /> : <>
+      <Tabs activeKey={tab} onChange={(t) => set({ tab: t === 'used' ? null : t })} items={[{ key: 'used', label: label('In use', 'used') }, { key: 'available', label: label('Not connected', 'available') }, { key: 'routes', label: 'Routes' }, { key: 'sent', label: 'Sent' }, { key: 'failed', label: 'Failed' }, ...(can('setup.agency') ? [{ key: 'services', label: 'Outside services' }] : [])]} />
+      {tab === 'services' ? <OutsideServices /> : tab === 'routes' ? <RoutesTab /> : tab === 'sent' ? <SentTab /> : tab === 'failed' ? <FailedTab /> : <>
       <Input className="ss-gap-bottom ig-find" allowClear prefix={<Icon name="search" />} placeholder="Search integrations" aria-label="Search integrations" value={find} onChange={(e) => setFind(e.target.value)} />
       <DataTable<Row> rowKey="key" loading={q.isLoading} dataSource={rows} pagination={false} opens={{ run: (r) => set({ open: r.key }) }} cards={['Status', 'Last exchange', 'Provider']} locale={{ emptyText: words ? 'No integrations match your search' : tab === 'used' ? 'No integrations in use' : 'No other integrations' }}
         columns={[
@@ -63,7 +64,7 @@ function Details({ id, close }: { id: string | null; close: () => void }) {
         <Notice of={[r.state === 'trouble' && { tone: 'bad', title: 'Not working', why: r.note }, r.state === 'paused' && { tone: 'warn', title: 'Paused', why: r.note }]} />
         <p>{r.does}{!['trouble', 'paused'].includes(r.state) && ` ${r.note}`}</p>
         {r.needs.length > 0 && <Section title="Needed"><ul className="ig-needs">{r.needs.map((x) => <li key={x}>{x}</li>)}</ul></Section>}
-        <Facts items={[['Provider', r.provider ?? 'None'], ['Set up by', BY[r.by]], ['Data shared', r.shares], ...r.facts, r.logs && ['Last exchange', last(r)], r.logs && ['Failed in 24 hours', String(r.failed)], r.logs && ['Waiting', String(r.waiting)],
+        <Facts items={[['Provider', r.provider ?? 'None'], ['Set up by', BY[r.by]], ['Data shared', r.shares], r.agreement && ['Agreement', r.agreement], ...r.facts, r.logs && ['Last exchange', last(r)], r.logs && ['Failed in 24 hours', String(r.failed)], r.logs && ['Waiting', String(r.waiting)],
           r.checked && ['Last check', <>{r.checked.message} <span className="ig-does">{formatDateTime(r.checked.at)}{r.checked.by && `, ${r.checked.by}`}</span></>]]} />
         {r.logs && <Section title="Exchanges" extra={<Choose label="Which exchanges" value={failed ? 'failed' : 'all'} onChange={(v) => setFailed(v === 'failed')} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />}>
           <DataTable<Exchange> opens={null} rowKey={(x) => `${x.at}${x.what}${x.why ?? ''}`} dataSource={r.exchanges} pagination={false} locale={{ emptyText: failed ? 'No failures in the last 90 days' : 'No exchanges in the last 90 days' }} cards={['Result', 'Time']}

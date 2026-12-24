@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { agencyToday } from '../../lib/agency-date.js';
-import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden, needs } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { createTask } from '../clinical/common.js';
@@ -56,7 +56,7 @@ defineAction({
     if (before && before !== ctx.user.id && i.role === 'lead') await assertMayHandOver(ctx, [before]);
     const chosen = (await candidates(ctx, (episode.program_id as string | null) ?? null)).find((p) => p.user_id === i.user_id);
     if (!chosen) throw fieldError('user_id', 'Choose someone who works here now.');
-    if (!chosen.in_program) throw fieldError('user_id', `${chosen.name} is not set up for this program. An administrator adds them under the program’s staff.`);
+    if (!chosen.in_program) throw needs(`${chosen.name} is not set up for this program. An administrator adds them under the program’s staff.`, { to: `/o/program/${episode.program_id}`, label: 'Open the program', may: 'program.edit' }, 'user_id');
     if (chosen.not_cleared) throw fieldError('user_id', `${chosen.name} cannot be given members. ${chosen.not_cleared}`);
     const note = i.note?.trim() ?? '';
     if (i.role === 'lead' && before && !note) throw fieldError('note', 'Enter notes for the new care manager.');

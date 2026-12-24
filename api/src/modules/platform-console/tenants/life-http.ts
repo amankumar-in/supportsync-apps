@@ -8,6 +8,7 @@ import { requireConfirmed } from '../confirm.js';
 import { loadAgency, platformInfo } from '../tenant-info.js';
 import { changeClosing, closingOf, confirmExport, cutConnections, finishClosing, recordKeeping, startClosing, stopClosing } from './closing.js';
 import { askDeletion, certificateBlocks, certificatePdf, certificateText, confirmProvider, decideDeletion, deletionBlocks, deletionOf, endHold, getDeletion, lastBackupTimes, listDeletions, recordBackups, recordSent, resumeDeletion, runDeletion, signCertificate } from './deletion.js';
+import { askRecovery, decideRecovery, recoveryOf, saveContacts } from './admin-recovery.js';
 import { setNightlyReset } from './copies.js';
 
 type P = { Params: Record<string, string> }; const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'); const reason = z.string().trim().min(3, 'Reason is required.').max(1000);
@@ -15,6 +16,12 @@ export async function lifeRoutes(app: FastifyInstance) {
   const mine = async (request: FastifyRequest<P>, confirm = false): Promise<Operator> => { const o = await requireOperator(request, 'tenants.manage'); assertAgencyScope(o, z.uuid().parse(request.params.id)); if (confirm) await requireConfirmed(request, o); return o; }; const base = '/api/console/agencies/:id';
   app.get<P>(`${base}/copies`, async (request) => { await mine(request); const a = await loadAgency(request.params.id!); const i = platformInfo(a); return { copy_of: i.copyOf ? { id: i.copyOf, name: (await loadAgency(i.copyOf)).name } : null, kind: i.kind, nightly: i.resetNightly }; });
   app.put<P>(`${base}/nightly-reset`, async (request) => { await setNightlyReset(await mine(request), request.params.id!, z.object({ on: z.boolean() }).parse(request.body).on); return { ok: true }; });
+  // The only administrator of an agency, let back in by two Operators.
+  const words = (label: string, max: number) => z.string().trim().min(2, `${label} is required.`).max(max);
+  app.get<P>(`${base}/admin-recovery`, async (request) => recoveryOf(await mine(request), request.params.id!));
+  app.put<P>(`${base}/notice-contacts`, async (request) => { await saveContacts(await mine(request, true), request.params.id!, z.object({ contacts: z.array(z.object({ name: words('Name', 160), title: z.string().trim().max(120).nullish(), phone: words('Phone', 30), email: z.email('Enter a valid email address.') })).max(5) }).parse(request.body).contacts); return { ok: true }; });
+  app.post<P>(`${base}/admin-recovery`, async (request) => askRecovery(await mine(request, true), request.params.id!, z.object({ contact_id: z.uuid('Contact is required.'), how: z.enum(['call_with_contact', 'video_with_contact'], 'Identity check is required.'), reason }).parse(request.body)));
+  app.post<P>(`${base}/admin-recovery/:request/decide`, async (request) => decideRecovery(await mine(request, true), request.params.id!, z.uuid().parse(request.params.request), z.object({ approve: z.boolean(), reason: z.string().max(1000).nullish() }).parse(request.body)));
   app.get<P>(`${base}/closing`, async (request) => { await mine(request); return { ...await closingOf(request.params.id!), deletion: await deletionOf(request.params.id!), deletion_blocks: await deletionBlocks(request.params.id!) }; });
   app.post<P>(`${base}/deletion`, async (request) => askDeletion(await mine(request, true), request.params.id!, z.object({ reason }).parse(request.body).reason));
   app.post<P>(`${base}/closing`, async (request) => { await startClosing(await mine(request, true), request.params.id!, z.object({ reason, last_day: day, reference: z.string().max(200).nullish() }).parse(request.body)); return { ok: true }; });

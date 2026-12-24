@@ -53,7 +53,7 @@ export function MoreActions({ items, children, label = 'More actions', folded }:
 
 /** Work on the left, what is about it on the right. The right column goes under the main one on an upright tablet and a phone. */
 export function Columns({ children, side, document }: { children: ReactNode; side: ReactNode; document?: boolean }) {
-  return <div className={`pg-columns${document ? ' is-document' : ''}`}><div className="pg-main">{children}</div><aside className="pg-side">{side}</aside></div>;
+  return <div className={`pg-columns${document ? ' is-document' : ''}`}><div className="pg-main">{children}</div><aside className="pg-side" aria-label="Details">{side}</aside></div>;
 }
 
 /** One block in the right column. */

@@ -1,6 +1,9 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { phoneText } from '../lib/words.js';
+import { button, hello, mailIn, small } from '../modules/messaging/mail.js';
+import { messagingSettings } from '../modules/messaging/settings.js';
 import { outsideRecords } from '../modules/portal/outside-records.js';
 import { discreetFor } from '../modules/messaging/discreet.js';
 import * as security from '../modules/portal/security.js';
@@ -60,6 +63,10 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
 
 /** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
  *  person may not see it or the agency does not use it. */
+/** A member's private to-do shows what it is about only after they showed it is them (PORT-183). */
+const closedUntilProven = <T extends { only_you?: boolean }>(view: portal.View, proven: boolean, list: T[]): T[] =>
+  (proven ? list : list.map((t) => (t.only_you ? { ...t, title: view.lang === 'es' ? 'Privado' : 'Private', detail: null, question: null, sent: null, return_reason: null } : t)));
+
 async function home(view: portal.View, proven: boolean) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
   const [todos, toSign, forms, appointments, messages, results, balance, offerTexts, documents] = await Promise.all([
@@ -78,10 +85,10 @@ async function home(view: portal.View, proven: boolean) {
   // What arrived and was not opened yet, newest first (COMM-240).
   const news = [
     ...messages.map((m) => ({ kind: 'message' as const, id: m.id, at: m.at.toISOString(), n: m.n, name: m.name })),
-    ...(documents.documents as Array<{ id: string; name: string; date: string; is_new: boolean }>).filter((d) => d.is_new).map((d) => ({ kind: 'document' as const, id: d.id, at: String(d.date), n: 1, name: d.name })),
+    ...(documents.documents as Array<{ id: string; name: string; date: string; is_new: boolean }>).filter((d) => d.is_new).map((d) => ({ kind: 'document' as const, id: d.id, at: String(d.date), n: 1, name: proven ? d.name : view.lang === 'es' ? 'Documento nuevo' : 'New document' })),
     ...(results.at ? [{ kind: 'result' as const, id: 'results', at: results.at.toISOString(), n: results.n, name: '' }] : []),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: (proven ? appointments.upcoming : wired.withoutPlaces(appointments.upcoming))[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, news, unread: messages.reduce((n, m) => n + m.n, 0), newResults: results.n, balance };
+  return { todos: closedUntilProven(view, proven, todos.open), waiting: closedUntilProven(view, proven, todos.waiting), sent: closedUntilProven(view, proven, todos.sent), toSign, forms, nextAppointment: (proven ? appointments.upcoming : wired.withoutPlaces(appointments.upcoming))[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, news, unread: messages.reduce((n, m) => n + m.n, 0), newResults: results.n, balance };
 }
 
 /** Staff who may see the member may see their app status; changing it needs the right to change the member. */
@@ -126,8 +133,15 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post('/api/portal/terms', async (request) => portal.acceptTerms(await portal.requireView(request)));
   app.get('/api/portal/home', async (request) => { const view = await portal.requireView(request); return home(view, await provenNow(request, view)); });
 
-  app.get('/api/portal/todos', async (request) => portal.listTodos(await portal.requireView(request)));
-  app.get<{ Params: { id: string } }>('/api/portal/todos/:id', async (request) => portal.getTodo(await portal.requireView(request), id.parse(request.params).id));
+  app.get('/api/portal/todos', async (request) => {
+    const view = await portal.requireView(request); const list = await portal.listTodos(view); const proven = await provenNow(request, view);
+    return { ...list, open: closedUntilProven(view, proven, list.open), waiting: closedUntilProven(view, proven, list.waiting), reading: closedUntilProven(view, proven, list.reading), sent: closedUntilProven(view, proven, list.sent) };
+  });
+  app.get<{ Params: { id: string } }>('/api/portal/todos/:id', async (request) => {
+    const view = await portal.requireView(request); const todo = await portal.getTodo(view, id.parse(request.params).id);
+    if (todo.only_you) await requireProof(request, view);
+    return todo;
+  });
   // The home address a to-do asks about: the member's own, after asking who is there. A helper is never shown it.
   app.get<{ Params: { id: string } }>('/api/portal/todos/:id/address', async (request) => {
     const view = await sure(request);
@@ -256,7 +270,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   // Consents the member gave, taking one back, and electronic documents on or off. Only the member themselves.
   const language = (value: unknown) => (z.object({ language: z.enum(['en', 'es']).default('en') }).parse(value ?? {}).language === 'es' ? 'spanish' as const : 'english' as const);
-  app.get('/api/portal/consents', async (request) => myConsents(await portal.requireView(request), language(request.query)));
+  app.get('/api/portal/consents', async (request) => { const view = await portal.requireView(request); return { ...await myConsents(view, language(request.query)), language_help: messagingSettings(view.agency).languageNotice }; });
   app.post<{ Params: { id: string } }>('/api/portal/consents/:id/stop', async (request) => {
     const view = await sure(request); const { request_id, ...result } = await stopConsent(view, id.parse(request.params).id, language(request.body));
     // The state's revocation is signed there and then.
@@ -265,6 +279,7 @@ export async function portalRoutes(app: FastifyInstance) {
   // Saying yes is like signing, so it asks who you are; taking it back asks for the password itself, in its own dialog.
   app.post('/api/portal/electronic-documents', async (request) => { const body = z.object({ on: z.boolean(), password: z.string().max(200).optional() }).parse(request.body); return setElectronic(body.on ? await sure(request) : await portal.requireView(request), body.on, language(request.body), body.password); });
 
+  app.post('/api/portal/language/call', async (request) => portal.askLanguageCall(await portal.requireView(request)));
   app.post('/api/portal/electronic-documents/call', async (request) => portal.askTermsCall(await portal.requireView(request)));
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
@@ -275,26 +290,26 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/forms/:id/open', async (request) => wired.openForm(await portal.requireView(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/forms/:id/call-me', async (request) => wired.callMeAboutForm(await portal.requireView(request), id.parse(request.params).id));
 
-  app.get('/api/portal/documents', async (request) => wired.listDocuments(await portal.requireView(request)));
+  // Any document, and what the chart says about health, is shown after the person showed recently enough that it is them (PORT-028, 149).
+  app.get('/api/portal/documents', async (request) => wired.listDocuments(await sure(request)));
   app.get<{ Params: { id: string } }>('/api/portal/documents/:id/download', async (request, reply) => {
-    // Looking is reading; saving a copy asks again who is there.
-    const view = (request.query as { view?: string }).view === '1' ? await portal.requireView(request) : await sure(request);
+    const view = await sure(request);
     const file = await wired.downloadDocument(view, id.parse(request.params).id);
     const inline = (request.query as { view?: string }).view === '1' && /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(file.mime);
     return reply.header('content-type', file.mime).header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
       .header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(file.data);
   });
 
-  app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
+  app.get('/api/portal/care-plan', async (request) => wired.carePlan(await sure(request)));
   app.post<{ Params: { id: string } }>('/api/portal/care-plan/steps/:id/done', async (request) => wired.reportStepDone(await portal.requireView(request), id.parse(request.params).id));
-  app.get('/api/portal/notes', async (request) => release.memberNotes(await portal.requireView(request)));
+  app.get('/api/portal/notes', async (request) => release.memberNotes(await sure(request)));
   app.get<{ Params: { id: string } }>('/api/portal/notes/:id/file', async (request, reply) => {
-    const file = await release.memberNoteFile(await portal.requireView(request), id.parse(request.params).id);
+    const file = await release.memberNoteFile(await sure(request), id.parse(request.params).id);
     return reply.header('content-type', file.mime).header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`).header('x-content-type-options', 'nosniff').send(file.data);
   });
   app.post<{ Params: { id: string } }>('/api/portal/notes/:id/review', async (request) => release.askNoteReview(await portal.requireView(request), id.parse(request.params).id));
-  app.get('/api/portal/health/outside', async (request) => outsideRecords(await portal.requireView(request)));
-  app.get('/api/portal/health', async (request) => health(await portal.requireView(request)));
+  app.get('/api/portal/health/outside', async (request) => outsideRecords(await sure(request)));
+  app.get('/api/portal/health', async (request) => health(await sure(request)));
   app.post<{ Params: { id: string } }>('/api/portal/health/medications/:id/refill', async (request) => askRefill(await portal.requireView(request), id.parse(request.params).id, z.object({ left: z.string().max(100).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body ?? {})));
   app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));
 
@@ -348,7 +363,8 @@ export async function portalRoutes(app: FastifyInstance) {
       const quiet = await discreetFor(ctx.agency, member(request), 'email', url, 'en');
       await queueOutbox({
         agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: quiet ? quiet.subject : `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
-        body: quiet ? quiet.body : `Hello,\n\nYour online account with ${ctx.agency.name} is ready.\n\nChoose your password: ${url}\n\nThis link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}. ${ctx.agency.name}`,
+        body: quiet ? quiet.body : mailIn('en', 'Set up your account', hello(null), `Your online account with ${ctx.agency.name} is ready. To start using it, choose a password.`, button('Set up your account', url, true),
+          small(`This link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you didn’t expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${phoneText(ctx.agency.phone)}` : ''}.`)),
       });
       emailed = true;
     }
@@ -364,7 +380,7 @@ export async function portalRoutes(app: FastifyInstance) {
   // The invitation, grant or to-do named in the address must be this member's: access was checked for this member only.
   const ofMember = async (request: { params: { id: string } }, table: 'portal_invite' | 'portal_grant' | 'portal_todo', value: string) => { const id = uuid.parse(value); if (!(await query(`select 1 from ${table} where id = $1 and member_id = $2`, [id, uuid.parse(request.params.id)])).length) throw notFound(table === 'portal_todo' ? 'To-do' : table === 'portal_grant' ? 'Grant' : 'Invitation'); return id; };
   app.post<{ Params: { id: string; invite: string } }>('/api/members/:id/portal/invites/:invite/revoke', async (request) => { await portal.revokeInvite(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_invite', request.params.invite)); return { ok: true }; });
-  app.post<{ Params: { id: string } }>('/api/members/:id/portal/recovery-code', async (request) => recovery.staffCode(await staff(request, member(request), 'edit'), member(request), z.object({ account_id: uuid, identity_method: z.string().max(40) }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/members/:id/portal/recovery-code', async (request) => recovery.staffCode(await staff(request, member(request), 'edit'), member(request), z.object({ account_id: uuid, identity_method: z.string().max(40), no_notice: z.string().max(500).nullish() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/revoke', async (request) => portal.revokeAccess(await staff(request, member(request), 'edit'), member(request), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
 
   const grant = z.object({ contact_id: uuid.optional(), scopes: z.array(z.string().max(40)).max(12).optional(), basis: z.string().max(60).optional(), starts_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), episodes: z.array(uuid).max(50).optional(), proof: z.string().max(1000).nullable().optional() });

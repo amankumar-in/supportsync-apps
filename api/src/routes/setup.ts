@@ -13,7 +13,7 @@ import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
 import '../modules/casework/renewal-rules.js';
-import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
+import { assertDatedPeople, IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
@@ -21,7 +21,7 @@ import { boundKey, devicesOf, removeDevice, factOf, mayChangeWays, onlyFor, ways
 import { askAgain } from '../auth/sso.js';
 import { countryOf } from '../auth/events.js';
 import { idleOn, policyOf, sessionLimitsFor } from '../auth/policy.js';
-import { endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
+import { fromServerClock, endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
 import { prove, proofWays } from '../modules/portal/step-up.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 import { randomBytes } from 'node:crypto';
@@ -32,7 +32,9 @@ import { auth } from '../auth/auth.js';
 import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires } from '../auth/passwords.js';
 import { dayIn } from '../lib/agency-date.js';
 import '../modules/security/emergency-access.js';
+import '../modules/security/opening-reason.js';
 import '../modules/security/single-sign-on.js';
+import '../modules/security/program-limit.js';
 import '../modules/security/match-access.js';
 import '../modules/security/sensitive-records.js';
 import '../modules/security/signals.js';
@@ -108,7 +110,7 @@ export async function setupRoutes(app: FastifyInstance) {
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
-    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, locks: staff, typed_key: typedKey(user.id) };
+    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, ends_at: request.staff?.signedInAt ? new Date(fromServerClock(request.staff.signedInAt).getTime() + maxHours * 3_600_000).toISOString() : null, locks: staff, typed_key: typedKey(user.id) };
   });
   // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
   app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
@@ -194,7 +196,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const [role] = await query<{ key: string; based_on: string | null }>(`select key, based_on from role where id = $1 and agency_id = $2 and retired_at is null`, [body.roleId, ctx.agency.id]);
-      if (!role) throw badRequest('Select a role.'); await assertOneRoleOnly(ctx.agency.id, String(target.user_id), role); if (body.roleId !== target.role_id) await assertRoleInUse(ctx, body.roleId);
+      if (!role) throw badRequest('Select a role.'); await assertOneRoleOnly(ctx.agency.id, String(target.user_id), role); if (body.roleId !== target.role_id) { await assertRoleInUse(ctx, body.roleId); await assertDatedPeople(ctx.agency.id, [String(target.user_id)], role); }
     }
     if (body.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [body.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
     if (body.status === 'deactivated' && target.user_id === ctx.user.id) throw badRequest('You cannot deactivate your own access.');

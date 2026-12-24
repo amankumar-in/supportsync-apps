@@ -23,6 +23,7 @@ const CalendarPreferences = lazy(() => import('../calendar/SettingsPage').then((
 const RegionPreferences = lazy(() => import('../calendar/SettingsPage').then((m) => ({ default: m.RegionPreferences })));
 const ConnectedAccounts = lazy(() => import('../calendar/SettingsPage').then((m) => ({ default: m.ConnectedAccounts })));
 
+const SpellingSettings = lazy(() => import('./SpellingSettings').then((m) => ({ default: m.SpellingSettings })));
 const TextPhrases = lazy(() => import('../clinical/notes/TextPhrases').then((m) => ({ default: m.TextPhrases })));
 
 export function PersonalSettingsPage() {
@@ -43,6 +44,7 @@ export function PersonalSettingsPage() {
         {current.key === 'calendar' && <CalendarPreferences />}
         {current.key === 'signature' && <MySettings />}
         {current.key === 'phrases' && <TextPhrases />}
+        {current.key === 'spelling' && <SpellingSettings />}
         {current.key === 'region' && <RegionPreferences />}
         {current.key === 'appearance' && <Appearance />}
         {current.key === 'accounts' && <ConnectedAccounts />}

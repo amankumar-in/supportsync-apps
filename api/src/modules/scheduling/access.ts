@@ -39,24 +39,31 @@ export async function loadCalendars(agencyId: string, ids?: string[]): Promise<C
 /** What the signed-in person may do on a calendar. */
 export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
   if (calendar.type === 'personal') { if (calendar.staff_id === ctx.user.id) return 'manage'; }
-  else if (calendar.owner_id === ctx.user.id || (reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar.delete'))) return 'manage';
+  else if (calendar.owner_id === ctx.user.id || (wide(ctx) && ctx.can('calendar.delete'))) return 'manage';
   let level: Level = 'none';
   for (const share of calendar.shares ?? []) {
     if (share.user_id === ctx.user.id || (share.team_id && share.team_id === ctx.membership.team_id)) level = higher(level, asLevel(share.level));
   }
   // The agency-wide setting applies to people whose role includes the calendar at all.
-  if (ctx.can('calendar_event.view')) level = higher(level, calendar.type === 'holiday' ? 'details' : asLevel(calendar.agency_access ?? 'details'));
+  if (ctx.can('calendar_event.view')) {
+    const shared = asLevel(calendar.agency_access ?? 'details');
+    // Without the right to see others' details, what the agency shares by default is only that the time is taken (SCHD-248).
+    level = higher(level, calendar.type === 'holiday' ? 'details' : shared === 'details' && !ctx.can('scheduling.view_others') ? 'free_busy' : shared);
+  }
   if (calendar.type === 'team' && calendar.team_id && calendar.team_id === ctx.membership.team_id) level = higher(level, 'edit');
   if (isScheduler(ctx) && calendar.type !== 'external') level = higher(level, 'details');
   return level;
 }
+
+/** Everybody's calendar, also for somebody held to some programs and sites: a colleague's time is no member's record, and a member outside is left out of an entry (`hiddenMembersFor`). */
+const wide = (ctx: Ctx) => ['all', 'within'].includes(reachOf(ctx, 'calendar_event'));
 
 /**
  * People who schedule for others (front desk, supervisors): their role reaches all records and may
  * change calendar entries. They can book and change appointments, time off and blocked time on
  * anyone's calendar. A colleague's private meetings and focus time still show to them only as "Busy".
  */
-export const isScheduler = (ctx: Ctx) => reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar_event.edit');
+export const isScheduler = (ctx: Ctx) => wide(ctx) && ctx.can('calendar_event.edit');
 const SCHEDULER_KINDS = ['appointment', 'out_of_office', 'blocked'];
 const permissionRegistered = (key: string) => (specialPermissions as ReadonlyArray<{ key: string }>).some((p) => p.key === key);
 /** May manage other people's calendars, working hours and time off ("scheduling.manage_others"). */
@@ -120,14 +127,14 @@ export async function requireCalendar(ctx: Ctx, id: string, wanted: Level): Prom
 const COLORS = ['#2b5c9a', '#2a8383', '#3c7d52', '#c47426', '#9a4a78', '#6a5a96', '#3e5294', '#76903a', '#c4553b', '#b8861f'];
 
 /** Everyone has one personal calendar; it is made the first time it is needed. */
-export async function ensurePersonalCalendar(ctx: Ctx, userId: string = ctx.user.id): Promise<CalendarRow> {
+export async function ensurePersonalCalendar(ctx: Ctx, userId: string = ctx.user.id, zone: string = ctx.agency.timezone): Promise<CalendarRow> {
   const find = () => query<CalendarRow>(`select * from o_calendar where agency_id = $1 and deleted_at is null and type = 'personal' and staff_id = $2 order by created_at limit 1`, [ctx.agency.id, userId]);
   const [existing] = await find();
   if (existing) return existing;
   const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, userId]);
   if (!person) throw notFound('Person');
   const [{ count } = { count: 0 }] = await query<{ count: number }>(`select count(*)::int as count from o_calendar where agency_id = $1 and type = 'personal'`, [ctx.agency.id]);
-  await createRecord(ctx, 'calendar', { name: person.name, type: 'personal', staff_id: userId, owner_id: userId, color: COLORS[count % COLORS.length], agency_access: 'details', is_primary: true, time_zone: ctx.agency.timezone, default_reminders: [{ minutes: 10, channel: 'in_app' }] }, { system: true });
+  await createRecord(ctx, 'calendar', { name: person.name, type: 'personal', staff_id: userId, owner_id: userId, color: COLORS[count % COLORS.length], agency_access: 'details', is_primary: true, time_zone: zone, default_reminders: [{ minutes: 10, channel: 'in_app' }] }, { system: true });
   return (await find())[0]!;
 }
 
@@ -156,7 +163,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
   const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
   const shareIs = (levels: string[] | null) => `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.shares) = 'array' then c.shares else '[]'::jsonb end) s where (s->>'user_id' = ${me}${team ? ` or s->>'team_id' = ${team}` : ''})${levels ? ` and s->>'level' in (${levels.map((l) => `'${l}'`).join(', ')})` : ''})`;
   const view = ctx.can('calendar_event.view');
-  const admin = reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar.delete');
+  const admin = wide(ctx) && ctx.can('calendar.delete');
   const scheduler = isScheduler(ctx);
   const edit = [
     `(c.type = 'personal' and c.staff_id = ${me})`,
@@ -165,7 +172,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
     ...(view ? [`(c.type <> 'holiday' and coalesce(c.agency_access, 'details') = 'edit')`] : []),
     ...(team ? [`(c.type = 'team' and c.team_id = ${team})`] : []),
   ].join(' or ');
-  const details = [shareIs(['details']), ...(view ? [`(c.type = 'holiday' or coalesce(c.agency_access, 'details') = 'details')`] : []), ...(scheduler ? [`c.type <> 'external'`] : [])].join(' or ');
+  const details = [shareIs(['details']), ...(view ? [ctx.can('scheduling.view_others') ? `(c.type = 'holiday' or coalesce(c.agency_access, 'details') = 'details')` : `c.type = 'holiday'`] : []), ...(scheduler ? [`c.type <> 'external'`] : [])].join(' or ');
   const any = [shareIs(null), ...(view ? [`coalesce(c.agency_access, 'details') <> 'none'`] : [])].join(' or ');
   const involved = `t.organizer_id = ${me} or t.staff_id = ${me} or t.created_by = ${me} or (jsonb_typeof(t.attendees) = 'array' and t.attendees @> jsonb_build_array(jsonb_build_object('user_id', ${me}::text)))`;
   const open = ctx.can('dv.roster') ? 'true' : `coalesce(t.group_service, '') not in (${DV.map((s) => `'${s}'`).join(', ')})`;
@@ -174,7 +181,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
 
 /** Calendars this person can see at all, as SQL, for the generic record routes. */
 export function calendarRowFilter(ctx: Ctx, param: (value: unknown) => string): string | null {
-  if (reachOf(ctx, 'calendar_event') === 'all' && (ctx.can('calendar.delete') || ctx.can('calendar_event.edit'))) return null;
+  if (wide(ctx) && (ctx.can('calendar.delete') || ctx.can('calendar_event.edit'))) return null;
   const me = param(ctx.user.id);
   const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
   const parts = [`(t.type = 'personal' and t.staff_id = ${me})`, `t.owner_id = ${me}`,

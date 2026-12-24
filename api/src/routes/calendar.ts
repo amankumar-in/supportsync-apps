@@ -20,7 +20,7 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { createRecord, deleteRecord, invalidateAgencySetup, updateRecord } from '../platform/engine.js';
+import { createRecord, deleteRecord, invalidateAgencySetup, openSql, updateRecord } from '../platform/engine.js';
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
 import { visitSettings } from '../modules/visits/settings.js';
 import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
@@ -41,6 +41,7 @@ import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents,
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
+import { voiceMode } from '../modules/scheduling/voice.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
 const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
@@ -82,7 +83,7 @@ const USER_DEFAULTS = {
   selected_calendars: null as string[] | null, site_filter: [] as string[], keyboard_shortcuts: true, daily_agenda_email: false, daily_agenda_time: '07:00', saved_filters: {} as Record<string, unknown>,
 };
 const timeZone = z.string().refine(isValidTimeZone, 'Choose a valid time zone.');
-const reminder = z.object({ minutes: z.number().min(0).max(40320), channel: z.enum(['in_app', 'email', 'sms']), audience: z.enum(['staff', 'member']).optional() });
+const reminder = z.object({ minutes: z.number().min(0).max(40320), channel: z.enum(['in_app', 'email', 'sms', 'call']), audience: z.enum(['staff', 'member']).optional() });
 const userSettings = z.object({
   default_view: z.enum(['day', 'week', 'work_week', 'month', 'year', 'schedule', 'custom', 'staff', 'rooms']), custom_view: z.object({ unit: z.enum(['days', 'weeks']), count: z.number().int().min(2).max(7) }),
   week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), time_format: z.enum(['12h', '24h']), default_duration: z.number().int().min(5).max(480), default_reminders: z.array(reminder).max(10),
@@ -158,7 +159,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
-    return { settings: schedulingSettings(ctx.agency), lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
+    return { settings: schedulingSettings(ctx.agency), voice_calls: voiceMode(ctx.agency) !== 'off', lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
   });
   app.put('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
@@ -182,6 +183,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       outside = { allowed: body.outside_detail.allowed, agreement: agreement || null, by: ctx.user.name, at: now().toISOString() };
     }
     if (body.member_reminders) body.member_reminders = normalizeReminders(body.member_reminders);
+    if (body.member_reminders?.some((r) => r.channel === 'call') && voiceMode(ctx.agency) === 'off') throw badRequest('Voice calls are not connected, so a reminder cannot be sent that way.');
     if ((body.missed_alert_count === undefined) !== (body.missed_alert_days === undefined) || Boolean(body.missed_alert_count) !== Boolean(body.missed_alert_days)) throw badRequest('Enter both the number of missed appointments and the days, or leave both empty.');
     const { status_labels: labels, ...rest } = body;
     if (labels) await renameStatuses(ctx, labels);
@@ -456,13 +458,15 @@ export async function calendarRoutes(app: FastifyInstance) {
     const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.query);
     if (!ctx.can('eligibility_check.view')) return { can_see: false, can_check: false, members: {}, batch: null };
     const tz = ctx.agency.timezone || 'America/Los_Angeles';
-    // The latest definite answer for each member booked that day, for that date of service (or the newest one before it).
+    // The latest definite answer for each member booked that day, for that date of service (or the newest one before it). Only checks this person may open: other people's members are booked that day too.
+    const params: unknown[] = [ctx.agency.id, q.date, tz]; const open = openSql(ctx, 'eligibility_check', 'c.id', (v) => `$${params.push(v)}`);
     const rows = await query<{ member_id: string; id: string; status: string | null; active: boolean | null; headline: string | null; payer: string | null; service_date: string | null; run_at: Date | null; share_of_cost: number | null }>(
       `select distinct on (c.member_id) c.member_id, c.id, c.status, c.active, c.headline, p.short_name as payer, to_char(c.service_date, 'YYYY-MM-DD') as service_date, coalesce(c.run_at, c.created_at) as run_at, c.share_of_cost
          from o_eligibility_check c left join o_payer p on p.id = c.payer_id
         where c.agency_id = $1 and c.deleted_at is null and c.status in ('active', 'inactive', 'not_found') and c.service_date <= $2::date
           and c.member_id in (select e.member_id from o_calendar_event e where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.member_id is not null and (e.start_at at time zone $3)::date = $2::date)
-        order by c.member_id, c.service_date desc, coalesce(c.run_at, c.created_at) desc`, [ctx.agency.id, q.date, tz]);
+          and ${open}
+        order by c.member_id, c.service_date desc, coalesce(c.run_at, c.created_at) desc`, params);
     const [batch] = await query<{ id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number }>(
       `select id, status, total, done, failed_count, skipped_count from o_eligibility_batch where agency_id = $1 and deleted_at is null and criteria->>'day_sheet' = $2 order by created_at desc limit 1`, [ctx.agency.id, q.date]);
     return {
@@ -486,7 +490,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     await query(`update o_eligibility_batch set criteria = coalesce(criteria, '{}'::jsonb) || jsonb_build_object('day_sheet', $2::text) where id = $1`, [batch.id, body.date]);
     setImmediate(() => { void processBatch(ctx, batch.id); });
     reply.code(202);
-    return { batch: { id: batch.id, status: batch.status, total: batch.total, done: batch.done }, members: members.length };
+    return { batch: { id: batch.id, status: batch.status, total: batch.total, done: batch.done }, members: batch.total };
   });
 
   // ----- The room board: where members who have arrived are -----

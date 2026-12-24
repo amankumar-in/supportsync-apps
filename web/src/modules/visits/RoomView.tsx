@@ -3,7 +3,7 @@
 // the same size. What a device can do without asking the others (layout, captions, camera) is in "More".
 // Precedents: Zoom (controls and speaker view), Google Meet (one side panel), Doxy.me (nothing to learn for the member). Requirements: TELE-009 to 046.
 import { Announce } from './Announce';
-import { App, Badge, Button, Dropdown, Form, Input, Modal, Switch, type MenuProps } from 'antd';
+import { App, Badge, Button, Dropdown, Form, Input, Modal, Select, Switch, type MenuProps } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatClock, formatMoney } from '../../lib/format';
 import { API_URL } from '../../config';
@@ -95,12 +95,18 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
   const focusPeer = focusId && !focusId.startsWith('screen:') ? room.peers.find((p) => p.id === focusId) : null; const focusScreen = focusId?.startsWith('screen:') ? room.peers.find((p) => `screen:${p.id}` === focusId) : null; const focused = Boolean(focusPeer || focusScreen);
   const roleLabel = (p: { role: string; guestRole: string | null }) => p.guestRole ?? (p.role === 'host' ? t.host : p.role === 'staff' ? t.staff : p.role === 'guest' ? t.guest : null);
 
+  // A large group is shown page by page; everybody is heard on every page. Pictures of people on other pages are not asked for.
+  const rest = focusScreen ? room.peers : focused || room.board.open ? room.peers.filter((p) => p.id !== focusPeer?.id || room.board.open) : room.peers;
+  const perPage = focused || room.board.open ? (small ? 6 : 8) : (small ? 6 : size === 'web' ? 16 : 9) - (hideSelf ? 0 : 1); const pages = Math.max(1, Math.ceil(rest.length / perPage)); const [page, setPage] = useState(0); const at = Math.min(page, pages - 1);
+  const shown = rest.slice(at * perPage, (at + 1) * perPage); const away = rest.filter((p) => !shown.includes(p)); const watched = [...(focusPeer ? [focusPeer.id] : []), ...shown.map((p) => p.id)].join('|'); const largeId = focusPeer?.id ?? null;
+  useEffect(() => { actions.watch(watched ? watched.split('|') : [], largeId); }, [actions, watched, largeId]);
+
   const personMenu = (p: RoomPeer): MenuProps => ({ items: [
     { key: 'pin', icon: <Icon name="pin" />, label: pinned === p.id ? t.unpin : t.pin, onClick: () => setPinned(pinned === p.id ? null : p.id) },
     ...(host ? [
       { key: 'spot', icon: <Icon name="view" />, label: room.spotlight === p.id ? 'Stop showing to everyone' : 'Show to everyone', onClick: () => actions.spotlight(room.spotlight === p.id ? null : p.id) }, ...(p.hand !== null ? [{ key: 'hand', icon: <Icon name="hand" />, label: 'Lower hand', onClick: () => actions.lowerHand(p.id) }] : []),
-      ...(p.role === 'member' && visitId ? [{ type: 'divider' as const }, { key: 'task', icon: <Icon name="signature" />, label: 'Send document or payment', onClick: () => setDialog({ kind: 'task', peer: p }) }, ...(features.snapshots ? [{ key: 'picture', icon: <Icon name="camera" />, label: 'Request snapshot', disabled: !p.cam, onClick: () => { actions.snapshotAsk(p.id); void message.info(`${p.name} is asked`); } }] : [])] : []),
-      { type: 'divider' as const }, { key: 'mute', icon: <Icon name="micOff" />, label: 'Mute', disabled: !p.mic, onClick: () => actions.hostMute(p.id) }, { key: 'stop', icon: <Icon name="videoOff" />, label: 'Turn off camera', disabled: !p.cam, onClick: () => actions.hostStopVideo(p.id) },
+      ...(p.role === 'member' && visitId ? [{ type: 'divider' as const }, { key: 'task', icon: <Icon name="signature" />, label: 'Send document, form, or payment', onClick: () => setDialog({ kind: 'task', peer: p }) }, ...(features.snapshots ? [{ key: 'picture', icon: <Icon name="camera" />, label: 'Request snapshot', disabled: !p.cam, onClick: () => { actions.snapshotAsk(p.id); void message.info(`${p.name} is asked`); } }] : [])] : []),
+      { type: 'divider' as const }, { key: 'mute', icon: <Icon name="micOff" />, label: p.phone && !p.mic ? 'Unmute' : 'Mute', disabled: !p.mic && !p.phone, onClick: () => actions.hostMute(p.id) }, ...(p.phone ? [] : [{ key: 'stop', icon: <Icon name="videoOff" />, label: 'Turn off camera', disabled: !p.cam, onClick: () => actions.hostStopVideo(p.id) }]),
       { key: 'rename', icon: <Icon name="edit" />, label: 'Rename', onClick: () => setDialog({ kind: 'rename', peer: p }) }, ...(p.role === 'staff' ? [{ key: 'cohost', icon: <Icon name="staff" />, label: 'Make co-host', onClick: () => actions.cohost(p.id) }] : []),
       { type: 'divider' as const }, { key: 'remove', icon: <Icon name="signout" />, danger: true, label: 'Remove from visit', onClick: () => setDialog({ kind: 'remove', peer: p }) },
     ] : []),
@@ -113,7 +119,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
       <div key={p.id} className={`vv-tile${large ? ' vv-large' : ''}${speaker === p.id ? ' vv-speaking' : ''}`} data-peer={p.id}>
         {/* Sound always plays from here, with or without a picture. */}
         <Video stream={p.media?.camera ?? null} speakerId={media.speakerId} className={picture ? '' : 'vv-hidden'} label={p.name} />
-        {!picture && <div className="vv-avatar"><Icon name="person" size={24} /><span>{p.audioOnly ? t.audioOnly : t.cameraOff}</span></div>}{lost && <div className="vv-lost">{(p.media?.failedFor ?? 0) > 20000 ? t.cannotReach(p.name) : t.lostWith(p.name)}</div>}
+        {!picture && <div className="vv-avatar"><Icon name={p.phone ? 'phone' : 'person'} size={24} /><span>{p.audioOnly ? t.audioOnly : t.cameraOff}</span></div>}{lost && <div className="vv-lost">{(p.media?.failedFor ?? 0) > 20000 ? t.cannotReach(p.name) : t.lostWith(p.name)}</div>}
         <div className="vv-name">{!p.mic && <Icon name="micOff" label={t.muted} />}<b>{p.name}</b>{roleLabel(p) && <span>{roleLabel(p)}</span>}{p.hand !== null && <Icon name="hand" on label={t.raiseHand} />}{room.spotlight === p.id && <span>{t.spotlighted}</span>}{p.quality && p.quality !== 'good' && <span>{p.quality === 'poor' ? t.qualityPoor : t.qualityFair}</span>}</div>
         {reactionsOf(p.id)}<Dropdown menu={personMenu(p)} trigger={['click']}><button type="button" className="vv-tile-menu" aria-label={`${t.more}: ${p.name}`}><Icon name="more" size={20} /></button></Dropdown>
       </div>
@@ -143,6 +149,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
     ...(room.link === 'reconnecting' ? [{ key: 'link', icon: 'sync' as const, bad: true, title: t.reconnecting }] : []), ...(unreachable ? room.peers.filter((p) => (p.media?.failedFor ?? 0) > 20000).map((p) => { const x = unreachable(p); return { key: `lost${p.id}`, icon: 'warning' as const, bad: true, ...x }; }) : []), ...(dropped ? [{ key: 'dropped', icon: 'phone' as const, bad: true, ...dropped }] : []),
     ...(recorder?.problem ? [{ key: 'rec-problem', icon: 'warning' as const, bad: true, title: recorder.problem, actions: <Button size="small" onClick={recorder.retry}>Try again</Button> }] : []), ...(recorder?.quiet && rec.state === 'on' ? [{ key: 'quiet', icon: 'micOff' as const, title: 'No audio detected in the recording. Check the microphones.' }] : []),
     ...(rec.state === 'paused' && (rec.waitingFor.length || rec.refusedBy.length) ? [{ key: 'paused', icon: 'pause' as const, title: rec.refusedBy.length ? t.recRefused(rec.refusedBy.join(', ')) : t.recPausedFor(rec.waitingFor.join(', ')), actions: host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.recStop}</Button> : undefined }] : []),
+    ...(host ? rec.onPhone.map((p) => ({ key: `phone${p.id}`, icon: 'phone' as const, title: `Ask ${p.name} if they agree to be recorded`, actions: <><Button size="small" onClick={() => actions.recordingAnswer(true, p.id)}>Agreed</Button><Button size="small" onClick={() => actions.recordingAnswer(false, p.id)}>Declined</Button></> })) : []),
     ...(rec.state === 'asking' && (rec.hostSeat === room.me.id || gave) && rec.waitingFor.length ? [{ key: 'asking', icon: 'clock' as const, title: t.recWaiting(rec.waitingFor.join(', ')), actions: host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.cancel}</Button> : undefined }] : []),
     ...(room.observe && room.observe.state !== 'asking' ? [{ key: 'observe', icon: 'view' as const, title: room.observe.state === 'waiting' ? t.observeWait(room.observe.name) : room.observe.state === 'agreed' ? t.observeYes(room.observe.name) : t.observeNo(room.observe.name), actions: <Button size="small" type="text" onClick={() => actions.clearObserve()}>{t.close}</Button> }] : []),
     ...(room.audioOnly ? [{ key: 'weak', icon: 'videoOff' as const, title: t.audioOnlyWhy, actions: <Button size="small" onClick={() => media.setCam(true)}>{t.startVideo}</Button> }] : []), ...(room.screen ? [{ key: 'share', icon: 'screen' as const, title: t.sharing, actions: <Button size="small" onClick={() => actions.stopShare()}>{t.stopShare}</Button> }] : []),
@@ -157,7 +164,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
     : mustAnswer ? <Question icon="record" title={t.recQuestion(rec.by ?? '')} actions={<><Button onClick={() => answer(true)}>{t.yes}</Button><Button onClick={() => answer(false)}>{t.no}</Button></>}><p>{t.recWhy} {rec.words && t.recWords}</p></Question>
     : room.observe?.state === 'asking' ? <Question icon="view" title={t.observeAsk(room.observe.name)} actions={<><Button onClick={() => actions.observeAnswer(room.observe!.seat, true)}>{t.yes}</Button><Button onClick={() => actions.observeAnswer(room.observe!.seat, false)}>{t.no}</Button></>}><p>{t.observeWhy}</p></Question>
     : room.snapshotAsk ? <Question icon="camera" title={t.pictureAsk(room.snapshotAsk.by)} actions={<><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, true)}>{t.yes}</Button><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, false)}>{t.no}</Button></>}><p>{t.pictureWhy}</p></Question>
-    : task ? <Question icon={task.kind === 'sign' ? 'signature' : 'billing'} title={task.kind === 'sign' ? t.signAsk(task.from) : t.payAsk(task.from)} actions={<><Button onClick={() => { if (task.kind === 'sign') setPaper({ url: task.url, title: task.title }); else window.open(task.url, '_blank', 'noopener'); actions.taskDone(task.id); }}>{t.openTask}</Button><Button type="text" onClick={() => actions.taskDone(task.id)}>{t.laterTask}</Button></>}><p>{task.title}</p></Question> : null;
+    : task ? <Question icon={task.kind === 'sign' ? 'signature' : task.kind === 'form' ? 'assessment' : 'billing'} title={task.kind === 'sign' ? t.signAsk(task.from) : task.kind === 'form' ? t.formAsk(task.from) : t.payAsk(task.from)} actions={<><Button onClick={() => { if (task.kind !== 'pay') setPaper({ url: `${task.url}${task.url.includes('?') ? '&' : '?'}lang=${lang}`, title: task.title }); else window.open(task.url, '_blank', 'noopener'); actions.taskDone(task.id); }}>{t.openTask}</Button><Button type="text" onClick={() => actions.taskDone(task.id)}>{t.laterTask}</Button></>}><p>{task.title}</p></Question> : null;
 
   const agreed = rec.consents.some((c) => c.name === room.me.name && c.agreed);
   const more: MenuProps['items'] = [
@@ -173,6 +180,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
 
   return (
     <div ref={root} className={`vv-room${open ? ' vv-with-panel' : ''}`}>
+      <h1 className="ss-sr-only">{t.title}</h1>
       <Announce peers={room.peers} waiting={host ? room.waiting : NOBODY} t={t} />
       {/* A document is read and signed over the picture: sound and camera go on. A payment opens at the payment service, in a window of its own. */}
       {paper && <section className="vv-paper" aria-label={paper.title}><header><h2>{paper.title}</h2><Button onClick={() => setPaper(null)}>{t.backToVisit}</Button></header><iframe src={paper.url} title={paper.title} /></section>}
@@ -182,11 +190,13 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
           {recorder?.saving && <span role="status">Saving the recording…</span>}{room.isPrivate && <span className="vv-mark" title={t.privateOn}><Icon name="lock" />{t.privateMark}</span>}{room.locked && <span className="vv-mark"><Icon name="lock" />{t.locked}</span>}
           {room.quality && room.quality !== 'good' && <span className="vv-mark is-weak"><Icon name="warning" />{room.quality === 'fair' ? t.qualityFair : t.qualityPoor}</span>}{full && quickly}</div>
         {lines.length > 0 && <ul className="vv-says" aria-live="assertive">{lines.slice(0, 3).map((l) => <li key={l.key} className={l.bad ? 'is-bad' : undefined}><Icon name={l.icon} size={20} /><span><b>{l.title}</b>{l.text && <small>{l.text}</small>}</span>{l.actions}</li>)}</ul>}
-        <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(room.peers.length + (hideSelf ? 0 : 1), 9)}>
-          {room.board.open ? <><div className="vv-stage-main"><Whiteboard t={t} board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} onFile={host && visitId && member ? fileBoard : undefined} /></div><div className="vv-strip">{room.peers.map((p) => tile(p))}{selfTile}</div></>
-            : focused ? <><div className="vv-stage-main">{focusScreen ? screenTile(focusScreen) : tile(focusPeer!, true)}</div><div className="vv-strip">{(focusScreen ? room.peers : room.peers.filter((p) => p.id !== focusPeer?.id)).map((p) => tile(p))}{selfTile}</div></> : <>{room.peers.map((p) => tile(p))}{selfTile}</>}
+        <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(shown.length + (hideSelf ? 0 : 1), 16)}>
+          {room.board.open ? <><div className="vv-stage-main"><Whiteboard t={t} board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} onFile={host && visitId && member ? fileBoard : undefined} /></div><div className="vv-strip">{shown.map((p) => tile(p))}{selfTile}</div></>
+            : focused ? <><div className="vv-stage-main">{focusScreen ? screenTile(focusScreen) : tile(focusPeer!, true)}</div><div className="vv-strip">{shown.map((p) => tile(p))}{selfTile}</div></> : <>{shown.map((p) => tile(p))}{selfTile}</>}
+          <div hidden>{away.map((p) => <Video key={p.id} stream={p.media?.camera ?? null} speakerId={media.speakerId} />)}</div>
           {question}
         </div>
+        {pages > 1 && <nav className="vv-pages" aria-label={t.people}><button type="button" disabled={at === 0} aria-label={t.pageBefore} onClick={() => setPage(at - 1)}><Icon name="left" size={20} /></button><span aria-live="polite">{t.pageOf(at + 1, pages)}</span><button type="button" disabled={at >= pages - 1} aria-label={t.pageAfter} onClick={() => setPage(at + 1)}><Icon name="right" size={20} /></button></nav>}
         {room.captions.on && room.captions.mine && <div className="vv-captions" aria-live="polite">{room.captions.test && <small>{t.captionsTest}</small>}{room.captions.lines.map((l) => <p key={l.id} lang={l.language ?? undefined}>{l.name && <b>{l.name}</b>}{l.text}{l.translated && <small>{t.translated}</small>}</p>)}</div>}
         <div className="vv-controls" role="toolbar" aria-label={t.title}>
           <Control icon={media.mic ? 'mic' : 'micOff'} off={!media.mic} disabled={!media.hasMic} label={media.mic ? t.mute : t.unmute} keys="Alt+A" onClick={() => media.setMic(!media.mic)} /><Control icon={media.cam ? 'video' : 'videoOff'} off={!media.cam} disabled={!media.hasCam} label={media.cam ? t.stopVideo : t.startVideo} keys="Alt+V" onClick={() => media.setCam(!media.cam)} />
@@ -213,12 +223,19 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
   );
 }
 
-interface Todo { to_sign: Array<{ request_id: string; signer_id: string; title: string; signer: string; status: string }>; owes: number | string | null }
-/** A document or a payment on the member's own screen. The member signs or pays, never staff. */
+interface Todo { to_sign: Array<{ request_id: string; signer_id: string; title: string; signer: string; status: string }>; forms: Array<{ assignment_id: string; name: string }>; more_forms: Array<{ form_id: string; name: string }>; owes: number | string | null }
+/** A document, a form or a payment on the member's own screen. The member signs, answers or pays, never staff. */
 function GiveTask({ visitId, seat, name, onClose }: { visitId: string; seat: string; name: string; onClose: () => void }) {
   const [data, setData] = useState<Todo | null>(null); const [problem, setProblem] = useState<string | null>(null); const { message } = App.useApp(); const load = useCallback(() => { setProblem(null); act<Todo>('list_visit_member_tasks', { visit_id: visitId }).then(setData, (e) => setProblem(errorText(e))); }, [visitId]); useEffect(() => { load(); }, [load]);
-  const owes = Number(data?.owes ?? 0); const options = useMemo(() => [...(data?.to_sign ?? []).map((x) => ({ value: `s:${x.request_id}:${x.signer_id}`, label: `Sign: ${x.title}`, note: x.signer })), ...(owes > 0 ? [{ value: 'pay', label: `Pay ${formatMoney(owes)}`, note: 'Open balance' }] : [])], [data, owes]);
-  return <Ask title="Send document or payment" ok={options.length ? 'Send to member' : undefined} onClose={onClose} onOk={async (x: { what?: string }) => { const [kind, request, signer] = x.what!.split(':'); await act('give_visit_task', kind === 'pay' ? { visit_id: visitId, seat, amount: owes } : { visit_id: visitId, seat, request_id: request, signer_id: signer }); void message.success(`Sent to ${name}`); }}>{problem ? <p className="vv-late">{problem} <Button size="small" onClick={load}>Try again</Button></p> : !data ? <p>Loading…</p> : !options.length ? <p>{name} has no documents to sign and no open balance.</p> : <Form.Item name="what" initialValue={options.length === 1 ? options[0]!.value : undefined} label={`It opens on ${name}’s own screen`} rules={needed('Item')}><Choose label="Item" options={options} /></Form.Item>}</Ask>;
+  const owes = Number(data?.owes ?? 0); const waiting = useMemo(() => [...(data?.to_sign ?? []).map((x) => ({ value: `s:${x.request_id}:${x.signer_id}`, label: `Sign: ${x.title} (${x.signer})` })), ...(data?.forms ?? []).map((x) => ({ value: `a:${x.assignment_id}`, label: `Form: ${x.name}` })), ...(owes > 0 ? [{ value: 'pay', label: `Pay ${formatMoney(owes)}` }] : [])], [data, owes]);
+  const more = (data?.more_forms ?? []).map((x) => ({ value: `f:${x.form_id}`, label: x.name })); const any = waiting.length + more.length > 0;
+  const give = async (x: { what?: string }) => { const [kind, id, signer] = x.what!.split(':'); await act('give_visit_task', { visit_id: visitId, seat, ...(kind === 'pay' ? { amount: owes } : kind === 'a' ? { assignment_id: id } : kind === 'f' ? { form_id: id } : { request_id: id, signer_id: signer }) }); void message.success(`Sent to ${name}`); };
+  return (
+    <Ask title="Send document, form, or payment" ok={any ? 'Send to member' : undefined} onClose={onClose} onOk={give}>
+      {problem ? <p className="vv-late">{problem} <Button size="small" onClick={load}>Try again</Button></p> : !data ? <p>Loading…</p> : !any ? <p>{name} has no documents to sign, no forms, and no open balance.</p>
+        : <Form.Item name="what" initialValue={waiting.length === 1 ? waiting[0]!.value : undefined} label={`Opens on ${name}’s screen`} rules={needed('Item')}><Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={[...(waiting.length ? [{ label: 'Waiting for the member', options: waiting }] : []), ...(more.length ? [{ label: waiting.length ? 'Other forms' : 'Forms', options: more }] : [])]} /></Form.Item>}
+    </Ask>
+  );
 }
 
 const sizeWord = (n: number) => (n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`);

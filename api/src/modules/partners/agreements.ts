@@ -86,7 +86,8 @@ export async function adoptAgreements(): Promise<number> {
       where o.deleted_at is null and (o.baa_on_file or o.mou_on_file) and not exists (select 1 from o_partner_agreement a where a.organization_id = o.id) limit 5000`);
   for (const o of rows) for (const t of ['baa', 'mou'] as const) {
     if (!o[`${t}_on_file`]) continue; const ends = o[`${t}_expires`]; const signed = ends && ends < o.created ? ends : o.created;
-    await createRecord(await systemCtx(o.agency_id), 'partner_agreement', { organization_id: o.id, type: t, signed_on: signed, expires_on: ends, notes: 'Taken from the organization’s record. The signed date is not known: this is the day the record was made.' }, { system: true, quiet: true }); n += 1;
+    // One organization whose dates do not fit is left for a person; the others get theirs.
+    const made = await createRecord(await systemCtx(o.agency_id), 'partner_agreement', { organization_id: o.id, type: t, signed_on: signed, expires_on: ends, notes: 'Taken from the organization’s record. The signed date is not known: this is the day the record was made.' }, { system: true, quiet: true }).catch(logFailure('Agreement of one organization could not be made a record')); if (made) n += 1;
   }
   return n;
 }

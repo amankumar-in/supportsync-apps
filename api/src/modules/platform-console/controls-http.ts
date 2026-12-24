@@ -1,10 +1,16 @@
 // What the console controls for one agency or for all: single modules, a change of package before it is made, off switches, flags, the
 // payers that stand for a health plan, and the owner's go-ahead for real sending.
+import { specialPermissions } from '../../platform/permissions.js';
+import { allObjects } from '../../platform/registry.js';
 import { agencyDomains, prepareDomain, present } from '../messaging/own-domain.js';
 import { gatesOf } from './gates.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { across } from '../../db/scope.js';
+import { CASES, KINDS } from '../ai/evaluation-cases.js';
+import { approveEvaluation, currentVersion, evaluateChange, listEvaluations, startEvaluation } from '../ai/evaluation.js';
+import { processor, providerReady } from '../assistant/provider.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { requireMember } from '../../lib/context.js';
@@ -12,9 +18,10 @@ import { badRequest, notFound } from '../../lib/errors.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { confirmOperator, requireConfirmed } from './confirm.js';
 import { capabilityList, catalogEntry, entitlementsOf, MODULE_CATALOG } from './entitlements.js';
-import { holding, STATUSES } from './holdings.js';
+import { STATUSES, holding, moduleOfObject, moduleOfPermission } from './holdings.js';
 import { planById, PLANS, programByKey } from './registry.js';
 import { planOfPayer } from './send-gate.js';
+import { stateRuleRoutes } from './state-rules.js';
 import { AI_FEATURES, archiveFlag, FLAG_SCOPES, FLAG_TYPES, listFlags, listSwitches, saveFlag, setSwitch, SWITCHES, type AiFeature, type SwitchKey } from './switches.js';
 import { loadAgency, patchPlatformInfo, platformInfo } from './tenant-info.js';
 import { cancelScheduled, comparePackages, grantModule, packageVersions, previewPackage } from './tenants/packages.js';
@@ -23,6 +30,7 @@ type P = { Params: Record<string, string>; Querystring: Record<string, string | 
 const flagBody = z.object({ name: z.string().trim().min(2, 'Name is required.').max(120), description: z.string().max(1000).nullish(), type: z.enum(keys(FLAG_TYPES)), owner_name: z.string().trim().min(2, 'Owner is required.').max(120), on_for_all: z.boolean().default(false), percent: z.number().int().min(0).max(100).default(0), remove_by: day.nullish(), rules: z.array(z.object({ scope: z.enum(keys(FLAG_SCOPES)), value: z.string().trim().min(1).max(200), is_on: z.boolean() })).max(500).default([]) });
 const cellName = (plan: string, program: string) => `${planById(plan)?.shortName ?? plan}, ${programByKey(program)?.name ?? program}`;
 export async function controlRoutes(app: FastifyInstance) {
+  await app.register(stateRuleRoutes);
   const forAgency = async (request: FastifyRequest<P>, key?: string): Promise<Operator> => { const o = await requireOperator(request, key); assertAgencyScope(o, z.uuid().parse(request.params.id)); return o; }; const sure = async (request: FastifyRequest<P>, key: string) => { const o = await forAgency(request, key); await requireConfirmed(request, o); return o; };
   app.post('/api/console/confirm', async (request) => { const o = await requireOperator(request); await confirmOperator(request, o, z.object({ password: z.string().min(1, 'Password is required.').max(200) }).parse(request.body).password); return { ok: true }; });
 
@@ -48,6 +56,14 @@ export async function controlRoutes(app: FastifyInstance) {
   app.put<P>('/api/console/flags/:key', async (request) => { await saveFlag(await flags(request), request.params.key!, flagBody.parse(request.body) as never, false); return { ok: true }; });
   app.delete<P>('/api/console/flags/:key', async (request) => { await archiveFlag(await flags(request), request.params.key!); return { ok: true }; });
 
+  // ---- versions of the AI ----
+  app.get('/api/console/ai', async (request) => { await requireOperator(request); const v = await currentVersion(); const runs = await listEvaluations(); return { current: { ...v, provider: processor().name, connected: providerReady(), approved: runs.find((r) => r.model === v.model && r.config === v.config && r.approved_at) ?? null }, runs, cases: CASES.map(({ key, name, kind, must }) => ({ key, name, kind: KINDS[kind], must })) }; });
+  const forAll = async (request: FastifyRequest, key: string) => { const o = await requireOperator(request, key); if (o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); return o; };
+  app.post('/api/console/ai/evaluations', async (request, reply) => { const o = await forAll(request, 'readiness.manage'); const id = await startEvaluation(app, o.user.name); await consoleAudit(o, { action: 'ai.evaluate', area: 'ai', target: id, summary: 'Started an evaluation of the AI' }); return reply.code(201).send({ id }); });
+  app.post<P>('/api/console/ai/evaluations/:id/approve', async (request) => { const o = await forAll(request, 'readiness.manage'); await requireConfirmed(request, o); await approveEvaluation(o, z.uuid().parse(request.params.id), z.object({ note: z.string().max(1000).default('') }).parse(request.body ?? {}).note); return { ok: true }; });
+  // A new version, or a change of the guidance library, is run by itself.
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test') return; const look = () => void across('jobs', () => evaluateChange(app)).catch((e) => console.error('AI evaluation:', e)); setTimeout(look, 5 * 60_000).unref(); setInterval(look, 60 * 60_000).unref(); });
+
   // ---- sending ----
   app.get<P>('/api/console/agencies/:id/sending', async (request) => { await forAgency(request); const a = await loadAgency(request.params.id!); const info = platformInfo(a); const payers = await query<{ id: string; name: string; type: string | null }>(`select id, name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [a.id]); return { goAhead: info.goAhead, gates: await gatesOf(a), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), payers: await Promise.all(payers.map(async (p) => ({ ...p, plan: await planOfPayer(a, p.id), chosen: p.id in info.payerPlans }))), domains: (await agencyDomains(a.id)).map((d) => ({ id: d.id, records: d.records, ready_by: d.ready_by, ready_at: d.ready_at, ...present(d, a) })) }; });
   app.put<P>('/api/console/agencies/:id/sending/payers/:payer', async (request) => {
@@ -68,7 +84,11 @@ export async function controlRoutes(app: FastifyInstance) {
   // ---- what the agency's administrator sees ----
   app.get('/api/package', async (request) => {
     const ctx = await requireMember(request); const a = ctx.agency; const e = entitlementsOf(a); const [pack] = e?.packageKey ? await query<{ name: string }>(`select name from pc_package where key = $1 order by version desc limit 1`, [e.packageKey]) : []; const next = (a.settings.entitlements as { next?: { from: string; packageKey?: string; modules: Record<string, { on: boolean }> } } | undefined)?.next; const nextOn = next && next.from > dayIn(a.timezone) ? next : null;
-    return { package: pack?.name ?? (e?.packageKey === 'full' ? 'Full platform' : null), status: a.status, status_label: STATUSES[a.status as keyof typeof STATUSES] ?? a.status, reason: platformInfo(a).suspendedReason, next: nextOn ? { from: nextOn.from, ends: MODULE_CATALOG.filter((m) => m.scope === 'tenant' && e?.modules[m.key]?.on && !nextOn.modules[m.key]?.on).map((m) => m.name) } : null, may_ask: ctx.can('setup.agency'), modules: capabilityList(a).filter((m) => MODULE_CATALOG.find((x) => x.key === m.key)!.scope === 'tenant').map((m) => ({ key: m.key, name: m.name, description: MODULE_CATALOG.find((x) => x.key === m.key)!.description, always: m.reason === 'never_gated', state: holding(a, m.key), ends: e?.modules[m.key]?.to ?? null, open: [] })), endings: await query(`select module, ended_on, open from pc_ending where agency_id = $1 order by ended_on desc`, [a.id]) };
+    const all = allObjects().map((x) => x.key); const roles = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where agency_id = $1 order by name`, [a.id]);
+    // A role sees a module when it may open a record type of it or holds one of its special permissions. A part that no permission opens is for everybody.
+    const opens = roles.map((r) => ({ id: r.id, name: r.name, everything: r.permissions.includes('*'), parts: new Set(r.permissions.map(moduleOfPermission)) })); const guarded = new Set([...all.map(moduleOfObject), ...specialPermissions.map((p) => moduleOfPermission(p.key))]);
+    const rolesOf = (key: string) => (guarded.has(key) ? opens.filter((r) => r.everything || r.parts.has(key)).map((r) => ({ id: r.id, name: r.name })) : null);
+    return { package: pack?.name ?? (e?.packageKey === 'full' ? 'Full platform' : null), status: a.status, status_label: STATUSES[a.status as keyof typeof STATUSES] ?? a.status, reason: platformInfo(a).suspendedReason, next: nextOn ? { from: nextOn.from, ends: MODULE_CATALOG.filter((m) => m.scope === 'tenant' && e?.modules[m.key]?.on && !nextOn.modules[m.key]?.on).map((m) => m.name) } : null, may_ask: ctx.can('setup.agency'), modules: capabilityList(a).filter((m) => MODULE_CATALOG.find((x) => x.key === m.key)!.scope === 'tenant').map((m) => ({ key: m.key, name: m.name, description: MODULE_CATALOG.find((x) => x.key === m.key)!.description, always: m.reason === 'never_gated', state: holding(a, m.key), starts: e?.modules[m.key]?.from ?? null, roles: rolesOf(m.key), ends: e?.modules[m.key]?.to ?? null, open: [] })), endings: await query(`select module, ended_on, open from pc_ending where agency_id = $1 order by ended_on desc`, [a.id]) };
   });
   app.post('/api/package/ask', async (request) => { const ctx = await requireMember(request); const { assertCan } = await import('../../lib/context.js'); assertCan(ctx, 'setup.agency'); const b = z.object({ text: z.string().trim().min(3, 'What you need is required.').max(2000) }).parse(request.body); await (await import('./setup-requests.js')).askSupportSync(ctx, { area: 'package', page: '/setup/package', title: 'Change of the package', text: b.text }); return { ok: true }; });
 }

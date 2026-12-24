@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
+import { agencyToday, formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { download } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
@@ -65,7 +65,7 @@ export function RequiredReportPage() {
       <Modal open={step === 'approve'} title={`Approve ${nameOf(d)}?`} okText="Approve" confirmLoading={busy} onCancel={() => setStep(null)} onOk={() => void run('decide_required_report', { approve: true }, 'Report approved')}>The figures and the text no longer change after approval.</Modal>
       <Modal open={Boolean(asks)} title={asks ? TITLE[asks] : ''} okText={asks === 'return' ? 'Return' : 'Save'} confirmLoading={busy} onCancel={() => setStep(null)} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false} onFinish={send}>
-          {asks === 'sent' ? <><Form.Item name="sent_on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput /></Form.Item><Form.Item name="how" label="Sent by" rules={[{ required: true, message: 'Sent by is required.' }]}><Select options={HOW} showSearch={false} /></Form.Item><ProofFields max={300} /></>
+          {asks === 'sent' ? <><Form.Item name="sent_on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput what="Date sent" max="today" /></Form.Item><Form.Item name="how" label="Sent by" rules={[{ required: true, message: 'Sent by is required.' }]}><Select options={HOW} showSearch={false} /></Form.Item><ProofFields max={300} /></>
             : <Form.Item name="note" label={asks === 'format' ? 'Confirmation details' : 'Reason'} rules={[{ required: true, whitespace: true, min: asks === 'format' ? 5 : 3, message: asks === 'format' ? 'Confirmed by is required.' : 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
         </Form>
       </Modal>
@@ -76,7 +76,7 @@ export function RequiredReportPage() {
 }
 
 function Figures({ d, onOpen }: { d: One; onOpen?: (key: string, label: string) => void }) {
-  const f = d.figures!; const n = (x: number) => x.toLocaleString('en-US');
+  const f = d.figures!; const n = (x: number) => formatNumber(x);
   return <table className="rq-figures"><thead><tr><th aria-label="Figure" /><th>{f.now_label}</th>{f.before_label && <th>{f.before_label}</th>}</tr></thead><tbody>{f.rows.map((r) => <tr key={r.key}><td>{r.label}</td><td>{onOpen && r.now > 0 ? <Button type="link" aria-label={`${r.label}: ${n(r.now)}`} onClick={() => onOpen(r.key, r.label)}>{n(r.now)}</Button> : n(r.now)}</td>{f.before_label && <td>{n(r.before ?? 0)}</td>}</tr>)}</tbody></table>;
 }
 

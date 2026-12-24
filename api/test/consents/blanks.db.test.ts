@@ -23,7 +23,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('blanks of the starter consent f
     await f.engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }, sys); await f.engine.createRecord(admin, 'program', { name: 'ZZTEST Housing', type: 'cs', status: 'active' }, sys);
     await f.db.query(`insert into o_policy (agency_id, number, name, status, effective_on) values ($1, 'POL-Z1', 'Notice of Privacy Practices', 'active', '2026-12-01')`, [f.agencyId]);
     expect(await forms.fillKnownEverywhere()).toBeGreaterThanOrEqual(4); const services = await of('services'); const notice = await of('privacy_notice');
-    expect(services.wording.english.texts.body).toContain('receive Enhanced Care Management and Community Supports from'); expect(services.wording.spanish.texts.body).toContain('Administración de Cuidados Mejorada y Apoyos Comunitarios');
+    expect(services.wording.english.texts.body).toContain('receive Enhanced Care Management and Community Supports from'); expect(services.wording.spanish.texts.body).toContain('Administración de la Atención Mejorada y Apoyos Comunitarios');
     expect(notice.wording.english.texts.body).toContain('dated December 1, 2026'); expect(notice.wording.spanish.texts.body).toContain('1 de diciembre de 2026'); expect(forms.wordingProblem(notice, 'english', true)).toBeNull(); expect(await forms.fillKnownEverywhere()).toBe(0);
   });
 

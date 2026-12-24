@@ -221,7 +221,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
   if (!sections.length) throw notExported.length ? forbidden('Your role does not allow you to export the records of this dashboard.') : badRequest('This dashboard has nothing to export yet.');
   const meta = await metaFor(ctx, board.name, board.description, null, null, null);
   const buffer = await toPdf(sections, meta, { title: board.name, subtitle: board.description ?? undefined, period: periodText(ctx, applied.date, settings.fiscalStart) ?? undefined, ...(notExported.length ? { lines: [`Not included, because the role of ${ctx.user.name} does not allow exporting them: ${notExported.join(', ')}.`] } : {}) });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: sections.reduce((n, s) => n + s.result.rows.length, 0), object: 'dashboard', recordId: board.id, recordLabel: board.name, summary: `Exported dashboard "${board.name}" as PDF (${sections.length} widgets)`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: sections.reduce((n, s) => n + s.result.rows.length, 0), object: 'dashboard', recordId: board.id, recordLabel: board.name, summary: `Exported dashboard "${board.name}" as PDF (${count(sections.length, 'widget')})`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(board.name)}${phi ? '-PHI' : ''}-${todayIn(ctx.agency.timezone, now())}.pdf`, contentType: CONTENT_TYPES.pdf, rowCount: sections.length, format: 'pdf' };
 }
 

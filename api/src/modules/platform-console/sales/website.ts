@@ -15,6 +15,8 @@ const words = (max: number) => z.string().trim().max(max).optional().default('')
 export const websiteMessage = z.object({
   id: z.string().uuid(), kind: z.enum(['contact', 'demo']), first_name: z.string().trim().min(1, 'Enter your first name.').max(80), last_name: words(80),
   email: words(200), phone: words(30), company: words(200), job_title: words(120), need: words(4000), page: words(300), consent: z.boolean().optional(),
+  // Where the visitor came from: the utm_ values of the address they opened, and the site that linked there (SCRM-212).
+  campaign: z.partialRecord(z.enum(['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer']), z.string().max(100)).optional(),
   days: z.array(z.string().max(40)).max(14).optional().default([]), times: z.array(z.string().max(40)).max(14).optional().default([]),
   answers: z.record(z.string(), z.union([z.string().max(2000), z.boolean(), z.array(z.string().max(200)).max(50)])).optional().default({}),
   wanted: z.string().datetime({ offset: true }).nullable().optional(),
@@ -47,12 +49,13 @@ async function write(message: WebsiteMessage, ip: string): Promise<boolean> {
   const ctx = { ...(await systemCtx(company.id)), ip };
   const demo = message.kind === 'demo';
   const said = [message.need, message.days.length ? `Days that work: ${message.days.join(', ')}` : '', message.times.length ? `Times that work: ${message.times.join(', ')}` : ''].filter(Boolean).join('\n');
+  const campaign = Object.entries(message.campaign ?? {}).map(([k, v]) => `${k.replace('utm_', '')}: ${v}`).join(', ');
   const { leadId } = await takeInquiry(ctx, {
-    business: true, ownerId: owner, tell: false, title: demo ? 'Demo request from the website' : 'Message from the website', text: said,
-    meta: { web: { id: message.id, kind: message.kind, days: message.days, times: message.times, wanted: message.wanted ?? null, page: message.page || null, job_title: message.job_title || null } },
+    business: true, ownerId: owner, tell: false, title: demo ? 'Demo request from the website' : 'Message from the website', text: [said, campaign].filter(Boolean).join('\n'),
+    meta: { web: { id: message.id, kind: message.kind, days: message.days, times: message.times, wanted: message.wanted ?? null, page: message.page || null, campaign: message.campaign ?? null, job_title: message.job_title || null } },
     facts: {
       first_name: message.first_name, last_name: message.last_name, email: message.email.toLowerCase(), phone: message.phone, company: message.company, job_title: message.job_title,
-      type: 'partner', source: demo ? 'demo_request' : 'website_form', source_detail: message.page.slice(0, 250), need: said, consent_to_contact: message.consent === true || null,
+      type: 'partner', source: demo ? 'demo_request' : 'website_form', source_detail: [message.page, campaign].filter(Boolean).join(' · ').slice(0, 250), need: said, consent_to_contact: message.consent === true || null,
     },
   });
   const answered = await onlyMissing(await getRecord(ctx, 'lead', leadId, { system: true }), discoveryFrom(message.answers));

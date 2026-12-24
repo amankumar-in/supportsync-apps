@@ -58,8 +58,16 @@ function setChoice(field: PDFCheckBox | PDFRadioGroup, on: string | null): boole
   return found || on === null;
 }
 
+/** Whether the box holds anything: read from its plain value, which also a rich-text box has. */
+function holds(field: PDFField): boolean {
+  if (field instanceof PDFTextField) { const v = field.acroField.getValue(); return Boolean(v && 'decodeText' in v && v.decodeText()); }
+  if (field instanceof PDFDropdown) return field.getSelected().some((v) => v.trim());
+  if (!(field instanceof PDFCheckBox || field instanceof PDFRadioGroup)) return false; const v = field.acroField.dict.lookup(PDFName.of('V'));
+  return (v instanceof PDFName && v.decodeText() !== 'Off') || field.acroField.getWidgets().some((w) => { const state = w.getAppearanceState(); return Boolean(state) && state!.decodeText() !== 'Off'; });
+}
+
 /** The filled form. Values for controls the map marks as never filled are refused. */
-export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values): Promise<{ bytes: Uint8Array; problems: FillProblem[] }> {
+export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values): Promise<{ bytes: Uint8Array; problems: FillProblem[]; /** Boxes the publisher's blank came with a value in, which nobody gave: emptied in this copy. */ cleared: string[] }> {
   const protection = protectionOf(blankBytes);
   if (protection && !protection.fillingForms) throw new Error(`${form.id} is protected by the plan and can’t be filled in.`);
   const doc = await open(blankBytes, Boolean(protection));
@@ -93,14 +101,16 @@ export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values
     if (!setChoice(field, on)) problems.push({ control: name, message: `“${on}” isn’t an option on this form.` });
   }
 
-  // Some blanks come with a box already filled. Nothing here says that it is true, so it is cleared where nobody gave a value.
-  for (const c of form.controls) {
-    if (!c.preset || c.fill === 'never' || values.text[c.name] || values.checks[c.name]) continue; const field = fields.get(c.name);
-    if (field instanceof PDFTextField) { field.setText(undefined); field.updateAppearances(font); } else if (field instanceof PDFCheckBox || field instanceof PDFRadioGroup) setChoice(field, null);
+  // Some blanks come with a box already filled. Nothing here says that it is true, so it is cleared where nobody gave a value: every such box, also one that the map does not name as prefilled (PROG-144).
+  // A box that the reader cannot change either is the publisher's own print and stays.
+  const cleared: string[] = [];
+  for (const [name, field] of fields) {
+    if (values.text[name] || values.checks[name] || field.isReadOnly() || !holds(field)) continue; cleared.push(name);
+    if (field instanceof PDFTextField) { field.setText(undefined); field.updateAppearances(font); } else if (field instanceof PDFCheckBox || field instanceof PDFRadioGroup) setChoice(field, null); else if (field instanceof PDFDropdown) { field.clear(); field.updateAppearances(font); }
   }
   if (form.flatten) doc.getForm().flatten({ updateFieldAppearances: false });
   if (protection) doc.encrypt({ userPassword: '', ownerPassword: randomBytes(24).toString('hex'), permissions: protection });
-  return { bytes: await doc.save({ updateFieldAppearances: false }), problems };
+  return { bytes: await doc.save({ updateFieldAppearances: false }), problems, cleared };
 }
 
 /** What a filled copy holds, read from the file itself. */

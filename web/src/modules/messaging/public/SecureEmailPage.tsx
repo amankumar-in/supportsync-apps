@@ -14,6 +14,7 @@ import '../../../styles/messaging.css';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
 import { API_URL } from '../../../config';
 import { picturesIn, RichText } from '../rich';
+import { useSpanish } from '../../../lib/spanish';
 
 const W = {
   en: { title: 'You have a secure email', why: (a: string) => `Type the password ${a} gave you. It was not sent by email.`, help: (p: string) => `No password? Call ${p}.`, password: 'Password', unsaved: 'The file could not be downloaded. Try again.', open: 'Open', wrong: 'Incorrect password.', left: (n: number) => (n === 1 ? '1 try left.' : `${n} tries left.`), many: 'Too many wrong passwords. Try again in 15 minutes.', gone: 'This link has expired or was withdrawn', callAt: (a: string, p: string) => `Call ${a} at ${p} and ask for a new one.`, busy: 'Too many tries. Wait a minute, then try again.', again: 'Try again', call: 'Call the office that sent it and ask for a new one.', from: (n: string) => `From ${n}`, ends: (d: string) => `You can read this until ${d}.`, files: 'Files', reply: (p: string) => `To reply, call${p ? ` ${p}` : ' the office'}. Do not reply to the email.` },
@@ -24,7 +25,7 @@ type Who = { agency: string; phone: string | null; branding: { logoUrl: string; 
 type Shown = (Who & { locked: true }) | (Who & { locked: false; from: string; subject: string | null; body: string; doc: never; ends: string; zone: string; files: Array<{ id: string; name: string; size: number; mime: string | null }> });
 
 export function SecureEmailPage() {
-  const { token = '' } = useParams(); const dark = useDark(); const [lang, setLang] = useState<Lang>(navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const t = W[lang];
+  const { token = '' } = useParams(); const dark = useDark(); const [wanted, setLang] = useState<Lang>(navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const lang = useSpanish('messages', wanted); const t = W[lang];
   const base = `/api/public/secure-email/${token}`; const [typed, setTyped] = useState('');
   // Who it is from is read once. Opening it is a try of its own, so that a wrong password leaves that in place.
   const q = useQuery({ queryKey: ['secure-email', token], queryFn: () => api<Shown>(base, { json: {} }), retry: false, staleTime: Infinity });
@@ -38,8 +39,8 @@ export function SecureEmailPage() {
   };
   const p = opening.data ?? q.data;
   // Pictures in the words are read with the same password as the files, and are not listed a second time.
-  const doc = p && !p.locked ? p.doc : null; const inWords = picturesIn(doc); const loose = p && !p.locked ? p.files.filter((f) => !inWords.includes(f.id)) : []; const wanted = inWords.join(' ');
-  const seen = useQuery({ queryKey: ['secure-email-pictures', token, wanted], enabled: wanted !== '', staleTime: Infinity, retry: false, queryFn: async () => Object.fromEntries(await Promise.all(wanted.split(' ').map(async (id) => { const r = await load(id); return [id, r.ok ? URL.createObjectURL(await r.blob()) : ''] as const; }))) });
+  const doc = p && !p.locked ? p.doc : null; const inWords = picturesIn(doc); const loose = p && !p.locked ? p.files.filter((f) => !inWords.includes(f.id)) : []; const pics = inWords.join(' ');
+  const seen = useQuery({ queryKey: ['secure-email-pictures', token, pics], enabled: pics !== '', staleTime: Infinity, retry: false, queryFn: async () => Object.fromEntries(await Promise.all(pics.split(' ').map(async (id) => { const r = await load(id); return [id, r.ok ? URL.createObjectURL(await r.blob()) : ''] as const; }))) });
   const pictures: Record<string, string> = seen.data ?? {};
   // A link that has ended still says who to call, when it was one we made.
   const ended = (q.error instanceof ApiError ? q.error.details : opening.error instanceof ApiError ? opening.error.details : {}) as { agency?: string; phone?: string | null };

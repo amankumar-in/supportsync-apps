@@ -20,6 +20,7 @@ import { RoomView } from './RoomView';
 import { formatPhone, setDisplayTimeZone } from '../../lib/format';
 import { firstLang, visitStrings, type Lang, type VisitStrings } from './strings';
 import { LEAVE_NOW, useRoom, type Closing } from './useRoom';
+import { useSpanish } from '../../lib/spanish';
 
 const seatKey = (room: string) => `supportsync.visit.seat:${room}`;
 const stored = (room: string) => { try { return sessionStorage.getItem(seatKey(room)); } catch { return null; } };
@@ -41,9 +42,11 @@ function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
 function Card({ icon, title, children, actions }: { icon?: IconName; title: string; children?: ReactNode; actions?: ReactNode }) { return <section className="vv-card">{icon && <Icon name={icon} size={24} />}<h1>{title}</h1>{children}{actions && <div className="vv-row">{actions}</div>}</section>; }
 
 export function VisitJoinPage() {
-  const { room = '' } = useParams(); const [params] = useSearchParams(); const guest = params.get('g'); const [lang, setLang] = useState<Lang>(firstLang); const t = visitStrings(lang);
-  const q = useQuery({ queryKey: ['visit-public', room, guest], queryFn: () => publicInfo(room, guest), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, refetchInterval: (query) => (['early', 'personal'].includes(query.state.data?.state ?? '') ? 20_000 : false) });
-  const media = useLocalMedia(); const [step, setStep] = useState<'details' | 'check' | 'room'>('details'); const [details, setDetails] = useState<{ name: string; passcode?: string; consent?: 'accept' | 'ask' } | null>(null); const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [resume] = useState(() => stored(room)); const info = q.data;
+  const { room = '' } = useParams(); const [params] = useSearchParams(); const guest = params.get('g'); const [wanted, setLang] = useState<Lang>(firstLang); const lang = useSpanish('video', wanted); const t = visitStrings(lang);
+  const q = useQuery({ queryKey: ['visit-public', room, guest], queryFn: () => publicInfo(room, guest, stored(room)), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, refetchInterval: (query) => (['early', 'personal'].includes(query.state.data?.state ?? '') ? 20_000 : false) });
+  const media = useLocalMedia(); const [step, setStep] = useState<'details' | 'check' | 'room'>('details'); const [details, setDetails] = useState<{ name: string; passcode?: string; consent?: 'accept' | 'ask' } | null>(null); const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [resume] = useState(() => stored(room)); 
+  // Whoever is in the visit stays in it: a link that is used or over by now says nothing about them. What the page needs is what it knew when they joined.
+  const [atJoin, setAtJoin] = useState<PublicInfo | null>(null); const info = step === 'room' && atJoin ? atJoin : q.data;
   useEffect(() => { document.title = t.title; document.documentElement.lang = lang; }, [lang, t.title]);
   // Times on this page are the agency's, like the time in the appointment's message.
   const zone = q.data && 'timeZone' in q.data ? q.data.timeZone : undefined; useEffect(() => { if (zone) setDisplayTimeZone(zone); }, [zone]);
@@ -52,15 +55,15 @@ export function VisitJoinPage() {
 
   const join = useCallback(async () => {
     setBusy(true); setProblem(null);
-    try { const made = await publicJoin(room, { name: details?.name ?? '-', passcode: details?.passcode ?? null, consentAccepted: details?.consent === 'accept', askStaff: details?.consent === 'ask', language: lang, guest, resume: stored(room) }); keep(room, made.ticket); setSeat(made); setStep('room'); }
+    try { const made = await publicJoin(room, { name: details?.name ?? '-', passcode: details?.passcode ?? null, consentAccepted: details?.consent === 'accept', askStaff: details?.consent === 'ask', language: lang, guest, resume: stored(room) }); keep(room, made.ticket); setAtJoin(info ?? null); setSeat(made); setStep('room'); }
     catch (e) {
       // A seat that can no longer be used again: start from the name.
       if (stored(room) && !details) { keep(room, null); setStep('details'); } setProblem(e instanceof ApiError ? e.message : t.problem); if (e instanceof ApiError && e.status === 403) setStep('details');
     } finally { setBusy(false); }
-  }, [details, guest, lang, room, t.problem]);
+  }, [details, guest, info, lang, room, t.problem]);
   const shell = (children: ReactNode, wide = false) => <ConfigProvider theme={buildTheme(undefined, false, false)}><App><Shell info={info} t={t} lang={lang} setLang={setLang} wide={wide}>{children}</Shell></App></ConfigProvider>;
-  if (q.isPending) return shell(<Skeleton active />);
-  const down = q.error && !(q.error instanceof ApiError && q.error.status < 500); if (down) return shell(<Card icon="warning" title={t.problem} actions={<Button onClick={() => void q.refetch()}>{t.tryAgain}</Button>} />);
+  if (q.isPending && step !== 'room') return shell(<Skeleton active />);
+  const down = step !== 'room' && q.error && !(q.error instanceof ApiError && q.error.status < 500); if (down) return shell(<Card icon="warning" title={t.problem} actions={<Button onClick={() => void q.refetch()}>{t.tryAgain}</Button>} />);
   const dead: [string, string] | null = !info ? [t.invalid, t.invalidHelp] : info.state === 'expired' ? [t.expired, t.expiredHelp] : info.state === 'used' ? [t.used, t.usedHelp] : info.state === 'ended' && step !== 'room' ? [t.ended, ''] : null;
   if (dead || !info) return shell(<Card icon="info" title={dead![0]}><p>{dead![1]} <CallUs phone={info?.phone ?? null} t={t} /></p></Card>);
   if (info.state === 'personal') return shell(<Card icon="video" title={info.withName ? t.with(info.withName) : t.title}>{info.open?.length ? <ul className="vv-open">{info.open.map((o) => <li key={o.room}><Link to={`/visit/${o.room}`}><span>{whenWords(o.start, lang, info.timeZone)}</span><b>{t.join}</b></Link></li>)}</ul> : <p>{t.noneOpen}</p>}<p><CallUs phone={info.phone} t={t} /></p></Card>);

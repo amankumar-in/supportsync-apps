@@ -54,7 +54,7 @@ function Proofing({ person, onClose }: { person: Prescriber; onClose: () => void
   return (
     <Modal open title={`Record identity proofing for ${person.name}`} okText="Record identity proofing" okButtonProps={{ loading: busy }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ proofed_on: agencyToday() }} onFinish={(v) => void save(v as Record<string, unknown>)}>
-        <Form.Item name="proofed_on" label="Identity proofed on" rules={need('Identity proofed on')}><DateInput /></Form.Item>
+        <Form.Item name="proofed_on" label="Identity proofed on" rules={need('Identity proofed on')}><DateInput what="Identity proofed on" max="today" /></Form.Item>
         <Form.Item name="proofed_by" label="Identity proofed by" rules={need('Identity proofed by')}><Input maxLength={200} /></Form.Item>
         <Form.Item name="proofing_reference" label="Proofing reference" validateStatus={failed ? 'error' : undefined} help={failed ?? undefined}><Input maxLength={200} /></Form.Item>
       </Form>

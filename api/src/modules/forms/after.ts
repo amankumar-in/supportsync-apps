@@ -1,5 +1,6 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { mailIn } from '../messaging/mail.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { badRequest } from '../../lib/errors.js';
@@ -137,6 +138,7 @@ async function receipt(ctx: Ctx, response: RecordRow): Promise<void> {
     agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(response.member_id) }, channel: 'either', use: 'form_received', key: `form_receipt:${response.id}`,
     subject: { en: `${ctx.agency.name} received your form`, es: `${ctx.agency.name} recibió su formulario` },
     words: { en: `${ctx.agency.name} received your form. You do not need to do anything else.`, es: `${ctx.agency.name} recibió su formulario. No tiene que hacer nada más.` },
+    mail: { en: mailIn('en', 'We received your form', `Thank you. ${ctx.agency.name} received your form, and there is nothing else you need to do.`), es: mailIn('es', 'Recibimos su formulario', `Gracias. ${ctx.agency.name} recibió su formulario. No tiene que hacer nada más.`) },
     about: { object: 'form_response', id: response.id },
   });
 }

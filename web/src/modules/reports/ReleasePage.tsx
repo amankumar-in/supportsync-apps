@@ -87,7 +87,7 @@ export function ReleasePage() {
         <Form form={form} layout="vertical" onFinish={(v: { note?: string; expiresOn?: string }) => void run(() => api(`/api/reports/releases/${r.id}/decide`, { json: { approve: asking === 'approve', note: v.note || null, expiresOn: v.expiresOn ?? null } }), asking === 'approve' ? 'Release approved' : 'Request declined')}>
           {asking === 'approve' && <p>{r.names_members ? `The copy names ${count(r.members.length, 'member')}. It can then be downloaded and sent.` : 'This copy can then be downloaded and sent. It never changes.'}</p>}
           <Form.Item name="note" label={asking === 'approve' ? 'Comment' : 'Reason'} rules={asking === 'approve' ? [] : [{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
-          {asking === 'approve' && <Form.Item name="expiresOn" label="Valid until"><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>}
+          {asking === 'approve' && <Form.Item name="expiresOn" label="Valid until"><DateInput what="Valid until" min="today" /></Form.Item>}
         </Form>
       </Modal>
       <Modal open={Boolean(asking) && !deciding} width={480} title={`Share with ${r.recipient}`} okText={asking === 'xlsx' ? 'Download Excel' : 'Download PDF'} confirmLoading={busy} onCancel={() => setAsking(null)} onOk={() => form.submit()} destroyOnHidden>

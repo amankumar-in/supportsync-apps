@@ -18,7 +18,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { publicApiUrl } from '../messaging/service.js';
 import { safeContactProblem } from '../programs/safe-contact.js';
 import { beforeLeaving } from '../platform-console/outside.js';
-import { processorProblem } from '../platform-console/processors.js';
+import { processorProblem, taggedProblem } from '../platform-console/processors.js';
 import { CALL_FIELDS, numberToCall } from './call.js';
 import { agencyOf, hostVisit, refreshVisit, startSession, visitView, writeLog, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
@@ -46,18 +46,19 @@ const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const twiml = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
 const base = (id: string) => `${publicApiUrl()}/api/public/visit-call/${id}`;
 
-async function ring(agencyId: string, callId: string, from: string, staff: string): Promise<string> {
+/** Asks the phone service for one call. Answers with the service's own number for it. */
+export async function placeTwilioCall(agencyId: string, call: Record<string, string>): Promise<string> {
   await beforeLeaving(agencyId, 'call', { service: 'texting', provider: 'twilio' });
-  const { sid, token } = keys();
-  // What is said to the staff member names no member and no agency.
-  const form = new URLSearchParams({ To: staff, From: from, Twiml: twiml(`<Gather numDigits="1" timeout="15" action="${xml(base(callId))}/connect" method="POST"><Say>This is your visit call. Press 1 to place it.</Say></Gather><Say>The call was not placed.</Say>`), StatusCallback: `${base(callId)}/status`, StatusCallbackEvent: 'completed' });
-  let response: Response;
-  try { response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid!)}/Calls.json`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString(), signal: AbortSignal.timeout(20_000) }); }
+  const { sid, token } = keys(); let response: Response;
+  try { response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid!)}/Calls.json`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(call).toString(), signal: AbortSignal.timeout(20_000) }); }
   catch { throw conflict('The phone service could not be reached. No call was placed.'); }
   const data = (await response.json().catch(() => ({}))) as { sid?: string; message?: string };
   if (!response.ok) throw conflict(`The phone service did not place the call. ${data.message ?? ''}`.trim());
   return data.sid ?? '';
 }
+/** What is said to the staff member names no member and no agency. */
+const ring = (agencyId: string, callId: string, from: string, staff: string): Promise<string> => placeTwilioCall(agencyId, { To: staff, From: from,
+  Twiml: twiml(`<Gather numDigits="1" timeout="15" action="${xml(base(callId))}/connect" method="POST"><Say>This is your visit call. Press 1 to place it.</Say></Gather><Say>The call was not placed.</Say>`), StatusCallback: `${base(callId)}/status`, StatusCallbackEvent: 'completed' });
 
 /** Rings one person and says a few words. Whoever calls this has decided that the number may be called; the words name nobody. */
 export async function sayByPhone(agencyId: string, from: string, to: string, words: string, voice: 'en-US' | 'es-MX'): Promise<void> {
@@ -84,6 +85,7 @@ export async function placeCall(ctx: Ctx, id: string, input: { my_phone: string;
   const to = dialable(call.phone); if (!to) throw badRequest('The member’s number is not a complete US number.');
   if (to === staff) throw fieldError('my_phone', 'This is the member’s number. Enter the phone you will answer.');
   if (mode === 'live') { const problem = await processorProblem(ctx.agency, 'texting', 'twilio'); if (problem) throw badRequest(problem); }
+  if (await taggedProblem(ctx.agency, 'texting', 'twilio', (slot.row as { sensitive_tags?: string[] | null }).sensitive_tags ?? [])) throw conflict('The agency phone line cannot be used for this visit.');
   const [busy] = await query(`select 1 from visit_call where visit_id = $1 and status in ('ringing', 'connecting') and created_at > $2`, [visit.id, new Date(now().getTime() - 2 * 60_000)]);
   if (busy) throw conflict('A call for this visit is already ringing.');
   // The same checks as any phone visit: consent for audio visits is asked for before the first ring.

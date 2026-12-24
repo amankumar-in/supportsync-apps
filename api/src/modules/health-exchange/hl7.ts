@@ -32,6 +32,8 @@ function readOne(lines: string[], zoned: Zoned): Hl7Message {
   const when = (v: string) => { const m = toMoment(v); return m ? (m.zoned ? new Date(m.iso).toISOString() : zoned(m.iso)) : null; };
   const type = get(msh, 9, 1); const trigger = get(msh, 9, 2); const sender = get(msh, 4) || get(msh, 3) || null; const sent = toDate(get(msh, 7)); const warnings: string[] = []; const entries: Entry[] = [];
   let title = `${type} message`;
+  // A header that names no kind of message is a broken delivery: it is refused, so that the sender sends it again.
+  if (!type) throw badRequest('This HL7 message has no message type, so it was not saved.');
 
   const pid = find('PID'); const who: Person | null = pid ? { last_name: get(pid, 5, 1), first_name: get(pid, 5, 2), middle_name: get(pid, 5, 3) || null, date_of_birth: toDate(get(pid, 7)), sex: ({ F: 'F', M: 'M' } as Record<string, 'F' | 'M'>)[get(pid, 8)] ?? (get(pid, 8) ? 'U' : null),
     ids: Array.from({ length: reps(pid, 3) }, (_, i) => get(pid, 3, 1, i + 1)).filter(Boolean).map(identifier), phone: get(pid, 13, 12) || get(pid, 13) || null, address: get(pid, 11) ? { line1: get(pid, 11, 1), line2: get(pid, 11, 2) || null, city: get(pid, 11, 3) || null, state: get(pid, 11, 4) || null, zip: get(pid, 11, 5) || null } : null } : null;

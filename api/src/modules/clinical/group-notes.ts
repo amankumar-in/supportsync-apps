@@ -2,6 +2,7 @@
 // else (scheduling/group-roll.ts). This record holds only what is written about it: the part about the group, once, and each person's own part. Notes
 // are made from the two, one for each person who came, through the same door as the note of any other visit. Nothing about another person ever goes into
 // a member's note. Precedents: group notes in the leading behavioral health records (attendance first, then one shared and one personal part).
+import { holdersOf } from '../../platform/by-role.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -154,7 +155,7 @@ defineAction({
 export async function moveGroupsToCalendar(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; facilitator_id: string | null; created_by: string | null }>(`select id::text, agency_id::text, facilitator_id, created_by from o_group_session where event_id is null and deleted_at is null order by created_at`); let moved = 0; if (!rows.length) return 0; const { ctxForUser } = await import('../reports/store.js');
   for (const g of rows) {
-    const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by (coalesce(r.based_on, r.key) = 'agency_admin') desc, m.created_at limit 1`, [g.agency_id]); const [lead] = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [g.agency_id, g.facilitator_id ?? g.created_by]);
+    const admin = (await holdersOf(g.agency_id, 'agency_admin'))[0] ?? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' order by created_at limit 1`, [g.agency_id]))[0]; const [lead] = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [g.agency_id, g.facilitator_id ?? g.created_by]);
     const ctx = admin && (await ctxForUser(g.agency_id, admin.user_id)); if (!ctx) { console.error(`Group session ${g.id}: no one is active in its agency, so it was not moved`); continue; }
     try {
       const doc = await getRecord(ctx, 'group_session', g.id, { system: true }); const tz = ctx.agency.timezone; const day = parseDate(String(doc.session_date instanceof Date ? doc.session_date.toISOString() : doc.session_date).slice(0, 10)); const clock = (t: unknown) => fromLocal({ ...day, ...parseTime(String(t).slice(0, 5)) }, tz);

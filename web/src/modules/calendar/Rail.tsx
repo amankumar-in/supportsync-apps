@@ -4,6 +4,7 @@ import { CaretDownOutlined, CheckSquareOutlined, DownOutlined, EyeInvisibleOutli
 import { Button, Checkbox, Collapse, Divider, Dropdown, Modal, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useCalContext, useSaveFilters, useSaveSettings } from './api';
 import { SetDialog, SetList } from './ScheduleSets';
@@ -35,7 +36,7 @@ export function MiniMonth({ value, rangeFirst, rangeLast, weekStart, tz, onPick,
         {Array.from({ length: 7 }, (_, i) => <span key={i} className="cal-mini-wd" aria-hidden>{weekdayName((i + weekStart) % 7, true).slice(0, 1)}</span>)}
         {days.map((d) => (
           <button
-            type="button" key={d} onClick={() => onPick(d)} aria-label={d} aria-current={d === today ? 'date' : undefined}
+            type="button" key={d} onClick={() => onPick(d)} aria-label={formatDate(d)} aria-current={d === today ? 'date' : undefined}
             className={cx('cal-mini-day', d.slice(0, 7) !== shown.slice(0, 7) && 'is-outside', d === today && 'is-today', d === value && 'is-selected', d >= rangeFirst && d <= rangeLast && 'in-range', marked?.has(d) && 'is-marked')}
           >{dayNumber(d)}</button>
         ))}
@@ -140,7 +141,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
       </div>
 
       <Collapse
-        ghost size="small" className="cal-rail-sections" defaultActiveKey={['mine', 'other']} expandIcon={({ isActive }) => <DownOutlined rotate={isActive ? 0 : -90} />}
+        ghost size="small" collapsible="header" className="cal-rail-sections" defaultActiveKey={['mine', 'other']} expandIcon={({ isActive }) => <DownOutlined rotate={isActive ? 0 : -90} />}
         items={[
           ...[{
             key: 'sets', label: <span className="cal-rail-head"><TeamOutlined /> Schedule sets</span>,

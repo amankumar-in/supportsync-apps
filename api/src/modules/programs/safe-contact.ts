@@ -1,6 +1,7 @@
 // The safety check of a participant's contact details in a domestic violence group: staff ask the participant which numbers, emails and addresses are safe to use.
 // The answer counts for 30 days and only for what was on file when it was given: a detail that is added or changed later was never asked about, so the check is out of date
 // at once, for that detail and for the person (PROG-227). It is worked out from the records themselves, so no way of saving a number goes around it.
+import { ableTo } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -66,8 +67,8 @@ const ASK: Record<Why, string> = {
 };
 /** Who makes the check: the person holding the referral, else whoever made the last one, else somebody who may see these groups. */
 async function checkerOf(agencyId: string, s: Standing, fallback: string | null): Promise<string | null> {
-  const may = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and held_permissions(m.agency_id, m.user_id) @> array['dv.roster', 'county_authorization.edit'] order by (coalesce(r.based_on, r.key) = 'agency_admin'), m.created_at`, [agencyId]);
-  return [s.owner_id, s.check?.by, fallback].find((x) => x && may.some((m) => m.user_id === x)) ?? may[0]?.user_id ?? null;
+  const may = await ableTo(agencyId, ['dv.roster', 'county_authorization.edit'], { last: ['agency_admin'] });
+  return [s.owner_id, s.check?.by, fallback].find((x) => x && may.includes(x)) ?? may[0] ?? null;
 }
 /** Asks for the check when it is needed. One task per referral, closed by the check. */
 export async function askSafeContact(ctx: Ctx, memberId: string, fallback: string | null = null): Promise<void> {

@@ -8,6 +8,7 @@ import { api as call, ApiError } from '../../../lib/api';
 import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { useSpanish } from '../../../lib/spanish';
 
 const W = {
   en: { gone: 'This page is not available', goneSub: 'It may have expired.', title: 'How was your visit?', scale: ['Very bad', 'Bad', 'OK', 'Good', 'Very good'], more: 'Tell us more (optional)', note: 'Please do not include health details. For help with your care, call us.', send: 'Send', need: 'Choose an answer.', thanks: 'Thank you', thanksSub: 'Your answer was sent.', wrong: 'Something went wrong. Please try again.' },
@@ -18,7 +19,7 @@ interface Page { agency: { name: string; branding?: { primaryColor?: string | nu
 export function FeedbackPublicPage() {
   const { token } = useParams();
   const dark = useDark();
-  const [lang, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'));
+  const [wanted, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const lang = useSpanish('booking', wanted);
   const t = W[lang];
   const page = useQuery({ queryKey: ['feedback', token], queryFn: () => call<Page>(`/api/public/feedback/${token}`), retry: false });
   const [done, setDone] = useState(false);

@@ -98,7 +98,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     <div className="cs">
       <NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} />
       {enrolling && <Ask title="Confirm enrollment" ok="Confirm enrollment" done="Saved" onClose={() => setEnrolling(false)} initial={{ on: suggested ?? agencyToday() }} run={(v) => enroll(undefined, v.on as string)}>
-        <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}
       <Stages label="Case stage" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label }))} />
       <Facts items={[
@@ -131,7 +131,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       <Section title="Recent contacts" extra={can('note.create') && can('task.create') && ep.stage !== 'closed' && <Button type="link" size="small" onClick={() => setConferring(true)}>Record case conference</Button>}>
         {d.contacts.length === 0 ? <p className="dy-none">No contacts yet</p> : (
           <ul className="dy-list">{d.contacts.map((c) => {
-            const how = c.method ? label(c.kind === 'note' ? 'contact_method' : 'outreach_method', c.method) : '';
+            const how = c.method ? label('outreach_method', c.method) : '';
             return <li key={c.id} className="dy-line dy-task"><span className="dy-what">{c.kind === 'note' ? <Link to={`/notes/${c.id}`}>{label('note_type', c.outcome) || 'Note'}</Link> : <span>Outreach attempt: {label('outreach_outcome', c.outcome)}</span>}<small>{[how, c.by ? personName(c.by) : ''].filter(Boolean).join(', ')}</small></span><span className="dy-end"><span className="dy-date">{c.kind === 'attempt' ? formatDateTime(c.date) : day(c.date)}</span></span></li>;
           })}</ul>
         )}

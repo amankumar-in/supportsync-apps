@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Facts, Fold, Folds, MoreActions, Nothing, Section, Status } from '../../../ui/Page';
+import { GuideFold, hasGuide } from '../../planforms/ServiceGuide';
 import { Amendments } from './Amendments';
 import { Custody, StayPanel } from './Custody';
 import { useCaseWork } from './data';
@@ -41,10 +42,10 @@ export function CaseWork({ episodeId }: { episodeId: string }) {
             !p.transfer && last && ['Last transfer', <>{option('transfer_status', last.status)?.label}{Boolean(last.decided_on) && `, ${formatDate(String(last.decided_on).slice(0, 10))}`}<small className="pr-sub">{last.status === 'restored' ? String(last.rejection_reason ?? '') : last.to_episode_id ? <Link to={`/o/episode/${String(last.to_episode_id)}`}>{last._labels?.to_episode_id ?? 'New case'}</Link> : ''}</small></>],
           ]} />
           {p.transfer?.status === 'requested' && edit && <p className="pr-lead"><Button size="small" onClick={() => setAsk('answer')}>Record the plan’s answer</Button></p>}
-          {(sources.length > 0 || p.papers.length > 0 || p.housing.length > 0 || p.guide) && (
+          {(sources.length > 0 || p.papers.length > 0 || p.housing.length > 0 || hasGuide(p.guide)) && (
             <Folds>
               {p.papers.length > 0 && <Fold title="Papers" summary={missing.length ? missing.map((x) => `${x.label} ${PAPER[x.state]?.toLowerCase() ?? ''}`.trim()).join(', ') : 'All on file'}><ul className="pr-past">{p.papers.map((x) => <li key={x.id}><b>{x.label}</b><span>{x.state === 'present' ? 'On file' : <Status tone={x.state === 'expired' ? 'bad' : 'warn'}>{PAPER[x.state] ?? x.state}</Status>}</span></li>)}</ul><Link to={`/o/member/${d.episode.member_id}?tab=documents`}>Member’s documents</Link></Fold>}
-              {p.guide && <Fold title="Plan’s guide" summary="Not confirmed"><Facts items={[p.guide.limits && ['Limits', <span className="pr-lines">{p.guide.limits}</span>], p.guide.attachments && ['Attachments', <span className="pr-lines">{p.guide.attachments}</span>], ['Guide', <>{p.guide.document_id ? <Link to={`/o/document/${p.guide.document_id}`}>{p.guide.source}</Link> : p.guide.source}<small className="pr-sub">{formatDate(p.guide.date)}</small></>]]} /></Fold>}
+              <GuideFold guide={p.guide} />
               {sources.length > 0 && <Fold title="Due date rules" summary={sources.map(([k]) => DATES[k] ?? 'Date').join(', ')}><Facts items={sources.map(([k, s]) => [DATES[k] ?? 'Date', s.text])} /></Fold>}
               {p.housing.length > 0 && <Fold title="Housing services used" summary={p.housing.map((u) => u.label).join(', ')}><HousingUse rows={p.housing} /></Fold>}
             </Folds>
@@ -56,7 +57,7 @@ export function CaseWork({ episodeId }: { episodeId: string }) {
       <Remediation d={d} />
       {!live && <Amendments episodeId={d.episode.id} memberId={d.episode.member_id} rows={d.amendments} />}
       {ask === 'transfer' && <RequestTransfer d={d} onClose={() => setAsk(null)} />}
-      {ask === 'answer' && p?.transfer && <TransferAnswer t={p.transfer} from={p.name} today={d.today} onClose={() => setAsk(null)} />}
+      {ask === 'answer' && p?.transfer && <TransferAnswer t={p.transfer} from={p.name} onClose={() => setAsk(null)} />}
       {ask === 'custody' && <StayPanel stay={null} d={d} onClose={() => setAsk(null)} />}
     </div>
   );

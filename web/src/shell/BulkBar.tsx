@@ -4,7 +4,7 @@ import { App, Button, Progress, Spin } from 'antd';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { act } from '../lib/act';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, formatNumber } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { useWaiting } from '../lib/waiting';
 import { DataTable } from '../platform/DataTable';
@@ -14,7 +14,7 @@ import { Icon } from '../ui/Icon';
 export interface BulkChange { id: string; object: string; label: string; plural: string; action: 'update' | 'delete'; field: string | null; total: number; at: number; failed_count: number; state: 'running' | 'done' | 'stopped' | 'refused'; started_at: string; ended_at: string | null; failed?: Array<{ id: string; name: string | null; message: string }> }
 const key = ['bulk-changes'];
 export const useBulkChanges = () => { const { can } = useMeta(); return useQuery({ queryKey: key, enabled: can('data.bulk_edit'), queryFn: async () => (await act<{ changes: BulkChange[] }>('list_bulk_changes', {})).changes, refetchInterval: (q) => (q.state.data?.some((b) => b.state === 'running') ? 2000 : false) }); };
-const n = (x: number) => x.toLocaleString('en-US');
+const n = (x: number) => formatNumber(x);
 const what = (b: BulkChange) => `${b.action === 'delete' ? 'Deleting' : `Changing ${b.field ? `${b.field.toLowerCase()} of` : ''}`} ${n(b.total)} ${b.plural.toLowerCase()}`.replace(/ +/g, ' ');
 
 export function BulkBar() {

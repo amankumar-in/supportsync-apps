@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict } from '../../lib/errors.js';
+import { badRequest, conflict, needs } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -100,7 +100,7 @@ defineAction({
 defineAction({
   name: 'save_translations', title: 'Save translations', effect: 'change', permission: ['setup.customize'], description: 'Saves translations of the agency’s own names, labels, help texts and values into one language. An empty text takes the translation away, and English is shown.',
   input: z.object({ language, texts: z.record(z.string().max(200), z.string().max(2000).nullable()).describe('The translations by item, as list_translations names them.') }),
-  run: async (ctx, i) => { if (!(await languagesOf(ctx.agency.id)).includes(i.language)) throw badRequest('Add this language first.'); const changed = await put(ctx, i.language, i.texts, { source: 'change' }); if (!changed) throw conflict('Nothing to save. The words may have changed in the meantime.'); return { changed }; },
+  run: async (ctx, i) => { if (!(await languagesOf(ctx.agency.id)).includes(i.language)) throw needs('Add this language first.', { to: '/setup/languages', label: 'Open Languages', may: 'setup.customize' }); const changed = await put(ctx, i.language, i.texts, { source: 'change' }); if (!changed) throw conflict('Nothing to save. The words may have changed in the meantime.'); return { changed }; },
 });
 defineAction({
   name: 'choose_translation_language', title: 'Add or remove a language', effect: 'change', permission: ['setup.customize'], description: 'Adds a language that the agency translates its own words into, or takes one off the list. Translations that were made stay on file.',

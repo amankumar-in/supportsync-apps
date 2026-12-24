@@ -46,7 +46,7 @@ export function RegionPreferences() {
 
 /** Settings › Connected accounts. */
 export function ConnectedAccounts() {
-  return <><SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider><MailLogging /></>;
+  return <><SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider><div className="ss-gap-top"><MailLogging /></div></>;
 }
 
 /** Admin › Scheduling rules. */
@@ -372,7 +372,7 @@ const toHm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${St
 function AgencyRules() {
   const { picklist } = useMeta();
   const track = useTrack();
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: async () => { const { settings, ...rest } = await cal<{ settings: AgencySchedulingSettings; lists: string[] }>('/api/calendar/settings/agency'); return { ...settings, ...rest }; } });
+  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: async () => { const { settings, ...rest } = await cal<{ settings: AgencySchedulingSettings; lists: string[]; voice_calls: boolean }>('/api/calendar/settings/agency'); return { ...settings, ...rest }; } });
   const save = async (patch: Partial<AgencySchedulingSettings>) => { await track(cal('/api/calendar/settings/agency', { method: 'PUT', json: patch })); void refetch(); };
   // The count and the days are one rule: saved when both are there, or both empty.
   const [missedDraft, setMissedDraft] = useState<{ count: number | null; days: number | null } | null>(null);
@@ -432,7 +432,7 @@ function AgencyRules() {
         <SwitchRow label="When it is changed" checked={d.notify_member.changed} onChange={(on) => void save({ notify_member: { ...d.notify_member, changed: on } })} />
         <SwitchRow label="When it is canceled" checked={d.notify_member.cancelled} onChange={(on) => void save({ notify_member: { ...d.notify_member, cancelled: on } })} />
         <SwitchRow label="Ask for feedback after a visit" help="One question, two hours after the visit." checked={d.feedback_after_visit === true} onChange={(on) => void save({ feedback_after_visit: on })} />
-        <Row label="Default member reminders" top><RemindersEditor value={d.member_reminders} onChange={(member_reminders) => void save({ member_reminders })} channels={['sms', 'email']} /></Row>
+        <Row label="Default member reminders" top><RemindersEditor value={d.member_reminders} onChange={(member_reminders) => void save({ member_reminders })} channels={d.voice_calls ? ['sms', 'email', 'call'] : ['sms', 'email']} /></Row>
       </Section>
       {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((key, i) => <span key={key}>{i ? ', ' : ''}<Link to={`/setup/lists/${key}`}>{picklist(key)?.label ?? key}</Link></span>)}</span>} />}
     </>

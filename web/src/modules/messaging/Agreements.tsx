@@ -11,6 +11,8 @@ import { FileField, ProofLink, type ProofFile } from '../planforms/ProofFields';
 import type { CommunicationLog } from './Permissions';
 import { errorText } from './data';
 
+/** Read to the person before their address is used. */
+const READ_ALOUD = { en: 'Email is not encrypted. Other people who use your email account or your devices may read it. Do you still want our messages and files by email?', es: 'El correo electrónico no está cifrado. Otras personas que usan su cuenta o sus aparatos pueden leerlo. ¿Todavía quiere recibir nuestros mensajes y archivos por correo?' };
 export interface Agreement {
   id: string; channel: 'sms' | 'email'; address: string; basis: 'number_given' | 'written'; topics: string[]; how: string; document_id: string | null; consent_id: string | null; note: string | null; agreed_on: string;
   by_name: string | null; created_at: string; ended_at: string | null; ended_why: string | null; ended_by_name: string | null;
@@ -59,7 +61,7 @@ function RecordAgreement({ log, channel, who, onClose, onDone }: { log: Communic
   return (
     <Modal open title="Record agreement" okText="Record agreement" confirmLoading={busy} onOk={() => void save()} onCancel={onClose} destroyOnHidden width={640}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      {channel === 'email' && <Notice of={[{ tone: 'warn', title: 'Read this to the person first', why: '“Email is not encrypted. Other people who use your email account or your devices may read it. Do you still want our messages and files by email?” «El correo electrónico no está cifrado. Otras personas que usan su cuenta o sus aparatos pueden leerlo. ¿Todavía quiere recibir nuestros mensajes y archivos por correo?»' }]} />}
+      {channel === 'email' && <Notice of={[{ tone: 'warn', title: 'Read this to the person first', why: `“${READ_ALOUD.en}” «${READ_ALOUD.es}»` }]} />}
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ address: numbers.length === 1 ? numbers[0]!.address : undefined, agreed_on: agencyToday() }}>
         <Form.Item name="address" label={channel === 'sms' ? 'Phone number' : 'Email address'} rules={[{ required: true, message: channel === 'sms' ? 'Phone number is required.' : 'Email address is required.' }]}><Choose options={numbers.map((n) => ({ value: n.address, label: `${shownAddress(channel, n.address)} (${n.label.toLowerCase()})` }))} /></Form.Item>
         <Form.Item name="how" label="How the person agreed" rules={[{ required: true, message: 'Choose how the person agreed.' }]}><Choose options={[{ value: 'told', label: 'Told staff verbally' }, { value: 'paper', label: 'Signed on paper' }]} /></Form.Item>
@@ -67,7 +69,7 @@ function RecordAgreement({ log, channel, who, onClose, onDone }: { log: Communic
           <Form.Item name="topics" label="What the signed agreement covers" rules={[{ required: true, message: 'Choose what the agreement covers.' }]}><Checkbox.Group className="msg-topics" options={log.topics.map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>
           <Form.Item name="proof" label="Signed agreement" rules={[{ required: true, message: 'Signed agreement is required.' }]}>{member ? <FileField object="member" record={member} label="Select file" /> : <span />}</Form.Item>
         </>}
-        <Form.Item name="agreed_on" label="Date agreed" rules={[{ required: true, message: 'Date agreed is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="agreed_on" label="Date agreed" rules={[{ required: true, message: 'Date agreed is required.' }]}><DateInput what="Date agreed" max="today" /></Form.Item>
         <Form.Item name="note" label="Note"><Input maxLength={500} /></Form.Item>
       </Form>
     </Modal>

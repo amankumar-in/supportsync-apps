@@ -12,7 +12,7 @@ import { Head, Nothing, Page, Status } from '../../ui/Page';
 import { RolePage } from './RolePage';
 
 export interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: 'own' | 'team' | 'all'; system: boolean; people: number; assigned: boolean; retired: boolean; based_on: string | null; locks?: Record<string, string> }
-export const REACH: Record<Role['record_access'], string> = { own: 'Own records', team: 'Team records', all: 'All records' };
+export const REACH: Record<Role['record_access'] | 'within', string> = { own: 'Own records', team: 'Team records', within: 'Records of some programs or sites', all: 'All records' };
 export const useAllRoles = () => useQuery({ queryKey: ['setup-roles', 'all'], queryFn: () => api<{ roles: Role[]; new_locks: Record<string, string> }>('/api/setup/roles?retired=1') });
 
 function Roles() {

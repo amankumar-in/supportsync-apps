@@ -15,7 +15,7 @@ export function Amendments({ episodeId, memberId, rows }: { episodeId: string; m
   const { can } = useMeta(); const [open, setOpen] = useState(false);
   return (
     <Section title="Amendments" count={rows.length} extra={can('episode.edit') && <Button size="small" onClick={() => setOpen(true)}>Add amendment</Button>}>
-      {rows.length === 0 ? <p className="pr-quiet">No amendments</p> : <ul className="pr-past">{rows.map((a) => <li key={a.id}><b>{a.text}</b><span>{formatDateTime(a.at)}</span><small>{[a.reason, a.by].join(', ')}{a.document_id && <>, <Link to={`/documents/${a.document_id}`}>{a.document ?? 'Document'}</Link></>}</small></li>)}</ul>}
+      {rows.length === 0 ? <p className="pr-quiet">No amendments</p> : <ul className="pr-past">{rows.map((a) => <li key={a.id}><b>{a.text}</b><span>{formatDateTime(a.at)}</span><small>{[a.reason, a.by].join(', ')}{a.document_id && <>, <Link to={`/documents?doc=${a.document_id}`}>{a.document ?? 'Document'}</Link></>}</small></li>)}</ul>}
       {open && (
         <Ask wide title="Add amendment" ok="Add amendment" done="Amendment added" onClose={() => setOpen(false)} run={(v) => act('amend_closed_episode', { episode_id: episodeId, text: v.text, reason: v.reason, document_id: v.document_id ?? null })}>
           <p className="pr-lead">The closed case itself does not change and is not reopened.</p>

@@ -4,7 +4,8 @@
 import { assertTraineeAction } from './trainee-limits.js';
 import { z } from 'zod';
 import { assertCan, mayStill, type Ctx } from '../lib/context.js';
-import { notFound } from '../lib/errors.js';
+import { HttpError, notFound } from '../lib/errors.js';
+import type { SwitchKey } from '../modules/platform-console/switches.js';
 
 /** read: changes nothing. draft: makes something a person still reviews. change: saves to a record and can be changed back.
  *  final: signs, submits, sends, bills, deletes or reaches someone outside. */
@@ -16,6 +17,8 @@ export interface ActionDef<S extends z.ZodObject = z.ZodObject> {
   permission: string[];
   /** Work the agency must do by law or contract: it stays possible when its module is not in the package. The person's role still decides. */
   duty?: true;
+  /** It sends something outside: while SupportSync has that service off, the person may leave it waiting, and it runs by itself when the service is back (integrations/held.ts). */
+  waits?: SwitchKey;
   input: S;
   run: (ctx: Ctx, input: z.output<S>) => Promise<unknown>;
 }
@@ -36,8 +39,10 @@ export async function runAction(ctx: Ctx, name: string, raw: unknown): Promise<u
   if (!action) throw notFound('Action');
   assertTraineeAction(ctx, name);
   for (const permission of action.permission) if (!(action.duty && mayStill(ctx, permission))) assertCan(ctx, permission);
-  return action.run(ctx, action.input.parse(raw ?? {}));
+  try { return await action.run(ctx, action.input.parse(raw ?? {})); }
+  catch (error) { if (action.waits && error instanceof HttpError && error.code === 'switched_off') Object.assign(error, { details: { waits: name } }); throw error; }
 }
+export const actionNamed = (name: string): ActionDef | null => actions.get(name) ?? null;
 
 export const actionEffect = (name: string): ActionEffect | null => actions.get(name)?.effect ?? null;
 

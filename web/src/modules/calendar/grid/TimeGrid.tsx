@@ -474,7 +474,7 @@ export function TimeGrid(props: Props) {
   };
 
   return (
-    <div className={cx('cal-tg', `cal-tg-${mode}`, cv.cols(columns.length), hh, rows, secondaryTz && 'has-second-zone', drag && 'is-dragging')} role="region" aria-label="Calendar">
+    <div className={cx('cal-tg', `cal-tg-${mode}`, cv.cols(columns.length), hh, rows, secondaryTz && 'has-second-zone', drag && 'is-dragging')} role="region" aria-label="Days and times">
       <div className="cal-tg-head">
         <div className="cal-tg-corner">
           {secondaryTz && <span className="cal-tg-zone">{zoneLabel(secondaryTz, instantAt(firstDay, 720, tz))}</span>}

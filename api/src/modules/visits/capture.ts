@@ -13,6 +13,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { audit } from '../../platform/audit.js';
+import type { SensitiveTag } from '../../platform/sensitive.js';
 import { consentInForce, withClosedConsents } from '../clinical/consents.js';
 import { ageOn, consentStatus, toDay } from '../clinical/rules.js';
 import { allForms, draftAllowed, wordingProblem } from '../consents/forms.js';
@@ -107,8 +108,13 @@ export async function aiChoice(agency: Pick<AgencyRow, 'id' | 'timezone'>, membe
 }
 
 /** Whether the case, the note or the calendar entry of a session has a sensitive tag. Then no AI hears it, writes from it or translates it, whatever was allowed for the member (COMP-175). */
-export const sessionTagged = async (visit: Pick<VisitRow, 'agency_id' | 'event_id' | 'episode_id' | 'note_id'>): Promise<boolean> => openTags('ai check', async () => (await query<{ on: boolean }>(`select exists (select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null)
-  or exists (select 1 from o_note where agency_id = $1 and deleted_at is null and (id = $3 or episode_id = $2) and sensitive_tags is not null) as on`, [visit.agency_id, visit.episode_id, visit.note_id]))[0]!.on);
+export const sessionTagged = async (visit: SessionRow): Promise<boolean> => (await sessionTags(visit, true)).length > 0;
+type SessionRow = Pick<VisitRow, 'agency_id' | 'event_id' | 'episode_id' | 'note_id'>;
+/** The sensitive tags of a session, from its case, its note and its calendar entry: what must be open before a person gets the sound or the words of it. With `allNotes` also those of the
+ *  other notes of the case. For deciding, never for showing. */
+export const sessionTags = (visit: SessionRow, allNotes = false): Promise<SensitiveTag[]> => openTags('ai check', async () => (await query<{ tag: SensitiveTag }>(
+  `select distinct unnest(tags) as tag from (select sensitive_tags as tags from o_episode where agency_id = $1 and id = $2 union all select sensitive_tags from o_calendar_event where agency_id = $1 and id = $4
+    union all select sensitive_tags from o_note where agency_id = $1 and deleted_at is null and (id = $3 or ($5 and episode_id = $2))) x`, [visit.agency_id, visit.episode_id, visit.note_id, visit.event_id, allNotes])).map((r) => r.tag));
 export const AI_CLOSED = 'AI can’t be used for this session. Write the note yourself.';
 
 export interface Session { tagged: boolean; visit: VisitRow; programId: string | null; noteType: string; members: Person[]; tags: Tag[] }
@@ -118,9 +124,9 @@ export async function sessionOf(visit: VisitRow): Promise<Session> {
   const [row] = await openTags('ai check', () => query<{ program_id: string | null; note_type: string | null; member_ids: string[] | null; roster: unknown }>(
     `select coalesce(n.program_id, e.program_id, p.program_id) as program_id, n.type as note_type, e.member_ids, e.roster from o_calendar_event e left join o_note n on n.id = $3 and n.agency_id = $2 left join o_episode p on p.id = $4 and p.agency_id = $2 where e.id = $1 and e.agency_id = $2`,
     [visit.event_id, visit.agency_id, noteId, visit.episode_id]));
-  const ids = membersOn({ ...row, member_id: visit.member_id });
+  const ids = membersOn({ ...row, member_id: visit.member_id }); const closing = await sessionTags(visit);
   const members = ids.length ? await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [visit.agency_id, ids]) : [];
-  return { tagged: await sessionTagged(visit), visit, programId: row?.program_id ?? null, noteType: row?.note_type ?? (visit.place === 'phone' ? 'phone_contact' : 'care_coordination'), members, tags: await tagsOf(visit.agency_id, members, visit.episode_id, noteId) };
+  return { tagged: await sessionTagged(visit), visit, programId: row?.program_id ?? null, noteType: row?.note_type ?? (visit.place === 'phone' ? 'phone_contact' : 'care_coordination'), members, tags: [...new Set([...(await tagsOf(visit.agency_id, members, visit.episode_id, noteId)), ...closing.map((t): Tag => (t === 'part2' || t === 'minor_consent' ? t : 'restricted'))])] };
 }
 
 /** Who asks: their role decides about exceptions, and only staff who may see sensitive records read why a session is refused. */
@@ -191,18 +197,25 @@ export async function startCapture(visit: VisitRow, who: Actor, consents: Agreed
 }
 export const captureOf = (visitId: string, id: string) => query<CaptureRow>(`select * from visit_capture where id = $1 and visit_id = $2`, [id, visitId]).then((r) => r[0] ?? null);
 export const capturesOf = (visitId: string) => query<CaptureRow>(`select * from visit_capture where visit_id = $1 order by started_at`, [visitId]);
+// A pause and the going on after it can come right behind each other. They are written in the order in which they happened, or the second pause would find the first one still open and be lost, and with it the place of every word after it.
+const lines = new Map<string, Promise<unknown>>();
+function inOrder<T>(id: string, work: () => Promise<T>): Promise<T> {
+  const next = (lines.get(id) ?? Promise.resolve()).catch(() => undefined).then(work); lines.set(id, next);
+  const done = () => { if (lines.get(id) === next) lines.delete(id); }; next.then(done, done); return next;
+}
 export async function pauseCapture(visit: VisitRow, id: string, who: Actor, why: string): Promise<void> {
-  await query(`update visit_capture set pauses = pauses || $2::jsonb where id = $1 and ended_at is null and not exists (select 1 from jsonb_array_elements(pauses) p where p->>'to' is null)`, [id, JSON.stringify([{ from: now().toISOString(), to: null, why }])]);
+  const from = now().toISOString();
+  await inOrder(id, () => query(`update visit_capture set pauses = pauses || $2::jsonb where id = $1 and ended_at is null and not exists (select 1 from jsonb_array_elements(pauses) p where p->>'to' is null)`, [id, JSON.stringify([{ from, to: null, why }])]));
   await trail(visit, who, 'recording_pause', `Recording paused: ${why}`);
 }
 const closePause = (q: typeof query, id: string, at: Date) => q(`update visit_capture set pauses = (select coalesce(jsonb_agg(case when p->>'to' is null then p || jsonb_build_object('to', $2::text) else p end order by n), '[]') from jsonb_array_elements(pauses) with ordinality x(p, n)) where id = $1`, [id, at.toISOString()]);
 export async function resumeCapture(visit: VisitRow, id: string, who: Actor, consents: Agreed[]): Promise<void> {
-  await closePause(query, id, now());
+  const at = now(); await inOrder(id, () => closePause(query, id, at));
   await query(`update visit_capture set consents = $2 where id = $1`, [id, JSON.stringify(consents)]);
   await trail(visit, who, 'recording_resume', `Recording resumed. Agreed: ${people(consents)}`);
 }
 export async function stopCapture(visit: VisitRow, id: string, who: Actor, why: string, withdrawn: CaptureRow['withdrawn'] = null): Promise<void> {
-  const at = now(); await closePause(query, id, at);
+  const at = now(); await inOrder(id, () => closePause(query, id, at));
   const done = await query(`update visit_capture set ended_at = $2, ended_reason = $3, withdrawn = coalesce($4, withdrawn) where id = $1 and ended_at is null returning id`, [id, at, why, withdrawn ? JSON.stringify(withdrawn) : null]);
   if (done.length) await trail(visit, who, 'recording_stop', `Recording stopped: ${why}`);
 }

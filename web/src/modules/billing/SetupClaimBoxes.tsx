@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { agencyToday } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput, LookupInput } from '../../platform/FieldInput';
+import { DateInput, LookupInput, DateSince } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Count, Nothing } from '../../ui/Page';
 import { useBillingRefresh } from './data';
@@ -56,7 +56,7 @@ export function SetupClaimBoxes() {
           </>;
         }}</Form.Item>
         <Form.Item name="payer_order" label="Payer order"><Choose label="Payer order" options={d.orders} /></Form.Item>
-        <div className="bl-form-row"><Form.Item name="effective_from" label="First day of service" rules={[required('First day of service')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="Last day of service" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="effective_from" label="First day of service" rules={[required('First day of service')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="Last day of service" dependencies={['effective_from']} rules={[endAfterStart]}><DateSince since="effective_from" what="Last day of service" /></Form.Item></div>
       </>}
     </PanelForm>}
   </SetupPage>;

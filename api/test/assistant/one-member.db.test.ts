@@ -48,7 +48,7 @@ describe.skipIf(!url)('one member only', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-one-${Date.now()}`; const made = await createAgency({ name: 'ZZTEST One Member', slug, timezone: 'America/Los_Angeles' }); agencyId = made.id;
     ana = await addUserToAgency({ agencyId, roleId: made.roles.agency_admin!, name: 'Ana Ortiz', email: `ana@${slug}.test`, password: PASS }); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `ana@${slug}.test`, password: PASS } }); headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId };
     sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId); programId = (await make('program', { name: 'ZZTEST Program', type: 'other' })).id; payerId = (await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' })).id; calendarId = (await make('calendar', { name: 'ZZTEST Calendar', kind: 'personal', owner_id: ana, staff_id: ana })).id;
-    await act('save_ai_settings', { buttons: true, drafts: ['stay', 'care_plan', 'visit', 'reply', 'denial', 'closing', 'report', 'renewal'] });
+    await act('save_ai_settings', { drafts: ['stay', 'care_plan', 'visit', 'reply', 'denial', 'closing', 'report', 'renewal'] });
     a = await full('ALPHAWORD'); b = await full('BRAVOWORD'); [agency] = await db.query(`select * from agency where id = $1`, [agencyId]);
   }, 180_000);
   beforeEach(() => { sent = []; });

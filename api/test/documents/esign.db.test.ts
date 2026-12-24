@@ -232,11 +232,10 @@ describe.skipIf(!url)('signature requests', () => {
     it('asks no question: the summary is read, then they sign, and staff can note that they explained it', async () => {
       // A template from before the question was taken out still carries one.
       const t = await template({ kind: 'signable', summary: 'S', what_it_means: 'M', check_question: 'Q?', check_options: ['Yes', 'No'], check_answer: 'Yes', font_size: 12 });
-      // Wording that no lawyer approved goes to nobody at a real agency, also not to a person outside who is no member.
-      const real = { ...ana, agency: { ...ana.agency, settings: { ...(ana.agency as any).settings, platform: { kind: 'production', baaReference: 'ZZTEST' } } } } as typeof ana;
-      await expect(esign.createRequest(real, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] })).rejects.toThrow('no lawyer approval on record');
+      // Wording that nobody approved goes to nobody at a real agency, also not to a person outside who is no member.
+      const real = { ...ana, agency: { ...ana.agency, settings: { ...ana.agency.settings, platform: { kind: 'production', baaReference: 'ZZ-1' } } } } as typeof ana; await expect(esign.createRequest(real, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] })).rejects.toThrow('not approved for real members');
       await engine.updateRecord(ana, 'document_template', t.id as string, { lawyer_approval: 'ZZTEST letter of 2027-01-04' } as never, { system: true });
-      const r = await esign.createRequest(ana, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] }); await esign.sendRequest(ana, r.id);
+      const r = await esign.createRequest(real, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] }); await esign.sendRequest(ana, r.id);
       const token = await open(r.id, 'Wren Unsure'); await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 't');
       expect(await esign.publicState(token)).toMatchObject({ step: 'explain', explanation: { summary: 'S', what_it_means: 'M', question: null, options: [] } });
       expect(await esign.publicExplain(token, '', '')).toEqual({ ok: true });

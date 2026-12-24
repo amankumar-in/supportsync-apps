@@ -1,6 +1,7 @@
 // The onboarding project of one agency: its steps, who does them, when they are due and how it is going. SupportSync
 // works it in the console; the client works it from their Getting started page, or from a private link before they can
 // sign in. Steps the product can see for itself (a BAA on file, staff added, two-factor on) complete on their own.
+import { button, hello, mailIn } from '../../messaging/mail.js';
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../../db/client.js';
 import { enterAgency, inAgency } from '../../../db/scope.js';
@@ -84,7 +85,7 @@ async function facts(agencyId: string, wanted: Set<AutoKey>): Promise<Set<AutoKe
        (select count(*)::int from o_site where agency_id = a.id and deleted_at is null) as site, (select count(*)::int from o_program where agency_id = a.id and deleted_at is null) as program,
        (select count(*)::int from o_payer_contract where agency_id = a.id and deleted_at is null and terms_confirmed) as contract, (select count(*)::int from o_billing_provider where agency_id = a.id and deleted_at is null and tax_id is not null) as provider,
        (select count(*)::int from membership m where m.agency_id = a.id and m.status in ('active', 'invited')) as staff,
-       (select count(*)::int from membership m join role r on r.id = m.role_id where m.agency_id = a.id and m.status = 'active' and coalesce(r.based_on, r.key) = 'agency_admin') as admins,
+       (select count(*)::int from membership m join role r on r.id = m.role_id where m.agency_id = a.id and m.status = 'active' and 'agency_admin' = any(held_role_keys(m.agency_id, m.user_id))) as admins,
        (select count(*)::int from membership m join "user" u on u.id = m.user_id where m.agency_id = a.id and m.status = 'active' and not coalesce(u.two_factor_enabled, false)) as no_two_factor,
        (select count(*)::int from membership m where m.agency_id = a.id and m.status = 'active') as active,
        (select count(*)::int from mig_project where agency_id = a.id and signed_off_at is not null) as migrated, (select count(*)::int from mig_project where agency_id = a.id and signed_off_at is null and closed_at is null) as moving, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.golive_status = 'approved') as approved, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as production
@@ -242,7 +243,7 @@ export async function remindClients(at: Date = now()): Promise<number> {
     for (const [email, list] of byPerson) {
       await queueOutbox({ agencyId: project.agency_id, channel: 'email', to: email, kind: 'onboarding', meta: { staff: true }, at,
         subject: list.some((x) => x.due_on! < today) ? 'Your SupportSync setup has steps past due' : 'Your next SupportSync setup steps',
-        body: [`Hello ${list[0]!.assignee_name || project.contact_name || ''},`.replace(' ,', ','), '', `These setup steps for ${project.agency_name} are waiting for you:`, '', ...list.map((x) => `- ${x.title} (due ${shown(x.due_on!)})`), '', `Open your setup plan: ${publicBaseUrl()}/onboarding/${project.token}`].join('\n') });
+        body: mailIn('en', list.some((x) => x.due_on! < today) ? 'Your setup has steps past due' : 'Your next setup steps', hello((list[0]!.assignee_name || project.contact_name || '').split(' ')[0]), `Here ${list.length === 1 ? 'is the next step' : 'are the next steps'} to set up SupportSync for ${project.agency_name}.`, { kind: 'list', items: list.map((x) => ({ side: `Due ${shown(x.due_on!)}`, text: x.title })) }, button('Open your setup plan', `${publicBaseUrl()}/onboarding/${project.token}`, true)) });
       sent++;
     }
   });

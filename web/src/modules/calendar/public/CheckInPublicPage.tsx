@@ -10,10 +10,11 @@ import { useDark } from '../../../lib/appearance';
 import { BirthDate } from '../../../platform/BirthDate';
 import { buildTheme } from '../../../theme';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { useSpanish } from '../../../lib/spanish';
 
 const W = {
-  en: { gone: 'This check-in page is not available', goneSub: 'Please see the front desk.', title: 'Check in', last: 'Last name', dob: 'Date of birth', needLast: 'Last name is required.', needDob: 'Date of birth is required.', go: 'Check in', done: 'You are checked in', at: (t: string) => `Your appointment is at ${t}. Please have a seat.`, early: 'You are early. The front desk can help if you need something while you wait.', paper: 'Please see the front desk. There are forms to finish.', yours: 'Finish these before your visit. Nobody fills them in for you.', fill: 'Fill in forms', sign: 'Read and sign', none: 'We could not find an appointment for today', noneSub: 'Please see the front desk.', again: 'Done', retry: 'Try again', wrong: 'Something went wrong. Please see the front desk.' },
-  es: { gone: 'Esta página de registro no está disponible', goneSub: 'Pase a la recepción.', title: 'Registrar mi llegada', last: 'Apellido', dob: 'Fecha de nacimiento', needLast: 'El apellido es obligatorio.', needDob: 'La fecha de nacimiento es obligatoria.', go: 'Registrar mi llegada', done: 'Ya registramos su llegada', at: (t: string) => `Su cita es a las ${t}. Tome asiento, por favor.`, early: 'Llegó temprano. La recepción puede ayudarle si necesita algo mientras espera.', paper: 'Pase a la recepción. Hay formularios por terminar.', yours: 'Complete esto antes de su cita. Nadie lo llena por usted.', fill: 'Llenar formularios', sign: 'Leer y firmar', none: 'No encontramos una cita para hoy', noneSub: 'Pase a la recepción.', again: 'Listo', retry: 'Intentar de nuevo', wrong: 'Algo salió mal. Pase a la recepción.' },
+  en: { gone: 'This check-in page is not available', goneSub: 'Please see the front desk.', title: 'Check in', last: 'Last name', dob: 'Date of birth', needLast: 'Last name is required.', needDob: 'Date of birth is required.', go: 'Check in', done: 'You are checked in', at: (t: string) => `Your appointment is at ${t}. Please have a seat.`, early: 'You are early. The front desk can help if you need something while you wait.', paper: 'Please see the front desk. There are forms to finish.', yours: 'Please finish these before your visit.', fill: 'Fill in forms', sign: 'Read and sign', none: 'We could not find an appointment for today', noneSub: 'Please see the front desk.', again: 'Done', retry: 'Try again', wrong: 'Something went wrong. Please see the front desk.' },
+  es: { gone: 'Esta página de registro no está disponible', goneSub: 'Pase a la recepción.', title: 'Registrar mi llegada', last: 'Apellido', dob: 'Fecha de nacimiento', needLast: 'El apellido es obligatorio.', needDob: 'La fecha de nacimiento es obligatoria.', go: 'Registrar mi llegada', done: 'Ya registramos su llegada', at: (t: string) => `Su cita es a las ${t}. Tome asiento, por favor.`, early: 'Llegó temprano. La recepción puede ayudarle si necesita algo mientras espera.', paper: 'Pase a la recepción. Hay formularios por terminar.', yours: 'Complete esto antes de su cita, por favor.', fill: 'Llenar formularios', sign: 'Leer y firmar', none: 'No encontramos una cita para hoy', noneSub: 'Pase a la recepción.', again: 'Listo', retry: 'Intentar de nuevo', wrong: 'Algo salió mal. Pase a la recepción.' },
 };
 interface Page { agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null } }
 interface Answer { found: boolean; time: string | null; early: boolean; paperwork: boolean; /** What the person can finish here and now, and whether something is left for the front desk. */ own?: { forms_path: string | null; sign_path: string | null; desk: boolean } }
@@ -22,7 +23,7 @@ export function CheckInPublicPage() {
   const { token } = useParams();
   const tablet = useSearchParams()[0].get('phone') !== '1';
   const dark = useDark();
-  const [lang, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'));
+  const [wanted, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const lang = useSpanish('booking', wanted);
   const t = W[lang];
   const page = useQuery({ queryKey: ['check-in', token], queryFn: () => call<Page>(`/api/public/check-in/${token}`), retry: false });
   const [form] = Form.useForm();

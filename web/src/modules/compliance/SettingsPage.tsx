@@ -51,9 +51,9 @@ function General({ form, setBusy }: { form: FormInstance; setBusy: (v: boolean) 
   return (
       <Form form={form} layout="vertical" initialValues={d.settings} disabled={!d.can_edit} onFinish={(v) => void save(v as Record<string, unknown>)} className="cp-settings">
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-        <Typography.Title level={5}>People</Typography.Title>
+        <Typography.Title level={5} aria-level={2}>People</Typography.Title>
         <div className="cp-two"><Form.Item name="privacy_officer_id" label="Privacy officer"><UserInput /></Form.Item><Form.Item name="backup_officer_id" label="Backup" extra="Handles items about the privacy officer."><UserInput /></Form.Item></div>
-        <Typography.Title level={5}>Incident contacts</Typography.Title>
+        <Typography.Title level={5} aria-level={2}>Incident contacts</Typography.Title>
         <Form.List name="incident_contacts">{(rows, { add, remove }) => (<>
           {rows.map((row) => <div key={row.key} className="cp-contact-row">
             <Form.Item name={[row.name, 'role']} label="Role" rules={need('Role')}><Input maxLength={80} placeholder="Security contact" /></Form.Item><Form.Item name={[row.name, 'name']} label="Name" rules={need('Name')}><Input maxLength={120} /></Form.Item>
@@ -63,18 +63,18 @@ function General({ form, setBusy }: { form: FormInstance; setBusy: (v: boolean) 
           <Button className="ss-gap-bottom" icon={<Icon name="plus" />} onClick={() => add({})}>Add contact</Button>
         </>)}</Form.List>
         <Form.Item name="confirmed" noStyle><Checkbox.Group className="cp-hidden" /></Form.Item>
-        <Typography.Title level={5}>Substance use treatment records</Typography.Title>
+        <Typography.Title level={5} aria-level={2}>Substance use treatment records</Typography.Title>
         <Form.Item name="part2_mode" label="Part 2 mode" valuePropName="checked" extra={<>For agencies with a treatment program under 42 CFR Part 2. Turns on the Substance use treatment (Part 2) tag. Notifications never name such treatment, and texts and emails to members say only that there is a new notification. To send texts, set the <Link to="/setup/messaging">name used in discreet notifications</Link>.
           <div>Service organization clause with SupportSync: {d.part2_clause.reference ? `${d.part2_clause.reference}, signed ${formatDate(d.part2_clause.signed_on)}` : `not on file${d.part2_clause.needed ? '. Ask SupportSync to record it before you turn the mode on' : ''}`}</div></>}><Switch disabled={!d.can_edit || (d.part2_clause.needed && !d.part2_clause.reference && d.settings.part2_mode !== true)} /></Form.Item>
         <Form.Item name="part2_notice" label="Notice sent with Part 2 records" extra="Paste the wording from your attorney. If this is empty, the short statement of 42 CFR 2.32 is sent."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>
         <Form.Item name="part2_notice_by" label="Wording supplied by"><Input maxLength={200} /></Form.Item>
         {NUMBERS.map((g) => (
           <section key={g.title}>
-            <Typography.Title level={5}>{g.title}</Typography.Title>
+            <Typography.Title level={5} aria-level={2}>{g.title}</Typography.Title>
             <div className="cp-two">
               {g.rows.map(([key, label, unit, source]) => (
-                <Form.Item key={key} label={label} extra={<>{source}{d.confirmable.includes(key) && <div><Checkbox checked={confirmed.includes(key)} onChange={(e) => form.setFieldValue('confirmed', e.target.checked ? [...confirmed, key] : confirmed.filter((k) => k !== key))}>{confirmed.includes(key) ? 'Confirmed' : 'Not confirmed'}</Checkbox></div>}</>}>
-                  <Form.Item name={key} noStyle><InputNumber min={1} max={key === 'signal_rows' ? 100_000 : 1000} suffix={unit} className="ss-full" /></Form.Item>
+                <Form.Item key={key} name={key} label={label} extra={<>{source}{d.confirmable.includes(key) && <div><Checkbox checked={confirmed.includes(key)} onChange={(e) => form.setFieldValue('confirmed', e.target.checked ? [...confirmed, key] : confirmed.filter((k) => k !== key))}>{confirmed.includes(key) ? 'Confirmed' : 'Not confirmed'}</Checkbox></div>}</>}>
+                  <InputNumber min={1} max={key === 'signal_rows' ? 100_000 : 1000} suffix={unit} className="ss-full" />
                 </Form.Item>
               ))}
             </div>

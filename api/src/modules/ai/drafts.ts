@@ -17,6 +17,8 @@ import { assistantProblem } from '../assistant/settings.js';
 import { ctxForUser } from '../reports/store.js';
 import { memberPaused, pausedMembers, readAbout } from './gate.js';
 import { closedToAi, readerOf } from './generate.js';
+import { forDraft } from './log.js';
+import { tellBudget } from '../assistant/settings.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { aiSettings, DRAFT_KINDS, type DraftKind } from './settings.js';
 
@@ -48,11 +50,11 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
   for (const [key, kind] of kinds) {
     if (!on[key] || (only && !only.includes(key))) continue;
     for (const f of await closedToAi(() => kind.find(agency)).catch((e) => { console.error('AI drafts:', key, e); return [] as Found[]; })) {
-      if (left <= 0) return made; const ctx = await ctxForUser(agency.id, f.owner_id); if (!ctx || (await assistantProblem(ctx)) || (await memberPaused(agency.id, f.member_id, 'drafts'))) continue;
+      if (left <= 0) return made; const ctx = await ctxForUser(agency.id, f.owner_id); if (!ctx || (await assistantProblem(ctx, 'drafts')) || (await memberPaused(agency.id, f.member_id, 'drafts'))) continue;
       const [row] = await query<Draft & { tries: number }>(`insert into ai_draft (agency_id, kind, material, owner_id, member_id, record_type, record_id, status, tries, created_at) values ($1,$2,$3,$4,$5,$6,$7,'making',1,$8) on conflict (agency_id, kind, material) do update set status = 'making', tries = ai_draft.tries + 1 where (ai_draft.status = 'failed' or (ai_draft.status = 'making' and ai_draft.created_at < $8::timestamptz - interval '20 minutes')) and ai_draft.tries < ${TRIES} returning *`, [agency.id, key, f.material, f.owner_id, f.member_id, f.record_type, f.record_id, now()]); if (!row) continue;
       left -= 1;
       try {
-        const m = await closedToAi(() => { readAbout(f.member_id); return kind.make(readerOf(ctx), f); }); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
+        const m = await forDraft('ai_draft', row.id, () => closedToAi(() => { readAbout(f.member_id); return kind.make(readerOf(ctx), f); })); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
         await query(`update ai_draft set status = 'replaced', decided_at = $5 where agency_id = $1 and kind = $2 and record_type = $3 and record_id = $4 and status = 'ready'`, [agency.id, key, f.record_type, f.record_id, now()]);
         await query(`update ai_draft set status = 'ready', title = $2, made_from = $3, content = $4, made_at = $5 where id = $1`, [row.id, m.title, m.made_from, JSON.stringify(m.content), now()]); made += 1;
       } catch (e) { await query(`update ai_draft set status = 'failed' where id = $1`, [row.id]); console.error('AI drafts:', key, e); }
@@ -61,7 +63,7 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
   return made;
 }
 /** Every agency that has the assistant and at least one kind of draft on. */
-export async function prepareDraftsEverywhere(): Promise<void> { for (const a of await query<AgencyRow>(`select * from agency where ${moduleOn('id', 'assistant')}`)) await inAgency(a.id, async () => { await prepareDrafts(a).catch((e) => console.error('AI drafts for an agency:', e)); }); }
+export async function prepareDraftsEverywhere(): Promise<void> { for (const a of await query<AgencyRow>(`select * from agency where ${moduleOn('id', 'assistant')}`)) await inAgency(a.id, async () => { await tellBudget(a).catch((e) => console.error('AI budget:', e)); await prepareDrafts(a).catch((e) => console.error('AI drafts for an agency:', e)); }); }
 
 /** A draft this person may decide: their own, still waiting, and about a record they can open. */
 export async function draftFor(ctx: Ctx, id: string, kind?: DraftKind): Promise<Draft> {

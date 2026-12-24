@@ -2,6 +2,7 @@
 // per kind of event, whether it shows in the app, arrives by email (at once or in a daily or weekly
 // summary) and as a browser notification. Email and browser notifications never carry details:
 // they say that something is waiting and link back to SupportSync.
+import { button, type Mail, type MailBlock, mailIn, mailText } from './mail.js';
 import { scopeNow } from '../../db/scope.js';
 import { inOwnWords } from '../../platform/engine.js';
 import { usDays } from '../../lib/words.js';
@@ -41,28 +42,26 @@ const SUMMARY: Record<string, [one: string, many: string]> = {
   'visit.draft': ['visit note draft to finish', 'visit note drafts to finish'], 'record.reply': ['reply to your note', 'replies to your notes'], 'record.mention': ['mention of you in a note', 'mentions of you in notes'], 'import.finished': ['import of yours finished', 'imports of yours finished'], 'visit.waiting': ['time someone waited for your video visit', 'times someone waited for your video visits'],
   general: ['other notification', 'other notifications'],
 };
-export function summaryLine(event: string, n: number, label: string): string {
-  const said = SUMMARY[event];
-  return said ? `${n} ${said[n === 1 ? 0 : 1]}` : `${label} (${n})`;
-}
+export const summaryWords = (event: string, n: number, label: string): string => SUMMARY[event]?.[n === 1 ? 0 : 1] ?? label;
+export const summaryLine = (event: string, n: number, label: string): string => (SUMMARY[event] ? `${n} ${summaryWords(event, n, label)}` : `${label} (${n})`);
 
 registerNotificationEvent({ key: 'message.assigned', group: 'Conversations', label: 'A conversation is assigned to me', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.reply', group: 'Conversations', label: 'Someone replies in my conversation', defaults: { push: true } });
-registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in a note', defaults: { email: 'daily', push: true } });
+registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in an internal note', defaults: { email: 'daily', push: true } });
 registerNotificationEvent({ key: 'message.sla', group: 'Conversations', label: 'A reply is nearly due or overdue', defaults: { push: true } });
-registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload is waiting past the reply target', urgent: true, defaults: { push: true } });
+registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'Reply overdue for a member on my team’s caseload', urgent: true, defaults: { push: true } });
 registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label: 'A message I sent could not be delivered or was stopped' });
 registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'Someone on my caseload opted out of texts', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
 registerNotificationEvent({ key: 'message.connection', group: 'Conversations', label: 'Texting, email or a mailbox loses its connection', defaults: { email: 'instant', push: true } });
-registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording awaiting my approval' });
-registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
+registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Message template pending my approval' });
+registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My message template is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.reply', group: 'Staff chat', label: 'Someone replies in a chat thread I am part of', defaults: { push: true } });
 registerNotificationEvent({ key: 'broadcast.finished', group: 'Broadcasts', label: 'A broadcast I started finishes' });
-registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications (tasks, calendar, approvals)' });
+registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications' });
 
 export interface NotifyInput {
   /** Kind of event, e.g. "message.assigned". Unknown keys use the "Other notifications" preferences. */
@@ -112,7 +111,10 @@ export async function notify(agencyId: string, userId: string | null | undefined
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `${member[0].agency}: you have a new notification`, `${input.countsOnly ? [input.title, input.body].filter(Boolean).join('\n') : 'You have a new notification in SupportSync.'}\n\nSign in to read it: ${appUrl()}${input.link ?? '/notifications'}\n\n${input.countsOnly ? '' : 'The details are left out of email to protect member privacy. '}To change which emails you get: ${appUrl()}/notifications`, 'notification');
+      // Words that only count, such as the end of an import, may stand in the email. Everything else may name a person, so it is left out.
+      await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `${member[0].agency}: you have a new notification`, input.countsOnly
+        ? mailIn('en', input.title, input.body, button('Open', `${appUrl()}${input.link ?? '/notifications'}`), { kind: 'link', before: '', label: 'Choose which emails you get', url: `${appUrl()}/notifications` })
+        : mailIn('en', 'You have a new notification', `There is something new for you at ${member[0].agency}.`, button('View notification', `${appUrl()}${input.link ?? '/notifications'}`), privately()), 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;
@@ -127,10 +129,12 @@ export async function notify(agencyId: string, userId: string | null | undefined
 export const notifyMany = (agencyId: string, userIds: Array<string | null | undefined>, input: NotifyInput) =>
   Promise.all([...new Set(userIds.filter((id): id is string => Boolean(id)))].map((id) => notify(agencyId, id, input)));
 
-async function queueStaffEmail(agencyId: string, userId: string, to: string, subject: string, body: string, kind: string): Promise<void> {
+/** Why the email says so little, and where to choose which emails come. */
+const privately = (): MailBlock => ({ kind: 'link', before: 'To protect privacy, our emails leave out the details.', label: 'Choose which emails you get', url: `${appUrl()}/notifications` });
+async function queueStaffEmail(agencyId: string, userId: string, to: string, subject: string, mail: Mail, kind: string): Promise<void> {
   await query(
     `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, user_id, kind, meta, created_at) values ($1,'email',$2,$2,$3,$4,'queued',$5,$6,$7,$8)`,
-    [agencyId, to, subject, body, userId, kind, JSON.stringify({ staff: true }), now()]);
+    [agencyId, to, subject, mailText(mail), userId, kind, JSON.stringify({ staff: true, mail }), now()]);
 }
 
 /** At most one text in ten minutes, however much happens: the text only says that something waits. */
@@ -173,7 +177,7 @@ export async function sendDigests(): Promise<number> {
     if (texts && await textStaff(row.agency_id, row.user_id, row.notify!.phone, row.agency)) sent += 1;
     if (!lines.length) return;
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${summaryLine(l.key, l.count, l.label)}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThe details are left out of email to protect member privacy.`, 'digest');
+      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: lines.map((l) => ({ side: String(l.count), text: summaryWords(l.key, l.count, l.label) })) }, button('Open your notifications', `${appUrl()}/notifications`), privately()), 'digest');
     sent += 1;
   });
   return sent;

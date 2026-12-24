@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { authInEffectSql, caseOfAuthSql, contactsSql, lastSignedContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
-import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
+import { coverageGoesOnSql, coverageInUseSql, verifiedSinceSql } from '../eligibility/in-use.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { BILLING_SOURCES, CLAIM_FACTS } from '../billing/report-sources.js';
 import { CARE_SOURCES } from './care-sources.js';
@@ -20,7 +20,7 @@ registerDdl(
 
 const field = (key: string, label: string, type: FieldDef['type'], more: Partial<FieldDef> = {}): FieldDef => ({ key, label, type, readOnly: true, ...more });
 const AUDIT: ObjectDef = {
-  key: 'audit_entry', label: 'Audit entry', plural: 'Audit trail', group: 'compliance', nameField: 'summary', ownAccessRule: true, hidden: true, listColumns: ['at', 'user_id', 'action', 'record_type', 'record_label', 'summary'], defaultSort: { field: 'at', dir: 'desc' },
+  key: 'audit_entry', label: 'Audit entry', plural: 'Audit trail', items: 'Audit entries', group: 'compliance', nameField: 'summary', ownAccessRule: true, hidden: true, listColumns: ['at', 'user_id', 'action', 'record_type', 'record_label', 'summary'], defaultSort: { field: 'at', dir: 'desc' },
   fields: [
     field('at', 'Date and time', 'datetime'), field('user_id', 'User', 'user'), field('user_name', 'User name at the time', 'text'), field('action', 'Action', 'picklist', { picklist: 'audit_action' }), field('record_type', 'Record type', 'picklist', { picklist: 'audit_object' }),
     field('record_label', 'Record', 'text'), field('member_id', 'Member', 'lookup', { ref: 'member' }), field('summary', 'Summary', 'text'), field('reason', 'Reason', 'text'), field('reason_given', 'Reason given', 'boolean'), field('ip', 'IP address', 'text'), field('refused', 'Refused', 'boolean'), field('role_name', 'Role at the time', 'text'),
@@ -72,7 +72,7 @@ function facts(at: Date): Record<string, FieldDef[]> {
       and cs.sent_at <= coalesce((select ls.sent_at from o_claim_submission ls where ls.id = ${a}.submission_id), ${a}.created_at))`)],
     outreach_attempt: [fact('counts', 'Counts as an attempt', 'boolean', attemptCountsSql)],
     coverage: [
-      fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${today(a)} - ${recheckDaysSql(`${a}.agency_id`)}, false)`),
+      fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${verifiedSinceSql(`${a}.agency_id`, today(a))}, false)`),
       fact('goes_on', 'Continues with the same payer', 'boolean', coverageGoesOnSql),
     ],
   };

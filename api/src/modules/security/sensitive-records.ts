@@ -56,13 +56,26 @@ const logAbout = (ctx: Ctx, action: string, s: { member_id?: string | null; obje
   audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object: s.object ?? 'member', recordId: s.record_id ?? s.member_id!, summary, reason, restricted, ip: ctx.ip, userAgent: ctx.userAgent });
 const running = async (ctx: Ctx, s: Pick<Subject, 'memberId' | 'recordId'>): Promise<TagOpening | null> => (await query<TagOpening>(`select * from tag_opening where agency_id = $1 and coalesce(record_id, member_id) = $2 and user_id = $3 and ended_at is null order by opened_at desc limit 5`, [ctx.agency.id, s.recordId ?? s.memberId, ctx.user.id])).find((o) => endsAt(o) > now()) ?? null;
 
+/** What allows the use of substance use treatment records (PLAT-053), with the section of 42 CFR Part 2. A consent is looked up, never taken on somebody's word; the others are the person's own statement, logged with their name. */
+const PART2_BASIS = {
+  consent: 'The member’s signed consent', program: 'I treat the member in the program that made these records (42 CFR 2.12(c)(3))', emergency: 'Medical emergency (42 CFR 2.51)', audit: 'Audit or evaluation (42 CFR 2.53)', court_order: 'Court order (42 CFR 2.61)',
+} as const;
+async function part2Basis(ctx: Ctx, s: Subject, basis: keyof typeof PART2_BASIS | null | undefined): Promise<string | null> {
+  if (!s.tags.includes('part2')) return null; if (!basis) throw fieldError('basis', 'Basis is required for substance use treatment records.');
+  if (basis === 'consent') {
+    const member = s.memberId ?? s.of; if (!member) throw fieldError('basis', 'There is no member record yet, so no consent is on file. Choose another basis.'); const { canDisclose } = await import('../clinical/consents.js');
+    const answer = await openTags('consent check', () => canDisclose(ctx, { memberId: member, category: 'sud_part2', recipientName: ctx.agency.name, purpose: 'treatment' })); if (!answer.allowed) throw fieldError('basis', 'No consent in effect covers substance use treatment records. Ask the member for one, or choose another basis.');
+  }
+  return PART2_BASIS[basis];
+}
+
 defineAction({
   name: 'get_restricted_records', title: 'See whether restricted records can be opened', effect: 'read', permission: ['member.view'],
   description: 'For one member, or for one record by itself: whether there is something restricted that you may open with a reason. It says nothing else, and nothing at all to anybody without approval.',
   input: z.object(ABOUT),
   run: async (ctx, i) => {
     if (assistantScope()) return { present: false }; const s = await subjectOf(ctx, i); if (!s.tags.length) return { present: false };
-    const open = await running(ctx, s); return { present: true, ...(s.of ? { member_id: s.of } : {}), idle_minutes: IDLE_MINUTES, opening: open && { id: open.id, ends_at: endsAt(open) } };
+    const open = await running(ctx, s); return { present: true, ...(s.of ? { member_id: s.of } : {}), idle_minutes: IDLE_MINUTES, ...(s.tags.includes('part2') ? { bases: Object.entries(PART2_BASIS).map(([value, label]) => ({ value, label })) } : {}), opening: open && { id: open.id, ends_at: endsAt(open) } };
   },
 });
 
@@ -72,6 +85,7 @@ defineAction({
   input: z.object({
     ...ABOUT, reason: z.string().min(1, 'Reason is required.').describe('A value from the list of reasons for opening restricted records.'),
     details: z.string({ error: 'Details are required.' }).trim().min(10, 'Describe the need in at least 10 characters.').max(1000).describe('Why these records are needed now.'),
+    basis: z.enum(Object.keys(PART2_BASIS) as [keyof typeof PART2_BASIS, ...Array<keyof typeof PART2_BASIS>]).nullish().describe('For substance use treatment records: what allows this use.'),
   }),
   run: async (ctx, i) => {
     byAPerson(); const s = await subjectOf(ctx, i); const about = { member_id: s.memberId, object: s.object, record_id: s.recordId }; const reason = (await picklistOptions(ctx.agency.id, 'restricted_open_reason')).find((o) => o.value === i.reason && o.active !== false); if (!reason) throw fieldError('reason', 'Reason: choose one from the list.');
@@ -79,8 +93,8 @@ defineAction({
     // The same words whether there is nothing or only something this person may not open.
     if (!tags.length) { await logAbout(ctx, 'restricted_refused', about, 'Refused: tried to open restricted records', `${reason.label}. ${i.details}`); throw notFound('Restricted records'); }
     const open = await running(ctx, s); if (open) return { id: open.id, ends_at: endsAt(open) };
-    const at = now(); const [o] = await query<TagOpening>(`insert into tag_opening (agency_id, member_id, user_id, user_name, tags, reason, details, opened_at, used_at, object, record_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10) returning *`, [ctx.agency.id, s.memberId, ctx.user.id, ctx.user.name, tags, reason.label, i.details, at, s.object, s.recordId]);
-    await logAbout(ctx, 'restricted_opened', about, 'Restricted records opened', `${reason.label}. ${i.details}`, true); return { id: o!.id, ends_at: endsAt(o!) };
+    const basis = await part2Basis(ctx, s, i.basis); const at = now(); const [o] = await query<TagOpening>(`insert into tag_opening (agency_id, member_id, user_id, user_name, tags, reason, details, opened_at, used_at, object, record_id, basis) values ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11) returning *`, [ctx.agency.id, s.memberId, ctx.user.id, ctx.user.name, tags, reason.label, i.details, at, s.object, s.recordId, basis]);
+    await logAbout(ctx, 'restricted_opened', about, 'Restricted records opened', [reason.label, basis, i.details].filter(Boolean).join('. '), true); return { id: o!.id, ends_at: endsAt(o!) };
   },
 });
 

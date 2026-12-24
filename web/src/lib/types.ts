@@ -26,7 +26,7 @@ export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 
 export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }
 export interface ObjectDef {
   outOfUse?: { field: string; values: string[] };
-  key: string; label: string; plural: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
+  key: string; label: string; plural: string; items?: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; processField?: string; dateField?: string;
   numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; /** What an import can do with this type. */ imports?: 'no' | 'add' | 'change'; addOnly?: boolean; kept?: boolean; neverDeleted?: string; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
@@ -63,3 +63,6 @@ export interface Sort { field: string; dir: 'asc' | 'desc' }
 export interface ListResult { records: RecordRow[]; total: number; page: number; pageSize: number }
 export interface ViewConfig { /** Roles that start with this view. */ forRoles?: string[]; /** Can be copied and not changed. */ locked?: boolean; /** The view everyone starts with who has not chosen one. */ forEveryone?: boolean; filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
 export interface SavedView { id: string; name: string; config: ViewConfig; /** Everyone at the agency sees it. */ shared: boolean; /** These teams see it. */ team_ids?: string[] | null; mine?: boolean; by_name?: string | null; position: number }
+
+/** The records of a type in words, inside a sentence: “No disclosures”, not “No disclosure log”. */
+export const itemsOf = (def: Pick<ObjectDef, 'plural' | 'items'>): string => (def.items ?? def.plural).toLowerCase();

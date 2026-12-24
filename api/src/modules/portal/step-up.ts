@@ -1,7 +1,8 @@
-// Asking again who is there, only before what could hurt if a shared or forgotten phone is in the wrong hands (PORT-028, 036, 041, 149):
-// signing, saving or sending records out, changing a phone, email or passkey and closing the account. (A password change asks for the
-// current password by itself. Staff give a helper access; members only ask for it.)
-// Never for reading, messages or appointments. Precedent: the re-authentication MyChart and banking apps ask before such a step.
+// Asking again who is there once the last proof is older than the limit, before what could hurt if a shared or forgotten phone is in
+// the wrong hands (PORT-028, 036, 041, 129, 149, 183): documents, the health record, the care plan, sensitive conversations and
+// private to-dos, where and how a visit is, signing, saving or sending records out, changing a phone, email or passkey and closing the
+// account. (A password change asks for the current password by itself. Staff give a helper access; members only ask for it.)
+// Signing in counts. Precedent: the re-authentication banking apps ask after a while.
 // The proof is a passkey (one touch), the password, or a code texted to the number on file; signing in counts.
 // Changing how a person is reached, or how they sign in, is `strong`: a texted code does not count, because whoever holds the
 // unlocked phone gets the text. Every account is made with a password; a forgotten one is replaced through account recovery

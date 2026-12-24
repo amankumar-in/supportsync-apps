@@ -29,7 +29,9 @@
 .ch-area.is-solid { opacity: 0.85; stroke: var(--ss-surface); stroke-width: 1; }
 .ch-ring { fill: var(--c); stroke: var(--ss-surface); stroke-width: 2; }
 .ch-ring.is-small { opacity: 0; }
-.can-open { cursor: pointer; outline: none; }
+.can-open { cursor: pointer; }
+.can-open:focus:not(:focus-visible) { outline: none; }
+.can-open:focus-visible { outline: 2px solid var(--ss-focus); }
 .can-open:hover .ch-ring, .can-open:focus-visible .ch-ring { opacity: 1; }
 .can-open:hover .ch-mark { filter: brightness(0.92); }
 .can-open:focus-visible :is(.ch-mark, .ch-ring, .ch-whole) { stroke: var(--ss-focus); stroke-width: 2; }

@@ -6,7 +6,7 @@ import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -16,6 +16,8 @@ import { amountText } from '../meds/rules.js';
 import { mayDo, medManager } from '../meds/settings.js';
 import { systemCtx } from '../workflow/store.js';
 import { credentialGate } from '../workforce/checks.js';
+import { hold, registerHeldSender } from '../integrations/held.js';
+import { ctxForUser } from '../reports/store.js';
 import { logRx } from './log.js';
 import { network, type HistoryLine } from './network.js';
 import { accessOf, controlledCredentials, prescriberProblem, twoStepOn } from './prescribers.js';
@@ -90,7 +92,7 @@ async function facts(ctx: Ctx, settings: RxSettings, input: RxInput, id: string 
     if (!['mg', 'mcg'].includes(String(input.dose_unit))) throw badRequest('A dose by weight is written in mg or mcg.');
     if (settings.weight_days === null) throw badRequest('Weight-based dosing needs a maximum age for recorded weights. An administrator sets it under Admin > Prescribing.');
     weight = await latestWeight(ctx.agency.id, member.id);
-    if (!weight) throw badRequest('No weight is recorded for this member. Record vital signs first.');
+    if (!weight) throw needs('No weight is recorded for this member. Record vital signs first.', { to: `/o/member/${member.id}?tab=chart-health`, label: 'Open the member’s health record' });
     dose = weightDose(input.dose_per_kg, weight.weight_lb);
   }
   const directions = directionsOf({ ...input, dose_amount: dose }, { unit: labels.unit(input.dose_unit), route: labels.route(input.route), frequency: labels.frequency });
@@ -285,8 +287,14 @@ async function dispatch(ctx: Ctx, r: RecordRow): Promise<void> {
     await closeTask(ctx, `${RX}:${r.id}:error`);
   } catch (e) {
     await failed(ctx, r, e instanceof Error ? e.message : 'The pharmacy was not reached.');
+    // SupportSync has the network off: it goes by itself when it is back, unless somebody sent it another way by then.
+    if (e instanceof HttpError && e.code === 'switched_off') await hold({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name }, { key: 'prescribing', action: 'send_prescription', input: { id: r.id }, what: `Prescription ${r.number}` });
   }
 }
+registerHeldSender('send_prescription', async (agencyId, input, userId) => {
+  const ctx = await ctxForUser(agencyId, userId); if (!ctx) throw badRequest('The person who approved it no longer has access.'); const now = await open(ctx, String(input.id));
+  if (now.status !== 'error') throw badRequest('It was sent another way or canceled in the meantime.'); const sent = await resendRx(ctx, String(input.id)); if (sent.status === 'error') throw badRequest(String(sent.transmission_error ?? 'The pharmacy was not reached.'));
+});
 async function failed(ctx: Ctx, r: RecordRow, why: string): Promise<void> {
   await sysUpdate(ctx, RX, r.id, { status: 'error', transmission_error: why.slice(0, 300) });
   await logRx(ctx, { kind: 'send_failed', detail: `${r.number}: ${why.slice(0, 300)}`, prescriber_id: String(r.prescriber_id), prescription_id: r.id, member_id: String(r.member_id), controlled: Boolean(r.controlled_schedule), incident: Boolean(r.controlled_schedule) });
@@ -463,7 +471,7 @@ export { historyConsent };
 async function historyAllowed(ctx: Ctx, memberId: string): Promise<void> {
   if (!prepares(ctx) || !ctx.can('medication.create')) throw forbidden('Your role does not allow you to review medication history.');
   await assertRxOn(ctx); await getRecord(ctx, 'member', memberId);
-  if (!(await historyConsent(ctx, memberId))) throw badRequest('Record the member’s consent for medication history from pharmacies first.');
+  if (!(await historyConsent(ctx, memberId))) throw needs('Record the member’s consent for medication history from pharmacies first.', { to: `/o/member/${memberId}?tab=chart-consents`, label: 'Open Consents' });
 }
 export async function pullHistory(ctx: Ctx, memberId: string): Promise<{ lines: HistoryLine[] }> {
   await historyAllowed(ctx, memberId);

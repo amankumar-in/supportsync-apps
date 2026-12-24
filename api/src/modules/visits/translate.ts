@@ -1,12 +1,10 @@
 // Captions in another language than the one spoken. Each line goes to the AI service alone, without a name, and only when the service may receive
 // this agency's data and the member agreed to AI. Nothing is kept. Requirement: docs/requirements, TELE-034.
-import { query } from '../../db/client.js';
-import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
-import '../ai/generate.js';
 import { complete, processor, providerReady } from '../assistant/provider.js';
 import { processorProblem } from '../platform-console/processors.js';
 import { switchedOff } from '../platform-console/switches.js';
+import { endRun, startRun } from '../ai/log.js';
 import { memberPaused } from '../ai/gate.js';
 import { aiChoice, sessionTagged } from './capture.js';
 
@@ -22,8 +20,8 @@ export async function canTranslate(agency: AgencyRow, memberId: string | null, v
 }
 /** Listed in the AI activity like every other request, without the words. */
 export async function translateLine(agencyId: string, line: string, to: 'en' | 'es', userId = 'captions'): Promise<string | null> {
-  const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, kind, started_at) values ($1, null, $2, 'visit', 'running', 'ai-1', 'captions', $3) returning id`, [agencyId, userId, now()]);
-  const done = (status: string, model: string | null, u: { input: number; cached: number; output: number }) => query(`update assistant_run set status = $2, model = $3, input_tokens = $4, cached_tokens = $5, output_tokens = $6, ended_at = $7 where id = $1`, [run!.id, status, model, u.input, u.cached, u.output, now()]);
+  const run = await startRun({ agencyId, userId, role: 'visit', kind: 'captions' });
+  const done = (status: string, model: string | null, u: { input: number; cached: number; output: number }) => endRun(agencyId, run, { status, outcome: status === 'done' ? 'answered' : 'failed', model, used: u });
   try { const reply = await ask(agencyId, line, to); await done('done', reply.model, reply.usage); const text = typeof reply.message.content === 'string' ? reply.message.content.trim() : ''; return text ? text.slice(0, 2000) : null; }
   catch (e) { await done('failed', null, { input: 0, cached: 0, output: 0 }); throw e; }
 }

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
 import { formatDate, formatDateTime, fromNow } from '../lib/format';
 import { useMeta } from '../lib/meta';
+import { canKeep, keep } from '../lib/offline';
 import { htmlToText, textToHtml } from '../lib/richtext';
 import { LogContact } from '../modules/crm/LogContact';
 import { Meet } from '../modules/crm/Meet';
@@ -88,8 +89,13 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const whole = useQuery({ queryKey: [...key, 'all'], queryFn: () => api<Data>(`/api/o/${object}/${id}/activity?all=1`), enabled: Boolean(part?.more && (set || words || all)) }); const data = whole.data ?? part;
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const failed = (e: unknown) => setProblem({ text: e instanceof Error ? e.message : 'Could not save.', hold: e instanceof ApiError && e.fields.some((f) => f.path === 'body') && /privacy officer/.test(e.message) });
+  /** Without a signal, an entry of a CRM record goes into the outbox of this device (SCRM-207). False when it cannot, and the error is shown as usual. */
+  const keptHere = async (e: unknown, entry: { type: string; subject?: string | null; body?: string | null; occurredAt?: string }) => {
+    if (!(e instanceof ApiError) || e.status !== 0 || !canKeep() || !['lead', 'contact', 'organization', 'opportunity'].includes(object) || !['note', 'call', 'email', 'meeting'].includes(entry.type)) return false;
+    await keep('activity', { object, record_id: id, ...entry }, entry.subject || (entry.body ?? '').slice(0, 60)); void message.success('Saved on this device. It is sent when you are connected.'); return true;
+  };
   const add = useMutation({
-    mutationFn: (values: { subject?: string; body?: string; occurredAt?: string; hold?: boolean }) => api(`/api/o/${object}/${id}/activity`, { json: { type, subject: values.subject || null, body: values.body || null, ...(values.occurredAt ? { occurredAt: values.occurredAt } : {}), ...(values.hold ? { hold: true } : {}) } }),
+    mutationFn: async (values: { subject?: string; body?: string; occurredAt?: string; hold?: boolean }) => api(`/api/o/${object}/${id}/activity`, { json: { type, subject: values.subject || null, body: values.body || null, ...(values.occurredAt ? { occurredAt: values.occurredAt } : {}), ...(values.hold ? { hold: true } : {}) } }).catch(async (e: unknown) => { if (!(await keptHere(e, { type, subject: values.subject || null, body: values.body || null, occurredAt: values.occurredAt }))) throw e; }),
     onSuccess: () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); },
     onError: failed,
   });
@@ -108,7 +114,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   // An email conversation stands at the place of its newest message that fits.
   const placed = new Set<string>(); const every = hit.filter((e) => { const t = String(e.meta?.thread ?? ''); if (!threads.has(t) || e.meta.channel !== 'email') return true; if (placed.has(t)) return false; placed.add(t); return true; });
   const filed = every.filter((e) => e.meta?.auto && !e.pinned); const entries = filed.length > 1 ? every.filter((e) => !filed.includes(e) || e === filed[0]) : every; const shown = all ? entries : entries.slice(0, FIRST);
-  const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { notTold((await api<{ not_told?: string[] }>(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } })).not_told); } catch (e) { failed(e); throw null; } setWriting(false); void refresh(); };
+  const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { notTold((await api<{ not_told?: string[] }>(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } })).not_told); } catch (e) { const rich = (note as { rich?: string; body?: string }); if (!(await keptHere(e, { type: 'note', body: rich.rich ? htmlToText(rich.rich) : rich.body }))) { failed(e); throw null; } } setWriting(false); void refresh(); };
   const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
   const begun = htmlToText(data?.draft); const start = begun ? <span className="at-draft">Draft: {begun}</span> : crm ? 'Write a note' : 'Log a note, call or text';

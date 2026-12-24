@@ -2,7 +2,6 @@
 // notice and the return, and the return is recorded with its proof. The agency sends the notice and the money itself.
 import { AiText } from '../ai/AiText';
 import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
-import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -64,7 +63,7 @@ function CaseForm({ c, onClose, onSaved }: { c?: RecordRow; onClose: () => void;
         <Form.Item name="claim_id" label="Claim"><LookupInput object="claim" initialLabel={c ? label(c, 'claim_id', '') : undefined} /></Form.Item>
         <Form.Item name="member_id" label="Member"><LookupInput object="member" initialLabel={c ? label(c, 'member_id', '') : undefined} /></Form.Item>
         <Form.Item name="assignee_id" label="Assigned to"><UserInput /></Form.Item>
-        <Form.Item name="identified_on" label="Date identified" rules={[required('Date identified')]}><DateInput disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+        <Form.Item name="identified_on" label="Date identified" rules={[required('Date identified')]}><DateInput what="Date identified" max="today" /></Form.Item>
         <Form.Item name="return_by" label="Return by" extra={c ? undefined : 'If blank, counted from the date identified.'}><DateInput /></Form.Item>
       </div>
       <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} /></Form.Item>
@@ -116,7 +115,7 @@ function Case({ c }: { c: RecordRow }) {
         <Form.Item name="checked" label="The notice contains"><Checkbox.Group className="bl-stack-tight" options={items.map((i) => ({ value: i.key, label: i.label }))} /></Form.Item>
       </FormDialog>}
       {ask === 'return' && <FormDialog<{ method: string; on: string; proof: string }> title="Record return" ok="Record return" about={`${money(size(c))} went back to ${label(c, 'payer_id', 'the payer')}. This is posted to the ledger and closes the case.`} initial={{ on: agencyToday() }} onClose={() => setAsk(null)} onSave={async (v) => { await billingPost(`/overpayments/${c.id}/return`, { method: v.method, on: v.on, proof: v.proof.trim() }); refresh(); message.success('Return recorded'); }}>
-        <Form.Item name="on" label="Date returned" rules={[required('Date returned')]}><DateInput disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item><ReturnFields />
+        <Form.Item name="on" label="Date returned" rules={[required('Date returned')]}><DateInput what="Date returned" max="today" /></Form.Item><ReturnFields />
       </FormDialog>}
       {ask === 'edit' && <CaseForm c={c} onClose={() => setAsk(null)} onSaved={() => { refresh(); message.success('Overpayment saved'); }} />}
     </Page>

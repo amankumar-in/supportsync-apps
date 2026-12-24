@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { agencyToday, formatDate } from '../../lib/format';
+import { agencyToday, formatDate, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
@@ -94,7 +94,7 @@ export function PostingsPrintPage() {
   return (
     <Page className="bl-print-page">
       <Head tab="Payment history" title="Print payment history" back={one ? { to: paths.claim(one.id), label: 'Claim' } : { to: `${paths.posted}${rest ? `?${rest}` : ''}`, label: 'Posted payments' }} actions={<Button type="primary" icon={<Icon name="print" />} disabled={!ready || !claims.length} onClick={() => void print()}>Print</Button>} />
-      <div className="bl-no-print"><Notice of={[Boolean(t && t.claims > claims.length) && { tone: 'warn', title: `Only the first ${claims.length} of ${t!.claims.toLocaleString('en-US')} claims are printed`, why: 'Go back and narrow the search to print the rest.' }]} /></div>
+      <div className="bl-no-print"><Notice of={[Boolean(t && t.claims > claims.length) && { tone: 'warn', title: `Only the first ${claims.length} of ${formatNumber(t!.claims)} claims are printed`, why: 'Go back and narrow the search to print the rest.' }]} /></div>
       {failed ? <LoadError error={failed} title="Couldn’t create the payment history" /> : !ready ? <Skeleton active /> : !claims.length ? <Nothing title="Nothing found" /> : (
         <article className="bl-doc">
           <header className="bl-doc-head"><strong className="bl-doc-agency">{meta.agency.name}</strong><div className="bl-doc-meta"><div className="bl-doc-title">Payment history</div>{p.postedFrom && <div>Posted {formatDate(p.postedFrom)} to {formatDate(p.postedTo)}</div>}{p.serviceFrom && <div>Service {formatDate(p.serviceFrom)} to {formatDate(p.serviceTo)}</div>}<div>Printed {formatDate(agencyToday())}</div></div></header>

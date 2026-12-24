@@ -56,7 +56,8 @@ describe.skipIf(!url)('signals to the privacy officer', () => {
     const made = await call('sam', 'POST', '/api/o/member', { first_name: 'ZZTEST Sig', last_name: 'Nal', date_of_birth: '1980-01-01' }); expect(made.s).toBeLessThan(300);
     const { createRecord } = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js'); const { inAgency } = await import('../../src/db/scope.js');
     const note = await inAgency(agencyId, async () => createRecord(await systemCtx(agencyId), 'note', { member_id: made.b.id, type: 'care_coordination', service_date: '2026-12-01', sensitive: true, restriction_reason: 'other' }, { system: true, skipHooks: true }));
-    expect((await call('pat', 'GET', `/api/o/note/${note.id}`)).s).toBe(200);
+    expect((await call('pat', 'GET', `/api/o/note/${note.id}`)).s).toBe(428); const [why] = await (await import('../../src/platform/engine.js')).picklistOptions(agencyId, 'restricted_open_reason');
+    expect((await call('pat', 'POST', '/api/actions/give_opening_reason', { object: 'note', record_id: note.id, reason: why!.value, details: 'ZZTEST' })).s).toBe(200); expect((await call('pat', 'GET', `/api/o/note/${note.id}`)).s).toBe(200);
     expect(await db.query(`select restricted from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and record_id = $3`, [agencyId, people.pat!.id, note.id])).toEqual([{ restricted: true }]);
   });
 

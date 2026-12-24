@@ -1,4 +1,5 @@
 // What foster care does by itself (tasks and calendar entries after a save, the daily check) and the lists around it.
+import { count } from '../../lib/words.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
 import { openTags, inAgency } from '../../db/scope.js';
@@ -184,6 +185,6 @@ export async function licensingFile(ctx: Ctx, homeId: string, from: string, to: 
   const files = await query<{ name: string; sha256: string }>(`select d.name, d.sha256 from o_document d where d.agency_id = $1 and d.deleted_at is null and d.member_id is null and coalesce(d.sensitive, false) = false and exists (select 1 from doc_link l where l.document_id = d.id and l.object = 'foster_home' and l.record_id = $2) and not exists (select 1 from doc_link l where l.document_id = d.id and l.object <> 'foster_home') order by d.created_at`, [A, homeId]);
   const { readBlob } = await import('../documents/storage.js');
   const names = uniqueNames(files.map((f) => f.name)); for (const [i, f] of files.entries()) entries.push({ name: `Documents/${names[i]!.replace(/[\\/]/g, '-')}`, data: await readBlob(A, f.sha256) });
-  await audit({ agencyId: A, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: files.length, object: 'foster_home', recordId: homeId, recordLabel: String(h.number), summary: `Licensing file, ${from} to ${to}, ${files.length} documents`, reason, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: A, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: files.length, object: 'foster_home', recordId: homeId, recordLabel: String(h.number), summary: `Licensing file, ${from} to ${to}, ${count(files.length, 'document')}`, reason, ip: ctx.ip, userAgent: ctx.userAgent });
   return { name: `Licensing file ${h.number} ${from} to ${to}.zip`, data: buildZip(entries, now()) };
 }

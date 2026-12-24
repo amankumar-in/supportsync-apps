@@ -39,7 +39,7 @@ function RequestPanel({ id, onClose, actions }: { id: string; onClose: () => voi
   );
 }
 
-const NONE: Record<string, string> = { to_me: 'Nothing waits for you', mine: 'No open requests', history: 'No finished requests' };
+const NONE: Record<string, string> = { to_me: 'No requests for you', mine: 'No open requests', history: 'No finished requests' };
 function Requests({ tab, query, open, actions }: { tab: 'to_me' | 'mine' | 'history'; query: ReturnType<typeof useRequests>; open: (id: string) => void; actions: ApprovalActions }) {
   const { object: getObject, personName } = useMeta();
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;

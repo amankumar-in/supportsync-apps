@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { messagingSettings } from '../messaging/settings.js';
 import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { optOutIn } from '../messaging/rules.js';
 import { callFacts, memberName } from '../messaging/call-instead.js';
@@ -487,7 +488,7 @@ async function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow
 
 export async function publicAppointmentView(token: string) {
   const { agency, row, page, language } = await byToken(token);
-  return publicAppointment(agency, row, page, language, await officeAddress(agency.id, row));
+  return { ...await publicAppointment(agency, row, page, language, await officeAddress(agency.id, row)), language_help: messagingSettings(agency).languageNotice };
 }
 
 export async function publicAppointmentIcs(token: string): Promise<string> {

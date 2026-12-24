@@ -25,6 +25,7 @@ import { Miss } from './Miss';
 import { STRINGS, type Lang, type Strings } from './strings';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
+import { hearSpanish, useSpanish } from '../../../lib/spanish';
 
 interface SignField {
   id: string; type: 'signature' | 'initials' | 'date' | 'name' | 'email' | 'company' | 'title' | 'text' | 'number' | 'checkbox' | 'radio' | 'dropdown' | 'attachment' | 'formula' | 'approval' | 'note' | 'drawing' | 'payment'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null;
@@ -37,7 +38,7 @@ interface Marked { type: SignField['type']; page: number; x: number; y: number; 
 interface Signed { by: string; on: string; how: 'signed' | 'approved' | 'verbal' | 'paper'; first: boolean; page: number; x: number; y: number; w: number; h: number }
 const signedWords = (s: Signed, t: Strings) => t.signedByOn[s.how](s.by, new Intl.DateTimeFormat(t.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${s.on}T12:00:00Z`)));
 interface PublicState {
-  agency: { name: string; phone: string | null; color: string | null; logo: string | null; logo_named?: boolean };
+  agency: { name: string; phone: string | null; color: string | null; logo: string | null; logo_named?: boolean; /** Free language help, in the agency's own words. */ language_help?: string | null };
   /** What earlier signers marked or wrote. */ marked?: Marked[]; signed_before?: Signed[]; /** A helper is told whom they sign for. */ signing_for?: string | null; /** The type size the form was made at, in points. */ font_size?: number | null;
   signer: { name: string; kind: string; language: string };
   in_person: boolean;
@@ -72,7 +73,7 @@ async function call<T>(token: string, path: string, lang: Lang, json?: unknown):
   try {
     response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}${path}`, json === undefined ? { headers: { 'x-language': lang } } : { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-language': lang }, body: JSON.stringify(json) });
   } catch { throw new PublicError(0, 'offline', ''); }
-  const body = await response.json().catch(() => null);
+  hearSpanish(response); const body = await response.json().catch(() => null);
   if (!response.ok) throw refusal(response.status, body);
   return body as T;
 }
@@ -95,13 +96,14 @@ function Frame({ agency, lang, setLang, t, wide, at, inside, greeting, children 
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
           {agency?.logo && <img src={agency.logo} alt={agency.logo_named ? agency.name : ''} className="ss-sign-logo" />}
-          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
+          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         {/* Opened from the member website, it keeps that site's Leave quickly. */}
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}
         <Segmented<Lang> size="middle" value={lang} onChange={setLang} aria-label={t.language} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} />
       </header>
       <main ref={main} tabIndex={-1} className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{greeting && <p className="ss-sign-greeting">{greeting}</p>}{children}</main>
+      {agency?.language_help && <p className="ss-sign-help">{agency.language_help}</p>}
       <footer className="ss-sign-foot"><span>{lang === 'es' ? 'Enviado de forma segura con' : 'Sent securely with'}</span><BrandLogo tone="auto" className="ss-sign-foot-logo" /></footer>
     </div>
   );
@@ -733,9 +735,10 @@ function framedByOthers(): boolean {
   try { return window.top!.location.origin !== window.location.origin; } catch { return true; }
 }
 
+const FRAMED = { en: 'Open this page in your browser', es: 'Abra esta página en su navegador' };
 export function PublicSignPage() {
   const { token = '' } = useParams();
-  if (framedByOthers()) return <p className="ss-center-screen"><a href={window.location.href} target="_top" rel="noreferrer">Open this page in your browser</a></p>;
+  if (framedByOthers()) return <p className="ss-center-screen"><a href={window.location.href} target="_top" rel="noreferrer">{FRAMED[navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en']}</a></p>;
   if (token === 'unlock') return <Locked />;
   if (token.startsWith('link-')) return <LinkStart token={token.slice(5)} />;
   return <SignSession key={token} token={token} />;
@@ -750,7 +753,7 @@ function SignSession({ token, onEnd }: { token: string; onEnd?: () => void }) {
   const location = useLocation();
   const carried = (location.state ?? {}) as Carried;
   const client = useQueryClient();
-  const [chosen, setChosen] = useState<Lang | null>(carried.lang ?? null);
+  const [chosen, setChosen] = useState<Lang | null>(carried.lang ?? (new URLSearchParams(window.location.search).get('lang') === 'es' ? 'es' : null));
   const { data, error, isLoading, refetch, isFetching } = useQuery({ queryKey: ['public-sign', token], queryFn: () => call<PublicState>(token, '', chosen ?? 'en'), retry: false, refetchOnWindowFocus: false });
   const [handed, setHanded] = useState(carried.handed === true);
   const [finished, setFinished] = useState<{ completed: boolean; next: string | null; inPerson: boolean; staff: boolean; agency: PublicState['agency'] } | null>(null);
@@ -759,7 +762,7 @@ function SignSession({ token, onEnd }: { token: string; onEnd?: () => void }) {
   const [downloading, setDownloading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [passed, setPassed] = useState(false);
-  const lang: Lang = chosen ?? (data?.signer.language === 'es' ? 'es' : 'en');
+  const lang: Lang = useSpanish('consents', chosen ?? (data?.signer.language === 'es' ? 'es' : 'en'));
   const t = STRINGS[lang];
   useEffect(() => { if (!onEnd) document.title = data?.agency.name ? `${data.agency.name}` : 'SupportSync'; }, [data?.agency.name, onEnd]);
   // Their greeting stands on the first step that is shown, and once.

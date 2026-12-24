@@ -196,7 +196,7 @@ export interface StaffFacts {
 export async function staffFacts(ctx: Ctx, userId: unknown, onDate?: string | null): Promise<StaffFacts | null> {
   if (typeof userId !== 'string' || !userId) return null;
   const found = await query<Row>(
-    `select u.name, m.npi, m.credentials, m.staff_classification, m.taxonomy, coalesce(r.based_on, r.key) as role_key from staff_account m join "user" u on u.id = m.user_id left join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`,
+    `select u.name, m.npi, m.credentials, m.staff_classification, m.taxonomy, case when 'trainee' = any(held_role_keys(m.agency_id, m.user_id)) then 'trainee' else coalesce(r.based_on, r.key) end as role_key from staff_account m join "user" u on u.id = m.user_id left join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`,
     [ctx.agency.id, userId],
   );
   const row = found[0];

@@ -5,7 +5,7 @@ export type EventKind = 'appointment' | 'event' | 'out_of_office' | 'focus_time'
 export type Level = 'free_busy' | 'details' | 'edit' | 'manage';
 export type Scope = 'this' | 'following' | 'all';
 
-export interface Reminder { minutes: number; channel: 'in_app' | 'email' | 'sms'; audience?: 'staff' | 'member' }
+export interface Reminder { minutes: number; channel: 'in_app' | 'email' | 'sms' | 'call'; audience?: 'staff' | 'member' }
 export interface Attendee {
   type: 'staff' | 'member' | 'guest'; user_id?: string; member_id?: string; email?: string; name?: string; optional?: boolean; role?: string;
   rsvp?: 'yes' | 'no' | 'maybe' | null; rsvp_note?: string; proposed_start?: string; proposed_end?: string; responded_at?: string;

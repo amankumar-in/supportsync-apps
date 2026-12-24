@@ -1,5 +1,6 @@
 // A person's own mailbox is private to them (COMM-276). Administrators open it only after somebody else approved their request, with a reason and an
 // end, and each opening is in the audit trail. Precedent: Front's individual inboxes, and Google Vault's rule that access is asked for and logged.
+import { heldKeys } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -74,7 +75,7 @@ defineAction({
     office_hours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Its own hours, or empty for the agency’s.'), after_hours_template_id: z.string().uuid().nullable().optional().describe('The approved template sent when closed.'),
   }),
   run: async (ctx, { id, ...values }) => {
-    if (!(await query(`select 1 from o_message_queue where id = $1 and agency_id = $2 and deleted_at is null and role_access ->> $3 = 'manage'`, [id, ctx.agency.id, ctx.role.key])).length) throw forbidden('Your role does not manage this team inbox.');
+    if (!(await query(`select 1 from o_message_queue where id = $1 and agency_id = $2 and deleted_at is null and exists (select 1 from unnest($3::text[]) k where role_access ->> k = 'manage')`, [id, ctx.agency.id, heldKeys(ctx)])).length) throw forbidden('Your role does not manage this team inbox.');
     if (values.office_hours) values.office_hours = checkedHours(values.office_hours);
     const people = [...new Set(values.member_ids ?? [])];
     if (people.length && (await query(`select 1 from membership where agency_id = $1 and user_id = any($2::text[]) and status = 'active'`, [ctx.agency.id, people])).length !== people.length) throw badRequest('Choose people on your team.');

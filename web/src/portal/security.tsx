@@ -6,7 +6,7 @@ import { App, Button } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { papi } from './api';
-import { passkeysHere } from './passkeys-here';
+import { forgetPasskey, notePasskey, passkeysHere } from './passkeys-here';
 import { clockTime, longDate, usePortal } from './context';
 import { Card } from './parts';
 import { say } from './say';
@@ -32,25 +32,30 @@ export function SecurityCard() {
 }
 
 /** Sign-in with face, fingerprint or screen lock: more than one device, each listed and removable, so a lost phone locks nobody out. */
+/** Makes a passkey on this device. False when the person closed their device's own prompt. */
+export async function addPasskey(otherName: string): Promise<boolean> {
+  const name = /iPhone|iPad/.exec(navigator.userAgent)?.[0] ?? (/Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows' : /Mac OS/.test(navigator.userAgent) ? 'Mac' : otherName);
+  try {
+    const optionsJSON = await papi<PublicKeyCredentialCreationOptionsJSON>('/api/auth/passkey/generate-register-options');
+    await papi('/api/auth/passkey/verify-registration', { json: { response: await startRegistration({ optionsJSON }), name } });
+  } catch (e) { if ((e as Error).name === 'NotAllowedError' || (e as Error).name === 'AbortError') return false; throw e; }
+  notePasskey('held'); return true;
+}
+
 export function PasskeyCard() {
   const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false);
   const q = useQuery({ queryKey: ['portal-passkeys'], queryFn: () => papi<Array<{ id: string; name: string | null; createdAt: string | null }>>('/api/auth/passkey/list-user-passkeys') });
   const add = async () => {
     setBusy(true);
     try {
-      const name = /iPhone|iPad/.exec(navigator.userAgent)?.[0] ?? (/Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows' : /Mac OS/.test(navigator.userAgent) ? 'Mac' : t.passkeyOther);
-      const optionsJSON = await papi<PublicKeyCredentialCreationOptionsJSON>('/api/auth/passkey/generate-register-options');
-      const response = await startRegistration({ optionsJSON });
-      await papi('/api/auth/passkey/verify-registration', { json: { response, name } });
-      void message.success(t.passkeyAdded); await q.refetch();
-    } catch (e) {
       // Closing the phone's own prompt is not a failure to report.
-      if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') void message.error(t.passkeyFailed);
-    } finally { setBusy(false); }
+      if (await addPasskey(t.passkeyOther)) { void message.success(t.passkeyAdded); await q.refetch(); }
+    } catch { void message.error(t.passkeyFailed); }
+    finally { setBusy(false); }
   };
   const remove = (id: string) => modal.confirm({
     title: t.passkeyRemoveSure, okText: t.passkeyRemove, cancelText: t.cancel, okButtonProps: { danger: true },
-    onOk: () => papi('/api/auth/passkey/delete-passkey', { json: { id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))),
+    onOk: () => papi('/api/auth/passkey/delete-passkey', { json: { id } }).then(async () => { if (!(await q.refetch()).data?.length) forgetPasskey(); }).catch((e: unknown) => void message.error(say(e, t))),
   });
   if (!q.data || !passkeysHere()) return null;
   return (

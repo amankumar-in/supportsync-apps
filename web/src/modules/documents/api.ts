@@ -2,6 +2,7 @@
 import { restrictedHeader } from '../../lib/restricted';
 import { API_URL } from '../../config';
 import { activeAgency, api, ApiError } from '../../lib/api';
+import { confirmIdentity } from '../../lib/identity';
 
 export interface DocumentRow {
   id: string; number: string; name: string; folder_id: string | null; folder_path?: string | null; category: string | null; description: string | null; tags: string[] | null; sensitive: boolean | null;
@@ -56,6 +57,8 @@ export async function fetchBytes(path: string, init: RequestInit = {}): Promise<
   catch { throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    // A sensitive document asks who is there when nobody proved it in the last 15 minutes.
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchBytes(path, init); throw new ApiError(403, 'not_signed', 'Not opened.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Document could not be opened.');
   }
   const header = response.headers.get('content-disposition') ?? '';
@@ -110,8 +113,47 @@ export async function downloadZip(ids: string[], reason?: string): Promise<void>
 
 export interface UploadFields { folder_id?: string | null; object?: string; record_id?: string; category?: string | null; description?: string; tags?: string[]; sensitive?: boolean; expires_on?: string | null; on_duplicate?: 'ask' | 'keep_both' | 'new_version' | 'skip'; note?: string; /** What the file is: proof that something was sent or decided. */ kind?: 'evidence' }
 
+/** Uploads of this window that did not finish, so that choosing the same file again goes on where it stopped. */
+const unfinished = new Map<string, string>();
+const interrupted = () => new ApiError(0, 'offline', 'The upload was interrupted. Check your connection and try again.');
+
+/** Sends a file in parts. A dropped network or a pause loses at most one part: the server says how far it got. */
+export async function sendInParts(item: { file: File; upload?: string }, fields: Record<string, string>, signal: AbortSignal, started: (id: string) => void, progress: (percent: number) => void): Promise<string> {
+  const key = JSON.stringify([item.file.name, item.file.size, item.file.lastModified, fields]);
+  const before = item.upload ?? unfinished.get(key);
+  // Taken out while in use: the same file chosen twice at once is sent twice, not into one upload.
+  unfinished.delete(key);
+  let state: { id: string; received: number; part: number } | null = null;
+  // An upload of an earlier try may be gone by now: the server keeps one for a day.
+  if (before) state = await api<{ id: string; received: number; part: number }>(`/api/documents/uploads/${before}`, { signal }).catch((error: unknown) => { if (error instanceof ApiError && error.status === 404) return null; throw error; });
+  state ??= await api<{ id: string; received: number; part: number }>('/api/documents/uploads', { json: { name: item.file.name, size: item.file.size, fields }, signal });
+  started(state.id);
+  let at = state.received; let tries = 0;
+  while (at < item.file.size) {
+    try {
+      const response = await fetch(`${API_URL}/api/documents/uploads/${state.id}?offset=${at}`, { method: 'PUT', credentials: 'include', signal, headers: { ...authHeaders(), 'Content-Type': 'application/octet-stream' }, body: item.file.slice(at, at + state.part) });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The upload failed. Please try again.');
+      at = body.received; tries = 0;
+      progress(Math.round((at / item.file.size) * 100));
+    } catch (error) {
+      if (signal.aborted || error instanceof ApiError) throw error;
+      if (++tries > 5) { unfinished.set(key, state.id); throw interrupted(); }
+      await new Promise((r) => setTimeout(r, tries * 2000));
+    }
+  }
+  return state.id;
+}
+
+/** Sends a file in parts for another part of the app (chat, data import, migration), which then takes it by its number. */
+export const handOver = (file: File, signal: AbortSignal = new AbortController().signal, onProgress: (percent: number) => void = () => undefined): Promise<string> =>
+  sendInParts({ file }, { purpose: 'transfer', mime: file.type }, signal, () => undefined, onProgress);
+
 /** Uploads one file with progress. Returns a handle that can cancel it. */
 export function uploadFile(path: string, file: File, fields: UploadFields | Record<string, string>, onProgress: (percent: number) => void): { done: Promise<{ results?: UploadResult[] } & Record<string, unknown>>; cancel: () => void } {
+  // A file for the documents goes in parts, so that a lost connection does not mean sending it again from the start.
+  if (path === '/api/documents/upload') return inParts(file, fields, onProgress);
+  if (/^\/api\/migrations\/[^/]+\/files(\?|$)/.test(path)) return taken(path, file, onProgress);
   const xhr = new XMLHttpRequest();
   const form = new FormData();
   // Text fields go first so the server knows where the file belongs before it arrives.
@@ -131,11 +173,28 @@ export function uploadFile(path: string, file: File, fields: UploadFields | Reco
       let body: Record<string, unknown> | null = null;
       try { body = JSON.parse(xhr.responseText) as Record<string, unknown>; } catch { body = null; }
       if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body);
-      else reject(new ApiError(xhr.status, String(body?.code ?? 'error'), String(body?.message ?? (xhr.status === 413 ? 'This file is larger than 50 MB.' : 'The upload failed. Please try again.'))));
+      else reject(new ApiError(xhr.status, String(body?.code ?? 'error'), String(body?.message ?? (xhr.status === 413 ? 'This file is too large.' : 'The upload failed. Please try again.'))));
     };
     xhr.send(form);
   });
   return { done, cancel: () => xhr.abort() };
+}
+
+function taken(path: string, file: File, onProgress: (percent: number) => void) {
+  const stop = new AbortController();
+  const done = handOver(file, stop.signal, onProgress)
+    .then((upload_id) => api<{ results?: UploadResult[] } & Record<string, unknown>>(path, { json: { upload_id }, signal: stop.signal }))
+    .catch((error: unknown) => { throw stop.signal.aborted ? new ApiError(0, 'cancelled', 'Upload canceled.') : error; });
+  return { done, cancel: () => stop.abort() };
+}
+
+function inParts(file: File, fields: UploadFields | Record<string, string>, onProgress: (percent: number) => void) {
+  const stop = new AbortController();
+  const sent = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : String(v)]));
+  const done = sendInParts({ file }, sent, stop.signal, () => undefined, onProgress)
+    .then((id) => api<{ results: UploadResult[] } & Record<string, unknown>>(`/api/documents/uploads/${id}/finish`, { json: { on_duplicate: sent.on_duplicate, ...(sent.unfiled === 'true' ? { unfiled: true } : {}) }, signal: stop.signal }))
+    .catch((error: unknown) => { throw stop.signal.aborted ? new ApiError(0, 'cancelled', 'Upload canceled.') : error; });
+  return { done, cancel: () => stop.abort() };
 }
 
 export const getOverview = () => api<Overview>('/api/documents/overview');

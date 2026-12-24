@@ -1,5 +1,6 @@
 // Giving directory listings to a member: by text, email or on paper, in the member's written language where a translation is on file (EXCH-189), kept on the member's timeline (EXCH-190).
 // The words are facts about the programs and nothing about the member. Precedent: findhelp ("share" by text, email or print with the member's name on nothing).
+import { type Mail, type MailBlock, mailIn, mailText, small } from '../messaging/mail.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
@@ -19,8 +20,8 @@ type Lang = 'en' | 'es';
 /** Texts of a listing that can be translated. */
 export const TRANSLATED = ['description', 'eligibility', 'documents_needed', 'how_to_apply', 'cost_note', 'hours_note'] as const;
 const LABEL: Record<Lang, Record<string, string>> = {
-  en: { what: 'Services', who: 'Who can get help', bring: 'What to bring', apply: 'How to apply', where: 'Address', hours: 'Hours', phone: 'Phone', email: 'Email', web: 'Website', cost: 'Cost', call: 'Call for the address', title: 'Community resources', free: 'Free', sliding: 'Based on income', medi_cal: 'Covered by Medi-Cal', insurance: 'Insurance', fee: 'There is a fee', ask: 'Call before you go. Hours and services can change.' },
-  es: { what: 'Servicios', who: 'Quién puede recibir ayuda', bring: 'Qué llevar', apply: 'Cómo solicitar', where: 'Dirección', hours: 'Horario', phone: 'Teléfono', email: 'Correo electrónico', web: 'Sitio web', cost: 'Costo', call: 'Llame para pedir la dirección', title: 'Recursos comunitarios', free: 'Gratis', sliding: 'Según sus ingresos', medi_cal: 'Cubierto por Medi-Cal', insurance: 'Seguro médico', fee: 'Tiene costo', ask: 'Llame antes de ir. El horario y los servicios pueden cambiar.' },
+  en: { what: 'Services', who: 'Who can get help', bring: 'What to bring', apply: 'How to apply', where: 'Address', hours: 'Hours', phone: 'Phone', email: 'Email', web: 'Website', cost: 'Cost', call: 'Call for the address', title: 'Community resources', free: 'Free', sliding: 'Based on income', medi_cal: 'Covered by Medi-Cal', insurance: 'Insurance', fee: 'There is a fee', ask: 'Please call before you go. Hours and services can change.' },
+  es: { what: 'Servicios', who: 'Quién puede recibir ayuda', bring: 'Qué llevar', apply: 'Cómo solicitar', where: 'Dirección', hours: 'Horario', phone: 'Teléfono', email: 'Correo electrónico', web: 'Sitio web', cost: 'Costo', call: 'Llame para pedir la dirección', title: 'Recursos comunitarios', free: 'Gratis', sliding: 'Según sus ingresos', medi_cal: 'Cubierto por Medi-Cal', insurance: 'Seguro médico', fee: 'Tiene costo', ask: 'Por favor llame antes de ir. El horario y los servicios pueden cambiar.' },
 };
 const text = (v: unknown) => String(v ?? '').trim();
 const phoneWords = (v: unknown) => { const d = text(v).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : text(v); };
@@ -38,15 +39,16 @@ function facts(r: RecordRow, language: string, lang: Lang): Line[] {
 }
 /** A text message holds what a person needs to go or call; an email holds everything. */
 const forText = (list: RecordRow[], language: string, lang: Lang) => list.map((r) => { const f = facts(r, language, lang); const L = LABEL[lang]; const one = (label: string) => f.find((x) => x.label === label)?.value; return [text(r.name), one(L.where!), one(L.phone!), one(L.web!)].filter(Boolean).join('\n'); }).join('\n\n');
-const forEmail = (list: RecordRow[], language: string, lang: Lang) => [...list.map((r) => [text(r.name), ...facts(r, language, lang).map((x) => `${x.label}: ${x.value}`)].join('\n')), LABEL[lang].ask].join('\n\n');
+
+const mailOfListings = (list: RecordRow[], language: string, lang: Lang): Mail => mailIn(lang, LABEL[lang].title!, ...list.flatMap((r): MailBlock[] => [{ kind: 'heading', text: text(r.name) }, { kind: 'facts', facts: facts(r, language, lang) }]), small(LABEL[lang].ask!));
 
 const ids = z.array(z.uuid()).min(1).max(10).describe('The listings, at most 10.'); const MAX_TEXT = 3;
 async function listings(ctx: Ctx, wanted: string[]): Promise<RecordRow[]> { const out: RecordRow[] = []; for (const id of new Set(wanted)) { const r = await getRecord(ctx, 'resource', id); if (r.status !== 'active') throw badRequest(`${text(r.name)} is closed.`); out.push(r); } return out; }
 /** What goes to the member by one way: the words, and whether the rules let it go. `ask` only asks. */
 async function go(ctx: Ctx, member: RecordRow, list: RecordRow[], way: 'text' | 'email', language: string, ask: boolean, share?: { id: string; episodeId: string | null }): Promise<{ words: string; answer: SendAnswer }> {
-  const lang = langOf(language); const words = way === 'text' ? forText(list, language, lang) : forEmail(list, language, lang);
+  const lang = langOf(language); const mail = way === 'email' ? mailOfListings(list, language, lang) : null; const words = mail ? mailText(mail) : forText(list, language, lang);
   if (way === 'text' && list.length > MAX_TEXT) return { words, answer: { sent: false, reasons: [`A text message holds at most ${MAX_TEXT} listings. Send an email or print them.`], checks: [] } };
-  return { words, answer: await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: member.id }, channel: way === 'text' ? 'sms' : 'email', use: 'resources', words, ...(way === 'email' ? { subject: LABEL[lang].title! } : {}), ...(share ? { about: { object: 'resource_share', id: share.id }, episodeId: share.episodeId, key: `resource_share:${share.id}` } : {}), ask }) };
+  return { words, answer: await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: member.id }, channel: way === 'text' ? 'sms' : 'email', use: 'resources', words, ...(mail ? { mail: { en: mail, es: mail } } : {}), ...(way === 'email' ? { subject: LABEL[lang].title! } : {}), ...(share ? { about: { object: 'resource_share', id: share.id }, episodeId: share.episodeId, key: `resource_share:${share.id}` } : {}), ask }) };
 }
 const writtenIn = (m: RecordRow) => text(m.written_language) || 'english';
 
@@ -65,9 +67,9 @@ defineAction({
     const member = await getRecord(ctx, 'member', i.member_id); const list = await listings(ctx, i.resource_ids); const language = writtenIn(member);
     if (i.episode_id && (await getRecord(ctx, 'episode', i.episode_id)).member_id !== member.id) throw fieldError('episode_id', 'Choose an episode of this member.');
     // Asked before anything is written: a message that may not go leaves no record of having been given.
-    if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, true); if (!answer.sent) throw fieldError('method', answer.reasons.join(' ')); }
+    if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, true); if (!answer.sent) throw fieldError('method', answer.reasons[0] ?? ''); }
     const share = await sysCreate(ctx, 'resource_share', { member_id: member.id, episode_id: i.episode_id ?? null, items: list.map((r) => r.id), summary: list.map((r) => text(r.name)).join('; ').slice(0, 1000), method: i.method, language, shared_at: now().toISOString(), shared_by: ctx.user.id });
-    let waits: string | null = null; if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, false, { id: share.id, episodeId: i.episode_id ?? null }); if (!answer.sent) throw badRequest(answer.reasons.join(' ')); waits = answer.waits; if (answer.messageId) await sysUpdate(ctx, 'resource_share', share.id, { message_id: answer.messageId }); }
+    let waits: string | null = null; if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, false, { id: share.id, episodeId: i.episode_id ?? null }); if (!answer.sent) throw badRequest(answer.reasons[0] ?? ''); waits = answer.waits; if (answer.messageId) await sysUpdate(ctx, 'resource_share', share.id, { message_id: answer.messageId }); }
     return { id: share.id, waits, shared: count(list.length, 'listing') };
   },
 });

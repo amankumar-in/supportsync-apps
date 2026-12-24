@@ -12,6 +12,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, invalidateAgencySetup, visibleIds, visibleNames } from '../../platform/engine.js';
 import { assertExport } from '../../platform/record-rights.js';
 import { measureReports, resultsCsv, type Result } from './submission.js';
+import { OPEN_CASE } from '../workforce/caseloads.js';
 import { load, measure, MEASURES, rateOf, type Line, type Measure } from './measures.js';
 
 registerDdl(
@@ -71,6 +72,19 @@ defineAction({
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id); const s = settingsOfQuality(ctx); const y = agencyToday(ctx).slice(0, 4); const d = await load(ctx, `${y}-01-01`, `${y}-12-31`); const one = d.members.get(i.member_id); d.members = new Map(one ? [[i.member_id, one]] : []);
     return { year: Number(y), gaps: MEASURES.filter((m) => m.unit === 'members' && !s.off.includes(m.key)).flatMap((m) => m.lines(d).filter((l) => l.standing === 'gap').map((l) => ({ ...facts(m), detail: l.detail, on: l.on }))) };
+  },
+});
+defineAction({
+  name: 'list_caseload_care_gaps', title: 'List care gaps of my caseload', effect: 'read', permission: ['member.view'], description: 'The quality measures of this year that members of the cases you lead or back up have not met yet, for My Work.', input: z.object({}),
+  run: async (ctx) => {
+    const mine = await query<{ id: string; first_name: string | null; last_name: string | null }>(`select distinct m.id, m.first_name, m.last_name from o_episode e join o_member m on m.id = e.member_id and m.deleted_at is null where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`, [ctx.agency.id, ctx.user.id]);
+    const open = await visibleIds(ctx, 'member', mine.map((m) => m.id)); const people = mine.filter((m) => open.has(m.id));
+    if (!people.length) return { gaps: [] };
+    const s = settingsOfQuality(ctx); const y = agencyToday(ctx).slice(0, 4); const d = await load(ctx, `${y}-01-01`, `${y}-12-31`);
+    d.members = new Map(people.flatMap((p) => { const one = d.members.get(p.id); return one ? [[p.id, one] as const] : []; }));
+    const who = new Map(people.map((p) => [p.id, p]));
+    const gaps = MEASURES.filter((m) => m.unit === 'members' && !s.off.includes(m.key)).flatMap((m) => m.lines(d).filter((l) => l.standing === 'gap').map((l) => ({ member_id: l.member_id, measure: m.name, detail: l.detail, first_name: who.get(l.member_id)?.first_name ?? null, last_name: who.get(l.member_id)?.last_name ?? null })));
+    return { gaps: gaps.slice(0, 100) };
   },
 });
 defineAction({

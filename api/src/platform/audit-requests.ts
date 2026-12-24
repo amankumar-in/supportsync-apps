@@ -14,7 +14,7 @@ import { GUARDRAILS, ruleOf } from './guardrails.js';
 import { getObject } from './registry.js';
 
 /** A state of the sign-in or the agency, told by the page itself, and no attempt to reach something. */
-const NO_REFUSAL = ['two_step_required', 'passkey_needed', 'session_locked', 'password_expired', 'agency_closed', 'not_in_package', 'read_only', 'suspended', 'reason_required', 'identity_needed', 'reference_needed', 'papers_missing'];
+const NO_REFUSAL = ['two_step_required', 'passkey_needed', 'session_locked', 'password_expired', 'agency_closed', 'not_in_package', 'read_only', 'suspended', 'reason_required', 'opening_reason', 'identity_needed', 'reference_needed', 'papers_missing'];
 /** Asked by the page itself, again and again, about the person's own things. */
 export const OWN = /^\/api\/(meta|session|me\/|notifications|client-errors|assistant\/|public\/|portal\/|console\/|auth\/|actions\/(open_audit_log|list_record_openings)$)/;
 
@@ -54,6 +54,12 @@ const by = (request: FastifyRequest) => ({ ...(request.staff!.support ? { reason
 /** A refusal is kept whoever refused: the role, the caseload, another agency's ID, access hours. To the person it reads like every other "not found". */
 export async function noteRefusal(request: FastifyRequest, error: HttpError): Promise<void> {
   const who = request.staff; const rule = ruleOf(error); if (rule && who?.agencyId) return inAgency(who.agencyId, () => audit({ agencyId: who.agencyId, ...by(request), action: 'refused', object: 'protected_rule', recordId: rule, recordLabel: GUARDRAILS[rule].name, summary: `Refused by a protected rule: ${GUARDRAILS[rule].name}` }));
+  const out = request.outsider;
+  // On the member website and a partner's page: who, where, and the record the address names. A code or proof asked for again is no refusal.
+  if (out && !who?.agencyId && [403, 404].includes(error.statusCode) && !NO_REFUSAL.includes(error.code) && !/^prove_again/.test(error.code)) {
+    const about = aboutOf(request); if ((error.statusCode === 404 && !about.recordId) || again(`refused ${out.id} ${error.code} ${request.method} ${request.url}`, 60_000)) return;
+    return inAgency(out.agencyId, () => audit({ agencyId: out.agencyId, userId: request.staff ? out.id : null, userName: out.name, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), action: 'refused', ...about, summary: `Refused on the ${out.kind}${error.statusCode === 404 ? ' (not found, or not open to this person)' : ''}` }));
+  }
   if (!who || ![403, 404].includes(error.statusCode) || NO_REFUSAL.includes(error.code) || scopeNow()?.trace?.refused) return;
   const about = aboutOf(request); if (error.statusCode === 404 && !about.recordId) return;
   if (again(`refused ${who.userId} ${error.code} ${request.method} ${request.url}`, 60_000)) return;

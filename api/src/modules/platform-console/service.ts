@@ -1,5 +1,7 @@
 // The service as a promise: planned maintenance, how fast and how often it answers against targets, who is on call, and restore drills.
 // Precedents: Atlassian Statuspage (scheduled maintenance), Google's SRE workbook (targets measured from real requests), PagerDuty (escalation until somebody answers).
+import { publicBaseUrl } from '../scheduling/access.js';
+import { button, mailIn } from '../messaging/mail.js';
 import { query } from '../../db/client.js';
 import { across, inAgency } from '../../db/scope.js';
 import { count } from '../../lib/words.js';
@@ -106,7 +108,7 @@ export async function callOut(): Promise<number> {
   for (const a of await query<{ id: string; title: string; calls: number }>(`select id, title, calls from pc_alert where state = 'open' and severity = 1 and (called_at is null or called_at < $1)`, [new Date(at.getTime() - plan.again_minutes * 60_000)])) {
     const [mine] = await query(`update pc_alert set calls = calls + 1, called_at = $2 where id = $1 and calls = $3 returning id`, [a.id, at, a.calls]); if (!mine) continue; const who = plan.people[a.calls % plan.people.length]!; const [u] = await query<{ email: string }>(`select email from "user" where id = $1`, [who.user_id]); const { queueOutbox } = await import('../scheduling/tables.js');
     if (who.phone) await queueOutbox({ agencyId: company.id, channel: 'sms', to: who.phone, kind: 'operator_alert', meta: { staff: true }, at, body: `SupportSync, critical: ${a.title}. Acknowledge it in the console.` });
-    if (u) await queueOutbox({ agencyId: company.id, channel: 'email', to: u.email, kind: 'operator_alert', meta: { staff: true }, at, subject: `Critical alert: ${a.title}`, body: `You are on call. Acknowledge the alert in the console, System health. Without an answer in ${plan.again_minutes} minutes the next person is called.` }); told++;
+    if (u) await queueOutbox({ agencyId: company.id, channel: 'email', to: u.email, kind: 'operator_alert', meta: { staff: true }, at, subject: `Critical alert: ${a.title}`, body: mailIn('en', a.title, 'You are on call. Please acknowledge this critical alert.', button('Acknowledge alert', `${publicBaseUrl()}/console/health`), `If nobody acknowledges it within ${plan.again_minutes} minutes, we’ll contact the next person on call.`) }); told++;
   }
   return told;
 }

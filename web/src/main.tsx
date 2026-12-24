@@ -2,6 +2,7 @@ import { installCrashHandlers } from './lib/crash';
 import { keepChoicesOnTab } from './lib/multi-select-tab';
 import { submitByKey } from './lib/submit-key';
 import { watchTyping } from './lib/typing';
+import { keepNames } from './ui/names';
 import '@fontsource-variable/hanken-grotesk';
 import 'antd/dist/reset.css';
 import './styles/tokens.css';
@@ -35,6 +36,7 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload();
 watchTyping();
 keepChoicesOnTab();
 submitByKey();
+keepNames();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

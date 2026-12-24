@@ -7,10 +7,12 @@
 //  - people waiting are let in by staff, one at a time or all together; they never see each other
 //  - every visit ends with an outcome chosen by a person; no outcome creates a charge
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
+import { assertNotOff } from '../platform-console/switches.js';
+import { button, mailIn } from '../messaging/mail.js';
 import { helperMay, WHY } from '../portal/visibility.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy, inAgency, openTags } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -101,7 +103,7 @@ async function ownRows(agency: AgencyRow, series: EventRow): Promise<Map<string,
   const rows = await query<{ id: string; original_start: Date }>(`select id::text, original_start from o_calendar_event where agency_id = $1 and series_id = $2 and original_start is not null and deleted_at is null`, [agency.id, series.id]);
   return new Map(rows.map((x) => [overrideKey(x, tzOf(series, agency.timezone))!, x as unknown as EventRow]));
 }
-async function slotFor(agency: AgencyRow, row: EventRow, occurrence: string | null, at: Date, settings: VisitSettings): Promise<Slot | null> {
+export async function slotFor(agency: AgencyRow, row: EventRow, occurrence: string | null, at: Date, settings: VisitSettings): Promise<Slot | null> {
   if (!row.rrule) return { row, occurrence: '', start: new Date(row.start_at), end: new Date(row.end_at) };
   const own = await ownRows(agency, row); const ownSlot = async (key: string): Promise<Slot | null> => { const r = await loadEventRow(agency.id, own.get(key)!.id); return r ? { row: r, occurrence: '', start: new Date(r.start_at), end: new Date(r.end_at) } : null; };
   if (occurrence && own.has(occurrence)) return ownSlot(occurrence);
@@ -242,17 +244,19 @@ export async function visitView(ctx: Ctx, id: string) {
     late: !isGroup && !visit.outcome && visit.status !== 'ended' && at.getTime() > slot.start.getTime() + settings.lateAfterMinutes * 60_000 && !seats.some((s) => s.role === 'member'),
     seats: seats.map(publicSeat), log,
     note: await (await import('./care.js')).noteOf(ctx, visit), staffNotes: { text: (visit as VisitRow & { staff_notes?: string | null }).staff_notes ?? '', at: (visit as VisitRow & { staff_notes_at?: Date | null }).staff_notes_at ?? null },
-    media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured, checkServers: provider.clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential) },
+    media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured, callGuests: Boolean(provider.phoneBridge) && (await import('./phone-line.js')).lineMode(settings.phoneLine) !== 'off', checkServers: provider.clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential) },
     settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: identifiersFor(settings, slot.row.program_id), saveChat: settings.saveChat, interpreter: settings.interpreter, backgrounds: backgroundsOf(settings) },
     observers: (await query<{ user_id: string; name: string; purpose: string; agreed: unknown }>(`select i.user_id, u.name, i.purpose, i.agreed from visit_staff_invite i join "user" u on u.id = i.user_id where i.visit_id = $1 and i.purpose = 'observe'`, [visit.id])), private: visit.private, times: timesOf(log, visit.ended_at),
     can: { host: involved(slot.row, ctx.user.id) || canManageOthers(ctx), cosign: ctx.can('notes.cosign') },
   };
 }
 
+/** The sensitive tags of a visit's appointment. Used to decide which company may carry it, never shown. */
+export const tagsOfEvent = async (agencyId: string, eventId: string): Promise<string[]> => (await openTags('ai check', () => query<{ tags: string[] | null }>(`select sensitive_tags as tags from o_calendar_event where id = $1 and agency_id = $2`, [eventId, agencyId])))[0]?.tags ?? [];
 // ----- taking a seat -----
 /** Before a real member's visit, every service that carries the sound and picture must have a signed agreement on record. */
 async function mediaAllowed(agency: AgencyRow, visit: { sensitive_tags?: unknown }): Promise<void> {
-  const provider = mediaProvider();
+  await assertNotOff('video', agency.id); const provider = mediaProvider();
   if (!provider.carriesMedia) return;
   const problem = await processorProblem(agency, 'media', provider.key);
   if (problem) throw conflict(`Video visits with real members are on hold. ${problem} Use a phone visit, or contact your administrator.`);
@@ -306,6 +310,11 @@ async function newSeat(visit: VisitRow, input: { role: Role; userId?: string | n
       input.consent ? JSON.stringify(input.consent) : null, input.state === 'admitted' ? now() : null, now(), input.memberId ?? null]);
   return seat!;
 }
+/** How the seat of a caller is marked. A caller has no pass of their own: the line says when they come and go. */
+export const PHONE_DEVICE = 'Phone';
+export async function phoneSeat(visit: VisitRow, input: { name: string; guestRole: string; state: SeatState }): Promise<SeatRow> {
+  const seat = await newSeat(visit, { role: 'guest', ...input, device: PHONE_DEVICE }); return touchSeat(seat.id, { how: 'audio_only' });
+}
 const ticketOut = (visit: VisitRow, seat: SeatRow) => ({ ticket: seat.ticket, seatId: seat.id, visitId: visit.id, role: seat.role, name: seat.name, ...mediaProvider().clientConfig(seat.id, now().getTime()) });
 
 /** How a supervisor who only watches is shown to everyone in the visit. */
@@ -332,7 +341,7 @@ export async function staffSeat(ctx: Ctx, id: string, userAgent?: string | null,
 }
 
 /** What the join page may show before anyone is identified: nothing about the member or the kind of care. */
-export async function publicInfo(room: string, guest?: string | null) {
+export async function publicInfo(room: string, guest?: string | null, /** The pass of a seat taken before on this device. */ resume?: string | null) {
   const found = await byRoom(room);
   if (!found) {
     const own = guest ? null : await personalRoom(room); if (!own) throw neutral();
@@ -345,8 +354,9 @@ export async function publicInfo(room: string, guest?: string | null) {
   const [staff] = slot.row.staff_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [slot.row.staff_id]) : [];
   let guestRole: string | null = null;
   if (guest) {
-    const [link] = await query<{ role_label: string; used_at: Date | null; expires_at: Date }>(`select role_label, used_at, expires_at from visit_guest_link where token = $1 and agency_id = $2`, [guest, agency.id]);
-    if (!link || link.used_at || link.expires_at < at) return { state: 'used' as const, agency: agency.name, phone: agency.phone };
+    // The guest who used the link comes back with the same seat, for example after a reload.
+    const [link] = await query<{ role_label: string; used_at: Date | null; expires_at: Date; back: boolean }>(`select l.role_label, l.used_at, l.expires_at, coalesce(s.ticket = $3 and s.state <> 'removed', false) as back from visit_guest_link l left join visit_seat s on s.id = l.seat_id where l.token = $1 and l.agency_id = $2`, [guest, agency.id, resume ?? '']);
+    if (!link || (!link.back && (link.used_at || link.expires_at < at))) return { state: 'used' as const, agency: agency.name, phone: agency.phone };
     guestRole = link.role_label;
   }
   const waiting = waitingFor(settings, slot.row.program_id, slot.row.staff_id); const [media] = waiting.mediaId ? await query<{ id: string; mime: string }>(`select id, mime from visit_media where id = $1 and agency_id = $2`, [waiting.mediaId, agency.id]) : [];
@@ -566,14 +576,19 @@ export async function sendInvite(ctx: Ctx, id: string, channel: 'sms' | 'email')
   if (!visit.member_id) throw badRequest('This appointment has no member to send the link to. Use a guest link instead.');
   await getRecord(ctx, 'member', visit.member_id);
   const url = joinUrl(visit.room);
-  const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: visit.member_id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, about: { object: 'calendar_event', id: visit.event_id }, episodeId: visit.episode_id });
+  const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: visit.member_id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, mail: inviteMail(ctx, url), about: { object: 'calendar_event', id: visit.event_id }, episodeId: visit.episode_id });
   if (!answer.sent) {
     await writeLog(visit, { kind: 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reasons: answer.reasons } });
-    throw conflict(`The link was not sent by ${channel === 'sms' ? 'text' : 'email'}. ${answer.reasons.join(' ')}`);
+    throw conflict(`The link was not sent by ${channel === 'sms' ? 'text' : 'email'}. ${answer.reasons[0] ?? ''}`);
   }
   await writeLog(visit, { kind: 'invite_sent', label: ctx.user.name, userId: ctx.user.id, detail: { channel, heldUntil: answer.at ? answer.at.toISOString() : null } });
   return { sent: true, heldUntil: answer.at, reasons: answer.waits ? [answer.waits] : [] };
 }
+
+const inviteMail = (ctx: Ctx, url: string) => ({
+  en: mailIn('en', 'Your video visit', `Here is the link to your video visit with ${ctx.agency.name}. You don’t need to install anything.`, button('Join video visit', url, true), 'Please open it a few minutes before your visit, somewhere quiet and private.'),
+  es: mailIn('es', 'Su visita por video', `Este es el enlace para su visita por video con ${ctx.agency.name}. No tiene que instalar nada.`, button('Entrar a la visita', url, true), 'Ábralo unos minutos antes de su visita, en un lugar tranquilo y privado.'),
+});
 
 /** The link to everybody on the roster, each by their own contact rules. Whoever it does not reach is named to staff with the reason, never to the group. */
 async function inviteGroup(ctx: Ctx, visit: VisitRow, channel: 'sms' | 'email') {
@@ -582,11 +597,11 @@ async function inviteGroup(ctx: Ctx, visit: VisitRow, channel: 'sms' | 'email') 
   const allowed = await visibleIds(ctx, 'member', ids); const url = joinUrl(visit.room); const missed: Array<{ name: string; reasons: string[] }> = []; let reached = 0; let heldUntil: Date | null = null;
   for (const m of people) {
     if (!allowed.has(m.id)) { missed.push({ name: 'A member your role can’t open', reasons: [] }); continue; }
-    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: m.id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, about: { object: 'calendar_event', id: visit.event_id } });
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: m.id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, mail: inviteMail(ctx, url), about: { object: 'calendar_event', id: visit.event_id } });
     if (answer.sent) { reached += 1; heldUntil = answer.at ?? heldUntil; } else missed.push({ name: m.name, reasons: answer.reasons });
   }
   await writeLog(visit, { kind: reached ? 'invite_sent' : 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reached, of: people.length } });
-  return { sent: reached > 0, heldUntil, reached, of: people.length, missed, reasons: missed.map((m) => `${m.name}: ${m.reasons.join(' ')}`) };
+  return { sent: reached > 0, heldUntil, reached, of: people.length, missed, reasons: missed.map((m) => `${m.name}: ${m.reasons[0] ?? ''}`) };
 }
 
 export interface ChecksInput {

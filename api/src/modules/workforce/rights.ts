@@ -15,7 +15,7 @@ import { permissionCatalog, specialPermissions } from '../../platform/permission
 import { limitsOf, lockOf, MORE_ROLES, type Reach, type RolePart, together } from '../../platform/staff-roles.js';
 import { heldPermissions } from '../platform-console/holdings.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { assertMayGrantRole } from './access.js';
+import { assertDatedPeople, assertMayGrantRole } from './access.js';
 import { INTERNAL } from './objects-people.js';
 import { setPrograms } from './service.js';
 
@@ -55,13 +55,13 @@ defineAction({
   name: 'show_staff_permissions', title: 'See what a person can do', effect: 'read', permission: ['setup.users'], description: 'Every function a staff member has today by area and record type, with the role that gives it, how far it reaches (own, team or all records), and what their role allows but the agency does not have on.',
   input: z.object({ user_id: PERSON('Staff member') }),
   run: async (ctx, i) => {
-    const h = await holderOf(ctx, i.user_id); const all = together(h.main, h.more, ctx.agency.timezone); const { permissions, withheld } = heldPermissions(ctx.agency, all.permissions, (await switchedOff('read_only', ctx.agency.id))?.message);
+    const h = await holderOf(ctx, i.user_id); const all = together(h.main, h.more, ctx.agency.timezone); const [limit] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and (cardinality(within_programs) > 0 or cardinality(within_sites) > 0)`, [ctx.agency.id, i.user_id]); const { permissions, withheld } = heldPermissions(ctx.agency, all.permissions, (await switchedOff('read_only', ctx.agency.id))?.message);
     const givers = (p: string) => all.roles.filter((r) => r.permissions.includes(p) && !lockOf(r, p)).map((r) => r.name);
     const catalog = permissionCatalog(); const own = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o.plural]));
     const right = (p: string) => (all.permissions.includes(p) ? { from: givers(p), withheld: withheld.get(p)?.message ?? null } : null);
     const objects = catalog.objects.flatMap((o) => {
       const functions = catalog.actions.flatMap((action) => { const r = right(`${o.key}.${action}`); return r ? [{ action, ...r }] : []; });
-      return functions.length ? [{ key: o.key, label: own.get(o.key) ?? o.label, group: o.group, reach: all.reach(o.key) as Reach, functions }] : [];
+      return functions.length ? [{ key: o.key, label: own.get(o.key) ?? o.label, group: o.group, reach: (limit && all.reach(o.key) === 'all' ? 'within' : all.reach(o.key)) as Reach, functions }] : [];
     });
     const special = specialPermissions.flatMap((s) => { const r = right(s.key); return r ? [{ key: s.key, label: s.label, group: s.group, ...r }] : []; });
     const roles = all.roles.map((r) => r.id);
@@ -156,6 +156,7 @@ defineAction({
     if (people.some((p) => p.user_id === ctx.user.id)) throw badRequest('You hold this role yourself. Somebody else must move you to another role.');
     const more = new Set((await query<{ user_id: string }>(`select user_id from staff_role where agency_id = $1 and role_id <> $2`, [ctx.agency.id, i.role_id])).map((r) => r.user_id));
     const stuck = limitsOf(role) ? people.filter((p) => !p.main || more.has(p.user_id)) : []; if (stuck.length) throw badRequest(`${role.name} can only be somebody’s one role. Remove the additional roles of ${stuck.map((p) => p.name).join(', ')} first.`);
+    await assertDatedPeople(ctx.agency.id, people.map((p) => p.user_id), role);
     // At least one person who can manage users and roles stays: the person who does this holds both rights and is not among them.
     const { transaction } = await import('../../db/client.js'); const at = now();
     await transaction(async (q) => {

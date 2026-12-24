@@ -35,6 +35,7 @@ registerDdl(
   `create table if not exists tag_opening (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, user_id text not null, user_name text not null, tags text[] not null,
      reason text not null, details text not null, opened_at timestamptz not null, used_at timestamptz not null, ended_at timestamptz)`,
   `alter table tag_opening add column if not exists outside_at timestamptz`,
+  `alter table tag_opening add column if not exists basis text`,
   `alter table tag_approval add column if not exists ends_on date`,
   // One record can be opened by itself: a referral has tags before anybody made a member of the person.
   `alter table tag_opening alter column member_id drop not null`, `alter table tag_opening add column if not exists object text`, `alter table tag_opening add column if not exists record_id uuid`,

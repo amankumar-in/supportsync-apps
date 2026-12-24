@@ -27,7 +27,7 @@ export async function applyRule(agencyId: string, thread: ThreadRow, rule: Assig
   const private_ = thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length;
   if (then.replyTemplateId && !private_ && facts.person && (facts.channel === 'sms' || facts.channel === 'email')) {
     const answer = await sendToPerson({ agencyId, userId: null, to: { person: { object: facts.person.object, id: facts.person.id } }, channel: facts.channel, use: 'rule_reply', templateId: then.replyTemplateId, about: { object: 'conversation', id: thread.id }, key: `${thread.id}:${rule.id}:${key}` });
-    if (!answer.sent) await addEvent(agencyId, thread.id, `The rule “${rule.name}” did not reply. ${answer.reasons.join(' ')}`, null);
+    if (!answer.sent) await addEvent(agencyId, thread.id, `The rule “${rule.name}” did not reply. ${answer.reasons[0] ?? ''}`, null);
     else if (!answer.again) await addEvent(agencyId, thread.id, `The rule “${rule.name}” sent its reply.`, null);
   }
 }

@@ -4,6 +4,7 @@ import { refuseWhileReadOnly } from '../modules/platform-console/read-only.js';
 import type { SensitiveTag } from '../platform/sensitive.js';
 import { dayIn } from './agency-date.js';
 import { MORE_ROLES, OWN_MEMBERS, type Reach, type RolePart, together } from '../platform/staff-roles.js';
+import { WITHIN_SQL, type Within } from '../platform/within.js';
 import { createHash } from 'node:crypto';
 import { cameFromElsewhere, otherSite } from './same-site.js';
 import { insideHours, openGrant } from '../auth/access-hours.js';
@@ -23,7 +24,7 @@ import { withoutOff } from '../platform/features.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
-declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; device?: string | null; /** The approval of an outside auditor: each page and list of theirs is an entry. */ auditor?: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
+declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Somebody on the member website or a partner's page, for the entry of a refusal (platform/audit-requests.ts). */ outsider?: { agencyId: string; id: string; name: string; kind: 'member website' | 'partner page' }; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; signedInAt?: Date | string; device?: string | null; /** The approval of an outside auditor: each page and list of theirs is an entry. */ auditor?: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
 /** What the device's own clock said when it sent a change. The server's time decides; this one stands beside it in the audit trail. */
@@ -39,7 +40,7 @@ export interface Ctx {
   user: SessionUser;
   agency: AgencyRow;
   membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
-  role: { id: string; key: string; /** The standard role an agency's own role is a copy of: its limits hold for the copy too. */ based_on?: string | null; name: string; record_access: 'own' | 'team' | 'all'; /** With more than one role: how far the person sees in one record type (`reachOf`). */ reach?: (object: string) => 'own' | 'team' | 'all'; /** Every role held today. */ held?: Array<{ id: string; key: string; name: string; based_on?: string | null }> };
+  role: { id: string; key: string; /** The standard role an agency's own role is a copy of: its limits hold for the copy too. */ based_on?: string | null; name: string; record_access: Reach; /** With more than one role: how far the person sees in one record type (`reachOf`). */ reach?: (object: string) => Reach; /** Every role held today. */ held?: Array<{ id: string; key: string; name: string; based_on?: string | null; permissions?: string[] }> };
   permissions: Set<string>;
   /** Why member records are closed to this person: they are not cleared to work with members. */ notCleared?: string | null;
   /** Permissions of the role that the agency's package, its status or an off switch took away, and why. */
@@ -52,6 +53,8 @@ export interface Ctx {
   auditor?: import('../platform/auditor-scope.js').AuditorScope;
   /** The members this person is, or acts for, on the member website: closed to them at work (PLAT-041). */
   ownMembers?: string[];
+  /** The programs and sites this person is held to, beside their role (platform/within.ts). */
+  within?: Within | null;
   support?: { id: string; name: string; /** True: they work in Admin and see no member. */ setup?: boolean; members: string[] | null; tags: SensitiveTag[]; ends: Date };
   /** A system that calls the agency's API with a key (modules/developer). It never sees a tagged record or a code that gives one away. */
   api?: { keyId: string };
@@ -79,7 +82,7 @@ async function signedIn(request: FastifyRequest, locked = false): Promise<Sessio
   if (!result) throw unauthenticated();
   const verdict = await checkSession(result.session, request.headers['x-activity-at'], request.headers['user-agent']);
   if (!verdict.ok && !(locked && verdict.code === 'session_locked')) throw new HttpError(verdict.code === 'session_locked' ? 423 : 401, verdict.code, verdict.message);
-  request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id), sessionId: result.session.id };
+  request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id), sessionId: result.session.id, signedInAt: result.session.createdAt };
   return result.user;
 }
 /** Names a sign-in in the audit trail without being of any use to sign in with. */
@@ -104,7 +107,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
 
   const rows = await query<Record<string, unknown>>(
     `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
-            r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, m.access_ends_on, ${MORE_ROLES}, ${OWN_MEMBERS}, (select f.device_id::text from session_fact f where f.session_id = ${agencyId ? '$3' : '$2'}) as device_id, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
+            r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, m.access_ends_on, ${MORE_ROLES}, ${OWN_MEMBERS}, ${WITHIN_SQL}, (select f.device_id::text from session_fact f where f.session_id = ${agencyId ? '$3' : '$2'}) as device_id, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
        from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
       order by m.created_at asc limit 1`,
@@ -156,7 +159,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
     // An auditor is never treated as somebody who sees the whole agency.
     role: auditor ? { ...roleOfRow(row, all), record_access: 'own', reach: undefined } : roleOfRow(row, all),
-    ownMembers: (row.own_members ?? []) as string[],
+    ownMembers: (row.own_members ?? []) as string[], within: (row.within ?? null) as Within | null,
     permissions,
     withheld,
     notCleared,
@@ -170,7 +173,8 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
 /** All roles of a person put together, from a row with the columns of `role` and `MORE_ROLES`. */
 export const rolesOfRow = (row: Record<string, unknown>, timezone: string) => together({ id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, based_on: (row.based_on as string | null) ?? null, permissions: row.permissions as string[], record_access: row.record_access as Reach }, row.more_roles as RolePart[], timezone);
 /** The main role names the person's work; the others only add to what they may do. */
-export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, based_on: (row.based_on as string | null) ?? null, name: row.r_name as string, record_access: all.record_access, held: all.roles.map(({ id, key, name, based_on }) => ({ id, key, name, based_on: based_on ?? null })), ...(all.roles.length > 1 ? { reach: all.reach } : {}) });
+export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, based_on: (row.based_on as string | null) ?? null, name: row.r_name as string, record_access: row.within ? heldTo(all.record_access) : all.record_access, held: all.roles.map(({ id, key, name, based_on, permissions }) => ({ id, key, name, based_on: based_on ?? null, permissions })), ...(all.roles.length > 1 ? { reach: row.within ? (object: string) => heldTo(all.reach(object)) : all.reach } : {}) });
+const heldTo = (reach: Reach): Reach => (reach === 'all' ? 'within' : reach);
 
 /** Why this permission is missing: the agency's package, its status or an off switch when one of them took it, else the person's role. */
 export function refusal(ctx: Ctx, permission: string, message?: string): HttpError {

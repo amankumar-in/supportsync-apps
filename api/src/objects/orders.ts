@@ -176,7 +176,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'order_item', label: 'Orderable test or item', plural: 'Order list', group: 'clinical', icon: 'unordered-list', hidden: true, writePermission: 'meds.manage', nameField: 'name', description: 'Tests and items staff can order',
+  key: 'order_item', label: 'Orderable test or item', plural: 'Order list', items: 'Tests and items', group: 'clinical', icon: 'unordered-list', hidden: true, writePermission: 'meds.manage', nameField: 'name', description: 'Tests and items staff can order',
   fields: [
     text('name', 'Name', { required: true, searchable: true, maxLength: 200 }), pick('type', 'Order type', 'order_type', { required: true, default: 'lab' }), text('code', 'Code', { searchable: true, maxLength: 40, help: 'The code the lab or supplier uses.' }), text('loinc_code', 'LOINC code', { maxLength: 20 }), text('unit', 'Result unit', { maxLength: 40 }), text('reference_range', 'Reference range', { maxLength: 80 }), text('specimen', 'Specimen', { maxLength: 160 }), bool('fasting', 'Fasting', { default: false }),
     area('questions', 'Questions to ask when ordering', { help: 'One question on each line.', maxLength: 2000 }), num('due_days', 'Result expected within (days)', { min: 0 }), bool('active', 'Active', { default: true }),

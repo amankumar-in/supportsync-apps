@@ -73,7 +73,7 @@ describe.skipIf(!url)('eligibility by batch file', () => {
     await make('billing_provider', { legal_name: 'ZZTEST Community Care', npi: '1234567893', is_default: true });
     await allowSending(agency.id);
     const [again] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]); ctx.agency = again!;
-    await make('billing_route', { payer_id: payer.id, transaction: 'eligibility', route_type: 'direct_edi', status: 'approved' });
+    await make('billing_route', { payer_id: payer.id, transaction: 'eligibility', route_type: 'direct_edi', status: 'approved', confirmation_reference: 'ZZTEST letter', confirmed_on: '2026-01-02' });
     connection = await make('exchange_connection', { name: 'ZZTEST plan server', payer_id: payer.id, route: 'sftp', transactions: ['270'], usage: 'P', certified: ['270'], agreement_signed_on: '2026-01-01', ids_confirmed_on: '2026-01-01', ids_confirmed_by: 'ZZTEST contact', submitter_id: 'ZZTESTSENDER', receiver_id: 'ZZTESTPLAN', host: 'files.example.test', username: 'zztest', inbound_folder: '/in', outbound_folder: '/out', file_encryption: 'none', encryption_confirmed_by: 'ZZTEST contact' });
     await connections.saveSecret(ctx, connection.id, 'zztest-made-up');
     await db.query(`update o_exchange_connection set host_fingerprint = 'SHA256:AAAA' where id = $1`, [connection.id]);

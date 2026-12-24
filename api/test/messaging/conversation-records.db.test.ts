@@ -39,7 +39,7 @@ describe.skipIf(!url)('conversation records', () => {
     const { composeOutside } = await import('../../src/modules/messaging/rules.js'); const say = (body: string, more = {}) => composeOutside('sms', 'action_prompt', body, { agencyName: 'ZZTEST Agency', link: 'https://example.test/my', ...more } as any).body;
     expect(say('Your housing form waits: https://example.test/f/1.')).toBe('ZZTEST Agency: You have 1 item to review https://example.test/f/1. Reply STOP to opt out.');
     expect(say('Your housing form waits')).toBe('ZZTEST Agency: You have 1 item to review https://example.test/my. Reply STOP to opt out.');
-    expect(say('x', { urgent: true, lang: 'es' })).toMatch(/^ZZTEST Agency: Tiene 1 elemento para revisar hoy https/);
+    expect(say('x', { urgent: true, lang: 'es' })).toMatch(/^ZZTEST Agency: Tiene 1 cosa por revisar hoy https/);
   });
 
   it('asks for a number to call when a text rests on the number given for care', async () => {

@@ -1,6 +1,8 @@
 // Open go-live items across every cell, each with the person who has to close it and by when (CONS-116). An item the
 // agency owns, given to one of its administrators, is also a task in the agency, so that it reaches their list and is
 // reminded like any other task. Checking the item closes the task.
+import { publicBaseUrl } from '../../scheduling/access.js';
+import { button, mailIn } from '../../messaging/mail.js';
 import { holdersOf } from '../../../platform/by-role.js';
 import { query } from '../../../db/client.js';
 import { dayIn, DEFAULT_ZONE } from '../../../lib/agency-date.js';
@@ -79,7 +81,7 @@ export async function remindOwners(): Promise<void> {
   if (!due.length) return;
   const { queueOutbox } = await import('../../scheduling/tables.js');
   for (const d of due) {
-    await queueOutbox({ agencyId: company.id, channel: 'email', to: d.email, kind: 'operator_alert', meta: { staff: true }, at: now(), subject: `SupportSync: go-live item ${d.item_id} is due ${usDay(d.due_on)}`, body: 'Open the console, Readiness, Open items.' });
+    await queueOutbox({ agencyId: company.id, channel: 'email', to: d.email, kind: 'operator_alert', meta: { staff: true }, at: now(), subject: `SupportSync: go-live item ${d.item_id} is due ${usDay(d.due_on)}`, body: mailIn('en', `Go-live item ${d.item_id} is due`, `This item is yours and is due ${usDay(d.due_on)}.`, button('Open the item', `${publicBaseUrl()}/console/readiness?tab=items`)) });
     await query(`update pc_golive_assign set reminded_on = $3 where cell_id = $1 and item_id = $2`, [d.cell_id, d.item_id, today]);
   }
 }

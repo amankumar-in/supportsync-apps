@@ -16,12 +16,27 @@ export type MailBlock =
   | { kind: 'calendar'; google: string; outlook: string; file: string | null }
   /** An amount or a count that is what the email is about, and what belongs to it. */ | { kind: 'amount'; label: string; amount: string }
   | { kind: 'facts'; facts: Fact[] }
+  /** The name over a part of a longer email, such as one place in a list of places. */ | { kind: 'heading'; text: string }
   /** Lines of a list with what stands at their side: a time or a count. */ | { kind: 'list'; items: Array<{ side: string; text: string; url?: string }> }
   | { kind: 'small'; text: string };
 export interface Mail { lang: MailLang; title?: string; /** What the list of emails shows beside the subject. */ preview?: string; blocks: MailBlock[] }
 
 export const text = (t: string): MailBlock => ({ kind: 'text', text: t });
 export const small = (t: string): MailBlock => ({ kind: 'small', text: t });
+/** An email in one go: sentences as they are, parts as parts, and what is not there is left out. */
+export const mailIn = (lang: MailLang, title: string, ...blocks: Array<MailBlock | string | null | undefined | false>): Mail => ({ lang, title, blocks: blocks.flatMap((b) => (!b ? [] : typeof b === 'string' ? [text(b)] : [b])) });
+/** Every word of the email through `say`, for an agency's own names of things. Codes, addresses, times and values stay. */
+export async function eachWord(m: Mail, say: (words: string) => Promise<string>): Promise<Mail> {
+  const facts = (list: Fact[]) => Promise.all(list.map(async (f) => ({ ...f, label: await say(f.label) })));
+  const blocks = await Promise.all(m.blocks.map(async (b): Promise<MailBlock> => (b.kind === 'text' || b.kind === 'small' || b.kind === 'heading' ? { ...b, text: await say(b.text) } : b.kind === 'button' ? { ...b, label: await say(b.label) } : b.kind === 'link' ? { ...b, before: await say(b.before), label: await say(b.label) } : b.kind === 'facts' ? { ...b, facts: await facts(b.facts) } : b.kind === 'day' && b.facts ? { ...b, facts: await facts(b.facts) } : b)));
+  return { ...m, ...(m.title ? { title: await say(m.title) } : {}), blocks };
+}
+/** "Please call us" with the number beside it, the first time that it stands in the email, unless the email tells the number already. */
+export function withNumber(m: Mail, number: string | null): Mail {
+  const digits = number?.replace(/\D/g, ''); if (!digits || JSON.stringify(m.blocks).replace(/\D/g, '').includes(digits)) return m;
+  let done = false; const say = (t: string) => (done ? t : t.replace(/\b(call us)\b(?! (?:at|on)\b)|(ll[áa]menos)(?! al\b)/i, (found, en?: string) => { done = true; return `${found} ${en ? 'at' : 'al'} ${number}`; }));
+  return { ...m, blocks: m.blocks.map((b) => (b.kind === 'text' || b.kind === 'small' ? { ...b, text: say(b.text) } : b)) };
+}
 export const button = (label: string, url: string, copy = false): MailBlock => ({ kind: 'button', label, url, ...(copy ? { copy } : {}) });
 /** "Hi Dana," and "Hola, Dana:" */
 export const hello = (name: string | null | undefined, lang: MailLang = 'en'): MailBlock => { const n = name?.trim(); return text(lang === 'es' ? (n ? `Hola, ${n}:` : 'Hola:') : n ? `Hi ${n},` : 'Hello,'); };
@@ -31,7 +46,7 @@ const locale = (lang: MailLang) => (lang === 'es' ? 'es-US' : 'en-US');
 export function dayWords(b: Extract<MailBlock, { kind: 'day' }>, lang: MailLang): { month: string; number: string; weekday: string; day: string; time: string } {
   const start = new Date(b.start); const f = (o: Intl.DateTimeFormatOptions, at = start) => new Intl.DateTimeFormat(locale(lang), { timeZone: b.zone, ...o }).format(at);
   const clock = new Intl.DateTimeFormat(locale(lang), { timeZone: b.zone, hour: 'numeric', minute: '2-digit' }); const range = b.end && b.end > b.start ? clock.formatRange(start, new Date(b.end)) : clock.format(start);
-  const long = f({ weekday: 'long', month: 'long', day: 'numeric' });
+  const long = f({ weekday: 'long', month: 'long', day: 'numeric' }).replace(/^(\p{L}+), /u, lang === 'es' ? '$1 ' : '$1, ');
   return { month: f({ month: 'short' }).replace('.', ''), number: f({ day: 'numeric' }), weekday: f({ weekday: 'short' }).replace('.', ''), day: long.charAt(0).toUpperCase() + long.slice(1), time: b.allDay ? (lang === 'es' ? 'Todo el día' : 'All day') : `${range.replace(/[\u2009\u202f]/g, ' ')} ${zoneName(start, b.zone, locale(lang))}` };
 }
 
@@ -44,7 +59,7 @@ export function mailText(m: Mail): string {
   const facts = (list: Fact[]) => list.map((f) => `${f.label}: ${f.value}`);
   return m.blocks.flatMap((b): string[] => {
     switch (b.kind) {
-      case 'text': case 'small': return [b.text];
+      case 'text': case 'small': case 'heading': return [b.text];
       case 'code': return [b.code];
       case 'day': { const w = dayWords(b, m.lang); const lines = [...(b.said ? [] : [w.day, w.time]), ...facts(b.facts ?? [])]; return lines.length ? [lines.join('\n')] : []; }
       case 'button': return [`${b.label}: ${b.url}`];

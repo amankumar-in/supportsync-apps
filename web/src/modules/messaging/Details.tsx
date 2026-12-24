@@ -17,7 +17,7 @@ import { listRecords } from '../../lib/records';
 const clock = (t: string) => { const [h = 0, m = 0] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const KIND: Record<string, string> = { helper: 'Helper', unknown: 'Not matched' };
 /** What to know about the member while answering them: how to reach them safely, open tasks, what is booked, other conversations (COMM-068). */
-function AboutMember({ memberId, threadId }: { memberId: string; threadId: string }) {
+function AboutMember({ memberId, threadId, shown }: { memberId: string; threadId: string; /** The member writes themself: their contact rules already stand above. */ shown: boolean }) {
   const { can } = useMeta(); const log = useCommunicationLog('member', memberId, true); const rules = log.data?.rules;
   const [since] = useState(() => new Date(Date.now()).toISOString());
   const rows = (object: string, filters: Array<{ field: string; op: string; value: unknown }>, by: string) => ({ queryKey: ['messaging', 'about', object, memberId], enabled: can(`${object}.view`), queryFn: () => listRecords(object, { filters: [{ field: 'member_id', op: 'eq', value: memberId }, ...filters], sort: [{ field: by, dir: 'asc' }], pageSize: 5 } as Parameters<typeof listRecords>[1]) });
@@ -29,7 +29,7 @@ function AboutMember({ memberId, threadId }: { memberId: string; threadId: strin
   const others = (threads.data?.threads ?? []).filter((x) => x.id !== threadId).slice(0, 5);
   return (
     <>
-      {rules && <Section title="Contact preferences"><Facts items={[
+      {rules && !shown && <Section title="Contact rules"><Facts items={[
         ['Safe phone', rules.safe_phone ? formatPhone(rules.safe_phone) : 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave voicemail'],
         ['Call between', rules.quiet_start && rules.quiet_end ? `${clock(rules.quiet_end)} and ${clock(rules.quiet_start)}` : 'Not recorded'], rules.unsafe_to_text ? ['Texts', <Status key="t" tone="bad">Unsafe to text</Status>] : null,
       ]} /></Section>}
@@ -73,7 +73,7 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
           {outside.length === 0 && <li className="msg-quiet">No one outside the agency</li>}
         </ul>
       </Section>
-      {t.member_id && !t.sensitive && <AboutMember memberId={t.member_id} threadId={t.id} />}
+      {t.member_id && !t.sensitive && <AboutMember memberId={t.member_id} threadId={t.id} shown={detail.person?.id === t.member_id} />}
       {detail.person && <ContactPermissions object={detail.person.object} id={detail.person.id} canEdit={canEdit} onChanged={onChanged} />}
       <Section title="Followers">
         <ul className="msg-people">{staff.map((p) => <li key={p.id}><span>{p.name}</span>{canEdit && staff.length > 1 && away(p.id, p.name)}</li>)}</ul>

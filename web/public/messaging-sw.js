@@ -24,7 +24,8 @@ self.addEventListener('notificationclick', (event) => {
 // Work without a connection (src/lib/offline): the app itself opens from this browser when the server cannot be reached. Only for a person who chose to work offline here, which made the box below; only the app's
 // own files are in it, never an answer of the server and nothing about a person. The member website has a store of its own (/my).
 const BOX = 'supportsync-app';
-const kept = async (key) => ((await caches.has(BOX)) ? (await caches.open(BOX)).match(key) : undefined);
+// A file is the same file however it was asked for: a page's own script is asked with an Origin, which a server may name in Vary, and would not be found otherwise.
+const kept = async (key) => ((await caches.has(BOX)) ? (await caches.open(BOX)).match(key, { ignoreVary: true }) : undefined);
 self.addEventListener('fetch', (event) => {
   const { request } = event; const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api') || /^\/my(\/|-|$)/.test(url.pathname)) return;

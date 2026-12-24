@@ -1,6 +1,7 @@
 // Packets of forms and consents, and what each member was asked to complete: by hand, when an appointment is booked or a case opens, every so many
 // days, or at set months. One assignment lists its items; whether each is done is read from the completed form or the consent, never ticked.
 // Precedent: Phreesia and IntakeQ packets, REDCap's scheduled instruments.
+import { button, mailIn } from '../messaging/mail.js';
 import { assertOffered } from '../setup/offered.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -41,7 +42,7 @@ export const packetInput = z.object({
 });
 export type PacketItem = z.infer<typeof itemInput>;
 export interface AssignmentItem { kind: 'form' | 'consent'; name: string; required: boolean; form_id?: string; consent_key?: string; consent_type?: string; response_id?: string }
-export type SendHow = 'none' | 'portal' | 'link' | 'email' | 'text' | 'kiosk';
+export type SendHow = 'none' | 'portal' | 'link' | 'email' | 'text' | 'kiosk' | 'visit';
 
 export async function savePacket(ctx: Ctx, input: z.infer<typeof packetInput>): Promise<RecordRow> {
   assertCan(ctx, 'forms.build');
@@ -128,12 +129,12 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
     for (const item of consents) {
       if (!item.consent_key || (await consentInForce(ctx.agency.id, input.memberId, String(item.consent_type), today))) continue;
       // Consents go through the one consent path; a refusal there (no approved wording, already waiting) is told, not hidden.
-      await sendConsents(ctx, { member_id: input.memberId, forms: [String(item.consent_key)], delivery: input.send === 'kiosk' ? 'in_person' : 'send' }).catch((e) => { ifRefused(null)(e); problems.push(`${item.name}: ${(e as Error).message}`); });
+      await sendConsents(ctx, { member_id: input.memberId, forms: [String(item.consent_key)], delivery: input.send === 'kiosk' || input.send === 'visit' ? 'in_person' : 'send' }).catch((e) => { ifRefused(null)(e); problems.push(`${item.name}: ${(e as Error).message}`); });
     }
   }
   const name = input.name ?? (packet ? String(packet.name) : items[0]!.name);
   let assignment = await createRecord(ctx, 'form_assignment', sys({ name, member_id: input.memberId, episode_id: input.episodeId ?? null, packet_id: packet?.id ?? null, status: 'open', due_date: due, reminder_days: input.reminderDays ?? packet?.reminder_days ?? null, items, language, sent_how: SENT_WORDS[input.send], source_key: input.sourceKey ?? null }), { system: true });
-  const link = input.send === 'none' || input.send === 'portal' ? null : await assignmentLink(ctx, assignment.id, input.send === 'kiosk' ? 0 : 14);
+  const link = input.send === 'none' || input.send === 'portal' || input.send === 'visit' ? null : await assignmentLink(ctx, assignment.id, input.send === 'kiosk' ? 0 : 14);
   if (input.send === 'email' || input.send === 'text' || input.send === 'portal') {
     const answer = await tellMember(ctx, member.id, assignment.id, input.send === 'text' ? 'sms' : input.send === 'email' ? 'email' : 'either', link?.path ?? null);
     // On the member website the forms are there with or without a notice.
@@ -143,7 +144,7 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   assignment = await getRecord(ctx, 'form_assignment', assignment.id);
   return { assignment, link: link && (input.send === 'link' || input.send === 'kiosk') ? link : link ? { path: '', code: link.code } : null, problems };
 }
-const SENT_WORDS: Record<SendHow, string> = { none: 'Not sent', portal: 'Member website', link: 'Link', email: 'Email', text: 'Text message', kiosk: 'This device' };
+const SENT_WORDS: Record<SendHow, string> = { none: 'Not sent', portal: 'Member website', link: 'Link', email: 'Email', text: 'Text message', kiosk: 'This device', visit: 'Video visit' };
 
 /** A new private link for an assignment. 0 days is a hand-over on this device, good for two hours. */
 export async function assignmentLink(ctx: Ctx, id: string, days = 14): Promise<{ path: string; code: string | null }> {
@@ -158,13 +159,21 @@ export async function assignmentLink(ctx: Ctx, id: string, days = 14): Promise<{
   return { path: `/form/${token}`, code };
 }
 
+/** Assigned forms on the member's own screen in a video visit, where staff confirmed who they are: no second check, good for two hours, and a link sent earlier still works. */
+export async function visitFormLink(ctx: Ctx, assignment: { id: string; member_id: string }): Promise<string> {
+  assertCan(ctx, 'forms.assign'); const token = randomBytes(32).toString('base64url');
+  await openLink(ctx, { token, kind: 'assignment', targetId: assignment.id, check: 'none', memberId: assignment.member_id, beside: true, expires: new Date(now().getTime() + 2 * 3_600_000) });
+  return `/form/${token}`;
+}
+
 /** A neutral notice: that there are forms, and where. No name of a form and nothing about health. Every rule about whether it may go (agreement to the
  *  channel, STOP, safety hold, quiet hours) is the shared send's. Without a private link it only says that something waits on the member website. */
 async function tellMember(ctx: Ctx, memberId: string, assignmentId: string, channel: 'sms' | 'email' | 'either', path: string | null, key?: string): Promise<SendAnswer> {
   const url = path ? `${publicBaseUrl()}${path}` : null;
   return sendToPerson({
     agencyId: ctx.agency.id, userId: isSystem(ctx) ? null : ctx.user.id, to: { memberId }, channel, about: { object: 'form_assignment', id: assignmentId }, key,
-    ...(url ? { use: 'form_request' as const, words: { en: `You have forms to complete: ${url}`, es: `Tiene formularios por completar: ${url}` }, subject: { en: 'Forms to complete', es: 'Formularios por completar' } } : { use: 'member_notice' as const, count: 1 }),
+    ...(url ? { use: 'form_request' as const, words: { en: `You have forms to complete: ${url}`, es: `Tiene formularios por completar: ${url}` }, subject: { en: 'Forms to complete', es: 'Formularios por completar' },
+      mail: { en: mailIn('en', 'You have forms to complete', `${ctx.agency.name} asks you to complete some forms. You can do it on your phone or computer.`, button('Open forms', url, true), 'Need help with them? Please call us.'), es: mailIn('es', 'Tiene formularios por completar', `${ctx.agency.name} le pide completar unos formularios. Puede hacerlo en su teléfono o computadora.`, button('Abrir formularios', url, true), '¿Necesita ayuda? Llámenos.') } } : { use: 'member_notice' as const, count: 1 }),
   });
 }
 

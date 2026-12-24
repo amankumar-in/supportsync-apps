@@ -47,12 +47,14 @@ function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
   for (const x of summary?.identifiers ?? []) if (x.value !== summary?.memberId) add(`i-${x.label}-${x.value}`, x.label, x.value);
   if (summary?.medicare && (summary.medicare.partA || summary.medicare.partB || summary.medicare.advantagePlan)) {
     const parts = [
-      summary.medicare.partA ? `Part A${summary.medicare.partAStart ? ` since ${formatDate(summary.medicare.partAStart)}` : ''}` : '',
-      summary.medicare.partB ? `Part B${summary.medicare.partBStart ? ` since ${formatDate(summary.medicare.partBStart)}` : ''}` : '',
-      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}${summary.medicare.advantageContract ? ` (${summary.medicare.advantageContract})` : ''}` : '', summary.medicare.partDPlan ? `Part D: ${summary.medicare.partDPlan}` : '',
+      summary.medicare.partA ? `Part A${summary.medicare.partAStart ? ` ${summary.medicare.partAEnd ? dateRange(summary.medicare.partAStart, summary.medicare.partAEnd) : `since ${formatDate(summary.medicare.partAStart)}`}` : ''}` : '',
+      summary.medicare.partB ? `Part B${summary.medicare.partBStart ? ` ${summary.medicare.partBEnd ? dateRange(summary.medicare.partBStart, summary.medicare.partBEnd) : `since ${formatDate(summary.medicare.partBStart)}`}` : ''}` : '',
+      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}${summary.medicare.advantageContract ? ` (${summary.medicare.advantageContract})` : ''}${summary.medicare.advantageStart ? `, ${summary.medicare.advantageEnd ? dateRange(summary.medicare.advantageStart, summary.medicare.advantageEnd) : `since ${formatDate(summary.medicare.advantageStart)}`}` : ''}` : '', summary.medicare.partDPlan ? `Part D: ${summary.medicare.partDPlan}` : '',
       summary.medicare.primaryToMedicare ? 'Another payer comes before Medicare' : '',
     ].filter(Boolean);
     add('medicare', 'Medicare', parts.join(' · '));
+    if (has(summary.medicare.deductibleRemaining)) add('medicare-deductible', 'Part B deductible remaining', formatMoney(summary.medicare.deductibleRemaining));
+    if (summary.qmb) add('qmb', 'Qualified Medicare Beneficiary', dateRange(summary.qmb.from, summary.qmb.to) || 'Yes');
   } else if (!summary && check?.medicare) add('medicare', 'Medicare', 'Yes');
   if (!summary?.otherPayers.length) add('other', 'Other health coverage', check?.other_coverage);
   return facts;
@@ -116,6 +118,9 @@ function RawMessage({ title, text, name }: { title: string; text: string; name: 
   );
 }
 
+/** Who asked: a person, or a schedule with the people who approved it and its connection (ELIG-089). */
+const ranBy = (check: Pick<Check, 'run_by' | 'scheduled_by' | 'route_approved_by'>, personName: (id: string) => string): string => (check.run_by ? personName(check.run_by) : check.scheduled_by !== null && check.scheduled_by !== undefined ? ['scheduled check', check.scheduled_by && `schedule set by ${check.scheduled_by}`, check.route_approved_by && `connection approved by ${personName(check.route_approved_by)}`].filter(Boolean).join(', ') : 'SupportSync (automatic)');
+
 /** A plain black-on-white copy for paper, shown only while printing. */
 function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: ResultData; facts: Fact[]; benefits: BenefitRow[]; alsoCovered: string[]; onDone: () => void }) {
   const { meta, personName } = useMeta();
@@ -160,10 +165,11 @@ function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: Resu
       )}
       {alsoCovered.length > 0 && <p>Covered (no amounts): {alsoCovered.join(', ')}</p>}
       {(data.changes?.length ?? 0) > 0 && (<><h2>{data.check?.previous_check_id ? 'Changes since last check' : 'Review'}</h2><ul>{data.changes!.map((c, i) => <li key={i}>{c.message}</li>)}</ul></>)}
+      {(summary?.unanswered?.length ?? 0) > 0 && (<><h2>No answer for these services</h2><ul>{summary!.unanswered!.map((u) => <li key={u.code}>{u.label || u.code}: {u.why}</li>)}</ul></>)}
       {(summary?.messages.length ?? 0) > 0 && (<><h2>Payer messages</h2><ul>{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
       {check && (
         <p className="elig-print-foot">
-          Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : check.scheduled_by ? `scheduled check, schedule set by ${check.scheduled_by}` : check.scheduled_by === '' ? 'scheduled check' : 'SupportSync (automatic)'} · {methodLabel(check.method)}
+          Checked {formatDateTime(check.run_at)} by {ranBy(check, personName)} · {methodLabel(check.method)}
           {check.trace_number ? ` · Trace number ${check.trace_number}` : ''}{summary?.payerTraceNumber ? ` · Payer confirmation number ${summary.payerTraceNumber}` : ''} · Printed {formatDateTime(new Date().toISOString())} by {meta.user.name}
         </p>
       )}
@@ -205,7 +211,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect
   // A fact stands once: what the answer says in words is not listed again under it.
   const facts = buildFacts(check, summary).filter((f) => !(f.key === 'dates' && v.why.includes(String(f.value))) && !(f.key === 'memberId' && !named)); const allBenefits = buildBenefits(summary).filter((b) => !(status === 'inactive' && b.status === 'Not active' && !hasDetail({ ...b, status: 'Covered' }))); const benefits = allBenefits.filter(hasDetail); const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service); const showNotes = benefits.some((b) => b.other.length || b.authorization); const periods = summary?.periods ?? [];
   const changes = (data.changes ?? check?.changes ?? []).filter((c) => !['not_active', 'not_found'].includes(c.type) && !(c.type === 'coverage_end_date' && status === 'inactive')); const taskId = data.taskId ?? check?.task_id ?? null; const again = onRecheck && can('eligibility.run') && !isManual(check?.method) && status !== 'pending'; const simulated = check?.method === 'simulator';
-  const memberName = check?._labels?.member_id ?? summary?.memberName ?? ''; const payerName = check?._labels?.payer_id ?? check?.payer_name ?? summary?.payerName ?? ''; const who = check ? (check.run_by ? personName(check.run_by) : 'SupportSync (automatic)') : '';
+  const memberName = check?._labels?.member_id ?? summary?.memberName ?? ''; const payerName = check?._labels?.payer_id ?? check?.payer_name ?? summary?.payerName ?? ''; const who = check ? ranBy(check, personName).replace(/^s/, 'S') : '';
   const recheckButton = (solid: boolean) => <Button type={solid ? 'primary' : 'default'} loading={rechecking} onClick={onRecheck}>Check again</Button>;
   const main = v.next === 'correct' && check?.member_id && can('coverage.edit') ? <>{again && recheckButton(false)}<Link to={`/o/member/${check.member_id}?tab=eligibility`}><Button type="primary">Correct coverage</Button></Link></> : v.next === 'task' && taskId && can('task.view') ? <Link to={recordPath('task', taskId)}><Button type="primary">Open follow-up task</Button></Link> : (v.next && again) ? recheckButton(true) : !named && again ? recheckButton(false) : null;
   const more = [...(taskId && v.next !== 'task' && can('task.view') ? [{ key: 'task', label: <Link to={recordPath('task', taskId)}>Open follow-up task</Link> }] : []), ...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => setPrinting(true) }] : []), ...(again && !main ? [{ key: 'again', label: 'Check again', onClick: () => onRecheck!() }] : []), ...(onCorrect && isManual(check?.method) && !check?.replaced_by_id && can('eligibility.run') ? [{ key: 'fix', label: 'Correct this check', onClick: onCorrect }] : []), ...(check?.previous_check_id && onOpenCheck ? [{ key: 'prev', label: 'Open the check before this one', onClick: () => onOpenCheck(check.previous_check_id!) }] : [])];
@@ -247,11 +253,12 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect
           {alsoCovered.length > 0 && <p className="elig-also">{benefits.length ? 'Other covered services' : 'Covered'}, no amounts given: {alsoCovered.join(', ')}</p>}
         </Section>
       )}
+      {(summary?.unanswered?.length ?? 0) > 0 && <Section title="No answer for these services"><Facts items={summary!.unanswered!.map((u): [string, string] => [u.label || u.code, u.why])} /></Section>}
       {(summary?.messages.length ?? 0) > 0 && <Section title="Messages from the payer"><ul className="elig-list">{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></Section>}
       {check?.evidence_note && <Section title="Evidence"><p className="ss-longtext">{check.evidence_note}</p>{check.evidence_reference && (/^https?:\/\//.test(check.evidence_reference) ? <a href={check.evidence_reference} target="_blank" rel="noreferrer noopener">{check.evidence_reference}</a> : check.evidence_reference)}{Boolean(check.evidence_document_id) && <ProofLink id={String(check.evidence_document_id)} label="Screenshot or file" />}</Section>}
       {check && (
         <Folds><Fold title="Check details" summary={[formatDateTime(check.run_at), who, methodLabel(check.method)].filter(Boolean).join(' · ')}>
-          <Facts items={[['Number', check.number], !!check.correction_reason && ['Corrects an earlier check', check.correction_reason], !!check.run_reason && ['Reason', reasonLabel(check.run_reason)], !!check.reject_code && ['Payer’s code', check.reject_code], ...(summary?.rejections.slice(1).map((r): [string, string] => ['Additional', `${r.meaning} ${r.fix}`]) ?? []), !!check.trace_number && ['Trace number', check.trace_number], !!summary?.payerTraceNumber && ['Payer confirmation number', summary.payerTraceNumber], (check.attempts ?? 0) > 1 && ['Attempts', String(check.attempts)], !!check.duration_ms && ['Time taken', `${(check.duration_ms! / 1000).toFixed(1)} seconds`]]} />
+          <Facts items={[['Number', check.number], ['Checked by', who], !!check.correction_reason && ['Corrects an earlier check', check.correction_reason], !!check.run_reason && ['Reason', reasonLabel(check.run_reason)], !!check.reject_code && ['Payer’s code', check.reject_code], ...(summary?.rejections.slice(1).map((r): [string, string] => ['Additional', `${r.meaning} ${r.fix}`]) ?? []), !!check.trace_number && ['Trace number', check.trace_number], !!summary?.payerTraceNumber && ['Payer confirmation number', summary.payerTraceNumber], (check.attempts ?? 0) > 1 && ['Attempts', String(check.attempts)], !!check.duration_ms && ['Time taken', `${(check.duration_ms! / 1000).toFixed(1)} seconds`]]} />
           {check.request_x12 && <RawMessage title="Request (270)" text={check.request_x12} name={`${check.number}-270.txt`} />}{check.response_x12 && <RawMessage title="Answer (271)" text={check.response_x12} name={`${check.number}-271.txt`} />}
         </Fold></Folds>
       )}

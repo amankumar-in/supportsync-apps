@@ -1,4 +1,5 @@
 // What can be done with several cases at once from the caseload: a task for each, and counts to take away (MEMB-170, MEMB-171).
+import { count } from '../../lib/words.js';
 import { z } from 'zod';
 import { badRequest } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -39,7 +40,7 @@ defineAction({
       const key = `${row.program}|${row.stage}|${row.care_manager}`;
       rows.set(key, { ...row, cases: (rows.get(key)?.cases ?? 0) + 1 });
     }
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: 0, object: 'episode', summary: `Exported counts of ${found.records.length} cases`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: 0, object: 'episode', summary: `Exported counts of ${count(found.records.length, 'case')}`, ip: ctx.ip, userAgent: ctx.userAgent });
     return { rows: [...rows.values()].sort((a, b) => a.program.localeCompare(b.program) || a.care_manager.localeCompare(b.care_manager)) };
   },
 });

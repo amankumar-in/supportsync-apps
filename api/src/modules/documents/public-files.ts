@@ -1,5 +1,6 @@
 // The two pages a person outside the agency can reach: a shared document, and an upload request. A link is a long random
 // code of which only the hash is kept. Nothing on these pages names a member, and an upload page shows no contents.
+import { mailIn, small } from '../messaging/mail.js';
 import { query } from '../../db/client.js';
 import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -59,7 +60,7 @@ export async function sendGuestCode(link: PublicLink, address: string): Promise<
   if (guest.code_sent_at && now().getTime() - new Date(guest.code_sent_at).getTime() < 60_000) return { sent: true };
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   await query(`update doc_link_guest set code_hash = $2, code_until = $3, code_sent_at = $4, tries = 0 where id = $1`, [guest.id, hashPassword(code), new Date(now().getTime() + CODE_MINUTES * 60_000), now()]);
-  await queueOutbox({ agencyId: link.agency_id, channel: 'email', to: email, subject: 'Your code', kind: 'document_code', at: now(), meta: { secret: true }, body: `Your code to open the document from ${link.agency_name} is ${code}. It works for ${CODE_MINUTES} minutes.\n\nIf you did not ask for it, ignore this email.` });
+  await queueOutbox({ agencyId: link.agency_id, channel: 'email', to: email, subject: 'Your code', kind: 'document_code', at: now(), meta: { secret: true }, body: mailIn('en', 'Your code', `Enter this code to open the document from ${link.agency_name}.`, { kind: 'code', code }, small(`The code works for ${CODE_MINUTES} minutes. If you didn’t ask for it, you can ignore this email.`)) });
   return { sent: true };
 }
 

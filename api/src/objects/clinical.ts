@@ -459,7 +459,7 @@ async function agencyToday(ctx: HookContext): Promise<string> {
 }
 
 defineObject({
-  key: 'care_team_member', taggable: true, label: 'Care team member', plural: 'Care team', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
+  key: 'care_team_member', taggable: true, label: 'Care team member', plural: 'Care team', items: 'Care team members', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
   description: 'Care team',
   nameField: 'name',
   fields: [
@@ -529,7 +529,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_plan_template', label: 'Goal or action template', plural: 'Goal and action library', group: 'clinical', icon: 'book', route: '/care-plans/library',
+  key: 'care_plan_template', label: 'Goal or action template', plural: 'Goal and action library', items: 'Goal and action templates', group: 'clinical', icon: 'book', route: '/care-plans/library',
   description: 'Goal and intervention templates',
   nameField: 'title',
   fields: [
@@ -699,7 +699,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'health_history', label: 'History entry', plural: 'Health history', group: 'clinical', icon: 'history', phi: true, hidden: true, restrictedField: 'sensitive',
+  key: 'health_history', label: 'History entry', plural: 'Health history', items: 'History entries', group: 'clinical', icon: 'history', phi: true, hidden: true, restrictedField: 'sensitive',
   description: 'Surgeries and procedures, family history and social history', nameTemplate: '{name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Type', 'health_history_kind', { required: true }), text('name', 'Name', { required: true, searchable: true, maxLength: 200 }), text('code', 'Code', { maxLength: 20 }), pick('topic', 'Topic', 'social_history_topic'),
@@ -1028,7 +1028,7 @@ defineObject({
 
 list('disclosure_delivery', 'Delivery', [c('waiting', 'Not confirmed', 'gold'), c('received', 'Received', 'green'), c('failed', 'Failed', 'red')], true);
 defineObject({
-  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
+  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', items: 'Disclosures', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
   description: 'Disclosures of member information',
   nameTemplate: '{number} {recipient_name}',
   fields: [
@@ -1123,7 +1123,7 @@ defineObject({
 
 // ----- Supervision -----
 defineObject({
-  key: 'review_item', label: 'Review item', plural: 'Review queue', group: 'clinical', icon: 'audit', numberPrefix: 'RV', phi: true, stageField: 'status', dateField: 'requested_at', route: '/supervision',
+  key: 'review_item', label: 'Review item', plural: 'Review queue', items: 'Review items', group: 'clinical', icon: 'audit', numberPrefix: 'RV', phi: true, stageField: 'status', dateField: 'requested_at', route: '/supervision',
   description: 'Items pending supervisor review',
   nameTemplate: '{number} {summary}',
   fields: [

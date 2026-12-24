@@ -1,9 +1,13 @@
+import { displayTimeZone } from '../lib/format';
 import { createContext, useContext } from 'react';
 import { STRINGS, type Lang, type Strings } from './strings';
 
-export interface PortalValue { lang: Lang; t: Strings; setLang: (lang: Lang) => void }
-export const PortalContext = createContext<PortalValue>({ lang: 'en', t: STRINGS.en, setLang: () => undefined });
+export interface PortalValue { lang: Lang; /** What the person chose. English is shown while the Spanish is not approved. */ wanted: Lang; t: Strings; setLang: (lang: Lang) => void }
+export const PortalContext = createContext<PortalValue>({ lang: 'en', wanted: 'en', t: STRINGS.en, setLang: () => undefined });
 export const usePortal = () => useContext(PortalContext);
+
+/** "el jueves 24 de diciembre": no comma after the day of the week, as people write it. */
+export const dayInSpanish = (words: string): string => words.replace(/^(\p{L}+\.?), /u, '$1 ');
 
 /** Dates in the person's language, without a time zone surprise for a plain date. */
 /** A date in words. For a moment in time, pass the time zone its clock time is shown in, so the day and the time agree:
@@ -14,8 +18,9 @@ export function longDate(value: string | null | undefined, lang: Lang, timeZone?
   const date = plain ? new Date(`${value}T12:00:00`) : new Date(value);
   // The day of the week helps with a near date, not with a birthday or a consent signed years ago.
   const near = Math.abs(date.getTime() - new Date().getTime()) < 300 * 86_400_000;
-  return date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: near ? 'long' : undefined, month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(timeZone && !plain ? { timeZone } : {}) });
+  const words = date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: near ? 'long' : undefined, month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(!plain ? { timeZone: timeZone ?? displayTimeZone() } : {}) });
+  return lang === 'es' ? dayInSpanish(words) : words;
 }
 export function clockTime(value: string, lang: Lang, timeZone?: string): string {
-  return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) });
+  return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(/Z$|[+-]\d\d:?\d\d$/.test(value) ? { timeZone: timeZone ?? displayTimeZone() } : {}) });
 }

@@ -36,7 +36,7 @@ export async function myWork(ctx: Ctx) {
 
   const taskParams: unknown[] = [A, me, today]; const taskParam = (value: unknown) => `$${taskParams.push(value)}`;
 
-  const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts] = await Promise.all([
+  const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts, missed, proxies] = await Promise.all([
     query<Record<string, unknown>>(
       `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name
          from o_task t left join o_member m on m.id = t.member_id
@@ -90,6 +90,20 @@ export async function myWork(ctx: Ctx) {
           and (ev.staff_id = $2 or ev.organizer_id = $2) and ev.start_at >= ($3::date)::timestamp at time zone $5 and ev.start_at < ($4::date)::timestamp at time zone $5
         order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
     caseCounts(A, [me]),
+    // Missed appointments of the last 30 days, the same window the head of the member page uses (MEMB-220).
+    query<Record<string, unknown>>(
+      `select ev.id, ev.title, to_char(agency_day(ev.agency_id, ev.start_at), 'YYYY-MM-DD') as day, ev.member_id, m.first_name, m.last_name
+         from o_calendar_event ev join o_member m on m.id = ev.member_id
+        where ev.agency_id = $1 and ev.deleted_at is null and ev.status = 'no_show' and ev.start_at >= ($3::date)::timestamp at time zone $4
+          and ev.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))
+        order by ev.start_at desc limit 50`, [A, me, addDays(today, -30), ctx.agency.timezone]),
+    // Access of a personal representative or helper that is about to end (MEMB-176), with the lead time of consents.
+    query<Record<string, unknown>>(
+      `select g.id, to_char(g.expires_on, 'YYYY-MM-DD') as expires_on, g.member_id, m.first_name, m.last_name
+         from portal_grant g join o_member m on m.id = g.member_id
+        where g.agency_id = $1 and g.revoked_at is null and g.approved_at is not null and g.expires_on between $3::date and $4::date
+          and g.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))
+        order by g.expires_on limit 50`, [A, me, today, addDays(today, consentDays)]),
   ]);
   // The state expects an average of three or more encounters a month across members: one figure for the caseload, never a mark on one member (TASK-228).
   const enrolled = await query<Record<string, unknown>>(
@@ -111,6 +125,7 @@ export async function myWork(ctx: Ctx) {
     sections: {
       tasks: await openOnly('task', tasks), clocks: await openOnly('episode', clocks, 'episode_id'), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
       noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
+      missed: await openOnly('calendar_event', missed), proxies: await openOnly('member', proxies, 'member_id'),
     },
     week: await openOnly('calendar_event', week),
   };

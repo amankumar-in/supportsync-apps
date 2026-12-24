@@ -505,6 +505,21 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await db.query(`update auto_rule set enabled = false where id = $1`, [rule.id]); automation.forgetRules(agencyId);
   });
 
+  it('runs a rule of one program only on the cases of that program', async () => {
+    const other = await make('program', { name: 'ZZTEST Other program', type: 'ccm' });
+    const rule = await automation.saveRule(admin, null, {
+      name: 'ZZTEST one program', object: 'episode', enabled: true,
+      body: { trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'program_id', op: 'eq', value: other.id }] }, actions: [{ type: 'create_task', subject: 'Send the welcome papers', assignee: { type: 'user', userId: intakeA.user.id } }] },
+    });
+    const open = async (programId: string) => {
+      const member = await make('member', { first_name: 'ZZTEST', last_name: `Program${(serial += 1)}`, date_of_birth: '1970-02-03', status: 'active' });
+      const episode = await make('episode', { member_id: member.id, program_id: programId, stage: 'referral' }); await settle();
+      return (await db.query<{ n: number }>(`select count(*)::int as n from auto_run where rule_id = $1 and record_id = $2 and status = 'success'`, [rule.id, episode.id]))[0]!.n;
+    };
+    expect(await open(other.id)).toBe(1); expect(await open(program.id)).toBe(0);
+    await db.query(`update auto_rule set enabled = false where id = $1`, [rule.id]); automation.forgetRules(agencyId);
+  });
+
   it('stops a rule that would set itself off again', async () => {
     const rule = await automation.saveRule(admin, null, {
       name: 'ZZTEST loop', object: 'lead', enabled: true,

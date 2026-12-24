@@ -23,7 +23,6 @@ interface Tracked {
   authorizations: Array<{ id: string; number: string; status: string; decision_on: string | null; start_date: string | null; end_date: string | null }>; next: Array<{ id: string; number: string }>; may_create: boolean; lines: PlanLine[]; duties: PlanDuty[]; calendar_confirmed: boolean; stale_since: string | null;
 }
 export const useLoopLabels = () => { const { option } = useMeta(); return { status: (v: string) => option('referral_loop_status', v)?.label ?? v, reason: (v: string) => (option('referral_loop_closure', v)?.label ?? v).replace(/^\d\s/, '') }; };
-const future = (d: { format: (f: string) => string }) => d.format('YYYY-MM-DD') > agencyToday();
 
 /** Records a status, or corrects the latest one. */
 export function StatusDialog({ referralId, preset, correct, service, onClose, onSaved }: { referralId: string; preset?: Suggested | null; correct?: Entry | null; /** The first billable service on file, when it is known. */ service?: string | null; onClose: () => void; onSaved: () => void }) {
@@ -37,7 +36,7 @@ export function StatusDialog({ referralId, preset, correct, service, onClose, on
     <FormDialog title={correct ? 'Correct status' : 'Record status'} ok={correct ? 'Save correction' : 'Record status'} about={preset?.why} onClose={onClose} onSave={save}
       initial={correct ? { status: correct.status, on: correct.on_date, closure_reason: correct.closure_reason ?? undefined } : { status: preset?.statuses ? undefined : preset?.status, on: preset?.on ?? agencyToday(), closure_reason: preset?.closure_reason ?? undefined }}>
       <Form.Item name="status" label="Status" rules={[required('Status')]}>{preset?.statuses ? <Choose options={statuses.filter((o) => preset.statuses!.includes(o.value))} /> : <Select placeholder="Select" options={statuses} />}</Form.Item>
-      <Form.Item name="on" label="Date of status" rules={[required('Date of status')]}><DateInput disabledDate={future} /></Form.Item>
+      <Form.Item name="on" label="Date of status" rules={[required('Date of status')]}><DateInput what="Date of status" max="today" /></Form.Item>
       <Form.Item noStyle dependencies={['status', 'closure_reason']}>{(f) => { const s = f.getFieldValue('status') as string; if (s !== 'loop_closed' && s !== 'declined') return null; return <Form.Item name="closure_reason" label="Closure reason" rules={s === 'loop_closed' ? [required('Closure reason')] : undefined}
         extra={f.getFieldValue('closure_reason') === '1' ? `The first billable service other than outreach. ${service ? `One is on file for ${formatDate(service)}.` : service === null ? 'None is on file yet.' : ''}` : undefined}><Select placeholder="Select" allowClear options={reasons} /></Form.Item>; }}</Form.Item>
       {correct ? <ReasonField label="Reason for correction" /> : <Form.Item name="note" label="Comments for staff"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
@@ -54,7 +53,7 @@ function ToldDialog({ referralId, entries, route, onClose, onSaved }: { referral
       <Form.Item name="entry_ids" label="Status" rules={[{ required: true, message: 'Status is required.' }]}><Select mode="multiple" options={entries.map((e) => ({ value: e.id, label: `${label.status(e.status)}, ${formatDate(e.on_date)}` }))} /></Form.Item>
       <Form.Item name="via" label="Sent by" rules={[required('Sent by')]}><Select placeholder="Select" options={ROUTES} /></Form.Item>
       <ProofFields object="referral" record={referralId} />
-      <Form.Item name="on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={future} /></Form.Item>
+      <Form.Item name="on" label="Date sent" rules={[required('Date sent')]}><DateInput what="Date sent" max="today" /></Form.Item>
     </FormDialog>
   );
 }

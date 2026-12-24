@@ -4,7 +4,7 @@ import { App, Button, Drawer, Form, Input, InputNumber, Select, Steps } from 'an
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { agencyDay } from '../../lib/format';
+import { agencyDay, formatNumber } from '../../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../../lib/meta';
 import type { Filter, RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
@@ -30,20 +30,20 @@ export function BroadcastForm({ picked, group, campaign, onClose, onStarted }: {
   const check = async () => { setTried(true); if (!template) return; setBusy(true); setProblem(null); try { setReport(await api<Report>('/api/messaging/broadcasts/preview', { json: payload() })); setStep(2); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); } };
   const go = async () => { setBusy(true); setProblem(null); try { const r = await api<{ id: string }>('/api/messaging/broadcasts', { json: payload() }); void message.success(when ? 'Broadcast scheduled' : 'Broadcast started'); onStarted(r.id); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); } };
   const reach = report ? report.send + report.hold : 0;
-  const send = () => modal.confirm({ title: `${when ? 'Schedule for' : 'Send to'} ${people(reach)}?`, content: report!.simulated ? 'Practice mode: nothing is sent.' : 'Sent messages can’t be recalled.', okText: when ? 'Schedule' : 'Send', onOk: go });
+  const send = () => modal.confirm({ title: `${when ? 'Schedule for' : 'Send to'} ${people(reach)}?`, content: report!.simulated ? 'Not connected: nothing is sent.' : 'Sent messages can’t be recalled.', okText: when ? 'Schedule' : 'Send', onOk: go });
   const close = () => { if (step > 0 || own) modal.confirm({ title: 'Discard this broadcast?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   return (
     <Drawer open size={step === 2 ? 960 : 720} className="ss-form-drawer" title="New broadcast" onClose={close} footer={<div className="ss-drawer-footer">
       <Button onClick={close}>Cancel</Button>{step > 0 && <Button onClick={() => { setProblem(null); setStep(step - 1); }}>Back</Button>}
-      {step === 0 && <Button type="primary" disabled={closed} onClick={() => setStep(1)}>Next: message</Button>}{step === 1 && <Button type="primary" loading={busy} onClick={() => void check()}>Next: review</Button>}{step === 2 && <Button type="primary" loading={busy} disabled={!reach} onClick={send}>{when ? 'Schedule' : `Send to ${people(reach)}`}</Button>}
+      {step === 0 && <Button type="primary" disabled={closed} onClick={() => setStep(1)}>Next: Message</Button>}{step === 1 && <Button type="primary" loading={busy} onClick={() => void check()}>Next: Review</Button>}{step === 2 && <Button type="primary" loading={busy} disabled={!reach} onClick={send}>{when ? 'Schedule' : `Send to ${people(reach)}`}</Button>}
     </div>}>
-      <Steps size="small" responsive={false} current={step} className="ss-gap-bottom" items={[{ title: 'Who' }, { title: 'Message' }, { title: 'Check' }]} />
+      <Steps size="small" responsive={false} current={step} className="ss-gap-bottom" items={[{ title: 'Recipients' }, { title: 'Message' }, { title: 'Review' }]} />
       <Notice of={[problem && { tone: 'bad', title: problem }, step === 0 && byHand && { tone: 'warn', title: `Select ${AUDIENCE[audience]!.toLowerCase()} using broadcast filters`, why: 'People picked in a list may have been found by health or coverage details.' }, step === 0 && closed && !byHand && { tone: 'warn', title: `Broadcasts to ${AUDIENCE[audience]!.toLowerCase()} are off for your agency`, action: can('setup.integrations') && <Link to="/setup/messaging?tab=rules">Sending rules</Link> },
-        step > 0 && link && !link.connected && { tone: link.mode === 'simulator' ? 'info' : 'warn', title: link.mode === 'simulator' ? 'Practice mode: nothing is sent' : `${channel === 'sms' ? 'Texting' : 'Email'} is not connected` }]} />
-      {step === 0 && picked && !byHand && <Facts items={[['Audience', `${picked.ids.length.toLocaleString('en-US')} ${AUDIENCE[audience]!.toLowerCase()} from your list`]]} />}
+        step > 0 && link && !link.connected && { tone: link.mode === 'simulator' ? 'info' : 'warn', title: link.mode === 'simulator' ? 'Not connected: nothing is sent' : `${channel === 'sms' ? 'Texting' : 'Email'} is not connected` }]} />
+      {step === 0 && picked && !byHand && <Facts items={[['Audience', `${formatNumber(picked.ids.length)} ${AUDIENCE[audience]!.toLowerCase()} from your list`]]} />}
       {step === 0 && !picked && <Form layout="vertical" requiredMark="optional">
         <Form.Item label="Audience" required><Choose value={audience} onChange={(a) => { setChosen(a); setOwn(null); }} options={(audiences.includes(audience) ? audiences : [...audiences, audience]).map((a) => ({ value: a, label: AUDIENCE[a]!, disabled: !audiences.includes(a) }))} /></Form.Item>
-        <Form.Item label="Who gets it" required extra={audience === 'organization' ? 'The primary contact of each organization.' : undefined}><FilterBuilder object={audience} only={boot?.broadcastFields[audience]} filters={filters} match={match} onChange={(f, m) => { setOwn(f); setMatch(m); }} />{!filters.length && <p className="msg-quiet">Everyone: all {AUDIENCE[audience]!.toLowerCase()} you can see.</p>}</Form.Item>
+        <Form.Item label="Filters" required extra={audience === 'organization' ? 'The primary contact of each organization.' : undefined}><FilterBuilder object={audience} only={boot?.broadcastFields[audience]} filters={filters} match={match} onChange={(f, m) => { setOwn(f); setMatch(m); }} />{!filters.length && <p className="msg-quiet">All {AUDIENCE[audience]!.toLowerCase()} you have access to.</p>}</Form.Item>
       </Form>}
       {step === 1 && <Form layout="vertical" requiredMark="optional">
         <Form.Item label="Send as" required><Choose value={channel} onChange={(c) => { setChannel(c); setTemplateId(undefined); }} options={[{ value: 'email', label: 'Email' }, { value: 'sms', label: 'Text message' }]} /></Form.Item>

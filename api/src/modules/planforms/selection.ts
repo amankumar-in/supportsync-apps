@@ -1,5 +1,6 @@
 // Which form a plan asks for, when, and how many days there are: one rule per plan, program and step, shared by all agencies. A rule taken from research is proposed until a named
 // Operator approves it. A proposed rule speaks only at practice and demo agencies, never at one that works with a plan for real. Precedent: the source line of a payer policy library.
+import { ableTo, holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -42,8 +43,8 @@ const SEEDS: Seed[] = [
   { code: 'CC-ECM-CP-D', plan_id: 'P06', program: 'ecm', kind: 'care_plan', form_key: 'FORM-D', requirement: 'required', due_days: 60, due_from: 'authorization_decision', every_renewal: true, source: OUTLINE, note: EDITION },
   { code: 'CC-ECM-CP-DII', plan_id: 'P06', program: 'ecm', kind: 'care_plan', form_key: 'FORM-DII', requirement: 'conditional', source: 'Continuation pages, when the goals do not fit on Form D', note: 'The plan has published neither a due date nor when it asks for this form.' },
   { code: 'CC-ECM-CLOSE', plan_id: 'P06', program: 'ecm', kind: 'discontinuation', form_key: 'FORM-E', requirement: 'required', notice_days: 10, source: `${OUTLINE}: before services end` },
-  { code: 'CC-CS-REF', plan_id: 'P06', program: 'cs', kind: 'referral', form_name: 'Community Supports referral form', requirement: 'required', source: 'CenCal Health Community Supports page' },
-  { code: 'CC-CS-CLOSE', plan_id: 'P06', program: 'cs', kind: 'discontinuation', form_name: 'Community Supports discontinuation request', requirement: 'required', notice_days: 14, source: 'Community Supports discontinuation request, page 1' },
+  { code: 'CC-CS-REF', plan_id: 'P06', program: 'cs', kind: 'referral', form_key: 'CS-REF', requirement: 'required', source: 'CenCal Health Community Supports page' },
+  { code: 'CC-CS-CLOSE', plan_id: 'P06', program: 'cs', kind: 'discontinuation', form_key: 'CS-CLOSE', requirement: 'required', notice_days: 14, source: 'Community Supports discontinuation request, page 1' },
   { code: 'IEHP-ECM-REF-N', plan_id: 'P15', program: 'ecm', kind: 'referral', form_name: 'ECM referral, Non ECM Provider Version', referrer: 'other', requirement: 'required', source: 'Title of the form' },
   { code: 'IEHP-ECM-REF-E', plan_id: 'P15', program: 'ecm', kind: 'referral', form_name: 'ECM referral, ECM Contracted Providers and Internal IEHP', referrer: 'ecm_provider', requirement: 'required', source: 'Title of the form' },
 ];
@@ -51,6 +52,8 @@ const COLUMNS = ['code', 'plan_id', 'program', 'kind', 'form_key', 'form_name', 
 /** Puts the researched rules on the list once. What an Operator changed or approved stays as it is. */
 export async function syncRules(): Promise<void> {
   for (const s of SEEDS) { const v: Partial<Rule> = { every_renewal: false, reconfirm: true, ...s }; await query(`insert into pf_rule (${COLUMNS.join(', ')}, changed_at, changed_by_name) values (${COLUMNS.map((_, i) => `$${i + 1}`).join(', ')}, $${COLUMNS.length + 1}, 'SupportSync') on conflict (code) do nothing`, [...COLUMNS.map((c) => v[c] ?? null), now()]); }
+  // These two were listed by name while the plan's forms were not in the library yet. A name that an Operator changed stays.
+  for (const [code, key, name] of [['CC-CS-REF', 'CS-REF', 'Community Supports referral form'], ['CC-CS-CLOSE', 'CS-CLOSE', 'Community Supports discontinuation request']]) await query(`update pf_rule set form_key = $2, form_name = null where code = $1 and form_key is null and form_name = $3`, [code, key, name]);
 }
 
 let kept: { at: number; rows: Rule[] } | null = null;
@@ -82,8 +85,7 @@ export const ruleOf = (rules: CaseRule[], form: Pick<FormDef, 'id' | 'kind'>) =>
 
 /** Who looks after forms at the agency: somebody who may publish them, an administrator last. */
 export async function stewardOf(ctx: Ctx): Promise<string | null> {
-  const rows = await query<{ user_id: string; key: string; permissions: string[] }>(`select m.user_id, coalesce(r.based_on, r.key) as key, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by m.user_id`, [ctx.agency.id]);
-  return (rows.find((r) => r.key !== 'agency_admin' && r.permissions.includes('forms.publish')) ?? rows.find((r) => r.key === 'agency_admin'))?.user_id ?? null;
+  return (await ableTo(ctx.agency.id, 'forms.publish', { last: ['agency_admin'] }))[0] ?? (await holdersOf(ctx.agency.id, 'agency_admin'))[0]?.user_id ?? null;
 }
 
 /** Nobody has said which form this plan asks for: the person who looks after forms gets one task for each plan and program, and the case goes on by hand. It is never read as "no form needed". */

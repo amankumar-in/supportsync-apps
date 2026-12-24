@@ -1,5 +1,6 @@
 // Statements: who is due one and who is not and why, the list of what was made, and one statement with the ways it can go out.
 // Precedent: statement runs with a preview of who is skipped, in Tebra and athenahealth.
+import { FaxNumber } from '../documents/files/FaxNumber';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -86,7 +87,7 @@ export function StatementPanel({ id, onClose }: { id: string; onClose: () => voi
         <Content c={s.content} />
         {s.deliveries.length > 0 && <Section title="Sent"><Facts items={s.deliveries.map((d) => [HOW_LABEL[d.how] ?? d.how, [formatDateTime(d.at), d.by_name, d.note].filter(Boolean).join(', ')])} /></Section>}
       </>}
-      {fax && <FormDialog<{ fax: string }> title={s?.fax_connected ? 'Send by fax' : 'Record a fax'} ok={s?.fax_connected ? 'Send fax' : 'Record fax'} about={s?.fax_connected ? undefined : 'No fax service is connected. Print the statement and fax it yourself, then record the number here.'} onClose={() => setFax(false)} onSave={(v) => deliver('fax', { fax: v.fax })}><Form.Item name="fax" label="Fax number" rules={[required('Fax number')]}><Input inputMode="tel" maxLength={30} /></Form.Item></FormDialog>}
+      {fax && <FormDialog<{ fax: string }> title={s?.fax_connected ? 'Send by fax' : 'Record a fax'} ok={s?.fax_connected ? 'Send fax' : 'Record fax'} about={s?.fax_connected ? undefined : 'No fax service is connected. Print the statement and fax it yourself, then record the number here.'} onClose={() => setFax(false)} onSave={(v) => deliver('fax', { fax: v.fax })}><Form.Item name="fax" label="Fax number" rules={[required('Fax number')]}>{s?.fax_connected ? <FaxNumber /> : <Input inputMode="tel" maxLength={30} />}</Form.Item></FormDialog>}
       <ReasonModal request={reason} onClose={() => setReason(null)} />
     </Drawer>
   );

@@ -23,6 +23,9 @@ export function asked(boxes: Box[]): string[] {
   return boxes.map((b) => { const own = labelOf(b); const first = groups.get(b.name)?.[0]; if (b.type !== 'check' || groups.get(b.name)!.length < 2 || own.split(/\s+/).length > 2) return own; return first!.left || own; });
 }
 
+/** What a text box holds. A rich-text box is read by its plain value: the library refuses to read its formatted one. */
+export function textIn(field: { acroField: { getValue(): unknown } }): string { const v = field.acroField.getValue(); return v && typeof v === 'object' && 'decodeText' in v && typeof v.decodeText === 'function' ? String(v.decodeText()) : ''; }
+
 interface Piece { x: number; y: number; w: number; h: number; s: string }
 export async function inventory(bytes: Buffer): Promise<Inventory> {
   if (!isPdf(bytes)) throw badRequest('That file is not a PDF.');
@@ -35,7 +38,7 @@ export async function inventory(bytes: Buffer): Promise<Inventory> {
     const max = field instanceof PDFTextField ? field.getMaxLength() : undefined; const chosen = field.acroField.dict.lookup(PDFName.of('V'));
     for (const widget of field.acroField.getWidgets()) {
       const r = widget.getRectangle(); const ref = doc.context.getObjectRef(widget.dict); const page = (ref && pageOf.get(ref.toString())) ?? (widget.P() && pageOf.get(widget.P()!.toString())) ?? 1; const on = type === 'check' ? widget.getOnValue()?.decodeText() : undefined;
-      const preset = type === 'check' ? (chosen instanceof PDFName && chosen.decodeText() !== 'Off' && chosen.decodeText() === on ? on : undefined) : type === 'text' ? (field as PDFTextField).getText() || undefined : undefined;
+      const preset = type === 'check' ? (chosen instanceof PDFName && chosen.decodeText() !== 'Off' && chosen.decodeText() === on ? on : undefined) : type === 'text' ? textIn(field as PDFTextField) || undefined : undefined;
       boxes.push({ page, name: field.getName(), type, ...(on ? { on } : {}), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), left: '', right: '', above: '', ...(max !== undefined ? { max } : {}), ...(field instanceof PDFTextField && field.isMultiline() ? { multiline: true } : {}), ...(field instanceof PDFDropdown || field instanceof PDFOptionList ? { options: field.getOptions() } : {}), ...(preset ? { preset } : {}) });
     }
   }

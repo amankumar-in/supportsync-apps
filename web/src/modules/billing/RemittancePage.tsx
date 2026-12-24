@@ -69,7 +69,7 @@ function Detail({ d }: { d: RemittanceDetail }) {
       </Columns>
       {ask === 'hold' && <HoldMoney payerId={r.payer_id} remittanceId={r.id} max={left} onClose={() => setAsk(null)} />}
       {ask === 'deposit' && <DepositDialog r={r} onClose={() => setAsk(null)} />}
-      {posting && <FormDialog<{ on: string }> title={`Post ${count(mine.length, 'line')}`} ok="Post" about={`${money(sum(mine.map((l) => l.paid)))} posts to the ledger${opens ? `, and ${count(opens, 'line')} ${opens === 1 ? 'opens' : 'open'} a follow-up item` : ''}. Only a reversal can undo it.`} initial={{ on: agencyToday() }} onClose={() => setPosting(null)} onSave={post}><Form.Item name="on" label="Posting date" rules={[required('Posting date')]}><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') > agencyToday()} /></Form.Item></FormDialog>}
+      {posting && <FormDialog<{ on: string }> title={`Post ${count(mine.length, 'line')}`} ok="Post" about={`${money(sum(mine.map((l) => l.paid)))} posts to the ledger${opens ? `, and ${count(opens, 'line')} ${opens === 1 ? 'opens' : 'open'} a follow-up item` : ''}. Only a reversal can undo it.`} initial={{ on: agencyToday() }} onClose={() => setPosting(null)} onSave={post}><Form.Item name="on" label="Posting date" rules={[required('Posting date')]}><DateInput what="Posting date" max="today" /></Form.Item></FormDialog>}
     </Page>
   );
 }
@@ -79,7 +79,7 @@ function DepositDialog({ r, onClose }: { r: Remittance; onClose: () => void }) {
   return (
     <FormDialog<{ date: string; amount: number; reference?: string }> title={first ? 'Record deposit' : 'Change deposit'} ok={first ? 'Record deposit' : 'Save'} onClose={onClose} initial={{ date: r.deposit_date ?? r.payment_date ?? agencyToday(), amount: Number(r.deposit_amount ?? r.total_paid), reference: r.deposit_reference ?? r.payment_reference ?? undefined }}
       onSave={async (v) => { const out = await billingPost<{ remittance: Remittance }>(`/remittances/${r.id}/deposit`, { date: v.date, amount: v.amount, reference: v.reference?.trim() || null }); refresh(); message.success(out.remittance.status === 'reconciled' ? 'Remittance reconciled' : 'Deposit saved'); }}>
-      <Form.Item name="date" label="Deposit date" rules={[required('Deposit date')]}><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') > agencyToday()} /></Form.Item>
+      <Form.Item name="date" label="Deposit date" rules={[required('Deposit date')]}><DateInput what="Deposit date" max="today" /></Form.Item>
       <Form.Item noStyle dependencies={['amount']}>{(f) => { const v = f.getFieldValue('amount') as number | null | undefined; const off = v === null || v === undefined ? null : sum([v, -Number(r.total_paid)]); return <Form.Item name="amount" label="Amount in the bank" rules={[{ required: true, message: 'Amount in the bank is required.' }]} extra={off === null ? undefined : off === 0 ? 'Same as the remittance' : `${money(Math.abs(off))} ${off > 0 ? 'more' : 'less'} than the remittance`}><InputNumber className="ss-full" precision={2} prefix="$" /></Form.Item>; }}</Form.Item>
       <Form.Item name="reference" label="Reference"><Input maxLength={80} placeholder="Trace or deposit number" /></Form.Item>
     </FormDialog>

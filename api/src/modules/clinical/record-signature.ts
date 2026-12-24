@@ -101,7 +101,7 @@ defineAction({
     const [line] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 limit 1`, [ctx.agency.id, request.id]);
     if (i.delivery === 'paper') await query(`update sig_signer set wants_paper_at = $3 where agency_id = $1 and request_id = $2`, [ctx.agency.id, request.id, now()]);
     await closeTask(ctx, `${i.object}:${i.record_id}:member_signature`);
-    return { request_id: request.id, number: request.number, document_id: request.document_id, sign_path: i.delivery === 'in_person' ? (await startInPerson(ctx, request.id, line!.id)).url : null, link: i.delivery === 'send' ? sent.links[0]?.url ?? null : null, delivered: i.delivery === 'send' && Boolean(sent.links[0]?.delivered) };
+    return { request_id: request.id, number: request.number, document_id: request.document_id, sign_path: i.delivery === 'in_person' ? (await startInPerson(ctx, request.id, line!.id)).url : null, link: i.delivery === 'send' ? sent.links[0]?.url ?? null : null, delivered: i.delivery === 'send' && Boolean(sent.links[0]?.delivered), refused: i.delivery === 'send' ? sent.links[0]?.refused ?? null : null };
   },
 });
 

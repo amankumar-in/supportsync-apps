@@ -23,7 +23,7 @@ export function RecordSubmissionDialog({ claim, way, onClose }: P & { way: strin
     <FormDialog<{ route: string; sentAt: string; payerClaimNumber?: string; reference?: string; proof?: ProofFile }> title="Record submission" ok="Record submission" initial={{ route: first, sentAt: new Date().toISOString() }} onClose={onClose}
       onSave={async (v) => { await billingPost(`/claims/${claim.id}/record-submission`, { route: v.route, sentAt: new Date(v.sentAt).toISOString(), payerClaimNumber: v.payerClaimNumber?.trim() || null, confirmation: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null }); done('Submission recorded'); }}>
       {invoice ? <Form.Item name="route" hidden><Input /></Form.Item> : <Form.Item name="route" label="Submission method" required><Choose options={[{ value: 'portal', label: 'Payer’s website' }, { value: 'paper', label: claim.form === '837i' ? 'Paper UB-04' : 'Paper CMS-1500' }]} /></Form.Item>}
-      <Form.Item name="sentAt" label="Sent" rules={[{ required: true, message: 'Enter when it was sent.' }]}><DateInput showTime /></Form.Item>
+      <Form.Item name="sentAt" label="Sent" rules={[{ required: true, message: 'Enter when it was sent.' }]}><DateInput what="Date submitted" max="today" showTime /></Form.Item>
       <Form.Item name="payerClaimNumber" label="Payer claim number"><Input maxLength={50} className="bl-mono" /></Form.Item>
       <ProofFields object="claim" record={claim.id} max={120} also="payerClaimNumber" />
     </FormDialog>
@@ -38,7 +38,7 @@ export function PayerAnswerDialog({ claim, onClose }: P) {
       onSave={async (v) => { const back = v.answer === 'returned'; await act('record_payer_answer', { claim_id: claim.id, answer: v.answer, on: v.on, payer_claim_number: v.payer_claim_number?.trim() || null, reason: back ? v.reason?.trim() : null, proof_document_id: v.proof?.id ?? null }); done(back ? 'Claim rejected, follow-up opened' : 'Answer recorded'); }}>
       {(form) => <>
         <Form.Item name="answer" label="What the payer did" rules={[{ required: true, message: 'Choose what the payer did.' }]}><Choose options={[{ value: 'accepted', label: 'Accepted', note: 'The payer has the claim and is processing it.' }, { value: 'returned', label: 'Rejected', note: 'The payer sent it back without processing it.' }]} /></Form.Item>
-        <Form.Item name="on" label="Date of the answer" rules={[{ required: true, message: 'Enter the date of the answer.' }]}><DateInput /></Form.Item>
+        <Form.Item name="on" label="Date of the answer" rules={[{ required: true, message: 'Enter the date of the answer.' }]}><DateInput what="Date of the answer" max="today" /></Form.Item>
         <Form.Item noStyle dependencies={['answer']}>{() => (form.getFieldValue('answer') === 'returned' ? <ReasonField label="Reason from the payer" /> : <Form.Item name="payer_claim_number" label="Payer claim number" rules={claim.payer_claim_number ? undefined : [required('Payer claim number')]}><Input maxLength={50} className="bl-mono" /></Form.Item>)}</Form.Item>
         <Form.Item name="proof" label="Letter or picture of the website"><FileField object="claim" record={claim.id} /></Form.Item>
       </>}
@@ -103,7 +103,7 @@ export function AttachmentSentDialog({ claim, attachment, onClose }: P & { attac
   return (
     <FormDialog<{ on: string; reference?: string; proof?: ProofFile }> title="Record attachment sent" ok="Record as sent" about={attachment.name} initial={{ on: agencyToday() }} onClose={onClose}
       onSave={async (v) => { await act('record_attachment_sent', { attachment_id: attachment.id, on: v.on, reference: v.reference?.trim() || null, proof_document_id: v.proof?.id ?? null }); done(`Recorded as sent on ${formatDate(v.on)}`); }}>
-      <Form.Item name="on" label="Sent on" rules={[{ required: true, message: 'Enter the date.' }]}><DateInput /></Form.Item>
+      <Form.Item name="on" label="Sent on" rules={[{ required: true, message: 'Enter the date.' }]}><DateInput what="Sent on" max="today" /></Form.Item>
       <ProofFields object="claim" record={claim.id} />
     </FormDialog>
   );

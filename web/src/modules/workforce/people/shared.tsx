@@ -4,7 +4,7 @@ import { Avatar, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
-import { initials } from '../../../lib/format';
+import { initials, formatNumber } from '../../../lib/format';
 import '../../../styles/workforce.css';
 import { toneOf } from '../../../ui/tone';
 import { Status, Head, Page } from '../../../ui/Page';
@@ -24,7 +24,7 @@ export interface Person {
   preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; site_name?: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
   supervisor_id: string | null; supervisor_name?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
   work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null; program_ids: string[]; availability_note: string | null; about: string | null; pronouns: string | null;
-  caseload?: number; caseload_backup?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
+  /** Roles beside the main one, by name. */ more_roles?: string[]; /** Sensitive tags they may open, for whoever manages users. */ tags?: string[]; caseload?: number; caseload_backup?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
 }
 
 /** One status per person: whether they may sign in comes first, then where they are in their employment. */
@@ -57,4 +57,4 @@ export function PersonCell({ person, sub, own }: { own?: boolean; person: { user
 export const caseloadText = (caseload: number, capacity: number | null | undefined) => (capacity == null ? String(caseload) : `${caseload} of ${capacity}`);
 
 /** A number with its noun, right for 1: "1 day", "3 days". */
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;

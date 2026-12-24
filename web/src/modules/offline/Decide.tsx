@@ -57,6 +57,10 @@ const TEXTS: Array<[string, string]> = [['narrative', 'Narrative'], ['member_res
 function Written({ item }: { item: Item }) {
   const { option } = useMeta(); const d = item.data ?? {}; const patch = (d.patch ?? {}) as Record<string, unknown>; const formId = item.kind === 'form' ? String(d.form_id) : null;
   const def = useQuery({ queryKey: ['clinical', 'form', formId], queryFn: () => api<{ form: { draft?: FormDefinition | null } }>(`/api/clinical/forms/${formId}`), enabled: Boolean(formId), retry: false }).data; const known = def?.form.draft;
+  if (item.kind === 'lead' || item.kind === 'contact' || item.kind === 'activity') {
+    const said = [['Name', [d.first_name, d.last_name].filter(Boolean).join(' ')], ['Organization', d.company], ['Job title', d.job_title], ['Phone', d.phone], ['Email', d.email], ['Subject', d.subject], ['Notes', d.note ?? d.body]] as const;
+    return <Facts items={[['Written', formatDateTime(item.made_at)], ...said.filter(([, v]) => v).map(([label, v]): [string, React.ReactNode] => [label, String(v)])]} />;
+  }
   const who: [string, React.ReactNode] = ['Member', item.member?.name ?? 'Restricted']; const at: [string, React.ReactNode] = ['Written', formatDateTime(item.made_at)]; const content = (patch.content ?? {}) as Record<string, unknown>;
   if (item.kind === 'note') return <><Facts items={[who, at, typeof patch.start_time === 'string' && ['Time', [patch.start_time, patch.end_time].filter(Boolean).map((t) => formatTime(t)).join(' to ')]]} />{TEXTS.filter(([k]) => patch[k]).map(([k, label]) => <div key={k} className="of-text"><h3>{label}</h3><p>{String(patch[k])}</p></div>)}{Object.entries(content).filter(([, v]) => typeof v === 'string' && v).map(([k, v]) => <div key={k} className="of-text"><p>{String(v)}</p></div>)}</>;
   if (item.kind === 'photo') return <><Facts items={[who, at, Boolean(d.description) && ['Description', String(d.description)]]} /><img className="of-photo" src={`data:image/*;base64,${String(d.file ?? '')}`} alt={String(d.description ?? d.name ?? 'Photo')} /></>;

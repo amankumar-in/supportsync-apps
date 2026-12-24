@@ -35,6 +35,9 @@ const needs = (missing: string[], what = 'this lead can be converted') => { if (
 /** Who sent the person, in the words of the referral. */
 const ORIGIN: Record<string, string> = { hospital_referral: 'hospital', provider_referral: 'provider', community_partner: 'community_partner', plan_assignment_file: 'plan_assignment_file', outreach_event: 'staff_identified', street_outreach: 'staff_identified' };
 
+/** How the person reached us, where the lead's source says it (MEMB-078). Any other source leaves it for a person to fill. */
+const ARRIVED: Record<string, string> = { website_form: 'web_form', member_website: 'web_form', phone_call: 'phone', walk_in: 'in_person', email: 'email', fax: 'fax' };
+
 /** The address as the referral may carry it. The member record owns the address: a confidential one, or one behind a safety hold, stays there only. */
 export function referralAddress(member: Record<string, unknown>): string | undefined {
   if (member.confidential_address === true || member.safety_hold === true) return undefined;
@@ -75,7 +78,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   const masked = (member._masked as string[] | undefined) ?? [];
   const wanted = ORIGIN[String(lead.source)]; const origin = (await picklistOptions(ctx.agency.id, 'referral_origin')).some((o) => o.value === wanted) ? wanted : 'self_or_family';
   const referral = await createRecord(ctx, 'referral', {
-    program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin, urgency: lead.rating === 'urgent' ? 'expedited' : 'routine', person_first_name: member.first_name, person_last_name: member.last_name,
+    program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin, arrived_by: ARRIVED[String(lead.source)], urgency: lead.rating === 'urgent' ? 'expedited' : 'routine', person_first_name: member.first_name, person_last_name: member.last_name,
     person_dob: member.date_of_birth, person_cin: masked.includes('cin') ? undefined : opt(member.cin), person_phone: opt(member.phone), person_address: referralAddress(member), person_language: opt(member.spoken_language),
     source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: keepsWords ? opt(lead.need) : undefined, notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
   });

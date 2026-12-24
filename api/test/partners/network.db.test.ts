@@ -11,7 +11,7 @@ describe.skipIf(!url)('partner network', () => {
   const http = async (method: string, path: string, body?: unknown, session?: string) => { const r = await app.inject({ method, url: `/api/public/partner/${path}`, ...(body ? { payload: body } : {}), headers: session ? { 'x-partner-session': session } : {} }); return { status: r.statusCode, body: r.json() as any, raw: r.body as string }; };
   const mail = async (kind: string) => (await db.query<{ to: string; subject: string; body: string }>(`select "to", subject, body from outbox_message where agency_id = $1 and kind = $2 order by created_at desc, id limit 1`, [agencyId, kind]))[0]!;
   const send = async (over: Record<string, unknown> = {}) => (await referrals.createReferralOut(admin, { member_id: member.id, service: 'food_assistance', reason: 'Needs food for two weeks', organization_id: org.id, route: 'secure_link', shared_categories: ['general_medical'], ...over } as any)).referral;
-  const linkOf = async () => /\/referral\/(\S+)/.exec((await mail('partner_link')).body)![1]!; const codeOf = async () => /code is (\d{6})/.exec((await mail('partner_code')).body)![1]!;
+  const linkOf = async () => /\/referral\/(\S+)/.exec((await mail('partner_link')).body)![1]!; const codeOf = async () => /\n(\d{6})\n/.exec((await mail('partner_code')).body)![1]!;
   const enter = async () => { const token = await linkOf(); await http('POST', `link/${token}/code`); return (await http('POST', `link/${token}/open`, { code: await codeOf(), name: 'ZZTEST Pat Rivera' })).body.token as string; };
   const tasks = (key: string) => db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and source_key = $2 and status = 'open' and deleted_at is null`, [agencyId, key]);
   beforeAll(async () => {

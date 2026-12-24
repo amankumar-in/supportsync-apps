@@ -7,18 +7,20 @@ import { App, Avatar, Button, Dropdown, Select, Skeleton } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
-import { formatDate, formatDollars } from '../lib/format';
+import { formatDate, formatDollars, formatNumber } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { useRecords, useSaveRecord, type ListParams } from '../lib/records';
 import type { FieldDef, ObjectDef, PicklistOption, RecordRow } from '../lib/types';
+import { itemsOf } from '../lib/types';
 import { Choose } from '../ui/Choose';
 import { Icon } from '../ui/Icon';
 import { Nothing } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { FieldValue, recordPath } from './FieldValue';
 import { useStageMove, useStages } from './useStageMove';
+import { API_URL } from '../config';
 
-interface Facts { last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean; late?: boolean }
+interface Facts { cover?: string | null; last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean; late?: boolean }
 const NONE = '__none';
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase();
 
@@ -27,6 +29,7 @@ function Card({ record, def, fields, facts, moves, onMove, canEdit, ghost }: { r
   const owner = meta.people.find((p) => p.id === record.owner_id); const { role: _role, tabIndex: _tab, ...rest } = attributes;
   return (
     <article ref={setNodeRef} {...listeners} {...rest} className={['bd-card', isDragging && 'is-moving', ghost && 'is-ghost'].filter(Boolean).join(' ')}>
+      {facts?.cover && <img className="bd-cover" src={`${API_URL}/api/documents/${facts.cover}/content`} alt="" loading="lazy" draggable={false} />}
       <header>
         <Link to={recordPath(def.key, record.id)} draggable={false}>{record._name || 'Untitled'}</Link>
         {canEdit && moves.length > 0 && <Dropdown trigger={['click']} menu={{ items: [{ key: 'to', type: 'group', label: 'Move to', children: moves.map((o) => ({ key: o.value, label: o.label, onClick: () => onMove(o) })) }] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`Move ${record._name ?? 'record'}`} onPointerDown={(e) => e.stopPropagation()} /></Dropdown>}
@@ -81,7 +84,7 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
   );
   if (error) return <Nothing title="The board could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} />;
   if (isLoading || !data) return <>{bar}<div className="bd">{[1, 2, 3, 4].map((n) => <section key={n} className="bd-col"><Skeleton active paragraph={{ rows: 4 }} /></section>)}</div></>;
-  if (!data.records.length) return <>{bar}<Nothing title={params.q || params.filters?.length ? `No ${def.plural.toLowerCase()} found` : `No ${def.plural.toLowerCase()}`} /></>;
+  if (!data.records.length) return <>{bar}<Nothing title={params.q || params.filters?.length ? `No ${itemsOf(def)} found` : `No ${itemsOf(def)}`} /></>;
   const none = data.records.filter((r) => !options.some((o) => o.value === r[boardField])); const columns = none.length ? [{ value: NONE, label: 'None' } as PicklistOption, ...options] : options;
   const of = (value: string) => (value === NONE ? none : data.records.filter((r) => r[boardField] === value)); const moved = data.records.find((r) => r.id === dragging);
   const money = (value: string) => { const rows = of(value); if (!amount || !rows.length) return null; return formatDollars(rows.reduce((s, r) => s + Number(r[amount.key] ?? 0), 0)); };
@@ -90,11 +93,11 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
   return (
     <>
       {bar}
-      {data.total > data.records.length && <p className="ss-quiet">First {data.records.length} of {data.total.toLocaleString('en-US')}</p>}
+      {data.total > data.records.length && <p className="ss-quiet">First {data.records.length} of {formatNumber(data.total)}</p>}
       {shown ? (
         <div className="bd-phone">
           <Select className="ss-full" aria-label={field.label} value={shown.value} onChange={setColumn} showSearch={false} options={columns.map((c) => ({ value: c.value, label: `${c.label} (${of(c.value).length})` }))} />
-          {of(shown.value).length ? <div className="bd-cards">{of(shown.value).map((r) => card(r))}</div> : <Nothing title={`No ${def.plural.toLowerCase()} in ${shown.label}`} />}
+          {of(shown.value).length ? <div className="bd-cards">{of(shown.value).map((r) => card(r))}</div> : <Nothing title={`No ${itemsOf(def)} in ${shown.label}`} />}
         </div>
       ) : (
         <DndContext sensors={sensors} onDragStart={(e) => setDragging(String(e.active.id))} onDragCancel={() => setDragging(null)} onDragEnd={(e: DragEndEvent) => { setDragging(null); const r = data.records.find((x) => x.id === e.active.id); const to = options.find((o) => o.value === e.over?.id); if (r && to) put(r, to); }}>

@@ -54,6 +54,8 @@ describe.skipIf(!url)('sending plan files', () => {
   it('a password is written and never read back, and a server nobody approved gets nothing', async () => {
     const f = await file(); await expect(send.deliverOutbound(ctx, f.id, { route: 'sftp' })).rejects.toThrow(/not ready. Missing/);
     await connections.saveSecret(ctx, connection.id, 'zztest-made-up'); expect(JSON.stringify([await engine.getRecord(ctx, 'exchange_connection', connection.id), await act('show_plan_connection', { connection_id: connection.id })])).not.toContain('zztest-made-up');
+    // Taken away it signs in with nothing, and can be added again.
+    await connections.removeSecret(ctx, connection.id); expect(await connections.secretOf(await engine.getRecord(ctx, 'exchange_connection', connection.id))).toBeNull(); await connections.saveSecret(ctx, connection.id, 'zztest-made-up');
     const [kept] = await db.query<{ sealed: Buffer }>(`select sealed from exchange_secret where connection_id = $1`, [connection.id]); expect(kept!.sealed.toString('utf8')).not.toContain('made-up');
     expect(await sftp.testConnection(ctx, connection.id)).toMatchObject({ ok: false }); await expect(act('approve_plan_host_key', { connection_id: connection.id, fingerprint: 'SHA256:BBBB', how: 'ZZTEST call' })).rejects.toThrow(/another fingerprint/);
     await act('approve_plan_host_key', { connection_id: connection.id, fingerprint: 'SHA256:AAAA', how: 'ZZTEST call with the data team' }); expect(await sftp.testConnection(ctx, connection.id)).toMatchObject({ ok: true });

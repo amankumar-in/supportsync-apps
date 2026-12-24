@@ -46,6 +46,25 @@ describe.skipIf(!url)('roles of staff', () => {
     await db.query(`update membership set role_id = $3 where agency_id = $1 and user_id = $2`, [agencyId, people.mia!.id, roles.outreach_marketing]); await db.query(`delete from staff_role where agency_id = $1`, [agencyId]); await db.query(`delete from role where id = $1`, [copy!.id]);
   });
 
+  it('counts an additional role wherever work, reports and folders go by role, and gives nothing to somebody without a seat', async () => {
+    const { ableTo, holdersOf } = await import('../../src/platform/by-role.js'); const { ctxForUser, canSee } = await import('../../src/modules/reports/store.js'); const { recipientsOf } = await import('../../src/modules/reports/deliver.js'); const { levelIn } = await import('../../src/modules/reports/folders.js'); const { leastBusy } = await import('../../src/modules/tasks/defaults.js');
+    const mia = people.mia!.id; const ada = people.ada!.id; const sam = people.sam!.id;
+    const now = async () => { const ctx = (await ctxForUser(agencyId, mia))!; return { able: (await ableTo(agencyId, 'claim.create', { first: ['billing_specialist'] })).includes(mia), sent: (await recipientsOf(agencyId, { roles: ['billing_specialist'] } as never, ada)).map((p) => p.id), folder: levelIn(ctx, { owner_id: null, wider: null, access: { roles: { billing_specialist: 'edit' } } } as never), report: canSee(ctx, { owner_id: ada, visibility: 'shared', folder_level: 'view', shared_roles: ['billing_specialist'] } as never) }; };
+    expect(await now()).toEqual({ able: false, sent: [], folder: null, report: false });
+    expect((await act('ada', 'add_staff_role', { user_id: mia, role_id: roles.billing_specialist })).s).toBe(200);
+    expect(await now()).toEqual({ able: true, sent: [mia], folder: 'edit', report: true });
+    // The one named goes first, then the roles in their order; an administrator only when nobody else is left, and never the person left out.
+    expect((await ableTo(agencyId, 'claim.create', { first: ['billing_specialist'] }))[0]).toBe(mia); expect((await ableTo(agencyId, 'claim.create', { first: ['billing_specialist'], prefer: ada }))[0]).toBe(ada);
+    expect((await ableTo(agencyId, 'member.view', { last: ['agency_admin'], first: ['agency_admin'], not: ada })).includes(ada)).toBe(false); expect((await ableTo(agencyId, ['member.view', 'no.such_right']))).toEqual([]);
+    const seen = await ableTo(agencyId, 'member.view', { last: ['agency_admin'] }); expect(seen.indexOf(sam)).toBeLessThan(seen.indexOf(ada));
+    // Of two people in a role, the one with less open work; the next role only when nobody has the first.
+    await db.query(`update o_task set status = 'done' where agency_id = $1`, [agencyId]); await db.query(`insert into o_task (id, agency_id, subject, status, assignee_id, created_at, updated_at) values (gen_random_uuid(), $1, 'ZZTEST Open work', 'open', $2, now(), now())`, [agencyId, ada]);
+    expect((await leastBusy(agencyId, await holdersOf(agencyId, ['agency_admin', 'supervisor'])))?.user_id).toBe(people.bea!.id);
+    // Whose seat was taken back cannot sign in, so no work goes there.
+    await db.query(`insert into pc_seat (agency_id, user_id, type, assigned_at, assigned_by_name, reason, released_at) values ($1, $2, 'full', now(), 'ZZTEST', 'Released', now())`, [agencyId, mia]); expect((await now()).able).toBe(false);
+    await db.query(`delete from pc_seat where agency_id = $1 and user_id = $2`, [agencyId, mia]); await db.query(`delete from staff_role where agency_id = $1`, [agencyId]);
+  });
+
   it('gives a trainee no second role', async () => { expect((await act('ada', 'add_staff_role', { user_id: people.tom!.id, role_id: roles.care_manager })).b.message).toMatch(/one role only/); expect((await act('ada', 'add_staff_role', { user_id: people.mia!.id, role_id: roles.auditor })).b.message).toMatch(/one role only/); });
 
   it('refuses protected permissions to a role the agency makes, and keeps the limits of a copy', async () => {

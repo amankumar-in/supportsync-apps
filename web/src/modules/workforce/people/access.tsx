@@ -13,6 +13,7 @@ import { DevicesCard } from '../../setup/DevicesCard';
 import { DateInput, LookupInput } from '../../../platform/FieldInput';
 import { ListInput } from '../../../platform/ListInput';
 import { Ask } from '../../programs/Ask';
+import { AccessHistory } from './AccessHistory';
 import { CopyAccess } from './CopyAccess';
 import { RightsPanel } from './RightsPanel';
 import { useWorkforce, useWorkforceRefresh } from './shared';
@@ -31,7 +32,7 @@ interface Access {
 const limitWords = (a: { limit_programs: string[]; limit_counties: string[]; limit_sites: string[] }, county: (value: string) => string) =>
   [a.limit_programs.join(', '), a.limit_counties.map(county).join(', '), a.limit_sites.join(', ')].filter(Boolean).join(' · ') || 'All the role allows';
 
-export const useRoles = () => useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; name: string; /** False: a role the agency has not turned on. */ in_use?: boolean }> }>('/api/setup/roles') });
+export const useRoles = () => useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; name: string; key?: string; based_on?: string | null; /** False: a role the agency has not turned on. */ in_use?: boolean }> }>('/api/setup/roles') });
 
 /** After a change to who has access: staff lists, and the names, roles and teams every picker uses. */
 export function useAccessRefresh() {
@@ -55,7 +56,7 @@ export function CodeOnce({ code, label }: { code: string; label: string }) {
 
 const STATUS = { invited: { label: 'Invited', color: 'blue' }, active: { label: 'Active', color: 'green' }, deactivated: { label: 'Inactive', color: undefined } } as const;
 
-interface Held { role: string; access_ends_on: string | null; one_only: boolean; more: Array<{ id: string; role_id: string; name: string; starts_on: string | null; ends_on: string | null }> }
+interface Held { role: string; access_ends_on: string | null; one_only: boolean; limits: { programs: Array<{ id: string; name: string }>; sites: Array<{ id: string; name: string }> }; more: Array<{ id: string; role_id: string; name: string; starts_on: string | null; ends_on: string | null }> }
 interface RoleCheck { blocked: string | null; both_sides: string[]; adds: number; removes: number }
 const checkRole = (user_id: string, role_id: string, as_main: boolean) => act<RoleCheck>('check_role_for_staff', { user_id, role_id, as_main });
 /** Steps that need two people, when one person would hold both sides. */
@@ -71,7 +72,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string; link?: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
-  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>(); const [panel, setPanel] = useState<'rights' | 'copy' | 'places' | null>(null);
+  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>(); const [panel, setPanel] = useState<'rights' | 'copy' | 'places' | 'limits' | 'history' | null>(null);
   const chosen = Form.useWatch('role_id', role); const checked = useQuery({ queryKey: ['workforce', 'role-check', userId, chosen], enabled: adding && Boolean(chosen), queryFn: () => checkRole(userId, chosen!, false) }).data;
   if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
@@ -112,6 +113,7 @@ export function AccessTab({ userId }: { userId: string }) {
         </Form>
       </Modal>
       {panel === 'rights' && <RightsPanel userId={userId} name={a.name} onClose={() => setPanel(null)} />}
+      {panel === 'history' && <AccessHistory userId={userId} name={a.name} onClose={() => setPanel(null)} />}
       {panel === 'copy' && <CopyAccess userId={userId} name={a.name} onClose={() => { setPanel(null); void refresh(); }} />}
       {panel === 'places' && <Ask title="Site and programs" ok="Save" done="Site and programs saved" onClose={() => setPanel(null)} initial={{ site_id: a.site_id, program_ids: a.program_ids, ...(a.self ? {} : { limit_program_ids: a.limit_program_ids, limit_counties: a.limit_counties, limit_site_ids: a.limit_site_ids }) }} run={(v) => act('set_staff_places', { user_id: userId, site_id: v.site_id ?? null, program_ids: v.program_ids ?? [], ...(a.self ? {} : { limit_program_ids: v.limit_program_ids ?? [], limit_counties: v.limit_counties ?? [], limit_site_ids: v.limit_site_ids ?? [] }) })}>
         <Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={a.site ?? undefined} /></Form.Item>
@@ -122,6 +124,10 @@ export function AccessTab({ userId }: { userId: string }) {
           <Form.Item name="limit_counties" label="Only these counties"><Select mode="multiple" placeholder="All counties" optionFilterProp="label" options={(meta.picklists.find((l) => l.key === 'county_ca')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item name="limit_site_ids" label="Only programs at these sites" extra="With a limit, records without a program or county are hidden unless assigned to this person."><ListInput listOf="site" placeholder="All sites" /></Form.Item>
         </>}
+      </Ask>}
+      {panel === 'limits' && held.data && <Ask title="Limit to programs and sites" ok="Save" done="Limit saved" onClose={() => setPanel(null)} initial={{ program_ids: held.data.limits.programs.map((p) => p.id), site_ids: held.data.limits.sites.map((s) => s.id) }} run={(v) => act('set_access_limits', { user_id: userId, program_ids: v.program_ids ?? [], site_ids: v.site_ids ?? [] })}>
+        <Form.Item name="program_ids" label="Programs"><ListInput listOf="program" placeholder="All programs" /></Form.Item>
+        <Form.Item name="site_ids" label="Sites" extra={`${a.name} also keeps their own caseload. Members without a case or site here are not shown.`}><ListInput listOf="site" placeholder="All sites" /></Form.Item>
       </Ask>}
       <Descriptions bordered size="small" column={1} className="wf-access" items={[
         { key: 'status', label: 'Access', children: (
@@ -151,7 +157,8 @@ export function AccessTab({ userId }: { userId: string }) {
           </div>
         ) }, { key: 'ends', label: 'Access ends', children: a.self ? formatDate(held.data.access_ends_on) || 'No end date' : <DateInput aria-label="Access ends" className="wf-access-field" value={held.data.access_ends_on ?? undefined} onChange={(v) => void run('ends', () => act('set_access_end', { user_id: userId, ends_on: v || null }), 'Saved').then(() => held.refetch())} /> }] : []),
         ...(a.can_change_role && !a.self ? [{ key: 'devices', label: 'Devices', children: <Button size="small" onClick={() => setDevices(true)}>Show devices</Button> }] : []),
-        { key: 'rights', label: 'Rights', children: <Space wrap><Button size="small" onClick={() => setPanel('rights')}>What this person can do</Button>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('copy')}>Copy access from a colleague</Button>}</Space> },
+        { key: 'rights', label: 'Rights', children: <Space wrap><Button size="small" onClick={() => setPanel('rights')}>What this person can do</Button><Button size="small" onClick={() => setPanel('history')}>History</Button>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('copy')}>Copy access from a colleague</Button>}</Space> },
+        ...(held.data ? [{ key: 'limits', label: 'Limited to', children: <Space wrap><span>{[...held.data.limits.programs, ...held.data.limits.sites].map((x) => x.name).join(', ') || 'No limit'}</span>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('limits')}>Edit limit</Button>}</Space> }] : []),
         { key: 'places', label: 'Site and programs', children: <Space wrap><span>{[a.site, ...a.programs].filter(Boolean).join(', ') || 'None'}</span>{a.can_change_places && <Button size="small" onClick={() => setPanel('places')}>Edit</Button>}</Space> },
         { key: 'limits', label: 'Leads and referrals', children: limitWords(a, (v) => meta.picklists.find((l) => l.key === 'county_ca')?.options.find((o) => o.value === v)?.label ?? v) },
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
