@@ -20,6 +20,7 @@ import { rowsOf } from './visits.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
 import { accessSql, readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject, programColumn } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
+import { joinBlocks } from './joined.js';
 import { loadObjects, mayRead, reportPicklists } from './sources.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
 import { bucketEnd, bucketLabel, bucketSql, fiscalStartMonth, GRAINS, namedRange, todayIn, type Grain } from './period.js';
@@ -722,7 +723,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
     return { ...emptyResult(def, fiscalStart), missing: { object: def.object, module, message: `This report needs the ${module} module, which is not switched on yet.` } };
   }
   if (!options.system && !mayRead(ctx, root.key)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
-  if (def.blocks?.length) return runJoined(ctx, def, options);
+  if (def.blocks?.length) return joinBlocks(ctx, def, options, runReport, (key) => options.system || mayRead(ctx, key));
   const asked = askedFilters(def, options.dashboard?.asks); if (asked.length) options = { ...options, extraFilters: [...(options.extraFilters ?? []), ...asked] };
   def = withChosenPeriod(await withAgingSteps(ctx.agency.id, def), objects, root, options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart);
   const picklists = await reportPicklists(ctx.agency.id, objects);
@@ -910,6 +911,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
   } catch (error) {
     pgFriendly(error);
   }
+  if (root.base.phi && (result.details?.rows.length || [...result.rowGroups, ...result.colGroups].some((x) => /(^|\.)member_id$/.test(x.field)))) result.phi = true;
   return result;
 }
 

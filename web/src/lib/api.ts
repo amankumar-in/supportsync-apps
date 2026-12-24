@@ -78,14 +78,22 @@ export async function apiStream<T>(path: string, json: unknown, onEvent: (event:
 }
 
 /** Downloads a file produced by the server (exports) and saves it under the name the server gives. */
-export async function download(path: string, json?: unknown): Promise<void> {
+/** A file from the server, with its name. */
+async function fetchFile(path: string, json?: unknown): Promise<Response> {
   const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     // A file that names people is handed out after the person confirmed who they are, like a signature.
-    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return download(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
   }
+  return response;
+}
+/** The bytes of a file, to show it on the page. */
+export const fileBytes = async (path: string, json?: unknown): Promise<ArrayBuffer> => (await fetchFile(path, json)).arrayBuffer();
+
+export async function download(path: string, json?: unknown): Promise<void> {
+  const response = await fetchFile(path, json);
   const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download';
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');

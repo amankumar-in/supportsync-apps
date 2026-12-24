@@ -114,6 +114,10 @@ export interface ReportResult {
   recordCount: number | null;
   details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
   suppressed: boolean;
+  /** Holds rows or groups about single members: a file made of it is protected health information. */
+  phi?: true;
+  /** The period before (or a year ago): the figures of the whole, and of each first group by its id. */
+  previous?: { value: number | null; values: Array<number | null>; from: string; to: string; rows?: Record<string, Array<number | null>> };
   /** How many numbers are not shown, out of how many. */
   hidden?: { cells: number; of: number };
   threshold: number | null;

@@ -109,9 +109,13 @@ const runOptions = z.object({
   pageSize: z.number().int().min(1).max(1000).optional(),
   details: z.boolean().optional(),
   drill: z.object({ rows: z.array(z.string().nullable()).max(3).optional(), cols: z.array(z.string().nullable()).max(2).optional(), measure: z.string().max(60).optional() }).optional().nullable(),
-  compare: z.boolean().optional(),
+  compare: z.union([z.boolean(), z.enum(['previous', 'year'])]).optional(),
   search: z.string().trim().max(120).optional(),
 });
+const fileChoices = {
+  format: z.enum(['csv', 'xlsx', 'pdf']), contents: z.enum(['all', 'records', 'totals']).optional(), encoding: z.enum(['utf-8', 'utf-16', 'windows-1252']).optional(), columns: z.array(ref).max(40).optional(), print: z.boolean().optional(),
+  pages: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).refine((v) => v.from <= v.to, 'The first page comes before the last one.').nullable().optional(),
+};
 const sharing = { visibility: z.enum(['private', 'shared']).optional(), sharedRoles: z.array(z.string().max(60)).max(50).optional() };
 const reportInput = z.object({
   name: z.string().trim().min(1, 'Give the report a name.').max(120), description: z.string().max(1000).nullable().optional(), folderId: z.string().uuid().nullable().optional(),
@@ -247,15 +251,15 @@ export async function reportRoutes(app: FastifyInstance) {
     assertCan(ctx, 'reports.view');
     const body = runOptions.extend({ definition: z.unknown(), preview: z.boolean().optional() }).parse(request.body ?? {});
     const definition = parseDefinition(body.definition);
-    const options = { dashboard: body.dashboard, extraFilters: body.extraFilters, drill: body.drill, fiscalStart: await fiscal(ctx), details: body.details === false ? (false as const) : { page: body.page, pageSize: body.pageSize ?? (body.preview ? 25 : 50) } };
-    return body.compare ? runWithComparison(ctx, definition, options) : runReport(ctx, definition, options);
+    const options = { dashboard: body.dashboard, extraFilters: body.extraFilters, drill: body.drill, search: body.search, fiscalStart: await fiscal(ctx), details: body.details === false ? (false as const) : { page: body.page, pageSize: body.pageSize ?? (body.preview ? 25 : 50) } };
+    return body.compare ? runWithComparison(ctx, definition, options, body.compare === 'year' ? 'year' : 'previous') : runReport(ctx, definition, options);
   });
 
   app.post('/api/reports/export', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const body = runOptions.extend({ definition: z.unknown(), name: z.string().trim().min(1).max(120).default('Report'), format: z.enum(['csv', 'xlsx', 'pdf']) }).parse(request.body ?? {});
-    return send(reply, await exportDefinition(ctx, body.name, parseDefinition(body.definition), body.format, { dashboard: body.dashboard, extraFilters: body.extraFilters }));
+    const body = runOptions.extend({ definition: z.unknown(), name: z.string().trim().min(1).max(120).default('Report'), ...fileChoices }).parse(request.body ?? {});
+    return send(reply, await exportDefinition(ctx, body.name, parseDefinition(body.definition), body.format, { dashboard: body.dashboard, extraFilters: body.extraFilters, search: body.search }, body));
   });
 
   // ----- Saved reports -----
@@ -284,7 +288,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const root = objects.get(report.definition.object);
     return {
       ...report, definition: report.kind === 'report' ? await withAgingSteps(ctx.agency.id, report.definition) : report.definition, full_name: fullName(report), views: report.kind === 'report' ? await viewsOf(ctx, report) : [], favorite: favorite.length > 0, canChange: canChange(ctx, report), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
-      dashboardFields: root && report.kind === 'report' ? Object.fromEntries((['date', 'program', 'payer', 'careManager'] as const).map((d) => [d, dashboardField(objects, root, report.definition, d)])) : {},
+      dashboardFields: root && report.kind === 'report' ? Object.fromEntries((['date', 'program', 'payer', 'careManager', 'site'] as const).map((d) => [d, dashboardField(objects, root, report.definition, d)])) : {},
     };
   });
 
@@ -358,18 +362,18 @@ export async function reportRoutes(app: FastifyInstance) {
     const report = await getReport(ctx, request.params.id);
     if (report.kind === 'pack') throw badRequest('A report pack is exported as one PDF. Use Export.');
     if (body.drill && report.outside_sharing) throw forbidden('Reports for outside sharing show totals only. Open a copy that is not marked for outside sharing to see the records.');
-    const options = { dashboard: body.dashboard, extraFilters: body.extraFilters, drill: body.drill, details: body.details === false ? (false as const) : { page: body.page, pageSize: body.pageSize ?? 50 } };
+    const options = { dashboard: body.dashboard, extraFilters: body.extraFilters, drill: body.drill, search: body.search, details: body.details === false ? (false as const) : { page: body.page, pageSize: body.pageSize ?? 50 } };
     const as = await readAs(ctx, report, options);
-    if (body.compare && !as.options.suppress) return runWithComparison(ctx, report.definition, as.options);
+    if (body.compare && !as.options.suppress) return runWithComparison(ctx, report.definition, as.options, body.compare === 'year' ? 'year' : 'previous');
     return runSaved(ctx, report, options);
   });
 
   app.post<{ Params: { id: string } }>('/api/reports/:id/export', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const body = runOptions.extend({ format: z.enum(['csv', 'xlsx', 'pdf']) }).parse(request.body ?? {});
+    const body = runOptions.extend(fileChoices).parse(request.body ?? {});
     const report = await getReport(ctx, request.params.id);
-    return send(reply, await exportReport(ctx, report, body.format, { dashboard: body.dashboard, extraFilters: body.extraFilters }));
+    return send(reply, await exportReport(ctx, report, body.format, { dashboard: body.dashboard, extraFilters: body.extraFilters, search: body.search, contents: body.contents, encoding: body.encoding, columns: body.columns, pages: body.pages, print: body.print }));
   });
 
   // ----- Folders -----
@@ -501,15 +505,16 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/api/dashboards/filter-options', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const [programs, payers, teams, people, settings] = await Promise.all([
+    const [programs, payers, teams, people, settings, sites] = await Promise.all([
       ctx.can('program.view') ? query(`select id, name, ${isEcmSql('o_program')} as ecm from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
       ctx.can('payer.view') ? query<{ id: string; name: string; category: string | null }>(`select id, name, category from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
       query(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]),
       query(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
       getSettings(ctx.agency.id),
+      ctx.can('site.view') ? query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
     ]);
     const used = new Set(payers.map((p) => p.category)); const payerCategories = used.size ? ((await agencyPicklists(ctx.agency.id)).find((p) => p.key === 'payer_category')?.options ?? []).filter((o) => used.has(o.value)).map((o) => ({ id: o.value, name: o.label })) : [];
-    return { programs, payers: payers.map(({ id, name }) => ({ id, name })), payerCategories, teams, people, fiscalStart: settings.fiscalStart, today: todayIn(ctx.agency.timezone, now()) };
+    return { programs, payers: payers.map(({ id, name }) => ({ id, name })), payerCategories, teams, people, sites, team: ctx.membership.team_id, fiscalStart: settings.fiscalStart, today: todayIn(ctx.agency.timezone, now()) };
   });
   app.post('/api/dashboards/period-text', async (request) => {
     const ctx = await requireMember(request);
