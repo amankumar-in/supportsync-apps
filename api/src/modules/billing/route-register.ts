@@ -35,11 +35,25 @@ export const ONBOARDING: Array<{ key: string; label: string; help: string; requi
   { key: 'test_passed', label: 'Certification test passed for this transaction', help: 'The payer’s confirmation that a test file for this kind of transaction was accepted.', required: true },
   { key: 'production_approved', label: 'The payer approved production', help: 'The payer’s notice that real files may be sent.', required: true },
 ];
+/** What the state asks for on top, before its Medi-Cal eligibility connection is used (ELIG-133). */
+const STATE_STEPS: typeof ONBOARDING = [
+  { key: 'submitter_registered', label: 'Submitter registered with the state', help: 'The state’s confirmation of the submitter registration.', required: true },
+  { key: 'providers_linked', label: 'Each provider linked to the submitter', help: 'The record that links every provider number to the submitter.', required: true },
+  { key: 'network_agreement', label: 'State network agreement signed', help: 'The signed agreement and its date.', required: true },
+  { key: 'state_test', label: 'State testing passed, real-time and batch', help: 'The state’s approval for each way that will be used.', required: true },
+];
+export const onboardingFor = (route: RecordRow, payerType: string) => (route.transaction === 'eligibility' && payerType === 'medi_cal_ffs' ? [...ONBOARDING, ...STATE_STEPS] : ONBOARDING);
 type Onboarding = Record<string, { done: boolean; on?: string | null; reference?: string | null; by?: string | null }>;
 
 /** Why a route cannot be approved yet, in plain words. Empty when it can. */
-export function approvalGaps(route: RecordRow): string[] {
+export function approvalGaps(route: RecordRow, medicare = false, payerType = ''): string[] {
   const gaps: string[] = [];
+  // Medicare eligibility over a connection: the agency's NPIs are registered, the enrollment is approved and the data-use rule accepted (ELIG-139, 140, 147).
+  if (medicare && route.transaction === 'eligibility' && ELECTRONIC.includes(route.route_type as RouteType)) {
+    if (route.enrollment_state !== 'approved') gaps.push('The Medicare enrollment is not marked approved.');
+    if (!registeredNpis(route).length) gaps.push('Enter the NPIs registered for Medicare.');
+    if (route.data_use_accepted !== true) gaps.push('An administrator records that the agency accepts the Medicare data-use rule.');
+  }
   const type = route.route_type as RouteType;
   if (!route.owner_user_id) gaps.push('Name the owner of this route.');
   if (!route.backup_user_id) gaps.push('Name a backup for the owner.');
@@ -57,12 +71,20 @@ export function approvalGaps(route: RecordRow): string[] {
     if (!String(route.payer_identifiers ?? '').trim()) gaps.push('The identifiers the payer issued are missing.');
     if (type === 'clearinghouse' && !String(route.clearinghouse_name ?? '').trim()) gaps.push('Name the clearinghouse.');
     const done = (route.onboarding ?? {}) as Onboarding;
-    for (const item of ONBOARDING) if (item.required && !done[item.key]?.done) gaps.push(`Onboarding step not done: ${item.label}.`);
+    for (const item of onboardingFor(route, payerType)) if (item.required && !done[item.key]?.done) gaps.push(`Onboarding step not done: ${item.label}.`);
   }
   return gaps;
 }
 
-const view = (route: RecordRow) => ({ ...route, gaps: route.status === 'approved' ? [] : approvalGaps(route), electronic: ELECTRONIC.includes(route.route_type as RouteType) });
+export const registeredNpis = (route: RecordRow): string[] => String(route.registered_npis ?? '').split(/[^0-9]+/).filter((n) => n.length === 10);
+const typeOfPayer = async (ctx: Ctx, payerId: unknown) => String((await query<{ type: string | null }>(`select type from o_payer where id = $1 and agency_id = $2`, [payerId, ctx.agency.id]))[0]?.type ?? '');
+/** The yearly renewal of a Medicare trading partner agreement is somebody's task (ELIG-140). */
+async function renewalTask(ctx: Ctx, route: RecordRow): Promise<void> {
+  if (!route.agreement_renews_on || !route.owner_user_id) return; const on = String(route.agreement_renews_on instanceof Date ? route.agreement_renews_on.toISOString() : route.agreement_renews_on).slice(0, 10);
+  const { createTask } = await import('../clinical/common.js');
+  await createTask(ctx, { subject: 'Renew the Medicare trading partner agreement', assignee_id: String(route.owner_user_id), due_date: on, source: 'Billing setup', source_key: `billing_route:${route.id}:renew:${on}`, description: `Route ${route.number}.` });
+}
+const view = (route: RecordRow, payerType = '') => ({ ...route, medicare: payerType.startsWith('medicare'), steps: onboardingFor(route, payerType), gaps: route.status === 'approved' ? [] : approvalGaps(route, payerType.startsWith('medicare'), payerType), electronic: ELECTRONIC.includes(route.route_type as RouteType) });
 
 /** Every payer gets an entry for each kind of transaction, not approved, from what the payer record already says. Nothing is approved for anyone. */
 export async function ensureRoutes(ctx: Ctx): Promise<number> {
@@ -86,11 +108,11 @@ export async function listRoutes(ctx: Ctx) {
   if (!ctx.can('payer_contract.view')) throw forbidden('Your role does not include billing setup.');
   await ensureRoutes(ctx);
   const list = (await rows(ctx, 'billing_route', `t.status <> 'retired'`, [], 'order by t.created_at asc')) as unknown as RecordRow[];
-  const payers = await query<{ id: string; name: string }>(`select id, coalesce(short_name, name) as name from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
-  return { payers, routes: list.map(view), onboarding: ONBOARDING, allowed: ALLOWED, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
+  const payers = await query<{ id: string; name: string; type: string | null }>(`select id, coalesce(short_name, name) as name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+  return { payers, routes: list.map((r) => view(r, payers.find((p) => p.id === r.payer_id)?.type ?? '')), onboarding: ONBOARDING, allowed: ALLOWED, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
 }
 
-const EDITABLE = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on', 'notes'];
+const EDITABLE = ['enrollment_state', 'registered_npis', 'agreement_renews_on', 'data_use_accepted', 'acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on', 'notes'];
 const SECRET = /pass(word|code|phrase)?\s*[:=]|pwd\s*[:=]|secret\s*[:=]/i;
 
 /** Saves a route's details. A change to how it travels or to its evidence takes an approval off: it has to be approved again. */
@@ -105,10 +127,12 @@ export async function saveRoute(ctx: Ctx, id: string, input: Record<string, unkn
   if (patch.route_type !== undefined && patch.route_type !== route.route_type) fits(route.transaction, patch.route_type);
   if (patch.invoice_template) { const { checkTemplate } = await import('./claim-invoice.js'); patch.invoice_template = checkTemplate(patch.invoice_template); }
   if (patch.printed_form !== undefined && !['not_confirmed', 'accepted', 'original_only'].includes(String(patch.printed_form))) throw badRequest('Choose whether the payer takes a claim printed by software.');
-  const material = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k] ?? null) !== JSON.stringify(route[k] ?? null));
+  const material = ['enrollment_state', 'registered_npis', 'data_use_accepted', 'acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k] ?? null) !== JSON.stringify(route[k] ?? null));
   if (material) await rememberRoute(ctx, route);
   if (material) Object.assign(patch, { prepared_by: ctx.user.id, ...(route.status === 'approved' ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'Changed after approval: approve it again.' } : {}) });
   else if (!route.prepared_by) patch.prepared_by = ctx.user.id;
+  if (patch.data_use_accepted !== undefined && patch.data_use_accepted !== route.data_use_accepted && !ctx.can('setup.agency')) throw forbidden('An administrator records that the data-use rule is accepted.');
+  if (patch.agreement_renews_on) await renewalTask(ctx, { ...route, ...patch } as RecordRow);
   return view(await update(ctx, 'billing_route', id, patch, material && route.status === 'approved' ? 'Route changed after approval' : 'Route saved'));
 }
 
@@ -116,7 +140,7 @@ export async function saveRoute(ctx: Ctx, id: string, input: Record<string, unkn
 export async function setOnboardingStep(ctx: Ctx, id: string, input: { key: string; done: boolean; on?: string | null; reference?: string | null }) {
   if (!ctx.can('payer_contract.edit')) throw forbidden('Your role does not allow you to change billing setup.');
   const route = await get(ctx, 'billing_route', id);
-  const step = ONBOARDING.find((s) => s.key === input.key);
+  const step = onboardingFor(route, await typeOfPayer(ctx, route.payer_id)).find((s) => s.key === input.key);
   if (!step) throw badRequest('That is not one of the onboarding steps.');
   if (input.done && !String(input.reference ?? '').trim()) throw badRequest('Say where the proof of this step is kept (the document, email or portal page and its date).');
   if (input.reference && SECRET.test(input.reference)) throw badRequest('Do not put a password here.');
@@ -132,7 +156,7 @@ export async function approveRoute(ctx: Ctx, id: string) {
   const route = await get(ctx, 'billing_route', id);
   if (route.status === 'approved') throw conflict('This route is already approved.');
   if (route.status === 'retired') throw conflict('This route is retired.');
-  const gaps = approvalGaps(route);
+  const payerType = await typeOfPayer(ctx, route.payer_id); const gaps = approvalGaps(route, payerType.startsWith('medicare'), payerType);
   if (gaps.length) throw badRequest(`This route cannot be approved yet. ${gaps.join(' ')}`);
   if (ELECTRONIC.includes(route.route_type as RouteType) && twoPeopleRequired(ctx) && route.prepared_by === ctx.user.id) throw forbidden('You prepared this route’s evidence, so someone else approves it.');
   const [clash] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status = 'approved' and t.id <> $4`, [route.payer_id, route.transaction, id], 'limit 1');

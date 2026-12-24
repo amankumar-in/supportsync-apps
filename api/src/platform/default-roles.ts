@@ -48,7 +48,7 @@ export const roleTemplates: RoleTemplate[] = [
   { key: 'trainee', name: 'Trainee', description: 'Supervised. Works only assigned members; every note waits for a supervisor’s co-signature. No export or billing.', recordAccess: 'own',
     groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: ['portal.content', 'scheduling.reschedule', 'scheduling.cancel'] },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Time-limited read-only access for outside reviewers.', recordAccess: 'all',
-    groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: ['audit.view', 'reports.view'] },
+    groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: ['audit.view', 'reports.view', 'credentialing.read'] },
   { key: 'outreach_marketing', name: 'Community Relations', description: 'Builds referral partnerships: organizations, contacts, leads, opportunities and campaigns. No member records.', recordAccess: 'all',
     groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build', 'resources.manage', 'partners.manage'] },
@@ -60,7 +60,7 @@ for (const role of roleTemplates) if (role.key !== 'billing_specialist' && role.
 /** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep
  *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of
  *  these record types shows a person only their own rows unless they manage staff. */
-export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
+export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_personal_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
 /** Everyone's own time: read only here, since the clock and the time card write it. Supervisors also see their team's, by the same records. */
 const OWN_TIME = ['time_entry.view', 'time_card.view', 'staff_time.view', 'staff_expense.view'];
 const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'nurse', 'prescriber', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
@@ -98,4 +98,6 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 6, role: 'privacy_officer', permissions: ['disclosure.create', 'disclosure.edit'], why: 'The privacy officer releases records and keeps the disclosure log.' },
   ...['clinician', 'agency_admin'].map((role) => ({ version: 7, role, permissions: ['notes.psychotherapy'], why: 'Therapists keep their own psychotherapy notes, apart from the chart.' })),
   { version: 8, role: 'privacy_officer', permissions: ['report_release.view', 'report_release.create', 'report_release.edit'], why: 'The privacy officer decides on totals that leave the agency, as the second person.' },
+  { version: 9, role: 'auditor', permissions: ['credentialing.read'], why: 'An auditor reads the credentialing register and changes nothing.' },
+  ...STAFF_ROLES.map((role) => ({ version: 10, role, permissions: ['view', 'create', 'edit'].map((a) => `staff_personal_contact.${a}`), why: 'Every staff member keeps their own home address, phone and email.' })),
 ];

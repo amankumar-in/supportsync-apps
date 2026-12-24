@@ -3,6 +3,7 @@ import { Alert, App, Button, Col, Collapse, Drawer, Form, Progress, Radio, Row, 
 import { Link } from 'react-router';
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { sectionActionFor } from '../modules/registry';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday, formatDateTime, youngerThan, zoned } from '../lib/format';
@@ -17,6 +18,7 @@ import { FieldValue } from './FieldValue';
 import { InPlace } from './in-place';
 import { useSize } from '../ui/size';
 import { Notice } from '../ui/Page';
+import { isRequired } from '../lib/required';
 
 interface Props {
   object: string;
@@ -139,6 +141,18 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   const from = JSON.stringify([record?.updated_at, defaults]); const start = useRef(begin); const typed = useRef(false); useEffect(() => { start.current = begin; typed.current = dirty; });
   useEffect(() => { if (open && !typed.current) start.current(); }, [open, from]);
 
+  // A record added from a case opens with what the case already says: its program and health plan. What was typed stays.
+  const caseId = !record && typeof defaults?.episode_id === 'string' ? defaults.episode_id : null;
+  useEffect(() => {
+    const wanted = ['program_id', 'payer_id'].filter((key) => fields.has(key));
+    if (!open || !caseId || !wanted.length) return undefined;
+    let gone = false;
+    void api<Record<string, unknown>>(`/api/o/episode/${caseId}`).then((from) => {
+      if (!gone) form.setFieldsValue(Object.fromEntries(wanted.filter((key) => from[key] && !form.getFieldValue(key)).map((key) => [key, from[key]])));
+    }).catch(() => undefined); // Only a convenience: the fields stay to be chosen by hand.
+    return () => { gone = true; };
+  }, [open, caseId, fields, form]);
+
   useEffect(() => {
     if (!open || !focus) return undefined;
     const t = setTimeout(() => { form.scrollToField(focus, { behavior: 'smooth', block: 'center' }); (form.getFieldInstance(focus) as { focus?: () => void } | undefined)?.focus?.(); }, 350);
@@ -253,6 +267,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
 
   const renderSection = (section: (typeof sections)[number]) => (
     <Row gutter={16}>
+      {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
       {section.fields.filter(visible).map((field) => (
         <Col key={field.key} onBlur={(e) => left(field, e)} {...span(field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
           <Form.Item
@@ -260,7 +275,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
             label={field.label}
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
-            rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
+            rules={needed(field) ? [{ required: true, message: isRequired(field.label) }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
           >
             <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />

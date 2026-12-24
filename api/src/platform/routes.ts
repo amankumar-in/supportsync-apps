@@ -1,4 +1,6 @@
 // HTTP routes shared by every record type.
+import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
+import { workforceSettings } from '../modules/workforce/settings.js';
 import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
@@ -72,13 +74,16 @@ export async function platformRoutes(app: FastifyInstance) {
       objectsFor(ctx),
       agencyPicklists(ctx.agency.id),
       query(
-        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
+        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system, 'notes.cosign' = any(r.permissions) as cosigns from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
       query(`select id, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
       queryAs('sign-in', `select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
     ]);
+    // Who cannot be given members yet, so that a picker says it before a person is chosen. Only the fact, never what is missing.
+    const enforced = clearanceRules(workforceSettings(ctx.agency)).on;
+    const stopped = new Set(enforced ? (await agencyClearance(ctx.agency.id)).blocked.map((b) => b.user_id) : []);
     return {
       user: ctx.user,
       agency: ctx.agency,
@@ -87,10 +92,11 @@ export async function platformRoutes(app: FastifyInstance) {
       membership: ctx.membership,
       role: ctx.role,
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
+      notCleared: ctx.notCleared ?? null,
       permissions: [...ctx.permissions, ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
-      people,
+      people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
       teams,
       /** For naming everybody of a role in a note. */
       roles,

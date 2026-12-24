@@ -103,6 +103,8 @@ async function namedReviewer(ctx: Ctx, input: ReviewInput): Promise<string | nul
 export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRow> {
   const reviewer = input.reviewer_id ?? (await namedReviewer(ctx, input)) ?? (await supervisorOf(ctx, ctx.user.id, input.episode_id));
   if (reviewer === ctx.user.id) throw badRequest('You cannot review your own work. Choose another reviewer.');
+  // A chosen person who cannot review would leave the work waiting for good.
+  if (input.reviewer_id && !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'notes.cosign' = any(r.permissions)`, [ctx.agency.id, input.reviewer_id])).length) throw badRequest('That person cannot review or co-sign. Choose a supervisor.');
   const earlier = await query<{ id: string; status: string; round: number; history: unknown[] | null }>(
     `select id, status, round, history from o_review_item where agency_id = $1 and object = $2 and record_id = $3 and type = $4 and deleted_at is null order by created_at desc limit 1`,
     [ctx.agency.id, input.object, input.record_id, input.type],

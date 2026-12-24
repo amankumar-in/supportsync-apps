@@ -66,13 +66,16 @@ export async function assignable(ctx: Ctx, programId: string | null) {
   const roles = new Set(['care_manager', 'clinician', 'trainee', 'supervisor']);
   const today = agencyToday(ctx);
   const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]);
+  // The days each person works, from the working hours in effect today. No working hours on file: null, not "never".
+  const hours = await query<{ staff_id: string; hours: Record<string, unknown[]> | null }>(`select staff_id, hours from o_staff_availability where agency_id = $1 and deleted_at is null and is_template is not true and coalesce(status, 'active') = 'active' and (effective_from is null or effective_from <= $2) and (effective_to is null or effective_to >= $2)`, [ctx.agency.id, today]);
+  const days = new Map<string, Set<string>>(); for (const h of hours) for (const [day, blocks] of Object.entries(h.hours ?? {})) if (Array.isArray(blocks) && blocks.length) days.set(h.staff_id, (days.get(h.staff_id) ?? new Set()).add(day));
   const people = [];
   for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
     const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId)]);
     const { led: caseload, backup } = loads.get(p.user_id) ?? NO_CASES;
     const blocked = credential.allowed ? null : credential.message;
     people.push({
-      user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, languages: p.languages, in_program: programId ? p.program_ids.includes(programId) : null,
+      user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, languages: p.languages, specialties: p.specialties, populations: p.populations, availability: p.availability_note, days: days.has(p.user_id) ? [...days.get(p.user_id)!] : null, in_program: programId ? p.program_ids.includes(programId) : null,
       caseload, backup, capacity: p.caseload_capacity, open_slots: p.caseload_capacity == null ? null : Math.max(0, p.caseload_capacity - caseload), over_capacity: p.caseload_capacity != null && caseload >= p.caseload_capacity,
       away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : [credential.message, training.message].filter(Boolean).join(' ') || null, training: !blocked && !training.allowed,
     });

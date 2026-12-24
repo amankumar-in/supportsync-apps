@@ -529,7 +529,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
       const kind = /^W/i.test(authNumber) ? 'initial' : 'outreach';
       const why = kind === 'initial'
         ? `Listed in the plan’s file ${fileNo} with a services authorization number (W).`
-        : `Listed in the plan’s file ${fileNo}. ${/^A/i.test(authNumber) ? 'CenCal’s ECM guide says an A number authorizes outreach only.' : 'The number does not say whether it covers outreach or services; it is kept as outreach until the plan confirms.'} ECM services need their own authorization from the plan’s portal.`;
+        : `Listed in the plan’s file ${fileNo}. ${/^A/i.test(authNumber) ? 'CenCal’s ECM guide says an A number authorizes outreach only.' : 'The number does not say whether it covers outreach or services; it is kept as outreach until the plan confirms.'} Expected from the plan’s public guide, not confirmed by contract: six weeks and 10 units. ECM services need their own authorization from the plan’s portal.`;
       const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: program, type: kind, status: 'proposed', ...data, proposal, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
       await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
       result.authorizationsCreated = 1; result.authorizationIds = [created.id];

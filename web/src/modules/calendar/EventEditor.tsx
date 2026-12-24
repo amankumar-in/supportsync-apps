@@ -21,6 +21,7 @@ import { confirmPast, whenLabel } from './past';
 import { ColorSwatches, DayPicker, RecordSelect, RemindersEditor, StaffAvatar, StaffSelect, TimeSelect, ZoneSelect } from './shared';
 import { addDays, clock, dayOf, instantAt, longDate, minuteOf, shortDate, timeRange, today as todayIn, weekday, zoneLabel, type Day } from './time';
 import type { Attendee, CalEvent, Reminder, Scope } from './types';
+import { EligibilityMarker } from '../eligibility/Marker';
 
 type Kind = 'appointment' | 'event' | 'out_of_office' | 'focus_time' | 'blocked';
 const KINDS: Array<{ value: Kind; label: string }> = [
@@ -310,6 +311,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           <Field icon={<UserOutlined />} label="Member">
             {canSeeMembers ? (
               <>
+                {v.member_id && !v.is_group && <EligibilityMarker memberId={v.member_id} />}
                 <RecordSelect canAdd purpose="booking" object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search members" onChange={(id: never) => {
                   patch({ member_id: id, authorization_id: null, episode_id: null });
                   // Start from the member's case: episode, program, authorization for the date and the lead care manager.

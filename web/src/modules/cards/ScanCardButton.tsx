@@ -16,7 +16,7 @@ export function ScanCardButton({ kind, memberId, coverageId, size, onSaved }: { 
   if (!allowed) return null;
   return (
     <>
-      <Button size={size} icon={<IdcardOutlined />} onClick={() => setOpen(true)}>{memberId && kind === 'id' ? 'Scan ID card' : 'Scan card'}</Button>
+      <Button size={size} icon={<IdcardOutlined />} onClick={() => setOpen(true)}>{kind === 'insurance' ? 'Scan insurance card' : memberId && kind === 'id' ? 'Scan ID card' : 'Scan insurance or ID card'}</Button>
       {open && (!memberId || !mine.isLoading) && <ScanCard kind={kind} memberId={memberId} coverageId={coverageId} first={mine.data?.capture ?? null} onClose={() => setOpen(false)} onSaved={(r) => { setOpen(false); if (onSaved) onSaved(r); else if (!memberId) navigate(`/o/member/${r.memberId}${r.coverageId ? '?tab=eligibility' : ''}`); }} />}
     </>
   );

@@ -375,7 +375,8 @@ export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx 
   if (!row) return null;
   const agency = row.agency as AgencyRow;
   if (agency.status !== 'active') return null; const all = rolesOfRow(row, agency.timezone);
-  const { permissions, withheld } = heldPermissions(agency, all.permissions);
+  const held = heldPermissions(agency, all.permissions); const withheld = held.withheld;
+  const { permissions } = await (await import('../workforce/clearance.js')).accessAfterClearance(agency, userId, held.permissions);
   return {
     user: { id: row.u_id as string, name: row.u_name as string, email: row.u_email as string },
     agency,

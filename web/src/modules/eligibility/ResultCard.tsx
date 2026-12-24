@@ -3,6 +3,7 @@
 import { App, Button } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { CodeWords } from './CodeWords';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatMoney, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -17,7 +18,7 @@ import { DataTable } from '../../platform/DataTable';
 
 export interface ResultData { check: Check | null; summary: Summary | null; changes?: Change[] | null; taskId?: string | null; previous?: Check | null }
 
-interface Fact { key: string; label: string; value: string; wide?: boolean }
+interface Fact { key: string; label: string; value: ReactNode; wide?: boolean }
 interface BenefitRow { key: string; service: string; status: string; copay: string[]; coinsurance: string[]; deductible: string[]; deductibleLeft: string[]; outOfPocket: string[]; outOfPocketLeft: string[]; other: string[]; authorization: boolean }
 
 const has = (value: unknown) => value !== null && value !== undefined && value !== '';
@@ -33,7 +34,7 @@ function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
   add('dates', 'Coverage dates', dateRange(summary?.coverageStart ?? check?.coverage_start, summary?.coverageEnd ?? check?.coverage_end));
   add('memberId', 'Member ID on file', summary?.memberId);
   add('group', 'Group number', summary?.groupNumber);
-  add('aid', 'Medi-Cal aid code', summary?.aidCode || check?.aid_code);
+  const aid = summary?.aidCode || check?.aid_code; if (aid) facts.push({ key: 'aid', label: 'Medi-Cal aid code', value: <CodeWords set="medi_cal_aid" code={aid} /> });
   add('county', 'County code', summary?.countyCode || check?.county_code);
   const soc = summary ? summary.shareOfCost : check?.share_of_cost === null || check?.share_of_cost === undefined ? null : Number(check.share_of_cost);
   if (soc !== null && soc !== undefined) {
@@ -202,7 +203,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect
   const { can, personName } = useMeta(); const [printing, setPrinting] = useState(false); const { check } = data; const given = data.summary; const summary = given && Array.isArray(given.serviceTypes) ? given : null; const status = check?.status ?? summary?.status ?? 'unknown';
   const from = summary?.coverageStart ?? check?.coverage_start ?? null; const to = summary?.coverageEnd ?? check?.coverage_end ?? null; const v = verdict(check, summary, from?.slice(0, 10) ?? null, to?.slice(0, 10) ?? null);
   // A fact stands once: what the answer says in words is not listed again under it.
-  const facts = buildFacts(check, summary).filter((f) => !(f.key === 'dates' && v.why.includes(f.value)) && !(f.key === 'memberId' && !named)); const allBenefits = buildBenefits(summary).filter((b) => !(status === 'inactive' && b.status === 'Not active' && !hasDetail({ ...b, status: 'Covered' }))); const benefits = allBenefits.filter(hasDetail); const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service); const showNotes = benefits.some((b) => b.other.length || b.authorization); const periods = summary?.periods ?? [];
+  const facts = buildFacts(check, summary).filter((f) => !(f.key === 'dates' && v.why.includes(String(f.value))) && !(f.key === 'memberId' && !named)); const allBenefits = buildBenefits(summary).filter((b) => !(status === 'inactive' && b.status === 'Not active' && !hasDetail({ ...b, status: 'Covered' }))); const benefits = allBenefits.filter(hasDetail); const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service); const showNotes = benefits.some((b) => b.other.length || b.authorization); const periods = summary?.periods ?? [];
   const changes = (data.changes ?? check?.changes ?? []).filter((c) => !['not_active', 'not_found'].includes(c.type) && !(c.type === 'coverage_end_date' && status === 'inactive')); const taskId = data.taskId ?? check?.task_id ?? null; const again = onRecheck && can('eligibility.run') && !isManual(check?.method) && status !== 'pending'; const simulated = check?.method === 'simulator';
   const memberName = check?._labels?.member_id ?? summary?.memberName ?? ''; const payerName = check?._labels?.payer_id ?? check?.payer_name ?? summary?.payerName ?? ''; const who = check ? (check.run_by ? personName(check.run_by) : 'SupportSync (automatic)') : '';
   const recheckButton = (solid: boolean) => <Button type={solid ? 'primary' : 'default'} loading={rechecking} onClick={onRecheck}>Check again</Button>;

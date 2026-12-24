@@ -22,7 +22,7 @@ import { DataTable } from '../../platform/DataTable';
 
 export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?: string | null; onOpenCheck: (id: string) => void }) {
   const { can } = useMeta(); const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const options = useEligibilityOptions();
-  const [memberId, setMemberId] = useState<string | null>(initialMemberId ?? null); const [coverageId, setCoverageId] = useState<string | null>(null); const [payerId, setPayerId] = useState<string | null>(null); const [serviceDate, setServiceDate] = useState<string | null>(null); const [serviceTypes, setServiceTypes] = useState<string[] | null>(null);
+  const [memberId, setMemberId] = useState<string | null>(initialMemberId ?? null); const [coverageId, setCoverageId] = useState<string | null>(null); const [payerId, setPayerId] = useState<string | null>(null); const [serviceDate, setServiceDate] = useState<string | null>(null); const [through, setThrough] = useState<string | null>(null); const [serviceTypes, setServiceTypes] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [result, setResult] = useState<CheckResult | null>(null); const [manualOpen, setManualOpen] = useState(false); const [addCoverage, setAddCoverage] = useState(false); const resultRef = useRef<HTMLDivElement>(null);
   const member = useRecord('member', memberId ?? undefined); const history = useMemberHistory(memberId); const date = serviceDate ?? options.data?.today ?? ''; const coverages = history.data?.coverage ?? []; const chosen = coverages.find((c) => c.id === coverageId) ?? null;
   const payers = options.data?.payers ?? []; const payer = payers.find((p) => p.id === (chosen?.payer_id ?? payerId)) ?? null; const types = serviceTypes ?? options.data?.settings.defaultServiceTypes ?? []; const canRun = can('eligibility.run'); const memberName = String(member.data?._name ?? '');
@@ -39,7 +39,7 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
   const show = (next: CheckResult) => { setResult(next); refresh();  window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100); };
   const run = async () => {
     setProblem(null); if (!memberId) { setProblem('Member is required.'); return; } if (payer?.manual) { setManualOpen(true); return; } setBusy(true);
-    try { show(await runCheck({ memberId, coverageId: chosen?.id ?? undefined, payerId: chosen ? undefined : payerId ?? undefined, serviceDate: date || undefined, serviceTypes: types.length ? types : undefined })); }
+    try { show(await runCheck({ memberId, coverageId: chosen?.id ?? undefined, payerId: chosen ? undefined : payerId ?? undefined, serviceDate: date || undefined, serviceDateTo: through || undefined, serviceTypes: types.length ? types : undefined })); }
     catch (error) { if (error instanceof ApiError && error.code === 'manual_check') setManualOpen(true); else setProblem(errorText(error, 'The check did not run.')); } finally { setBusy(false); }
   };
   const again = async () => { if (!result) return; setBusy(true); try { show(await recheck(result.check.id)); } catch (error) { message.error(errorText(error, 'The check did not run.')); } finally { setBusy(false); } };
@@ -68,6 +68,7 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
         )}
         {none && <Form.Item required label="Payer" htmlFor="elig-payer" className="is-wide"><Select id="elig-payer" allowClear showSearch={searchBox(payers.length)} placeholder="Select payer" value={payerId ?? undefined} onChange={(next) => setPayerId(next ?? null)} options={payers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
         <Form.Item required label="Date of service" htmlFor="elig-date"><DateInput id="elig-date" value={date || undefined} onChange={(next) => { setServiceDate(next); setResult(null); }} /></Form.Item>
+        {!payer?.manual && <Form.Item label="Through" htmlFor="elig-through" extra="Only to ask about a range of dates."><DateInput id="elig-through" value={through || undefined} onChange={(next) => { setThrough(next); setResult(null); }} /></Form.Item>}
         {!payer?.manual && <Form.Item label="Service type" htmlFor="elig-types"><Select id="elig-types" mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" value={types} onChange={(next) => { setServiceTypes(next); setResult(null); }} options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>}
         {/* While the answer to this question stands below, asking again is the answer's own button. */}
         {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button></Form.Item>}

@@ -25,6 +25,7 @@ import { nameSignatures } from './signatures.js';
 import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, FilterSet, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
+import { isRequired } from '../lib/words.js';
 
 // ---------- An agency's version of each record type ----------
 
@@ -79,7 +80,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     ),
     query<{ object: string; config: ObjectConfig }>(`select object, config from object_override where agency_id = $1`, [agencyId]),
     query<{ key: string; options: PicklistOption[] }>(`select key, options from picklist_override where agency_id = $1`, [agencyId]),
-    query<{ timezone: string; care_manager: Noun | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager from agency where id = $1`, [agencyId]),
+    query<{ timezone: string; care_manager: Noun | null; staff_needs: Record<string, string[]> | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager, settings #> '{workforce,requiredByType}' as staff_needs from agency where id = $1`, [agencyId]),
   ]);
 
   const customFields = change ? change(stored) : stored; const words = wordsFrom(overrides, agencies[0]?.care_manager ?? null); const own = (text: string) => withOwnWords(words, text);
@@ -99,6 +100,8 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
       label: config.fieldLabels?.[f.key] ?? own(f.label),
       help: config.fieldHelp?.[f.key] ?? (f.help && own(f.help)),
       required: f.required || required.has(f.key),
+      // What clinical and non-clinical staff must have on their profile is set under Staff settings.
+      ...(def.key === 'staff_profile' && agencies[0]?.staff_needs ? { requiredWhen: [{ field: 'staff_classification', in: Object.entries(agencies[0].staff_needs).filter(([, keys]) => keys.includes(f.key)).map(([type]) => type) }] } : {}),
       // A default the agency chose is for people who enter the record. What the software makes sets its own values.
       ...Object.fromEntries(STANDARD_SETTINGS.filter((k) => config.fieldSettings?.[f.key]?.[k] !== undefined).flatMap((k) => [[k, config.fieldSettings![f.key]![k]], ...(k === 'default' ? [['defaultForPeople', true]] : [])])),
     }));
@@ -832,7 +835,8 @@ const patterns = {
   zip: /^\d{5}(-?\d{4})?$/,
   // A CIN of the wrong length is kept and warned about (lib/cin.ts), not refused.
   cin: /^[A-Z0-9]{1,20}$/,
-  mbi: /^[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y]{2}\d{2}$/,
+  // Eleven characters, warned about when not in Medicare's pattern (web lib/cin.ts). An old number built on a Social Security number (nine digits first) is refused.
+  mbi: /^(?!\d{9})[A-Z0-9]{11}$/,
   icd10: /^[A-TV-Z]\d[0-9A-Z](\.?[0-9A-Z]{1,4})?$/,
   hcpcs: /^[A-Z0-9]\d{3}[A-Z0-9]$/,
 };
@@ -879,7 +883,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
         case 'npi': value = value.replace(/\D/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
         case 'ein': value = value.replace(/\D/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
         case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('use letters and digits only, for example 91234567A.'); break;
-        case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter a valid 11-character Medicare Beneficiary Identifier.'); break;
+        case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter the 11 characters on the Medicare card. A number built on a Social Security number is not used.'); break;
         case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;
         case 'state': value = value.toUpperCase(); if (!patterns.state.test(value)) return fail('enter a 2-letter state code.'); break;
         case 'icd10': value = value.toUpperCase(); if (!patterns.icd10.test(value)) return fail('enter a valid ICD-10 code, for example F33.1.'); break;
@@ -1152,7 +1156,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       if (field.sql) continue;
       const raw = next[field.key];
       if (raw === undefined) {
-        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
+        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: isRequired(field.label) });
         continue;
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
@@ -1163,7 +1167,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
-      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }
       const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
       const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
       if (existing && sameValue(comparableBefore, value)) continue;

@@ -413,8 +413,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 
   const coverage = (await find(ctx, 'coverage', line.coverage_id)) ?? (payer ? await resolveCoverage(ctx, String(line.member_id), date, payer.id) : null);
   const coverageActive = Boolean(coverage && coverage.effective_date <= date && (!coverage.end_date || (coverage.end_date as string) >= date) && coverage.status !== 'inactive');
-  const inWindow = (d: string | null) => Boolean(d) && (settings.eligibilityWindow === 'same_month' ? d!.slice(0, 7) === date.slice(0, 7) : d === date);
-  const covers = (c: Row) => (settings.eligibilityWindow === 'service_date' ? answerCovers({ service_date: isoDate(c.service_date), coverage_start: isoDate(c.coverage_start), coverage_end: isoDate(c.coverage_end) }, date) : inWindow(isoDate(c.service_date)));
+  const window = (contract?.eligibility_window as typeof settings.eligibilityWindow | null) || settings.eligibilityWindow;
+  const inWindow = (d: string | null) => Boolean(d) && (window === 'same_month' ? d!.slice(0, 7) === date.slice(0, 7) : d === date);
+  const covers = (c: Row) => (window === 'service_date' ? answerCovers({ service_date: isoDate(c.service_date), coverage_start: isoDate(c.coverage_start), coverage_end: isoDate(c.coverage_end) }, date) : inWindow(isoDate(c.service_date)));
   let verified = false; let verifiedActive: boolean | null = null; let coverageDetail = '';
   let shareOfCost = n(coverage?.share_of_cost);
   const staffOnDate = await staffFacts(ctx, line.rendering_user_id, date);
@@ -431,7 +432,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
       if (!verifiedActive) coverageDetail = `Eligibility check ${check.number ?? ''} says coverage was not active on ${date}.`.replace('  ', ' ');
     } else if (coverage && inWindow(isoDate(coverage.last_verified_on))) {
       verified = true; verifiedActive = !/inactive|not active|not eligible|terminated|no coverage/i.test(String(coverage.last_verified_result ?? ''));
-    } else coverageDetail = `Coverage has not been verified for ${settings.eligibilityWindow === 'same_month' ? `the month of ${usMonth(date)}` : date}. Run an eligibility check.`;
+    } else coverageDetail = `Coverage has not been verified for ${window === 'same_month' ? `the month of ${usMonth(date)}` : date}. Run an eligibility check.`;
   }
 
   const coverageDoubt = payer ? await doubtOn(ctx, String(line.member_id), payer.id, date) : null;
@@ -550,7 +551,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : facilityCode ? 'known' : 'unknown_code',
     noteStatus: note ? String(note.status) : null, evidenceMissing: await evidenceMissing(ctx.agency, line.note_id as string | null),
     payerFound: Boolean(payer),
-    contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
+    contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), hold_other_coverage: Boolean(contract?.hold_other_coverage), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && (REPORTED_ONLY.includes(rate.payment_basis) || (rate.amount !== null && rate.amount > 0))), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
     // The contract's rule gives the units once its terms are confirmed. Without a rule, or with other units typed by hand, billing confirms them (on the note's coding page or here).
     units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, countedIn, ruleKnown: Boolean(rule) || (overrides.includes('manual_units') && !typedUnits(line)) || (Boolean(note?.units_confirmed_at) && units > 0 && !typedUnits(line)),

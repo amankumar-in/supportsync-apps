@@ -67,7 +67,7 @@ describe.skipIf(!url)('authorization use', () => {
   it('tells billing when coverage holds a form, without releasing anything itself (TASK-200)', async () => {
     const { syncHolds } = await import('../../src/modules/planforms/holds.js');
     const p = await person();
-    const record = { id: '00000000-0000-4000-8000-000000000200', created_by: admin.user.id } as never;
+    const record = { id: crypto.randomUUID(), created_by: admin.user.id } as never;
     await syncHolds(admin, record, { title: 'ZZTEST form' } as never, { member: { id: p.member }, episode: null } as never, [{ code: 'unverified_plan', reason: 'Coverage with this plan is not verified', clears: 'Run an eligibility check' }]).catch((e) => { if (!/form_hold/.test(String(e))) throw e; });
     const made = await db.query<{ source_key: string; assignee_id: string }>(`select source_key, assignee_id from o_task where agency_id = $1 and member_id = $2 and source_key like 'form_hold%' order by source_key`, [admin.agency.id, p.member]);
     expect(made.map((t) => t.source_key.split(':')[0])).toContain('form_hold');

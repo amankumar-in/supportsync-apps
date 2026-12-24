@@ -35,6 +35,7 @@ export interface Ctx {
   membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all'; /** With more than one role: how far the person sees in one record type (`reachOf`). */ reach?: (object: string) => 'own' | 'team' | 'all'; /** Every role held today. */ held?: Array<{ id: string; key: string; name: string }> };
   permissions: Set<string>;
+  /** Why member records are closed to this person: they are not cleared to work with members. */ notCleared?: string | null;
   /** Permissions of the role that the agency's package, its status or an off switch took away, and why. */
   withheld?: Map<string, Why>;
   can: (permission: string) => boolean;
@@ -107,7 +108,9 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const all = rolesOfRow(row, agency.timezone); if (request.staff) request.staff.role = all.roles.map((r) => r.name).join(', ');
   if (row.access_ends_on && String(row.access_ends_on) < dayIn(agency.timezone, now())) throw new HttpError(403, 'access_ended', 'Your access to this agency has ended. Your administrator can extend it.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
-  const { permissions, withheld } = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  const held = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  // A person not yet cleared to work with members keeps their own pages and loses member records (workforce/clearance.ts).
+  const { permissions, notCleared } = await (await import('../modules/workforce/clearance.js')).accessAfterClearance(agency, user.id, held.permissions); const withheld = held.withheld;
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
   // A passkey or two-step verification, as the agency requires it: until it is set up, only the screens needed to set it up work.
@@ -134,6 +137,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
     role: roleOfRow(row, all),
     permissions,
     withheld,
+    notCleared,
     can: (permission) => permissions.has(permission),
     ip: request.ip, sessionId: request.staff?.sessionId,
     userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),

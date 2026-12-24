@@ -88,7 +88,8 @@ async function markAuthorizations(ctx: Ctx, memberId: string, payerId: string, o
 }
 /** Unbilled charges from the date are checked again, so they are held or released by what is known now. */
 async function recheckCharges(ctx: Ctx, memberId: string, payerId: string, from: string, kinds: string[]): Promise<number> {
-  if (!kinds.some((k) => DOUBT.includes(k))) return 0; const { recheckWhere } = await import('../billing/lines.js');
+  // Other coverage found: the unbilled charges are checked again, so that they carry its warning or hold (ELIG-148, 149).
+  if (!kinds.some((k) => DOUBT.includes(k) || ['new_other_coverage', 'dsnp'].includes(k))) return 0; const { recheckWhere } = await import('../billing/lines.js');
   try { return (await recheckWhere(ctx, 't.member_id = $2 and t.payer_id = $3 and t.service_date >= $4::date', [memberId, payerId, from])).held; } catch (e) { console.error('Charges could not be checked again', (e as Error).message); return 0; }
 }
 /** The open change that makes a date of service uncertain, for the charge checks. */

@@ -2,8 +2,8 @@ import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
-import { Avatar, Button, Dropdown, Input, Result, Spin, Tooltip } from 'antd';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useLayoutEffect } from 'react';
+import { Alert, Avatar, Button, Dropdown, Input, Result, Spin, Tooltip, Watermark } from 'antd';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { lockScreen } from '../lib/lock';
 import { nameOf, setPageTitle } from '../lib/title';
@@ -161,7 +161,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /></>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}
@@ -187,6 +187,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     >
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
           <TitleMark value={mark}>
+          {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
+          <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
@@ -200,6 +202,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
             </Routes>}
           </Suspense>
           </RouteBoundary>
+          </TraineeMark>
           </TitleMark>
           </AppearanceContext.Provider>
       <SigningCheck />
@@ -210,4 +213,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
         onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
     </Frame>
   );
+}
+
+function TraineeMark({ name, children }: { name: string | null; children: ReactNode }) {
+  return name ? <Watermark content={[name, 'Trainee']}>{children}</Watermark> : <>{children}</>;
 }

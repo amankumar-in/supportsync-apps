@@ -79,3 +79,14 @@
 
 .wf-quiet { margin: 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .wf-level-add { min-width: 26ch; }
+.wf-clear { list-style: none; margin: 0 0 var(--ss-12); padding: 0; }
+.wf-clear li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.wf-clear-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
+.wf-clear-on { display: flex; align-items: flex-start; gap: var(--ss-8); margin-bottom: var(--ss-8); }
+.wf-clear-roles { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-16); margin: var(--ss-8) 0 var(--ss-12); }
+
+/* Credentials beside training on a staff profile: two columns while the page is wide enough for two tables. */
+.wf-beside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-space-5); align-items: start; }
+.wf-sub { display: block; color: var(--ss-text-secondary); font-size: var(--ss-text-sm); }
+.wf-total { color: var(--ss-text-secondary); }
+@media (max-width: 1200px) { .wf-beside { grid-template-columns: minmax(0, 1fr); } }

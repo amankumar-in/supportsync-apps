@@ -68,7 +68,7 @@ function DaySheet() {
   const coverage = (e: CalEvent) => {
     if (!e.member_id || e.kind !== 'appointment') return null;
     const c = cover.data?.members[e.member_id];
-    if (!c) return <Typography.Text type="secondary">Not checked</Typography.Text>;
+    if (!c) return <Typography.Text type="secondary">Unverified</Typography.Text>;
     const tag = c.status === 'active' ? <Tag color="green" variant="filled">Active</Tag> : c.status === 'inactive' ? <Tag color="red" variant="filled">Not active</Tag> : <Tag color="orange" variant="filled">Not found</Tag>;
     return (
       <Space size={4} wrap>
