@@ -119,7 +119,7 @@ export function StartDialog({ kind, userId: given, onClose, onDone }: { kind?: '
           <div className="wf-form-gap">
             {warnings.isLoading ? <Typography.Text type="secondary">Checking what depends on this person</Typography.Text> : warnings.error ? <Notice of={[{ tone: 'bad', title: (warnings.error as Error).message }]} /> : warnings.data?.warnings.length
               ? <Notice of={[{ tone: 'warn', title: 'Before they leave', why: <ul className="wf-org">{warnings.data.warnings.map((w) => <li key={w}>{w}</li>)}</ul> }]} />
-              : <Notice of={[{ tone: 'info', title: 'No open dependencies' }]} />}
+              : <Notice of={[{ tone: 'info', title: 'No open work to hand over' }]} />}
           </div>
         )}
         <Form.Item name="anchorDate" label={offboarding ? 'Last day' : 'Start date'} rules={[{ required: true, message: offboarding ? 'Last day is required.' : 'Start date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={offboarding ? (day) => day.format('YYYY-MM-DD') < agencyToday() : undefined} /></Form.Item>

@@ -42,8 +42,10 @@ onRecordEvent(async ({ object, record, ctx }) => {
 
 /** On the last day: what can move goes to the person named on the checklist. The rest becomes a task of the supervisor (handover.ts). */
 export async function handToTakeover(ctx: Ctx, userId: string): Promise<void> {
-  const run = await leavingRun(ctx.agency.id, userId); if (!run?.takeover_id) return;
-  await handOver(ctx, userId, run.takeover_id).catch(logFailure('Handing over the work of a person who left'));
+  const run = await leavingRun(ctx.agency.id, userId); if (run?.takeover_id) { await handOver(ctx, userId, run.takeover_id).catch(logFailure('Handing over the work of a person who left')); return; }
+  // Nobody was named: open tasks still do not wait in the list of somebody who cannot sign in.
+  const [boss] = await query<{ id: string }>(`select m.user_id as id from o_staff_profile p join membership m on m.agency_id = p.agency_id and m.user_id = p.supervisor_id and m.status = 'active' where p.agency_id = $1 and p.user_id = $2 and p.deleted_at is null and p.supervisor_id <> $2`, [ctx.agency.id, userId]);
+  if (boss) await handOver(ctx, userId, boss.id, ['tasks']).catch(logFailure('Handing over the tasks of a person who left'));
 }
 
 const PERSON = z.string().min(1, 'Staff member is required.').max(80).describe('The staff member, from find_staff.');

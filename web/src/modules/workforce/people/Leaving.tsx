@@ -45,8 +45,8 @@ export function Leaving({ userId, name, query }: { userId: string; name: string;
               ]} />
             </Section>
             <Section title="Equipment to return">
-              <DataTable<Equipment> opens={{ to: (x) => `/o/staff_equipment/${x.id}` }} rowKey="id" size="small" pagination={false} dataSource={d.equipment} locale={{ emptyText: 'No equipment to return' }} cards={['Type', 'Asset number']} columns={[
-                { title: 'Item', key: 'n', render: (_, x) => <b>{x.name}</b> }, { title: 'Type', key: 't', render: (_, x) => pick('wf_equipment_type', x.type) }, { title: 'Asset number', dataIndex: 'asset_number' }, { title: 'Issued', key: 'i', render: (_, x) => formatDate(x.issued_on) },
+              <DataTable<Equipment> opens={{ to: (x) => `/o/staff_equipment/${x.id}` }} rowKey="id" size="small" pagination={false} dataSource={d.equipment} locale={{ emptyText: 'No equipment to return' }} cards={['Type', 'Asset or serial number']} columns={[
+                { title: 'Item', key: 'n', render: (_, x) => <b>{x.name}</b> }, { title: 'Type', key: 't', render: (_, x) => pick('wf_equipment_type', x.type) }, { title: 'Asset or serial number', dataIndex: 'asset_number' }, { title: 'Issued', key: 'i', render: (_, x) => formatDate(x.issued_on) },
                 { title: '', key: 'x', align: 'right', render: (_, x) => <Button size="small" loading={busy === x.id} onClick={() => void run(x.id, () => giveBack.mutateAsync({ id: x.id, values: { returned_on: agencyToday() } }), `${x.name} returned`)}>Returned</Button> },
               ]} />
             </Section>
