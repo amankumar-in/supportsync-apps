@@ -13,7 +13,9 @@ export type Changes = Record<string, { from: unknown; to: unknown }> | null;
 export interface ChangeLine { field: string; label: string; from: string | null; to: string | null; inside?: string[] }
 
 /** Bookkeeping of the software, no change that a person made. */
-const KEPT_BY_SOFTWARE = new Set(['updated_at', 'updated_by', 'autosaved_at', 'draft_version', 'position', 'content_hash', 'reminded_at']);
+const KEPT_BY_SOFTWARE = new Set(['updated_at', 'updated_by', 'autosaved_at', 'draft_version', 'position', 'content_hash', 'reminded_at',
+  // Keys and counters that software keeps to find a record again: they say nothing to a person, and a room or link key lets somebody in.
+  'telehealth_room', 'confirm_token', 'feed_token', 'ics_uid', 'sequence', 'external_id', 'external_etag', 'idempotency_key', 'words_hash', 'link_token', 'link_token_hash', 'check_key', 'source_key', 'monthly_key', 'import_key', 'library_key', 'rule_key']);
 const SYSTEM: Record<string, FieldDef> = { owner_id: { key: 'owner_id', label: 'Owner', type: 'user' }, created_at: { key: 'created_at', label: 'Created', type: 'datetime' }, created_by: { key: 'created_by', label: 'Created by', type: 'user' } };
 const empty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !(v instanceof Date) && !Array.isArray(v) && !Object.keys(v as object).length);
 const isRow = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
@@ -58,6 +60,9 @@ export function insideChanges(from: unknown, to: unknown, zone: string, most = 8
   return out.length > most ? [...out.slice(0, most), `${out.length - most} more changes`] : out;
 }
 
+/** A stored zone (America/Los_Angeles) by its name: "Pacific Time". */
+const zoneWords = (tz: string): string => { try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(0).find((p) => p.type === 'timeZoneName')?.value ?? tz; } catch { return tz; } };
+
 /** The changed fields of these entries in words, with the names of people and of records this person may open. A field whose content only the record's own screen shows is named and no more. */
 export async function changeLines(ctx: Ctx, entries: Array<{ object: string | null; record_id?: string | null; changes: Changes | Record<string, unknown> }>): Promise<ChangeLine[][]> {
   const types = new Map((await objectsFor(ctx)).map((o) => [o.key, o])); const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
@@ -87,6 +92,7 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
     if (typeof v === 'object' && !(v instanceof Date)) return structureWords(v, zone);
     const text = v instanceof Date ? v.toISOString() : String(v); if (/^\d{4}-\d{2}-\d{2}$/.test(text) || (f?.type === 'date' && /^\d{4}-\d{2}-\d{2}/.test(text))) return usDay(text.slice(0, 10));
     if (MOMENT.test(text)) return moment(text, zone);
+    if (/time_zone$/.test(f?.key ?? '')) return zoneWords(text);
     if (/^(ISA|GS|MSH)[*|]/.test(text)) return 'Saved'; if (f?.readOnly && /^[a-z]+$/.test(text)) return wordsOf(text);
     if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text)) return 'Record';
     return text.length > 2000 ? short(text, 2000) : f && ['text', 'textarea', 'richtext', 'email', 'url'].includes(f.type) ? text : code(text);
