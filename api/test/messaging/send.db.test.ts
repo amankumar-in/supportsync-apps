@@ -43,7 +43,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   it('has a neutral notice for the member website: a link, in their language, never what it is about', async () => {
     const notice = { use: 'member_notice' as const, words: undefined }; const en = await person(); const sms = await row(((await ask(en.id, notice)) as any).messageId); expect(sms.body).toMatch(/^ZZTEST Send Agency: You have 1 thing to do\. \S+\/my\?agency=zztest-send-\d+\. Reply STOP to opt out\.$/);
     const es = await person({ written_language: 'spanish' }); expect((await row(((await ask(es.id, { ...notice, count: 2 })) as any).messageId)).body).toMatch(/: Tiene 2 pendientes\. \S+\/my\?agency=\S+ Responda STOP para no recibir más mensajes\.$/);
-    const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe(`ZZTEST Send Agency: tiene algo por revisar`); expect(mail.body).toMatch(/^Tiene 1 pendiente\.\n\nInicie sesión para revisar: \S+[\s\S]*ZZTEST Send Agency/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed text');
+    const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe(`ZZTEST Send Agency: tiene algo por revisar`); expect(mail.body).toMatch(/^Tiene algo nuevo por revisar en su cuenta\.\n\nInicie sesión para revisar: \S+[\s\S]*ZZTEST Send Agency/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed text');
   });
   it('warns the number that is being replaced, and the warning still goes after the record has changed', async () => {
     const changes = await import('../../src/modules/portal/changes.js'); const m = await person();
@@ -61,7 +61,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   });
   it('sends the same key once, waits for quiet hours, and gives up when it would come too late', async () => {
     const m = await person(); const a = await ask(m.id, { key: 'plan-1' }); expect(await ask(m.id, { key: 'plan-1' })).toMatchObject({ sent: true, again: true, messageId: (a as any).messageId }); const late = await person(); clock.setClockOffset(new Date('2026-12-24T06:00:00Z').getTime() - Date.now()); const held = await ask(late.id); expect(held).toMatchObject({ sent: true, waits: expect.stringMatching(/quiet hours/) }); expect((held as any).at.toISOString()).toBe('2026-12-24T17:00:00.000Z');
-    expect(await why((await person()).id, { notAfter: new Date('2026-12-24T10:00:00Z') })).toMatch(/after the time it is for/); expect(await ask((await person()).id, { notBefore: new Date('2026-12-24T18:00:00Z') })).toMatchObject({ sent: true, waits: null, at: new Date('2026-12-24T18:00:00Z') });
+    expect(await why((await person()).id, { notAfter: new Date('2026-12-24T10:00:00Z') })).toMatch(/before the time it refers to/); expect(await ask((await person()).id, { notBefore: new Date('2026-12-24T18:00:00Z') })).toMatchObject({ sent: true, waits: null, at: new Date('2026-12-24T18:00:00Z') });
   });
   it('uses an approved template with fields of the caller, and refuses one that is not approved, retired or missing a value', async () => {
     const m = await person(); const t = await make('message_template', { name: 'ZZTEST Notice', channel: 'sms', purpose: 'operational', body: 'Your visit is on {{visit.day}}.', approved: true, active: true, language: 'english' }); const by = { words: undefined, templateId: t.id, use: 'workflow_notice' as const };

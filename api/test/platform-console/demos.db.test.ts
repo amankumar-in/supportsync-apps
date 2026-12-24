@@ -69,7 +69,7 @@ describe.skipIf(!url)('demos run from the console', () => {
     // The video room is there from the start, and its link is in the first email.
     expect((await mails()).find((m) => m.kind === 'booking_confirmation')!.body).toContain('/visit/');
     // What the booker reads says demo and with whom.
-    expect((await mails()).find((m) => m.kind === 'booking_confirmation')!.body).toContain(`Your demo with ${operator.user.name} is booked`);
+    expect((await mails()).find((m) => m.kind === 'booking_confirmation')!.body).toMatch(new RegExp(`Thank you for booking a demo[\\s\\S]*With: ${operator.user.name}`));
 
     await run((s) => demos.moveDemo(s, made!.id, { start: free.slots[1]!.start }));
     const [moved] = (await run((s) => demos.listDemos(s, 'upcoming'))).filter((d) => d.email === email);
@@ -78,11 +78,11 @@ describe.skipIf(!url)('demos run from the console', () => {
     expect(moved!.opportunity_id).toBe(made!.opportunity_id);
     expect((await mails()).filter((m) => m.kind === 'booking_moved')).toHaveLength(1);
     // Their own link now opens the new time.
-    const link = (await mails()).find((m) => m.kind === 'booking_moved')!.body.match(/\/appointment\/(\S+)/)![1]!;
+    const link = (await mails()).find((m) => m.kind === 'booking_moved')!.body.match(/(?<!public)\/appointment\/(\S+)/)![1]!;
     expect((await booking.publicAppointmentView(link)).start).toBe(free.slots[1]!.start);
     expect((await booking.publicAppointmentView(link)).video_url).toContain('/visit/');
     expect((await booking.publicAppointmentView(link)).demo).toEqual({ call: false, host: operator.user.name });
-    expect((await mails()).find((m) => m.kind === 'booking_moved')!.body).toContain(`Your demo with ${operator.user.name} is now on`);
+    expect((await mails()).find((m) => m.kind === 'booking_moved')!.body).toMatch(new RegExp(`demo[\\s\\S]*With: ${operator.user.name}`));
 
     const before = (await mails()).length;
     await run((s) => demos.reassignDemo(s, moved!.id, second));
@@ -100,7 +100,7 @@ describe.skipIf(!url)('demos run from the console', () => {
     const free = await run((s) => demos.freeSlots(s, { from: '2027-02-10', to: '2027-02-11' }));
     const other = `self@zz${tag}.test`;
     await run((s) => demos.bookFor(s, { start: free.slots[0]!.start, first_name: 'Zztest', email: other }, ''));
-    const token = (await mails(other))[0]!.body.match(/\/appointment\/(\S+)/)![1]!;
+    const token = (await mails(other))[0]!.body.match(/(?<!public)\/appointment\/(\S+)/)![1]!;
     await booking.publicAppointmentAction(token, 'cancel', {}, '');
     expect((await run((s) => demos.listDemos(s, 'past'))).filter((d) => d.email === other).map((d) => d.status)).toEqual(['cancelled_by_member']);
   });

@@ -5,6 +5,8 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { type Mail, small, text } from '../messaging/mail.js';
+import { platformInfo } from '../platform-console/tenant-info.js';
 import { queueOutbox } from './tables.js';
 
 registerDdl(`create table if not exists booking_code (
@@ -17,6 +19,11 @@ const phoneKey = (v: string) => v.replace(/\D/g, '').slice(-10);
 /** The address or number a code goes to: the email when there is one, otherwise the phone. */
 export const contactKey = (input: { email?: string | null; phone?: string | null }) => (input.email?.trim() ? input.email.trim().toLowerCase() : input.phone ? phoneKey(input.phone) : '');
 
+/** `demo`: a visitor of our own website who books a demo. */
+const codeMail = (code: string, es: boolean, agency: string, demo: boolean): Mail => (es
+  ? { lang: 'es', title: 'Confirme su correo electrónico', preview: 'Escriba este código para terminar su reserva. Vence en 10 minutos.', blocks: [text(demo ? 'Escriba este código para terminar de programar su demostración de SupportSync:' : `Escriba este código para terminar de programar su cita con ${agency}:`), { kind: 'code', code }, small('El código vence en 10 minutos.'), small('Si usted no pidió este código, puede ignorar este correo.')] }
+  : { lang: 'en', title: 'Confirm your email address', preview: 'Enter this code to finish booking. It expires in 10 minutes.', blocks: [text(demo ? 'Enter this code to finish booking your SupportSync demo:' : `Enter this code to finish booking your appointment with ${agency}:`), { kind: 'code', code }, small('This code expires in 10 minutes.'), small('If you didn’t request this code, you can safely ignore this email.')] });
+
 export async function sendBookingCode(agency: AgencyRow, pageId: string, input: { email?: string | null; phone?: string | null; language: 'en' | 'es' }): Promise<{ sent_to: string; channel: 'email' | 'sms' }> {
   const key = contactKey(input); const email = Boolean(input.email?.trim());
   if (!key || (!email && key.length < 10)) throw badRequest('Enter an email address or a phone number so we can reach you.');
@@ -28,7 +35,7 @@ export async function sendBookingCode(agency: AgencyRow, pageId: string, input: 
   await query(`update booking_code set code_hash = $2 where id = $1`, [row!.id, hash(row!.id, code)]);
   const es = input.language === 'es';
   await queueOutbox({ agencyId: agency.id, channel: email ? 'email' : 'sms', to: email ? input.email!.trim() : input.phone!, kind: 'booking_code', at, language: es ? 'es' : 'en', subject: email ? (es ? `Su código: ${code}` : `Your code: ${code}`) : null,
-    body: es ? `${agency.name}: su código para programar es ${code}. Vence en 10 minutos.` : `${agency.name}: your booking code is ${code}. It expires in 10 minutes.` });
+    body: email ? codeMail(code, es, agency.name, platformInfo(agency).company) : es ? `${code} es su código para programar con ${agency.name}. Vence en 10 minutos.` : `${code} is your ${agency.name} booking code. It expires in 10 minutes.` });
   return { sent_to: email ? key.replace(/^(.).*(@.*)$/, '$1…$2') : `…${key.slice(-4)}`, channel: email ? 'email' : 'sms' };
 }
 
