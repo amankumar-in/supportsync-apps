@@ -87,6 +87,9 @@ describe.skipIf(!url)('partners, stages and scores', () => {
     const person = await engine.createRecord(outreach, 'contact', { first_name: 'ZZTEST Rae', last_name: 'Partner', type: 'referral_partner', organization_id: org.id });
     await engine.createRecord(admin, 'referral', { program_id, person_first_name: 'ZZTEST Ref', person_last_name: 'Own', source_organization_id: org.id, source_contact_id: person.id, status: 'new', received_at: '2027-02-11T18:00:00Z' }, { system: true });
     expect((await act(ana, 'get_partner_volume', { contact_id: person.id })).body).toMatchObject({ exact: true, count: 1, last_referral: '2027-02-11' });
+    // Numbers only: neither record lists the people referred (SCRM-075).
+    const { resolveObject } = await import('../../src/platform/engine.js');
+    for (const key of ['organization', 'contact']) expect((await resolveObject(admin.agency.id, key)).related?.map((r) => r.object)).not.toContain('referral');
   });
 
   it('hands a question to the care team and closes the task with the answer', async () => {
