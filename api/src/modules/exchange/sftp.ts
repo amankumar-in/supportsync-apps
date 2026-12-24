@@ -1,4 +1,4 @@
-// Secure file transfer (SFTP) with a plan. The address and user name are saved on the connection
+// Secure file transfer with a plan: SFTP here, encrypted FTP in ftps.ts, and one way of listing, collecting and placing files for both. The address and user name are saved on the connection
 // record; the password or private key is kept apart, encrypted, and read only at the moment of connecting
 // (connections.ts). The server's own key is checked before anything is sent to it.
 import { beforeLeaving } from '../platform-console/outside.js';
@@ -23,10 +23,11 @@ export interface Transfer {
   exists(remotePath: string): Promise<boolean>;
   close(): Promise<void>;
 }
-export interface ConnectionSettings { host: string; port: number; username: string; auth: 'password' | 'key'; secret: string; hostFingerprint?: string | null }
+export interface ConnectionSettings { /** Encrypted FTP in place of SFTP. */ ftps?: boolean; host: string; port: number; username: string; auth: 'password' | 'key'; secret: string; hostFingerprint?: string | null }
 type Connector = (settings: ConnectionSettings) => Promise<Transfer>;
 
 const realConnector: Connector = async (settings) => {
+  if (settings.ftps) return (await import('./ftps.js')).ftpsConnector(settings);
   const client = new SftpClient();
   const expected = settings.hostFingerprint ? plainFingerprint(settings.hostFingerprint) : null;
   const options: Parameters<SftpClient["connect"]>[0] = { host: settings.host, port: settings.port, username: settings.username, readyTimeout: 15_000 };
@@ -58,16 +59,17 @@ const remoteJoin = (folder: string | null | undefined, name: string) => path.pos
 
 async function settingsOf(record: RecordRow): Promise<ConnectionSettings> {
   const secret = await secretOf(record); if (!secret) throw badRequest('No password or key is saved for this connection. Add it first.');
-  return { host: String(record.host), port: Number(record.port ?? 22), username: String(record.username), auth: record.auth === 'key' ? 'key' : 'password', secret, hostFingerprint: (record.host_fingerprint as string | null) ?? null };
+  return { ...(record.route === 'ftps' ? { ftps: true } : {}), host: String(record.host), port: Number(record.port ?? (record.route === 'ftps' ? 21 : 22)), username: String(record.username), auth: record.auth === 'key' ? 'key' : 'password', secret, hostFingerprint: (record.host_fingerprint as string | null) ?? null };
 }
 
 /** Plain words for the usual ways an SFTP connection fails. Never includes the secret. */
 function explain(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  if (/authentication|All configured authentication methods failed/i.test(text)) return 'The server refused the user name, password or key.';
+  if (/authentication|All configured authentication methods failed|not logged in|login incorrect/i.test(text)) return 'The server refused the user name, password or key.';
   if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(text)) return 'The server address could not be found.';
   if (/ECONNREFUSED/i.test(text)) return 'The server refused the connection on that port.';
   if (/timed? ?out|ETIMEDOUT/i.test(text)) return 'The server did not answer in time.';
+  if (/AUTH TLS|TLS not|50[0-4] .*(AUTH|command)/i.test(text)) return 'The server does not offer an encrypted connection. Nothing was sent to it.';
   if (/No such file|ENOENT/i.test(text)) return 'The folder does not exist on the server.';
   if (/Permission denied|EACCES/i.test(text)) return 'The server did not allow access to the folder.';
   return 'The connection failed.';

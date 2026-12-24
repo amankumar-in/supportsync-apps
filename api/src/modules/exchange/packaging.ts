@@ -63,6 +63,10 @@ export interface FilePackaging {
   dateFormat?: string;
   /** The plan's own spelling of a value, per column: { "Y": "1", "X": "0" } reads Y as 1 and writes 1 as Y. */
   valueMaps?: Record<string, Record<string, string>>;
+  /** State codes this plan does not take, per column. A row with one is held; nothing is put in its place (PROG-244). */
+  refusedCodes?: Record<string, string[]>;
+  /** Codes this plan adds to the state's list, per column, in the files it sends. */
+  extraCodes?: Record<string, Array<{ code: string; meaning: string }>>;
   /** File name with the parts of NAME_PARTS in braces. */
   fileName?: string;
   cadences?: Cadence[];
@@ -221,6 +225,16 @@ export function checkProfile(profile: Profile): string[] {
         const bad = targets.filter((t) => !allowed.includes(t));
         if (bad.length) problems.push(`${kind}: "${column.label}" translates to ${bad.join(', ')}, which is not a statewide value.`);
       }
+    }
+    for (const [columnId, codes] of Object.entries(spec.refusedCodes ?? {})) {
+      const column = columnsOf(kind, profile.editions?.[kind]).find((c) => c.id === columnId); if (!column) { problems.push(`${kind}: codes the plan does not take name an unknown column (${columnId}).`); continue; }
+      const known = column.codes ? codesOf(column.codes, kind, profile.editions?.[kind]).map((c) => c.code) : []; const bad = codes.filter((c) => column.codes && !known.includes(c)); if (bad.length) problems.push(`${kind}: “${column.label}” has no state code ${bad.join(', ')}.`);
+      if (known.length && known.every((c) => codes.includes(c)) && column.requirement === 'Yes') problems.push(`${kind}: “${column.label}” is required, so the plan must take at least one of its codes.`);
+    }
+    for (const [columnId, codes] of Object.entries(spec.extraCodes ?? {})) {
+      const column = columnsOf(kind, profile.editions?.[kind]).find((c) => c.id === columnId); if (!column) { problems.push(`${kind}: extra codes name an unknown column (${columnId}).`); continue; }
+      const known = new Set([...(column.codes ? codesOf(column.codes, kind, profile.editions?.[kind]).map((c) => c.code) : []), ...Object.keys(spec.valueMaps?.[columnId] ?? {})]);
+      for (const c of codes) { if (!c.code.trim() || !c.meaning.trim()) problems.push(`${kind}: an extra code of “${column.label}” needs a code and its meaning.`); else if (known.has(c.code)) problems.push(`${kind}: “${column.label}” already has the code ${c.code}.`); known.add(c.code); }
     }
     if (spec.headerTabs?.length) {
       if (spec.format !== 'xlsx') problems.push(`${kind}: empty tabs of other files need an Excel workbook.`);

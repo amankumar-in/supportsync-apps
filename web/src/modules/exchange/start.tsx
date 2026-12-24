@@ -30,7 +30,7 @@ function setupGap(options: Options, payer: string | undefined, go: (to: string) 
 export function ReceiveFile({ options, start, onClose }: { options: Options; start: Start; onClose: () => void }) {
   const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useExchangeRefresh(); const [form] = Form.useForm<{ kind: string; payerId: string; scope: string }>();
   const [file, setFile] = useState<File | null>(null); const [busy, setBusy] = useState<string | null>(null); const [error, setError] = useState<string | null>(null); const [collected, setCollected] = useState<string[]>([]); const kind = Form.useWatch('kind', form); const payer = Form.useWatch('payerId', form);
-  const servers = options.connections.filter((c) => c.route === 'sftp' && c.status !== 'inactive' && c.secretIsSet); const inbound = options.files.filter((f) => f.direction === 'inbound');
+  const servers = options.connections.filter((c) => ['sftp', 'ftps'].includes(String(c.route)) && c.status !== 'inactive' && c.secretIsSet); const inbound = options.files.filter((f) => f.direction === 'inbound');
   const take = async (f: File) => {
     setFile(f); setError(null);
     try { const { match } = await api<{ match: { payerId: string; kind: FileKind; scope: 'full' | 'additions' | null } | null }>('/api/exchange/recognize', { json: { fileName: f.name } }); if (match) form.setFieldsValue({ kind: match.kind, payerId: match.payerId, scope: match.scope ?? 'auto' }); } catch (e) { setError(errorText(e)); }

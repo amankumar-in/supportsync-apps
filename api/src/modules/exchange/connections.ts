@@ -49,6 +49,8 @@ export async function saveSecret(ctx: Ctx, id: string, secret: string): Promise<
 }
 
 // ---------- the server's own key ----------
+/** Submission methods with folders on the payer's server. Plan files leave through the first two; the third is a clearinghouse's mailbox. */
+export const FOLDER_ROUTES = ['sftp', 'ftps', 'availity']; export const FILE_ROUTES = ['sftp', 'ftps'];
 export const plainFingerprint = (text: string) => text.trim().replace(/^SHA256:/i, '').replace(/=+$/, '').replace(/:/g, '');
 /** The server showed a key nobody has accepted, before any password was sent. */
 export class HostKeyError extends Error { constructor(public readonly offered: string) { super('Host key not accepted'); } }
@@ -95,7 +97,7 @@ export async function checkConnection(next: Record<string, unknown>, before: Rec
 // ---------- sending from SupportSync ----------
 /** What still stands between this connection and a file that leaves from here. Empty when it may be used. */
 export function sendingGaps(c: RecordRow, signIn: boolean): string[] {
-  return [c.route !== 'sftp' ? 'secure file transfer as the submission method' : '', !String(c.outbound_folder ?? '').trim() ? 'the folder the plan gave you for your files' : '', !signIn ? 'the password or key' : '', !c.host_fingerprint ? 'the server fingerprint, approved' : '', c.last_test_ok !== true ? 'a test that worked' : '',
+  return [!FILE_ROUTES.includes(String(c.route)) ? 'secure file transfer as the submission method' : '', !String(c.outbound_folder ?? '').trim() ? 'the folder the plan gave you for your files' : '', !signIn ? 'the password or key' : '', c.route !== 'ftps' && !c.host_fingerprint ? 'the server fingerprint, approved' : '', c.last_test_ok !== true ? 'a test that worked' : '',
     !['none', 'pgp'].includes(String(c.file_encryption ?? '')) ? 'the plan’s answer about file encryption' : ''].filter(Boolean);
 }
 defineAction({

@@ -255,7 +255,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
   const blocked = mapped.missingHeaders.length > schemaColumns.length / 2 || identityMissing.length > 0;
   if (blocked) headerProblems.unshift({ level: 'error', message: `This does not look like a ${FILE_NAMES[input.kind].name} in this plan’s layout: ${mapped.missingHeaders.length} of ${schemaColumns.length} expected columns were not found. Check that the right kind of file and plan are chosen, or update the plan’s file setup.` });
 
-  const problems = validateRows(input.kind, mapped.rows, { version: edition });
+  const problems = validateRows(input.kind, mapped.rows, { version: edition, plan: { extraCodes: packagingOf(profile, input.kind).extraCodes } });
   const byRow = new Map<number, Problem[]>();
   for (const p of problems) byRow.set(p.row, [...(byRow.get(p.row) ?? []), p]);
 

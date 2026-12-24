@@ -86,7 +86,7 @@ function Opened({ detail, options, schemas }: { detail: ProfileDetail; options: 
         <Section title="Columns" count={order.length} extra={edit && <Upload accept=".csv,.xlsx,.txt" showUploadList={false} beforeUpload={(f) => { void readTemplate(f); return false; }}><Button loading={busy}>Read plan’s template</Button></Upload>}>
           <DataTable<{ i: number; c: SchemaColumn }> rowKey={(r) => r.c.id} dataSource={order.map((x, i) => ({ i, c: byId.get(x)! }))} opens={{ run: (r) => setColumn(r.c.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} cards={['Header in the file', 'Requirement', 'Values']} columns={[
             { title: 'Column', key: 'c', render: (_, { i, c }) => <><b className="bl-needs">{c.label}</b><span className="bl-under">{i + 1}, {c.id}</span></> }, { title: 'Header in the file', key: 'h', render: (_, { c }) => <span className="bl-needs">{spec.rename?.[c.id] ?? (spec.header === 'id' ? c.id : 'Same')}</span> }, { title: 'Requirement', key: 'r', render: (_, { c }) => c.requirementLabel },
-            { title: 'Values', key: 'v', render: (_, { c }) => { const n = Object.keys(spec.valueMaps?.[c.id] ?? {}).length; return n ? count(n, 'plan value') : ''; } },
+            { title: 'Values', key: 'v', render: (_, { c }) => { const words = [[Object.keys(spec.valueMaps?.[c.id] ?? {}).length, 'plan value'], [spec.extraCodes?.[c.id]?.length ?? 0, 'extra code'], [spec.refusedCodes?.[c.id]?.length ?? 0, 'code not accepted', 'codes not accepted']] as Array<[number, string, string?]>; return words.filter(([n]) => n).map(([n, one, many]) => count(n, one, many)).join(', '); } },
             ...(edit ? [{ title: <span className="ss-sr-only">Actions</span>, key: 'x', render: (_: unknown, { i, c }: { i: number; c: SchemaColumn }) => <SendMenu name={c.label} items={[...(i > 0 ? [{ key: 'u', label: 'Move up', onClick: () => move(i, -1) }, { key: 't', label: 'Move to the top', onClick: () => move(i, -i) }] : []), ...(i < order.length - 1 ? [{ key: 'd', label: 'Move down', onClick: () => move(i, 1) }] : [])]} /> }] : []),
           ]} />
         </Section>
@@ -103,7 +103,7 @@ function Opened({ detail, options, schemas }: { detail: ProfileDetail; options: 
         {(form) => <><Form.Item name="header" label="Column header" rules={[required('Column header')]}><Input maxLength={200} /></Form.Item><Form.Item name="position" label="Position" rules={[required('Position')]}><Choose options={[{ value: 'start', label: 'Before the state columns' }, { value: 'end', label: 'After the state columns' }]} /></Form.Item>{out && <Form.Item name="source" label="Filled with"><Select allowClear placeholder="Blank" options={options.extraSources} /></Form.Item>}
           <Form.Item name="agreed" label="The plan and the agency agreed" rules={[required('The plan and the agency agreed')]}><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'Not yet' }]} /></Form.Item><Form.Item noStyle shouldUpdate={(a, b) => a.agreed !== b.agreed}>{() => (form.getFieldValue('agreed') === 'yes' ? <Form.Item name="agreementRef" label="Agreement" extra="Who agreed, how and when." rules={[required('Agreement')]}><Input maxLength={250} /></Form.Item> : null)}</Form.Item></>}
       </FormDialog>}
-      {column && <ColumnDialog key={column} column={byId.get(column)!} spec={spec} schemas={schemas} edit={edit} onClose={() => setColumn(null)} onSave={patch} />}
+      {column && <ColumnDialog key={column} column={byId.get(column)!} spec={spec} out={out} schemas={schemas} edit={edit} onClose={() => setColumn(null)} onSave={patch} />}
       {read && <TemplateDialog read={read} options={options} kind={kind} busy={busy} onSheet={(s) => void readTemplate(read.file, s)} onClose={() => setRead(null)} onUse={(add) => { const r = read.result; patch({ ...r.packaging, extraColumns: [...extras, ...r.unknown.filter((u) => add.includes(u.header) && !extras.some((e) => e.header === u.header)).map((u) => ({ header: u.header, position: u.position, mutuallyAgreed: false, proposed: true }))] }); setRead(null); }} />}
     </Page>
   );
@@ -155,16 +155,26 @@ function FileSettings({ kind, spec, out, options, onClose, onSave }: { kind: Fil
 
 const YES_NO = [{ code: '1', meaning: 'Yes' }, { code: '0', meaning: 'No' }];
 /** One state column: its header in the plan's file and the plan's own values for it. */
-function ColumnDialog({ column: c, spec, schemas, edit, onClose, onSave }: { column: SchemaColumn; spec: FilePackaging; schemas: Schemas; edit: boolean; onClose: () => void; onSave: (v: Partial<FilePackaging>) => void }) {
+function ColumnDialog({ column: c, spec, out, schemas, edit, onClose, onSave }: { column: SchemaColumn; spec: FilePackaging; out: boolean; schemas: Schemas; edit: boolean; onClose: () => void; onSave: (v: Partial<FilePackaging>) => void }) {
   const codes = c.codes ? schemas.codeLists[c.codes] ?? [] : c.format.startsWith('ind') ? [...YES_NO, ...(c.format === 'ind10na' ? [{ code: 'NA', meaning: 'Not assessed' }] : [])] : []; const now = spec.valueMaps?.[c.id] ?? {}; const theirs = (code: string) => Object.entries(now).filter(([, v]) => v === code).map(([k]) => k);
   const facts = <Facts items={[['Code', c.id], ['Requirement', c.requirementLabel], ['When', c.conditionText], ['Format', c.formatText], ['Page', c.page]]} />;
   if (!edit) return <Modal open title={c.label} footer={null} onCancel={onClose}>{facts}</Modal>;
   return (
-    <FormDialog<{ header?: string; values?: Record<string, string[]> }> title={c.label} ok="Done" wide={codes.length > 0} initial={{ header: spec.rename?.[c.id], values: Object.fromEntries(codes.map((x) => [x.code, theirs(x.code)])) }} onClose={onClose} onSave={async (v) => {
-      const rename = { ...(spec.rename ?? {}) }; if (v.header?.trim()) rename[c.id] = v.header.trim(); else delete rename[c.id]; const maps = { ...(spec.valueMaps ?? {}) }; const map = Object.fromEntries(Object.entries(v.values ?? {}).flatMap(([ours, list]) => (list ?? []).map((x) => [x.trim(), ours]).filter(([x]) => x))); if (Object.keys(map).length) maps[c.id] = map; else if (codes.length) delete maps[c.id]; onSave({ rename, valueMaps: maps });
+    <FormDialog<{ header?: string; values?: Record<string, string[]>; refused?: string[]; extra?: Array<{ code: string; meaning: string }> }> title={c.label} ok="Done" wide={codes.length > 0} initial={{ header: spec.rename?.[c.id], values: Object.fromEntries(codes.map((x) => [x.code, theirs(x.code)])), refused: spec.refusedCodes?.[c.id] ?? [], extra: spec.extraCodes?.[c.id] ?? [] }} onClose={onClose} onSave={async (v) => {
+      const rename = { ...(spec.rename ?? {}) }; if (v.header?.trim()) rename[c.id] = v.header.trim(); else delete rename[c.id]; const maps = { ...(spec.valueMaps ?? {}) }; const map = Object.fromEntries(Object.entries(v.values ?? {}).flatMap(([ours, list]) => (list ?? []).map((x) => [x.trim(), ours]).filter(([x]) => x))); if (Object.keys(map).length) maps[c.id] = map; else if (codes.length) delete maps[c.id]; 
+      const refusedCodes = { ...(spec.refusedCodes ?? {}) }; const extraCodes = { ...(spec.extraCodes ?? {}) }; const extra = (v.extra ?? []).map((x) => ({ code: x.code.trim(), meaning: x.meaning.trim() }));
+      if (v.refused?.length) refusedCodes[c.id] = v.refused; else delete refusedCodes[c.id]; if (extra.length) extraCodes[c.id] = extra; else delete extraCodes[c.id];
+      onSave({ rename, valueMaps: maps, refusedCodes, extraCodes });
     }}>
       {facts}<Form.Item name="header" label="Header in the file"><Input maxLength={250} placeholder={spec.header === 'id' ? c.id : c.label} /></Form.Item>
       {codes.map((x) => <Form.Item key={x.code} name={['values', x.code]} label={`Plan’s value for ${x.code === x.meaning ? x.code : `${x.code}, ${x.meaning}`}`}><Select mode="tags" open={false} suffixIcon={null} placeholder="Same as the state" /></Form.Item>)}
+      {out && codes.length > 0 && <Form.Item name="refused" label="Codes the plan does not accept"><Select mode="multiple" optionFilterProp="label" placeholder="None" options={codes.map((x) => ({ value: x.code, label: x.code === x.meaning ? x.code : `${x.code}, ${x.meaning}` }))} /></Form.Item>}
+      {!out && codes.length > 0 && <Form.Item label="Extra codes of this plan">
+        <Form.List name="extra">{(rows, { add, remove }) => <>
+          {rows.map((r) => <div key={r.key} className="bl-form-row"><Form.Item name={[r.name, 'code']} label="Code" rules={[required('Code')]}><Input maxLength={40} /></Form.Item><Form.Item name={[r.name, 'meaning']} label="Meaning" rules={[required('Meaning')]}><Input maxLength={200} /></Form.Item><Button type="text" onClick={() => remove(r.name)}>Remove</Button></div>)}
+          <Button size="small" onClick={() => add()}>Add code</Button>
+        </>}</Form.List>
+      </Form.Item>}
     </FormDialog>
   );
 }

@@ -9,6 +9,7 @@ import { assistantSettings } from '../assistant/settings.js';
 import { transportStatus } from '../billing/transports.js';
 import { faxAdapter } from '../documents/fax.js';
 import { partnerOf, readiness, type EdiTransaction } from '../edi/adapter.js';
+import { FOLDER_ROUTES } from '../exchange/connections.js';
 import { eligibilitySettings, transportFor } from '../eligibility/service.js';
 import { caqhCredentials } from '../eligibility/transports.js';
 import { connected as registryConnected, registrySettings } from '../immunizations/registry.js';
@@ -81,12 +82,12 @@ const FIXED: Connector[] = [
     now: async (ctx) => { const [r] = await query<{ n: number }>(`select count(*)::int as n from auto_rule where agency_id = $1 and enabled and deleted_at is null and body->'actions' @> '[{"type":"webhook"}]'`, [ctx.agency.id]); return !r!.n ? { state: 'off', note: 'No automation rule calls another system.' } : { state: isFictionalOnly(ctx.agency) ? 'test' : 'connected', note: `${n(r!.n, 'rule')} ${r!.n === 1 ? 'calls' : 'call'} another system.` }; } },
 ];
 
-const ROUTES: Record<string, string> = { sftp: 'Secure file transfer (SFTP)', core: 'Real-time (CAQH CORE)', stedi: 'Stedi clearinghouse', availity: 'Availity mailbox', manual: 'By hand' };
+const ROUTES: Record<string, string> = { sftp: 'Secure file transfer (SFTP)', ftps: 'Encrypted FTP (FTPS)', https: 'Upload over HTTPS', core: 'Real-time (CAQH CORE)', stedi: 'Stedi clearinghouse', availity: 'Availity mailbox', manual: 'By hand' };
 const listed = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v ? v.replace(/[{}"]/g, '').split(',').filter(Boolean) : []);
 export const EVERY: Record<string, string> = { hour: 'Every hour', day: 'Every day' };
 /** Each trading partner connection stands in the list by its own name, with what is still missing for each transaction it lists. */
 function partnerConnector(r: RecordRow & { payer: string; signed: string | null }): Connector {
-  const files = ['sftp', 'availity'].includes(text(r.route ?? 'sftp'));
+  const files = FOLDER_ROUTES.includes(text(r.route ?? 'sftp'));
   return {
     key: `partner_${r.id}`, name: text(r.name), group: 'payers', module: 'core', by: 'agency', link: 'partners', ref: r.id, switch: 'plan_files', goAhead: true, ...(files ? { test: 'partner' as const } : {}),
     setup: { label: 'Trading partner connections', to: `/exchange/connections/${r.id}`, permission: 'exchange_connection.view' }, does: `Exchanges files with ${r.payer}.`, shares: `Members’ information in ${listed(r.transactions).map((t) => t.toUpperCase()).join(', ') || 'the plan’s'} files.`,

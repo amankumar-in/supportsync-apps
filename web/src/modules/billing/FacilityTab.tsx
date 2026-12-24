@@ -1,6 +1,6 @@
 // Institutional details of one claim: what the 837I and UB-04 carry beyond a professional claim, where each value came from,
 // and the drawer that changes them on a draft. Laid out like the institutional claim entry of the leading clearinghouse portals.
-import { App, Button, Drawer, Form, Input, Select, Switch } from 'antd';
+import { App, Button, Drawer, Form, Input, Select, Switch, type FormInstance } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -8,7 +8,7 @@ import { DateInput } from '../../platform/FieldInput';
 import { billingPatch, useBillingRefresh } from './data';
 import { billTypeRule, MissingTables, CodeInput, CodeWords, CodeRows, CodeTags, HourInput, ProviderInput, providerRule, type FacilityValues, type Provider } from './facilityShared';
 import { Facts, Section } from '../../ui/Page';
-import { FormError, money, placeError } from './shared';
+import { FormError, money, placeError, useFieldFocus } from './shared';
 import type { Claim, ClaimDoc, FacilityForm } from './types';
 
 const SOURCE: Record<string, string> = { contract: 'from the payer contract', site: 'from the site', agency: 'agency default', charges: 'from the charges', episode: 'from the episode', member: 'from the member record' };
@@ -67,9 +67,9 @@ export function FacilitySection({ claim, form, document, onEdit }: { claim: Clai
   );
 }
 
-export function FacilityDrawer({ claim, form: saved, diagnoses, onClose }: { claim: Claim; form: FacilityForm; diagnoses: string[]; onClose: () => void }) {
+export function FacilityDrawer({ claim, form: saved, diagnoses, focus, onClose }: { claim: Claim; form: FacilityForm; diagnoses: string[]; focus?: string; onClose: () => void }) {
   const [form] = Form.useForm<FacilityValues>(); const bill = String(Form.useWatch('bill_type', form) ?? '').slice(0, 3); const needs = (what: 'admission' | 'diagnosis') => Boolean(saved.needed_for?.[what].includes(bill));
-  const { message, modal } = App.useApp();
+  const { message, modal } = App.useApp(); useFieldFocus(form as FormInstance, focus);
   const refresh = useBillingRefresh();
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);

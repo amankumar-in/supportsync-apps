@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { cadenceText, expectedDates, lastBusinessDay, nthBusinessDay } from '../../src/modules/exchange/calendar.js';
 import { transformIn, transformOut } from '../../src/modules/exchange/transforms.js';
 import { blankPlan, matchName, readTemplate, recognizeName, samplePlan, templatesToAskFor, cencalStarter, checkProfile, dateFromStatewide, dateToStatewide, fileNameFor, headerSlots, mapTable, readPlanFile, statewideDefault, statewideToIso, toCells, writePlanFile, type Profile } from '../../src/modules/exchange/packaging.js';
-import { allFiles, codeLists, col, columnsOf, FILE_KINDS, type FileKind } from '../../src/modules/exchange/schema.js';
+import { allFiles, codeLists, codesOf, col, columnsOf, FILE_KINDS, type FileKind } from '../../src/modules/exchange/schema.js';
 import { parseCsv, readTable, writeCsv } from '../../src/modules/exchange/table.js';
 import { conditionText, validateRows } from '../../src/modules/exchange/validate.js';
 import { baseRow, sampleRows } from './samples.js';
@@ -150,6 +150,12 @@ describe('plan packaging', () => {
     expect(checkProfile(extra).join(' ')).toContain('not marked as agreed');
     const sameHeader = zz(); sameHeader.files.MIF!.rename = { 'MIF.T1.03': 'Name', 'MIF.T1.04': 'Name' };
     expect(checkProfile(sameHeader).join(' ')).toContain('same header');
+  });
+  it('holds a code the plan does not take, accepts the codes it adds, and puts nothing in their place', () => {
+    const column = columnsOf('ECM_RTF').find((c) => c.codes && c.requirement !== 'Yes')!; const code = codesOf(column.codes!, 'ECM_RTF')[0]!.code; const row = { [column.id]: code }; const about = (plan: Parameters<typeof validateRows>[2]) => validateRows('ECM_RTF', [row], plan).filter((p) => p.column === column.id && p.level === 'error');
+    expect(about({})).toEqual([]); expect(about({ plan: { refusedCodes: { [column.id]: [code] } } })).toMatchObject([{ code: 'plan_code', message: expect.stringContaining('The plan does not take') }]); expect(row[column.id]).toBe(code);
+    expect(validateRows('ECM_RTF', [{ [column.id]: 'ZZ9' }]).some((p) => p.column === column.id && p.code === 'code')).toBe(true); expect(validateRows('ECM_RTF', [{ [column.id]: 'ZZ9' }], { plan: { extraCodes: { [column.id]: [{ code: 'ZZ9', meaning: 'ZZTEST' }] } } }).some((p) => p.column === column.id && p.code === 'code')).toBe(false);
+    const p = cencalStarter(); p.files.ECM_RTF!.refusedCodes = { [column.id]: ['ZZ9'] }; expect(checkProfile(p).join(' ')).toContain('has no state code ZZ9'); p.files.ECM_RTF!.refusedCodes = { [column.id]: [code] }; p.files.ECM_RTF!.extraCodes = { [column.id]: [{ code, meaning: 'ZZTEST' }] }; expect(checkProfile(p).join(' ')).toContain('already has the code');
   });
   it('a confirmed profile needs a note of where it was confirmed, and one for each extra column', () => {
     const p = zz(); p.status = 'confirmed'; p.files.ECM_RTF!.extraColumns![0]!.agreementRef = '';

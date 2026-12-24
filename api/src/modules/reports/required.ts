@@ -33,7 +33,7 @@ export const EVERY = ['month', 'quarter', 'year', 'once'] as const; const DUE = 
 /** `from` and `to`: what a report that is written once covers. */
 interface DueRule { kind: (typeof DUE)[number]; days?: number | null; date?: string | null; from?: string | null; to?: string | null } export interface Section { key: string; label: string; ai?: 'figures' | 'words' }
 interface Report { id: string; name: string; goes_to: string; payer_id: string | null; figures: string | null; every: (typeof EVERY)[number]; due: DueRule; confirmed: boolean; source: string | null; sections: Section[]; owner_id: string | null; owner: string | null; starts_on: string; active: boolean; format_note: string | null; format_by: string | null }
-const see = (ctx: Ctx) => { if (!mayStill(ctx, 'reports.view')) throw forbidden(); }; const EDIT = ['reports.build']; const mayApprove = (ctx: Ctx) => mayStill(ctx, 'reports.approve') || ctx.can('setup.agency') || ctx.can('notes.cosign');
+const see = (ctx: Ctx) => { if (!mayStill(ctx, 'reports.view')) throw forbidden(); }; const EDIT = ['reports.build']; const mayApprove = (ctx: Ctx) => mayStill(ctx, 'reports.approve');
 
 // ---------- Periods and dates ----------
 
@@ -163,7 +163,7 @@ defineAction({
   run: async (ctx, i) => {
     const { p, r } = await openPeriod(ctx, i.id); isOpen(p); const empty = r.sections.filter((s) => !p.texts?.[s.key]?.text?.trim()); if (empty.length) throw badRequest(`${empty.map((s) => s.label).join(' and ')} ${empty.length === 1 ? 'is' : 'are'} empty.`); if ((r.figures || r.every !== 'once') && p.period_end >= agencyToday(ctx)) throw badRequest('The period has not ended yet, so the figures can still change.'); const c = await countsOf(ctx, r, p);
     await step(ctx, p.id, 'open', { status: 'in_review', asked_by: ctx.user.id, asked_by_name: ctx.user.name, asked_at: now(), return_note: null, frozen: c ? { figures: c } : null }); await log(ctx, r, p, 'Sent for approval');
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and (x.permissions && array['reports.approve', 'setup.agency', 'notes.cosign']::text[]) order by (x.key = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id, ctx.user.id]); await createTask(ctx, { subject: `Approve ${r.name}, ${periodName(p.period_start, p.period_end)}`, assignee_id: who?.user_id ?? null, due_date: p.due_on, priority: 'high', source: 'Required reports', source_key: `required_report:${p.id}:approve` }); return { ok: true };
+    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'reports.approve' = any(x.permissions) order by (x.key = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id, ctx.user.id]); await createTask(ctx, { subject: `Approve ${r.name}, ${periodName(p.period_start, p.period_end)}`, assignee_id: who?.user_id ?? null, due_date: p.due_on, priority: 'high', source: 'Required reports', source_key: `required_report:${p.id}:approve` }); return { ok: true };
   },
 });
 defineAction({

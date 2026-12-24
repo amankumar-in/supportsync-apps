@@ -1,7 +1,7 @@
 // Billing: who bills, contracts and rates, charges that come from signed notes, claims, what the
 // payer answered, payments and the follow-up work on rejections and denials.
 import { now } from '../lib/clock.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist, getObject } from '../platform/registry.js';
 import { openFor } from '../modules/platform-console/holdings.js';
 import { guardSetup } from './setup-guard.js';
@@ -41,7 +41,7 @@ definePicklist('drug_unit', 'Drug unit', [o('F2', 'International unit'), o('GR',
 definePicklist('denial_close_cause', 'Root cause', [o('eligibility', 'Eligibility'), o('authorization_missing', 'Authorization missing or exhausted'), o('authorization_number', 'Authorization number wrong'), o('coding_modifier', 'Coding or modifier'), o('units', 'Units'), o('diagnosis', 'Diagnosis'), o('duplicate', 'Duplicate'), o('timely_filing', 'Timely filing'), o('provider_identifiers', 'Provider identifiers or taxonomy'), o('other_coverage', 'Other coverage'), o('documentation', 'Documentation'), o('plan_processing_error', 'Plan processing error'), o('case_rate', 'Covered by case rate'), o('other', 'Other')], true);
 definePicklist('overpayment_status', 'Overpayment status', [o('open', 'Open', 'blue'), o('confirmed', 'Amount confirmed', 'gold'), o('notice_sent', 'Notice sent to payer', 'cyan'), o('repaid', 'Returned', 'green', true), o('recouped', 'Recouped', 'green', true), o('closed', 'Closed, nothing owed', 'default', true)], true);
 definePicklist('overpayment_cause', 'Overpayment cause', ['Paid twice', 'Paid above contract rate', 'Service corrected or voided', 'Paid by another payer or grant', 'Payer reversal', 'Other']);
-definePicklist('edi_file_kind', 'File type', [o('ta1', 'Envelope acknowledgment (TA1)'), o('999', 'File acknowledgment (999)'), o('277ca', 'Claim acknowledgment (277CA)'), o('835', 'Electronic remittance (835)')], true);
+definePicklist('edi_file_kind', 'File type', [o('ta1', 'Envelope acknowledgment (TA1)'), o('999', 'File acknowledgment (999)'), o('277ca', 'Claim acknowledgment (277CA)'), o('277', 'Claim status answer (277)'), o('835', 'Electronic remittance (835)')], true);
 definePicklist('billing_period_status', 'Period status', [o('open', 'Open', 'blue'), o('closed', 'Closed', 'green', true)], true);
 definePicklist('check_verdict', 'Check result', [o('accepted', 'Passed', 'green'), o('warn', 'Passed with warnings', 'gold'), o('review', 'Needs a fix', 'orange'), o('refused', 'Cannot be billed as coded', 'red')], true);
 
@@ -222,7 +222,7 @@ defineObject({
     json('prior_payments', 'Prior payer payments', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), json('snapshot_sources', 'Approved sources', { readOnly: true }), text('rejected_content', 'Rejected content', { readOnly: true }), json('facility', 'Institutional details', { readOnly: true }), json('warnings_acknowledged', 'Acknowledged warnings', { readOnly: true }),
     pick('accident_type', 'Related to', 'claim_accident'), date('accident_date', 'Accident date'), text('accident_state', 'Accident state', { maxLength: 2 }), date('onset_date', 'Illness or injury date'), date('initial_treatment_date', 'First treatment date'), date('unable_from', 'Unable to work from'), date('unable_to', 'Unable to work to'),
     date('admitted_on', 'Hospital admission'), time('admitted_at', 'Admission time'), date('discharged_on', 'Hospital discharge'), time('discharged_at', 'Discharge time'), bool('outside_lab', 'Outside laboratory'), money('outside_lab_amount', 'Outside laboratory charge', { min: 0 }), text('outside_lab_npi', 'Outside laboratory NPI', { maxLength: 10 }), text('referral_number', 'Referral number', { maxLength: 50 }), bool('epsdt', 'EPSDT service', { default: false }), pick('epsdt_referral', 'EPSDT referral', 'claim_epsdt_referral'), pick('special_program', 'Special program', 'claim_special_program'), text('claim_note', 'Note to the payer', { maxLength: 80 }),
-    text('claim_period', 'Claim period', { readOnly: true }), multi('tags', 'Tags', 'claim_tag'), bool('worked', 'Worked'), datetime('worked_at', 'Date worked', { readOnly: true }), user('worked_by', 'Worked by', { readOnly: true }), text('last_status', 'Last payer status', { readOnly: true }), datetime('last_status_at', 'Last status check', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2 }),
+    text('claim_period', 'Claim period', { readOnly: true }), multi('tags', 'Tags', 'claim_tag'), bool('worked', 'Worked'), datetime('worked_at', 'Date worked', { readOnly: true }), user('worked_by', 'Worked by', { readOnly: true }), text('last_status', 'Last payer status', { readOnly: true }), text('last_status_source', 'Status source', { readOnly: true }), text('mac_name', 'MAC', { readOnly: true }), datetime('last_status_at', 'Last status check', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2 }),
     money('written_off', 'Written off', { seenWith: 'rate.view', readOnly: true, default: 0 }), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
   ],
   sections: [
@@ -520,7 +520,7 @@ defineObject({
   description: 'Claim status requests (276/277)',
   nameTemplate: '{number} {summary}',
   fields: [
-    ref('claim_id', 'Claim', 'claim', { required: true }), text('source', 'Submission method'), datetime('sent_at', 'Date sent', { readOnly: true }),
+    ref('claim_id', 'Claim', 'claim', { required: true }), text('source', 'Submission method'), datetime('sent_at', 'Date sent', { readOnly: true }), datetime('answered_at', 'Date answered', { readOnly: true }),
     text('category', 'Status category'), text('status_code', 'Status code'), text('tone', 'Response type'), area('summary', 'Payer response'),
     text('payer_claim_number', 'Payer claim number'), money('paid', 'Paid'), date('adjudicated_on', 'Adjudication date'), date('check_date', 'Check or EFT date'), text('check_number', 'Check or EFT number'),
     area('request_x12', '276 sent', { readOnly: true, maxLength: 1000000 }), area('response_x12', '277 received', { readOnly: true, maxLength: 1000000 }),
@@ -774,6 +774,24 @@ defineObject({
     if (v('scope') === 'practitioner' && !v('user_id')) throw badRequest('Choose the practitioner.');
     if (v('scope') === 'practitioner' && !v('practitioner_type')) throw badRequest('Choose the practitioner’s type; it decides whether they may bill Medicare directly.');
     if (v('effective_to') && String(v('effective_to')) < String(v('effective_from'))) throw badRequest('The last day of enrollment is before the first.');
+  } },
+});
+
+defineObject({
+  key: 'medicare_mac', label: 'Medicare contractor', plural: 'Medicare contractors', group: 'billing', icon: 'bank', hidden: true, dateField: 'effective_from',
+  description: 'Which MAC takes the claims of a service location, and the IDs its files need',
+  nameField: 'name',
+  fields: [
+    text('name', 'MAC', { required: true, maxLength: 60, searchable: true }), text('jurisdiction', 'Jurisdiction', { maxLength: 40 }), ref('payer_id', 'Payer', 'payer', { required: true }), text('state', 'State', { required: true, maxLength: 2 }), multi('counties', 'Counties', 'county_ca', { help: 'Empty: the whole state.' }),
+    text('payer_identifier', 'Payer ID', { required: true, maxLength: 80 }), text('receiver_id', 'Receiver ID', { required: true, maxLength: 15 }), text('source', 'Companion guide', { required: true, maxLength: 300 }), date('source_date', 'Companion guide date', { required: true }),
+    date('effective_from', 'Effective date', { required: true }), date('effective_to', 'End date'), pick('status', 'Status', 'active_status', { default: 'active' }),
+  ],
+  sections: [{ key: 'main', label: 'Medicare contractor', columns: 2, fields: ['name', 'jurisdiction', 'payer_id', 'status', 'state', 'counties', 'payer_identifier', 'receiver_id', 'source', 'source_date', 'effective_from', 'effective_to'] }],
+  listColumns: ['name', 'state', 'counties', 'payer_identifier', 'receiver_id', 'effective_from', 'effective_to', 'status'],
+  hooks: { beforeSave: async (ctx, next, existing) => {
+    const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]); if (typeof next.state === 'string') next.state = next.state.trim().toUpperCase();
+    if (v('effective_to') && String(v('effective_to')) < String(v('effective_from'))) throw fieldError('effective_to', 'End date is before the effective date.');
+    await (await import('../modules/billing/medicare-mac.js')).checkMac(ctx.agencyId, { id: existing?.id ?? null, payer_id: v('payer_id'), state: String(v('state') ?? ''), counties: (v('counties') ?? []) as string[], effective_from: v('effective_from'), effective_to: v('effective_to') ?? null, status: v('status') ?? 'active' });
   } },
 });
 

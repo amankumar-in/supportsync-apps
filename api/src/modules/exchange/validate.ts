@@ -71,7 +71,7 @@ export function checkValue(column: Column, value: string, kind?: FileKind, versi
   return null;
 }
 
-export interface ValidateOptions { /** Column ids present in the file beyond the DHCS list (agreed extra columns are not passed here). */ unknownColumns?: string[]; /** The edition to check against; without it the first. */ version?: string | null }
+export interface ValidateOptions { /** Column ids present in the file beyond the DHCS list (agreed extra columns are not passed here). */ unknownColumns?: string[]; /** The edition to check against; without it the first. */ version?: string | null; /** What this plan takes beyond the state's list or not at all, per column. */ plan?: { refusedCodes?: Record<string, string[]>; extraCodes?: Record<string, Array<{ code: string; meaning: string }>> } | null }
 
 export function validateRows(kind: FileKind, rows: Row[], options: ValidateOptions = {}): Problem[] {
   const cols = columnsOf(kind, options.version);
@@ -95,6 +95,8 @@ export function validateRows(kind: FileKind, rows: Row[], options: ValidateOptio
         else if (column.requirement === 'Conditional' && column.condition && conditionHolds(column.condition, row, idByLabel)) add('error', 'conditional', `This value is required because ${conditionText(kind, column.condition, options.version)}.`);
         continue;
       }
+      if (options.plan?.refusedCodes?.[column.id]?.includes(value)) { const meaning = column.codes ? codesOf(column.codes, kind, options.version).find((c) => c.code === value)?.meaning : null; add('error', 'plan_code', `The plan does not take “${meaning && meaning !== value ? `${value}, ${meaning}` : value}” here.`); continue; }
+      if (options.plan?.extraCodes?.[column.id]?.some((c) => c.code === value)) continue;
       const bad = checkValue(column, value, kind, options.version);
       if (bad) add('error', column.format === 'code' ? 'code' : 'format', bad);
       if (column.format === 'zip' && value === '99999' && homelessColumn && !homeless) add('warning', 'zip_placeholder', '99999 is meant only for members flagged as homeless.');

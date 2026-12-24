@@ -56,7 +56,7 @@ export interface Cadence { every: 'month' | 'quarter' | 'week' | 'two_weeks' | '
 export interface ExtraColumn { proposed?: boolean; header: string; mutuallyAgreed: boolean; agreementRef?: string; position?: 'start' | 'end'; source?: string }
 export interface FilePackaging {
   enabled?: boolean; format?: 'csv' | 'xlsx'; sheet?: string; delimiter?: string; quoting?: string; encoding?: string; lineEnding?: string; headerTabs?: FileKind[]; authorizationNumber?: { means: 'by_letter' | 'outreach' | 'services'; confirmed?: boolean }; source?: PublicSource | null;
-  header?: 'label' | 'id'; order?: string[]; rename?: Record<string, string>; extraColumns?: ExtraColumn[]; dateFormat?: string; valueMaps?: Record<string, Record<string, string>>; fileName?: string; cadences?: Cadence[]; route?: string; notes?: string;
+  header?: 'label' | 'id'; order?: string[]; rename?: Record<string, string>; extraColumns?: ExtraColumn[]; dateFormat?: string; valueMaps?: Record<string, Record<string, string>>; refusedCodes?: Record<string, string[]>; extraCodes?: Record<string, Array<{ code: string; meaning: string }>>; fileName?: string; cadences?: Cadence[]; route?: string; notes?: string;
 }
 export type Files = Partial<Record<FileKind, FilePackaging>>;
 export interface ProfileVersion { id: string; version: number | null; effective_on: string; reason: string; status: string; changed_by_name: string; changed_at: string; applied_at: string | null; snapshot: { name?: string; files: Files; holidays?: string[]; confirmationRef?: string | null } }

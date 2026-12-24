@@ -1,6 +1,8 @@
 // One adapter for every electronic exchange with a payer (docs/research/edi-direct-connections.md). The route for each
 // payer and transaction is setup on its trading partner connection, so adding a plan is configuration, not code:
 //   - sftp      Direct secure file transfer with the payer (the main route; CenCal offers SFTP and HTTPS).
+//   - ftps      Encrypted FTP, for a payer that offers it in place of SFTP. Same folders, same steps.
+//   - https     The file uploaded to the payer's web address. Its answers come back through the payer's portal.
 //   - core      Direct real-time HTTPS in the CAQH CORE envelope (CenCal's 270/271 and 276/277).
 //   - stedi     Stedi clearinghouse, optional.
 //   - availity  Availity clearinghouse, optional (its EDI mailbox is secure file transfer with Availity's folders).
@@ -16,12 +18,12 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { secretOf } from '../exchange/connections.js';
+import { FOLDER_ROUTES, secretOf } from '../exchange/connections.js';
 import { connectionFor, pullFiles, pushFile } from '../exchange/sftp.js';
 import './tables.js';
 
 export type EdiTransaction = '270' | '276' | '278' | '837p' | '837i' | 'ack' | '835' | '834' | 'mif' | 'rtf';
-export type EdiRoute = 'sftp' | 'core' | 'stedi' | 'availity' | 'manual';
+export type EdiRoute = 'sftp' | 'ftps' | 'https' | 'core' | 'stedi' | 'availity' | 'manual';
 
 export interface Envelope { senderId: string; senderQualifier: string; receiverId: string; receiverQualifier: string; applicationReceiver: string; usage: 'T' | 'P' }
 export interface Partner { connection: RecordRow; route: EdiRoute; envelope: Envelope; profile: ReturnType<typeof profileOf>; certified: boolean }
@@ -64,36 +66,39 @@ export function readiness(partner: Partner | null, transaction: EdiTransaction):
   const gaps: string[] = [];
   if (!['manual', 'stedi'].includes(partner.route) && !partner.envelope.senderId) gaps.push('our ID with this payer (ISA06)');
   if (!['manual', 'stedi'].includes(partner.route) && !partner.envelope.receiverId) gaps.push('the payer’s ID (ISA08)');
-  if (['sftp', 'availity'].includes(partner.route)) {
+  if (FOLDER_ROUTES.includes(partner.route)) {
     if (!c.host || !c.username || !(c.secret_set_at || c.secret_name)) gaps.push('the server address, user name and password or key');
     if (['837p', '837i', '276', '278', '270', 'rtf'].includes(transaction) && !c.outbound_folder) gaps.push('the folder for files we send');
   }
+  if (partner.route === 'https' && !c.endpoint_url) gaps.push('the web address for uploads');
+  if (partner.route === 'https' && !(c.secret_set_at || c.secret_name)) gaps.push('the password or token');
   if (partner.route === 'core' && !c.endpoint_url) gaps.push('the real-time web address');
   if (partner.route === 'stedi' && !process.env.STEDI_API_KEY) gaps.push('the Stedi key on the server');
   return gaps;
 }
 
 /** Envelope-level checks against the connection before a file leaves: the IDs and usage indicator must match setup. */
-export function checkEnvelope(x12: string, partner: Partner): string[] {
+export function checkEnvelope(x12: string, partner: Partner, /** A Medicare contractor's own ID, on a file that goes to it directly. */ receiverId: string | null = null): string[] {
   const isa = x12.slice(0, 106);
   const element = isa.charAt(3);
   const parts = isa.split(element);
   const problems: string[] = [];
   if (parts[0] !== 'ISA' || parts.length < 16) return ['The file does not start with a valid ISA segment.'];
   if (parts[6]!.trim() !== partner.envelope.senderId) problems.push(`ISA06 is ${parts[6]!.trim()}, but our ID with this payer is ${partner.envelope.senderId}.`);
-  if (parts[8]!.trim() !== partner.envelope.receiverId) problems.push(`ISA08 is ${parts[8]!.trim()}, but the payer’s ID is ${partner.envelope.receiverId}.`);
+  const receiver = receiverId && !['availity', 'stedi'].includes(partner.route) ? receiverId : partner.envelope.receiverId;
+  if (parts[8]!.trim() !== receiver) problems.push(`ISA08 is ${parts[8]!.trim()}, but the payer’s ID is ${receiver}.`);
   if (parts[15]!.trim() !== partner.envelope.usage) problems.push(`ISA15 is ${parts[15]!.trim()}, but this connection sends ${partner.envelope.usage === 'P' ? 'production' : 'test'} files for this transaction.`);
   return problems;
 }
 
 /** Sends one X12 or plan file by the payer's route. */
-export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransaction, file: { name: string; text: string }): Promise<SendResult> {
+export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransaction, file: { name: string; text: string; receiverId?: string | null }): Promise<SendResult> {
   const partner = await partnerFor(ctx, payerId, transaction);
   const gaps = readiness(partner, transaction);
   if (gaps.length) return { ok: false, route: partner?.route ?? 'manual', reference: null, message: `Not sent. Missing: ${gaps.join('; ')}.` };
   const p = partner!;
   if (file.text.startsWith('ISA')) {
-    const problems = checkEnvelope(file.text, p);
+    const problems = checkEnvelope(file.text, p, file.receiverId ?? null);
     if (problems.length) return { ok: false, route: p.route, reference: null, message: `Not sent: ${problems.join(' ')}` };
   }
   const sha256 = createHash('sha256').update(file.text, 'utf8').digest('hex');
@@ -103,7 +108,8 @@ export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransa
   // A route a person carries by hand is not a sending of ours.
   if (p.route !== 'manual') { const gate = await sendGate(ctx.agency, { what: ['837p', '837i', '276'].includes(transaction) ? 'claims' : transaction === '270' ? 'eligibility' : transaction === '278' ? 'authorizations' : 'plan_files', payerId }); if (gate.go !== 'real') return { ok: false, route: p.route, reference: null, message: gate.message ?? 'Nothing was sent.' }; }
   switch (p.route) {
-    case 'sftp': case 'availity': {
+    case 'https': { const { uploadFile } = await import('./https-upload.js'); const r = await uploadFile(p.connection, file, ['837p', '837i', '276'].includes(transaction) ? 'claims' : transaction === '270' ? 'eligibility' : 'plan_files'); result = { ok: r.ok, route: 'https', reference: r.reference, message: r.message, response: r.response }; break; }
+    case 'sftp': case 'ftps': case 'availity': {
       try {
         const remotePath = await pushFile(p.connection, file.name, Buffer.from(file.text, 'utf8'), ctx);
         result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Placed in the ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. The payer’s acknowledgment (999) comes back in its folder.` };
@@ -148,7 +154,7 @@ export function inboundKind(text: string): string | null {
 /** Collects new files from a payer's folder and hands each to the part of the product that reads it. */
 export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ name: string; kind: string | null; result: string }>> {
   const connection = await getRecord(ctx, 'exchange_connection', connectionId, { system: true });
-  if (!['sftp', 'availity'].includes(String(connection.route ?? 'sftp'))) throw badRequest('Only secure file transfer connections have a folder to collect from.');
+  if (!FOLDER_ROUTES.includes(String(connection.route ?? 'sftp'))) throw badRequest('Only secure file transfer connections have a folder to collect from.');
   // A plan's own file (members, authorizations) stays in the folder for Health plan files, which asks what kind it is and checks each row.
   const files = await pullFiles(ctx, connection, { only: (data) => /^\s*ISA/.test(data.subarray(0, 40).toString('latin1')) });
   const out: Array<{ name: string; kind: string | null; result: string }> = [];

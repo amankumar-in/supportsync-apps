@@ -8,7 +8,7 @@ import { now } from '../../lib/clock.js';
 import { count } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
-import { checkRow, draftFile, saveCounts, type StoredRow } from './outbound.js';
+import { checkRow, draftFile, planOfFile, saveCounts, type StoredRow } from './outbound.js';
 import { getSettings, logEvent } from './settings.js';
 import { isEcmType } from '../casework/program-rules.js';
 import { plain } from './values.js';
@@ -63,11 +63,11 @@ defineAction({
   name: 'decide_unknown_flags', title: 'Decide what unrecorded populations are sent as', effect: 'final', permission: ['plan_files.manage'], description: 'For populations of focus nobody recorded, decides with a reason what this one return file says. The cases themselves stay unrecorded.',
   input: z.object({ file_id: z.uuid().describe('The return file being prepared.'), send_as: z.enum(['0', 'NA'], { error: 'Choose what is sent.' }).describe('0 for No, NA for not applicable.'), reason: z.string().trim().min(5, 'Reason is required.').max(500).describe('Why the file goes without the answers.') }),
   run: async (ctx, i) => {
-    const file = await draftFile(ctx, i.file_id, ['draft'], 'changed'); if (file.kind !== 'ECM_RTF') throw badRequest('Only the ECM return file has these populations.'); let rows = 0;
+    const file = await draftFile(ctx, i.file_id, ['draft'], 'changed'); if (file.kind !== 'ECM_RTF') throw badRequest('Only the ECM return file has these populations.'); let rows = 0; const plan = await planOfFile(ctx, file);
     for (const row of await query<StoredRow>(`select * from exchange_file_row where agency_id = $1 and file_id = $2`, [ctx.agency.id, file.id])) {
       const open = FLAGS.filter((f) => !row.values[f.column] && !row.overrides?.[f.column]); if (!open.length) continue;
       const mark = { value: i.send_as, reason: i.reason, by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), fingerprint: UNKNOWN_FLAG }; const overrides = { ...row.overrides, ...Object.fromEntries(open.map((f) => [f.column, mark])) };
-      await query(`update exchange_file_row set overrides = $2, problems = $3 where id = $1`, [row.id, JSON.stringify(overrides), JSON.stringify(checkRow('ECM_RTF', { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version)))]); rows += 1;
+      await query(`update exchange_file_row set overrides = $2, problems = $3 where id = $1`, [row.id, JSON.stringify(overrides), JSON.stringify(checkRow('ECM_RTF', { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version), plan))]); rows += 1;
     }
     if (!rows) throw conflict('Every population is recorded in this file.'); await logEvent(ctx, file.id, 'unknown_flags_decided', `Populations not recorded go out as ${i.send_as === '0' ? 'No' : 'Not applicable'} on ${count(rows, 'row')}. Reason: ${i.reason}`, { sendAs: i.send_as }); await saveCounts(ctx, file.id); return { rows };
   },

@@ -1,10 +1,10 @@
 // Plan data files: the standard files a managed care plan and an ECM or Community Supports provider
 // trade (member lists in, status reports out), each plan's packaging of them, the connections they
 // travel over, and reusable column maps for a plan's own layouts. The logic is in modules/exchange.
-import { badRequest } from '../lib/errors.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import '../modules/exchange/tables.js';
-import { checkConnection } from '../modules/exchange/connections.js';
+import { checkConnection, FILE_ROUTES, FOLDER_ROUTES } from '../modules/exchange/connections.js';
 import { area, bool, date, datetime, json, multi, num, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -98,7 +98,7 @@ defineObject({
     text('submitter_id', 'Submitter ID (ISA06, GS02)', { maxLength: 15 }), pick('submitter_qualifier', 'Submitter ID type (ISA05)', 'x12_id_qualifier', { default: 'ZZ' }),
     text('receiver_id', 'Receiver ID (ISA08)', { maxLength: 15 }), pick('receiver_qualifier', 'Receiver ID type (ISA07)', 'x12_id_qualifier', { default: 'ZZ' }), text('application_receiver', 'Application receiver ID (GS03)', { maxLength: 15 }),
     pick('usage', 'Usage indicator (ISA15)', 'x12_usage', { default: 'T', required: true }),
-    text('endpoint_url', 'Endpoint URL (CAQH CORE)', { maxLength: 400 }),
+    text('endpoint_url', 'Web address', { maxLength: 400, visibleWhen: { field: 'route', in: ['core', 'https'] } }), pick('upload_way', 'Upload method', 'edi_upload_way', { default: 'file', visibleWhen: { field: 'route', in: ['https'] } }), text('upload_field', 'Name of the file field', { maxLength: 60, visibleWhen: { field: 'upload_way', in: ['form'] } }),
     pick('element_separator', 'Element separator', 'x12_element_separator', { default: 'star' }), pick('component_separator', 'Component separator', 'x12_component_separator', { default: 'colon' }), pick('segment_terminator', 'Segment terminator', 'x12_segment_terminator', { default: 'tilde' }), pick('taxonomy_on', 'Taxonomy code on', 'x12_taxonomy', { default: 'both' }),
     date('ids_confirmed_on', 'IDs confirmed on'), text('ids_confirmed_by', 'IDs confirmed by', { maxLength: 200, help: 'The person or letter of the payer’s EDI team.' }),
     text('companion_guide', 'Companion guide', { maxLength: 250 }), date('agreement_signed_on', 'Agreement signed date'), multi('certified', 'Certified', 'edi_transaction'),
@@ -115,7 +115,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Connection', columns: 2, fields: ['name', 'payer_id', 'status', 'route', 'transactions', 'usage', 'agreement_signed_on', 'certified', 'companion_guide'] },
     { key: 'envelope', label: 'Envelope IDs', columns: 3, fields: ['submitter_id', 'submitter_qualifier', 'receiver_id', 'receiver_qualifier', 'application_receiver', 'ids_confirmed_on', 'ids_confirmed_by', 'element_separator', 'component_separator', 'segment_terminator', 'taxonomy_on'] },
-    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'file_encryption', 'encryption_confirmed_by', 'encryption_confirmed_on', 'pgp_key', 'collect_every', 'collect_plan_files', 'endpoint_url', 'notes'] },
+    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'file_encryption', 'encryption_confirmed_by', 'encryption_confirmed_on', 'pgp_key', 'collect_every', 'collect_plan_files', 'endpoint_url', 'upload_way', 'upload_field', 'notes'] },
     { key: 'test', label: 'Last test', columns: 3, fields: ['last_tested_at', 'last_test_ok', 'last_test_message', 'last_pull_at', 'last_plan_pull_at', 'last_plan_pull_ok', 'last_plan_pull_message'] },
   ],
   listColumns: ['name', 'payer_id', 'host', 'username', 'status', 'last_tested_at', 'last_test_ok'],
@@ -126,15 +126,18 @@ defineObject({
       await checkConnection(next, existing, hook.system === true);
       const route = String(next.route ?? existing?.route ?? 'sftp');
       const host = String((next.host ?? existing?.host) ?? '');
-      if (['sftp', 'availity'].includes(route) && (!host || !(next.username ?? existing?.username))) throw badRequest('A secure file transfer connection needs the server address and the user name.');
+      if (FOLDER_ROUTES.includes(route) && (!host || !(next.username ?? existing?.username))) throw badRequest('A secure file transfer connection needs the server address and the user name.');
       if (route === 'core' && !(next.endpoint_url ?? existing?.endpoint_url)) throw badRequest('A real-time connection needs the payer’s web address.');
+      if (route === 'https' && !/^https:\/\/[^\s]+$/i.test(String(next.endpoint_url ?? existing?.endpoint_url ?? ''))) throw fieldError('endpoint_url', 'Enter the payer’s web address for uploads, starting with https://.');
+      // The usual port follows the method unless somebody typed another.
+      if (route === 'ftps' && Number(next.port ?? existing?.port ?? 22) === 22) next.port = 21; else if (route === 'sftp' && existing?.route === 'ftps' && Number(next.port ?? existing.port) === 21) next.port = 22;
       const usage = String(next.usage ?? existing?.usage ?? 'T');
       if (usage === 'P' && !(next.agreement_signed_on ?? existing?.agreement_signed_on)) throw badRequest('Production files need the trading partner agreement date. Until the payer signs it and certifies testing, keep Test.');
       if (usage === 'P' && existing?.usage !== 'P' && !((next.ids_confirmed_on ?? existing?.ids_confirmed_on) && (next.ids_confirmed_by ?? existing?.ids_confirmed_by))) throw badRequest('Production files need IDs that the payer’s EDI team confirmed. Enter who confirmed them and when.');
       if (String(next.element_separator ?? existing?.element_separator ?? 'star') === 'pipe' && (next.component_separator ?? existing?.component_separator) === 'pipe') throw badRequest('The element separator and the component separator must differ.');
       if (String(next.collect_plan_files ?? existing?.collect_plan_files ?? 'off') !== 'off' && next.collect_plan_files !== undefined && next.collect_plan_files !== existing?.collect_plan_files) {
-        if (route !== 'sftp' || !(next.inbound_folder ?? existing?.inbound_folder)) throw badRequest('Collect plan files: this needs secure file transfer and the folder the plan puts files in.');
-        if (!(next.host_fingerprint ?? existing?.host_fingerprint)) throw badRequest('Collect plan files: enter the host fingerprint the plan gave you first.');
+        if (!FILE_ROUTES.includes(route) || !(next.inbound_folder ?? existing?.inbound_folder)) throw badRequest('Collect plan files: this needs secure file transfer and the folder the plan puts files in.');
+        if (route !== 'ftps' && !(next.host_fingerprint ?? existing?.host_fingerprint)) throw badRequest('Collect plan files: enter the host fingerprint the plan gave you first.');
         if (existing?.last_test_ok !== true) throw badRequest('Collect plan files: save the connection and test it first. Automatic collection starts after a test that worked.');
       }
       if (host && !/^[A-Za-z0-9.-]{1,255}$/.test(host)) throw badRequest('Enter the server address without sftp:// and without a folder, for example sftp.plan.example.');
