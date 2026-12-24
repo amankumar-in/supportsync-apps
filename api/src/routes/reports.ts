@@ -2,8 +2,11 @@
 // The contract for screens is in docs/api/reports.md.
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
+import { RELEASE_BASES, RELEASE_PURPOSES } from '../modules/reports/release-members.js';
 import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modules/reports/release.js';
 import '../modules/reports/shelf.js';
+import { imageFile, keepImage } from '../modules/reports/boards.js';
+import { runWidget } from '../modules/reports/widgets.js';
 import { saveView, viewsOf } from '../modules/reports/views.js';
 import { howCounted } from '../modules/reports/metrics.js';
 import { createReadStream } from 'node:fs';
@@ -20,7 +23,8 @@ import { audit } from '../platform/audit.js';
 import { isEcmSql } from '../modules/casework/program-rules.js';
 import { CONTENT_TYPES } from '../modules/reports/export.js';
 import { FUNCTIONS, parseFormula } from '../modules/reports/formula.js';
-import { ensureLibrary, installLibrary, libraryCatalog, libraryReport } from '../modules/reports/library.js';
+import { deleteFolder, listFolders, saveFolder } from '../modules/reports/folders.js';
+import { ensureLibrary, installLibrary, shippedFor, libraryCatalog, libraryReport } from '../modules/reports/library.js';
 import { normalizeDefinition } from '../modules/reports/library-parts.js';
 import { todayIn } from '../modules/reports/period.js';
 import { mayRead, sourcesFor } from '../modules/reports/sources.js';
@@ -32,12 +36,12 @@ import {
   type ExportedFile,
 } from '../modules/reports/service.js';
 import {
-  audienceOf, canChange, fullName, createDashboard, createReport, ctxForUser, deleteDashboard, deleteFolder, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listFolders, listReports, pinHome,
-  reportVersion, reportVersions, saveFolder, saveSettings, setFavorite, touchRecent, updateDashboard, updateReport,
+  audienceOf, canChange, fullName, createDashboard, createReport, ctxForUser, deleteDashboard, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listReports, pinHome,
+  reportVersion, reportVersions, saveSettings, setFavorite, touchRecent, updateDashboard, updateReport,
 } from '../modules/reports/store.js';
 import { MIN_SUPPRESSION_THRESHOLD, SUPPRESSION_SOURCE } from '../modules/reports/suppress.js';
 import { AUDIENCES, seesAll } from '../modules/reports/audience.js';
-import type { DashboardDefinition, ReportDefinition } from '../modules/reports/types.js';
+import type { DashboardDefinition, ReportDefinition, WidgetSpec } from '../modules/reports/types.js';
 
 const ref = z.string().min(1).max(160).regex(/^(calc:|bucket:|rel:)?[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,2}$/, 'Choose a field.');
 const id = z.string().min(1).max(40).regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Names inside a report use letters, numbers and _.');
@@ -129,7 +133,7 @@ const widget = z.object({
   x: z.number().int().min(0).max(11), y: z.number().int().min(0).max(2000), w: z.number().int().min(1).max(12), h: z.number().int().min(1).max(40),
 });
 const dashboardDefinition = z.object({ widgets: z.array(widget).max(40), filters: dashFilters.transform((v) => v ?? {}), refreshSeconds: z.number().int().min(30).max(86_400).nullable().optional(), compare: z.enum(['previous', 'year']).nullable().optional() });
-const dashboardInput = z.object({ name: z.string().trim().min(1, 'Give the dashboard a name.').max(120), description: z.string().max(1000).nullable().optional(), definition: dashboardDefinition, defaultRoles: z.array(z.string().max(60)).max(50).optional(), ...sharing });
+const dashboardInput = z.object({ name: z.string().trim().min(1, 'Give the dashboard a name.').max(120), description: z.string().max(1000).nullable().optional(), definition: dashboardDefinition, folderId: z.string().uuid().nullable().optional(), note: z.string().max(300).nullable().optional(), defaultRoles: z.array(z.string().max(60)).max(50).optional(), ...sharing });
 const scheduleInput = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   targetKind: z.enum(['report', 'dashboard']),
@@ -164,6 +168,7 @@ const send = (reply: FastifyReply, file: ExportedFile) => reply.header('Content-
 async function fiscal(ctx: Ctx) { return (await getSettings(ctx.agency.id)).fiscalStart; }
 
 /** A dashboard as this person can read it: a widget about records their role may not see is left out, not shown as an error. */
+const nameOf = async (ctx: Ctx, id: string | null): Promise<string | null> => (id ? (await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, id]))[0]?.name ?? null : null);
 async function forReader(ctx: Ctx, d: DashboardDefinition): Promise<DashboardDefinition> {
   const ids = d.widgets.map((w) => w.reportId).filter((x): x is string => Boolean(x)); const about = new Map((await query<{ id: string; object: string }>(`select id::text, case when audience = 'totals' then null else definition->>'object' end as object from report where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])).map((r) => [r.id, r.object]));
   return { ...d, widgets: closeUp(d.widgets, (w) => { const object = w.definition?.object ?? about.get(w.reportId ?? ''); return !object || mayRead(ctx, object); }) };
@@ -403,7 +408,11 @@ export async function reportRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/reports/:id/release-requests', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const body = z.object({ recipient: z.string().trim().min(2, 'Say who will receive the report.').max(300), purpose: z.string().trim().min(5, 'Say why the report is being shared.').max(2000), date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional() }).parse(request.body ?? {});
+    const body = z.object({
+      recipient: z.string().trim().min(2, 'Say who will receive the report.').max(300), recipientType: z.enum(['plan', 'funder', 'county', 'state', 'provider', 'board', 'public']).nullable().optional(), state: z.string().regex(/^[A-Z]{2}$/).nullable().optional(), purpose: z.string().trim().min(5, 'Say why the report is being shared.').max(2000),
+      date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional(),
+      names: z.object({ basis: z.enum(RELEASE_BASES), basisDetail: z.string().max(500).nullable().optional(), categories: z.array(z.string().max(60)).max(20), purpose: z.enum(RELEASE_PURPOSES) }).nullable().optional(),
+    }).parse(request.body ?? {});
     reply.code(201);
     return requestRelease(ctx, await getReport(ctx, request.params.id), body);
   });
@@ -413,16 +422,16 @@ export async function reportRoutes(app: FastifyInstance) {
     // Approvers see every request; everyone else sees their own.
     const all = ctx.can('report_release.view');
     const rows = await query(
-      `select r.id, r.number, r.report_id, r.report_name, r.report_version, r.status, r.recipient, r.purpose, r.threshold, r.requested_by, ru.name as requested_by_name, r.requested_at, r.decided_by, du.name as decided_by_name, r.decided_at, r.decision_note, r.expires_on, r.export_count, r.last_exported_at
+      `select r.id, r.number, r.report_id, r.report_name, r.report_version, r.status, r.recipient, r.recipient_type, coalesce(r.names_members, false) as names_members, r.member_count::int as member_count, r.purpose, r.threshold, r.requested_by, ru.name as requested_by_name, r.requested_at, r.decided_by, du.name as decided_by_name, r.decided_at, r.decision_note, r.expires_on, r.export_count, r.last_exported_at
          from o_report_release r left join "user" ru on ru.id = r.requested_by left join "user" du on du.id = r.decided_by
-        where r.agency_id = $1 and r.deleted_at is null and ($2::boolean or r.requested_by = $3) order by (r.status = 'requested') desc, r.requested_at desc limit 300`,
-      [ctx.agency.id, all, ctx.user.id],
+        where r.agency_id = $1 and r.deleted_at is null and (r.requested_by = $3 or (coalesce(r.names_members, false) and $4::boolean) or (not coalesce(r.names_members, false) and $2::boolean)) order by (r.status = 'requested') desc, r.requested_at desc limit 300`,
+      [ctx.agency.id, all, ctx.user.id, ctx.can('compliance.manage')],
     );
-    return { releases: rows, canApprove: ctx.can('report_release.edit'), me: ctx.user.id };
+    return { releases: rows, canApprove: ctx.can('report_release.edit'), canApproveNames: ctx.can('compliance.manage'), me: ctx.user.id };
   });
   /** The approved copy. Nothing else leaves for an outside reader. */
-  app.get<{ Params: { id: string }; Querystring: { format?: string } }>('/api/reports/releases/:id/file', async (request, reply) => {
-    const ctx = await requireMember(request); return send(reply, await releasedFile(ctx, request.params.id, request.query.format === 'xlsx' ? 'xlsx' : 'pdf'));
+  app.get<{ Params: { id: string }; Querystring: { format?: string; route?: string } }>('/api/reports/releases/:id/file', async (request, reply) => {
+    const ctx = await requireMember(request); return send(reply, await releasedFile(ctx, request.params.id, request.query.format === 'xlsx' ? 'xlsx' : 'pdf', request.query.route?.slice(0, 80) || null));
   });
   app.post<{ Params: { id: string } }>('/api/reports/releases/:id/decide', async (request) => {
     const ctx = await requireMember(request);
@@ -435,12 +444,12 @@ export async function reportRoutes(app: FastifyInstance) {
 
   app.get('/api/dashboards/home', async (request) => {
     const ctx = await requireMember(request);
-    if (!ctx.can('reports.view')) return { dashboard: null, canBuild: false };
+    if (!ctx.can('reports.view')) return { dashboard: null, chosen: false, canBuild: false };
     await ensureLibrary(ctx);
-    const board = await homeDashboard(ctx);
+    const board = await homeDashboard(ctx); const chosen = Boolean(board && ((board as { rank?: number }).rank === 0 || !shippedFor(board.library_key, ctx.role.key)));
     // Home shows only what the person may see, and not their tasks again: those stand above it. It is changed under Reports, where all of it is shown.
     const seen = board ? await forReader(ctx, board.definition as DashboardDefinition) : null; const widgets = closeUp(seen?.widgets ?? [], (w) => w.kind !== 'tasks' && w.definition?.object !== 'task');
-    return { dashboard: board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false } : null, canBuild: ctx.can('reports.build') };
+    return { dashboard: board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false, run_as_name: await nameOf(ctx, board.run_as) } : null, chosen, canBuild: ctx.can('reports.build') };
   });
   app.post('/api/dashboards/home', async (request) => {
     const ctx = await requireMember(request);
@@ -466,7 +475,7 @@ export async function reportRoutes(app: FastifyInstance) {
       query(`select 1 from report_favorite where agency_id = $1 and user_id = $2 and kind = 'dashboard' and item_id = $3`, [ctx.agency.id, ctx.user.id, board.id]),
       query(`select 1 from report_home where agency_id = $1 and user_id = $2 and dashboard_id = $3`, [ctx.agency.id, ctx.user.id, board.id]),
     ]);
-    return { ...board, definition: canChange(ctx, board) ? board.definition : await forReader(ctx, board.definition as DashboardDefinition), favorite: favorite.length > 0, isHome: home.length > 0, canChange: canChange(ctx, board) };
+    return { ...board, run_as_name: await nameOf(ctx, board.run_as), definition: canChange(ctx, board) || board.run_as ? board.definition : await forReader(ctx, board.definition as DashboardDefinition), favorite: favorite.length > 0, isHome: home.length > 0, canChange: canChange(ctx, board) };
   });
   app.patch<{ Params: { id: string } }>('/api/dashboards/:id', async (request) => {
     const ctx = await requireMember(request);
@@ -500,6 +509,23 @@ export async function reportRoutes(app: FastifyInstance) {
     assertCan(ctx, 'reports.view');
     const body = z.object({ filters: dashFilters }).parse(request.body ?? {});
     return send(reply, await exportDashboard(ctx, await getDashboard(ctx, request.params.id), body.filters ?? null));
+  });
+  /** One widget: a saved one by its dashboard, or one that is being made. */
+  app.post('/api/dashboards/run-widget', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'reports.view');
+    const body = z.object({ dashboardId: z.string().uuid().optional(), widgetId: z.string().max(40).optional(), widget: widget.optional(), filters: dashFilters, compare: z.enum(['previous', 'year']).nullable().optional(), fresh: z.boolean().optional() }).parse(request.body ?? {});
+    const ask = { filters: body.filters, compare: body.compare, fresh: body.fresh };
+    if (!body.dashboardId) { if (!body.widget) throw badRequest('Choose what this widget shows.'); return runWidget(ctx, { ...body.widget, definition: body.widget.definition && parseDefinition(body.widget.definition) } as WidgetSpec, ask); }
+    const board = await getDashboard(ctx, body.dashboardId); const found = (board.definition.widgets ?? []).find((w) => w.id === body.widgetId); if (!found) throw notFound('Widget');
+    return runWidget(ctx, found, ask, board);
+  });
+  app.post('/api/dashboards/images', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'reports.build'); const file = await request.file({ limits: { fileSize: 8 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 8 MB.'); return keepImage(ctx, data);
+  });
+  app.get<{ Params: { id: string } }>('/api/dashboards/images/:id', async (request, reply) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'reports.view'); const data = isUuid(request.params.id) ? await imageFile(ctx, request.params.id) : null; if (!data) throw notFound('Picture');
+    return reply.header('content-type', 'image/webp').header('cache-control', 'private, max-age=86400').header('x-content-type-options', 'nosniff').send(data);
   });
   /** What the dashboard filter bar offers. */
   app.get('/api/dashboards/filter-options', async (request) => {
@@ -641,7 +667,7 @@ export async function reportRoutes(app: FastifyInstance) {
       coalesce(c.file_name, case when s.owner_id = $3 then x.file_name end) as file_name, coalesce(c.file_format, case when s.owner_id = $3 then x.file_format end) as file_format, coalesce(c.file_path, case when s.owner_id = $3 then x.file_path end) as file_path,
       coalesce(c.row_count, case when s.owner_id = $3 then x.row_count end) as row_count, s.filters, ($2::boolean or s.owner_id = $3) as mine
     from report_run x left join report_schedule s on s.id = x.schedule_id left join report_run_copy c on c.run_id = x.id and c.user_id = $3
-   where x.agency_id = $1 and ($2::boolean or s.owner_id = $3 or c.id is not null)`;
+   where x.agency_id = $1 and ($2::boolean or s.owner_id = $3 or c.id is not null or (x.schedule_id is null and x.triggered_by = $3))`;
   type Run = { id: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; mine: boolean; file_path: string | null; file_name: string | null; file_format: 'csv' | 'xlsx' | 'pdf' | null; row_count: number | null };
   const runsOf = (ctx: Ctx, more: string, value: string | null) => query<Run>(`${RUN} and ${more}`, [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, value]);
   const shownRun = ({ file_path: _path, ...run }: Run) => run;

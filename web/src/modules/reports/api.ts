@@ -51,17 +51,19 @@ export interface WidgetSpec { id: string; title?: string; kind: 'report' | 'metr
 export interface DashboardDefinition { widgets: WidgetSpec[]; filters?: DashboardFilters; refreshSeconds?: number | null; compare?: 'previous' | 'year' | null }
 
 export interface ReportSummary {
-  id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; outside_sharing: boolean; library_key: string | null;
+  id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; folder_level: FolderLevel | null; visibility: 'private' | 'shared'; shared_roles: string[]; outside_sharing: boolean; library_key: string | null;
   version: number; owner_id: string | null; owner_name: string | null; updated_at: string; object: string | null; chart_type: string | null; favorite: boolean; opened_at: string | null;
   audience: Audience; /** Its place on this person's short list. */ usual: number | null; usual_roles: string[]; archived_at: string | null; official_at: string | null; last_used_at: string | null; schedules: number;
   /** The report this one is a view of, what it is called there, and whether it holds only filters. */
   view_of: string | null; view_name: string | null; filters_only: boolean; /** With the name of its report when the name alone does not say it. */ full_name: string; /** A name it had before. */ also: string | null;
 }
 export interface DashboardSummary {
-  id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; owner_name: string | null;
+  id: string; name: string; description: string | null; folder_id: string | null; folder_level: FolderLevel | null; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; owner_name: string | null;
   updated_at: string; widget_count: number; favorite: boolean; opened_at: string | null; is_home: boolean; archived_at: string | null; official_at: string | null; last_used_at: string | null; schedules: number;
 }
-export interface Folder { id: string; name: string; parent_id: string | null; position: number }
+export type FolderLevel = 'view' | 'edit' | 'manage';
+export interface FolderAccess { everyone?: FolderLevel; roles?: Record<string, FolderLevel>; teams?: Record<string, FolderLevel>; users?: Record<string, FolderLevel> }
+export interface Folder { id: string; name: string; parent_id: string | null; position: number; /** For this person alone. */ private: boolean; /** Open to some people only. */ limited: boolean; level: FolderLevel; access?: FolderAccess | null }
 /** internal: each reader sees their own records. totals: everyone sees the agency's totals, never the records. outside: only an approved copy leaves. */
 export type Audience = 'internal' | 'totals' | 'outside';
 export interface OutsideApproval { approved_by: string; approved_on: string; method: 'small_numbers' | 'expert' | 'safe_harbor'; note: string | null; recorded_by: string; recorded_at: string }
@@ -70,7 +72,7 @@ export interface ReportsHome {
   settings: { fiscalStart: number; suppressThreshold: number; agingDays: number[]; minSuppressThreshold: number; thresholdSource: string; outside: OutsideApproval | null };
   can: { build: boolean; export: boolean; approve: boolean; customize: boolean }; pendingApprovals: number; today: string;
 }
-export interface Release { id: string; number: string; report_id: string; report_name: string; report_version: number; status: string; recipient: string; purpose: string; threshold: number | null; requested_by: string; requested_by_name?: string; requested_at: string; decided_by: string | null; decided_by_name?: string | null; decided_at: string | null; decision_note: string | null; expires_on: string | null; export_count?: number | null; last_exported_at?: string | null }
+export interface Release { id: string; number: string; report_id: string; report_name: string; report_version: number; status: string; recipient: string; recipient_type: string | null; names_members: boolean; member_count: number | null; purpose: string; threshold: number | null; requested_by: string; requested_by_name?: string; requested_at: string; decided_by: string | null; decided_by_name?: string | null; decided_at: string | null; decision_note: string | null; expires_on: string | null; export_count?: number | null; last_exported_at?: string | null }
 export interface ReleaseRow { id: string; number: string; status: string; recipient: string; purpose: string; report_version: number; requested_by: string; requested_at: string; decided_at: string | null; expires_on: string | null; period_text: string | null }
 export interface SavedReport {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; visibility: 'private' | 'shared'; shared_roles: string[];
@@ -78,7 +80,7 @@ export interface SavedReport {
   dashboardFields: Partial<Record<FilterDimension, string | null>>;
   full_name: string; view_of: string | null; view_name: string | null; parent_name: string | null; preset: DashboardFilters | null; views: Array<{ id: string; name: string; label: string; own: boolean; shared: boolean; filtersOnly: boolean }>;
 }
-export interface SavedDashboard { id: string; name: string; description: string | null; definition: DashboardDefinition; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; favorite?: boolean; isHome?: boolean; canChange: boolean; archived_at?: string | null; official_at?: string | null }
+export interface SavedDashboard { folder_id?: string | null; version?: number; /** Everybody sees the numbers of this person. */ run_as?: string | null; run_as_name?: string | null; id: string; name: string; description: string | null; definition: DashboardDefinition; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; favorite?: boolean; isHome?: boolean; canChange: boolean; archived_at?: string | null; official_at?: string | null }
 export interface ScheduleSpec { frequency: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annually'; time: string; weekdaysOnly?: boolean; weekdays?: number[]; dayOfMonth?: number | 'last'; monthOfQuarter?: number; month?: number }
 export interface Schedule {
   id: string; name: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; spec: ScheduleSpec; timezone: string; format: 'pdf' | 'xlsx' | 'csv'; recipients: { users?: string[]; roles?: string[] };
@@ -120,6 +122,19 @@ export function useReportRun(source: { id?: string; definition?: ReportDefinitio
     placeholderData: keepPreviousData,
     refetchInterval: options.refetchInterval ?? false,
     retry: false,
+  });
+}
+
+export interface WidgetAnswer { title: string; description: string | null; definition: ReportDefinition; result: ReportResult; trend?: Array<{ key: string; label: string; value: number }>; at: string }
+/** Widgets whose kept answer the reader asked to read again. */
+let readAgain = 0;
+export const askAgain = () => { readAgain = Date.now(); };
+/** One widget: the saved one of a dashboard, or the one that is being made. */
+export function useWidgetRun(widget: WidgetSpec, board: { id: string } | null, ask: { filters: DashboardFilters; compare?: 'previous' | 'year' | null }, enabled = true) {
+  return useQuery({
+    queryKey: ['reports', 'run', 'widget', board?.id ?? null, board ? widget.id : null, widget, ask],
+    queryFn: () => api<WidgetAnswer>('/api/dashboards/run-widget', { json: { ...(board ? { dashboardId: board.id, widgetId: widget.id } : { widget }), ...ask, ...(Date.now() - readAgain < 10_000 ? { fresh: true } : {}) } }),
+    enabled: enabled && Boolean(widget.reportId || widget.definition), placeholderData: keepPreviousData, retry: false,
   });
 }
 

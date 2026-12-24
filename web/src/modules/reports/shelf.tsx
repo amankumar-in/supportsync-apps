@@ -30,6 +30,7 @@ export function useShelf(after?: () => void) {
       ...(build && !item.filtersOnly ? [{ key: 'copy', label: 'Make a copy', onClick: () => void run(async () => { const copy = await api<{ id: string }>(`${base(item)}/duplicate`, { json: {} }); navigate(pathOf({ kind: item.kind, id: copy.id })); }, 'Copy made') }] : []),
       ...more,
       ...(can('setup.customize') && item.shared && !item.filtersOnly ? [{ key: 'official', label: item.official ? 'Remove official mark' : 'Mark as official', onClick: () => void run(() => act('mark_report_official', { kind: table(item), id: item.id, official: !item.official }), item.official ? 'Official mark removed' : 'Marked as official') }] : []),
+      ...(item.library && item.kind === 'dashboard' && item.canChange ? [{ key: 'reset', label: 'Reset to ready-made version', onClick: () => void modal.confirm({ title: `Reset “${item.name}”?`, content: 'The agency’s layout stays in the version history.', okText: 'Reset dashboard', onOk: () => run(() => act('reset_library_dashboard', { id: item.id }), 'Dashboard reset') }) }] : []),
       ...(item.library && item.kind === 'report' && item.canChange ? [{ key: 'reset', label: 'Reset to ready-made version', onClick: () => void modal.confirm({ title: `Reset “${item.name}”?`, content: 'The agency’s changes stay in the version history.', okText: 'Reset report', onOk: () => run(() => act('reset_library_report', { id: item.id }), 'Report reset') }) }] : []),
       ...(item.canChange ? [
         { type: 'divider' as const },

@@ -367,10 +367,10 @@ export async function installLibrary(agencyId: string, by: Pick<Ctx['user'], 'id
   const existing = await query<{ library_key: string; id: string; deleted: boolean }>(`select library_key, id, deleted_at is not null as deleted from report where agency_id = $1 and library_key is not null order by deleted_at nulls first`, [agencyId]);
   const live = new Map(existing.filter((r) => !r.deleted).map((r) => [r.library_key, r.id]));
   const everInstalled = new Set(existing.map((r) => r.library_key));
-  const folders = new Map((await query<{ id: string; name: string }>(`select id, name from report_folder where agency_id = $1`, [agencyId])).map((row) => [row.name, row.id]));
+  const folders = new Map((await query<{ id: string; name: string }>(`select id, coalesce(library_key, name) as name from report_folder where agency_id = $1 and owner_id is null`, [agencyId])).map((row) => [row.name, row.id]));
   const folderId = async (name: string) => {
     if (!folders.has(name)) {
-      const rows = await query<{ id: string }>(`insert into report_folder (agency_id, name, position, created_by, created_at) values ($1,$2,$3,$4,$5) returning id`, [agencyId, name, folders.size, by?.id ?? null, at]);
+      const rows = await query<{ id: string }>(`insert into report_folder (agency_id, name, library_key, position, created_by, created_at) values ($1,$2,$2,$3,$4,$5) returning id`, [agencyId, name, folders.size, by?.id ?? null, at]);
       folders.set(name, rows[0]!.id);
     }
     return folders.get(name)!;
@@ -482,6 +482,16 @@ async function refreshUntouched(agencyId: string, live: Map<string, string>, at:
 }
 
 /** Installs the library the first time an agency opens Reports or Home. */
+/** Whether this dashboard is the one the role comes with, and not one that somebody chose for it. */
+export const shippedFor = (key: string | null, role: string): boolean => LIBRARY_DASHBOARDS.some((b) => b.key === key && b.roles.includes(role));
+
+/** A ready-made dashboard as this agency gets it: its widgets point at the agency's own copies of the ready-made reports. */
+export async function shippedDashboard(agencyId: string, key: string): Promise<{ name: string; description: string; definition: DashboardDefinition } | null> {
+  const board = LIBRARY_DASHBOARDS.find((b) => b.key === key); if (!board) return null;
+  const live = new Map((await query<{ id: string; library_key: string }>(`select id, library_key from report where agency_id = $1 and deleted_at is null and library_key is not null`, [agencyId])).map((r) => [r.library_key, r.id]));
+  return { name: board.name, description: board.description, definition: { ...board.definition, widgets: board.definition.widgets.map((w) => (w.libraryKey ? { ...w, reportId: live.get(w.libraryKey) } : w)).filter((w) => !w.libraryKey || w.reportId) } };
+}
+
 export async function ensureLibrary(ctx: Ctx): Promise<void> {
   const settings = await getSettings(ctx.agency.id);
   if (settings.libraryVersion >= LIBRARY_VERSION) return;
