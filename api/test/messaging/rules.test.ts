@@ -149,7 +149,7 @@ describe('wording that leaves the secure inbox', () => {
     expect(composeOutside('sms', 'operational', 'Harbor Care here. Reply STOP to opt out.', o).body).toBe('Harbor Care here. Reply STOP to opt out.');
   });
   it('never carries staff wording for secure-message prompts or sensitive messages', () => {
-    expect(composeOutside('sms', 'secure_prompt', 'Your lab results show high glucose', o).body).toBe('Harbor Care: You have a new secure message. Reply STOP to opt out.');
+    expect(composeOutside('sms', 'secure_prompt', 'Your lab results show high glucose', o).body).toBe('Harbor Care: You have a new message. Reply STOP to opt out.');
     expect(composeOutside('sms', 'sensitive', 'About your HIV appointment', o).body).toBe('Harbor Care: Please call us. Reply STOP to opt out.');
     const email = composeOutside('email', 'secure_prompt', 'Your lab results show high glucose', { ...o, subject: 'Lab results', unsubscribeUrl: 'https://example.test/u/1' });
     expect(email.subject).toBe('New message from Harbor Care');
@@ -256,7 +256,7 @@ describe('the sending decision', () => {
   it('texts need an approved template unless the agency allows staff to write their own', () => {
     expect(failed(evaluateSend(base({ fromApprovedTemplate: false })))).toEqual(['wording']);
     expect(evaluateSend(base({ fromApprovedTemplate: false }, {}, { freeTextAllowed: true })).outcome).toBe('send');
-    expect(evaluateSend(base({ fromApprovedTemplate: false, purpose: 'secure_prompt', outsideBody: 'Harbor Care: You have a new secure message. Reply STOP to opt out.' })).outcome).toBe('send');
+    expect(evaluateSend(base({ fromApprovedTemplate: false, purpose: 'secure_prompt', outsideBody: 'Harbor Care: You have a new message. Reply STOP to opt out.' })).outcome).toBe('send');
   });
   it('every text names the agency and says how to opt out', () => {
     expect(failed(evaluateSend(base({ outsideBody: 'Your ride is confirmed. Reply STOP to opt out.' })))).toEqual(['agency_name']);

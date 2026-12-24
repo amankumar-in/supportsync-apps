@@ -673,7 +673,7 @@ describe.skipIf(!url)('member app journey', () => {
     await db.query(`update o_member set ok_text = true, ok_email = true where id = $1`, [memberId]);
     const made = (await make()).json() as { id: string; notice: { sent: boolean; channel: string; reasons: string[] } };
     const queued = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where kind = 'member_notice' and meta ->> 'key' = $1`, [`todo:${made.id}:new`]);
-    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 item to review/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
+    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 thing to do/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
     else { expect(queued).toHaveLength(0); expect(made.notice.reasons.length).toBeGreaterThan(0); }
     await db.query(`update o_member set ok_text = false, ok_email = false where id = $1`, [memberId]);
     const refused = (await make()).json() as { id: string; notice: { sent: boolean; reasons: string[] } };

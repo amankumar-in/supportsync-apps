@@ -229,7 +229,7 @@ export const neutralEmail = (agencyName: string, link?: string | null, lang: Lan
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
   const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}. ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do. ${link}`;
-  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'elemento' : 'elementos'} por revisar.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review.\n\nSign in to review: ${link}` };
+  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do.\n\nSign in to review: ${link}` };
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
