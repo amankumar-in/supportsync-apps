@@ -192,7 +192,7 @@ defineAction({
   run: async (ctx, { id, ...c }) => { const made = await correctDisclosure(ctx, id, c); return { id: made.id, number: made.number }; },
 });
 defineAction({
-  name: 'suspend_disclosure_accounting', title: 'Temporarily exclude a disclosure from the member’s accounting', effect: 'final', duty: true, permission: ['compliance.manage'],
+  name: 'suspend_disclosure_accounting', title: 'Exclude a disclosure from the member’s accounting for a time', effect: 'final', duty: true, permission: ['compliance.manage'],
   description: 'For a disclosure to an oversight or law enforcement agency that states that telling the member would impede its work. A spoken request holds for 30 days at most.',
   input: z.object({ id: entryId, asked_by: z.string().trim().min(2, 'Agency and official is required.').max(250).describe('The agency and the official who asked.'), form: z.enum(['written', 'oral'], 'Request is required.').describe('In writing or spoken.'), stated_on: z.iso.date('Request date is required.').describe('The day of the request.'), until: z.iso.date('End date is required.').describe('The last day to leave it out.') }),
   run: async (ctx, { id, ...i }) => { const saved = await suspendAccounting(ctx, id, i); return { id: saved.id, until: i.until }; },
