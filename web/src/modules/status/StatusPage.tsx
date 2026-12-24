@@ -9,8 +9,9 @@ import { Loadable } from '../clinical/shared';
 import { Head, Section, Status as Tag } from '../../ui/Page';
 import { toneOf } from '../../ui/tone';
 
-interface Data { checked_at: string | null; components: Array<{ key: string; name: string; state: 'working' | 'trouble' | 'down' | 'unknown' }>; incidents: Array<{ number: string; title: string; component: string; state: string; open: boolean; started_at: string; resolved_at: string | null; updates: Array<{ at: string; state: string; text: string }> }> }
-const STATE = { working: ['Working', 'green'], trouble: ['Some trouble', 'gold'], down: ['Not working', 'red'], unknown: ['Not checked', undefined] } as const;
+interface Planned { id: string; title: string; starts_at: string; ends_at: string; closed: boolean }
+interface Data { maintenance?: Planned[]; checked_at: string | null; components: Array<{ key: string; name: string; state: 'working' | 'trouble' | 'down' | 'unknown' }>; incidents: Array<{ number: string; title: string; component: string; state: string; open: boolean; started_at: string; resolved_at: string | null; updates: Array<{ at: string; state: string; text: string }> }> }
+const STATE = { working: ['Working', 'green'], trouble: ['Degraded performance', 'gold'], down: ['Not working', 'red'], unknown: ['Not checked', undefined] } as const;
 export function StatusPage() {
   const query = useQuery({ queryKey: ['status'], queryFn: () => api<Data>('/api/status'), refetchInterval: 60_000 });
   setDisplayTimeZone('America/Los_Angeles', true);
@@ -20,6 +21,7 @@ export function StatusPage() {
       <Loadable query={query}>{(d) => { const open = d.incidents.filter((i) => i.open); const past = d.incidents.filter((i) => !i.open); return <>
         {open.map((i) => <Incident key={i.number} i={i} />)}
         <DataTable<Data['components'][number]> rowKey="key" size="small" pagination={false} showHeader={false} opens={null} dataSource={d.components} columns={[{ title: 'Part', render: (_, c) => <strong>{c.name}</strong> }, { title: 'State', align: 'right', render: (_, c) => <Tag tone={toneOf(STATE[c.state][1])}>{STATE[c.state][0]}</Tag> }]} />
+        {Boolean(d.maintenance?.length) && <Section title="Planned maintenance"><DataTable<Planned> rowKey="id" size="small" pagination={false} opens={null} dataSource={d.maintenance} columns={[{ title: 'Maintenance', render: (_, m) => <strong>{m.title}</strong> }, { title: 'Starts', render: (_, m) => formatDateTime(m.starts_at) }, { title: 'Ends', render: (_, m) => formatDateTime(m.ends_at) }, { title: 'App', render: (_, m) => (m.closed ? 'Closed' : 'Stays open') }]} /></Section>}
         {past.length > 0 && <Section title="Last 90 days">{past.map((i) => <Incident key={i.number} i={i} />)}</Section>}
       </>; }}</Loadable>
     </PublicFrame>

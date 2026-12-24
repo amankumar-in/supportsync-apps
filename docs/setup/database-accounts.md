@@ -75,9 +75,9 @@ old accounts are missing; the first start puts the rules there again.
 **One page is refused its data.** The log says "This work names no agency" with the place in the code. The page fails and nothing leaks.
 Correct that place with `inAgency`, `enterAgency` or a named way. Do not give the second account more rights.
 
-**The whole release has to go back.** Start the earlier version. It works on the first account, for which the rules do not count, so the
-database needs no change and nothing is lost. A start of the version before this one on such a database was tested. The next start of the
-newer version checks and completes the rules again.
+**The whole release has to go back.** Do not count on the earlier version starting on a database that a newer one has started: in the
+release trial, the version at 942f7a9 did not start on it. Take a backup before every release. To go back, restore that backup and start
+the earlier version on it; what was entered after the backup is lost.
 
 Do not switch the rules off in the database: the next start refuses or puts them back.
 

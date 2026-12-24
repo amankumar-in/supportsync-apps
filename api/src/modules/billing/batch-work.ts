@@ -28,7 +28,7 @@ export async function waitingBatch(ctx: Ctx, claimId: string): Promise<string | 
   return found?.number ?? null;
 }
 /** Refuses a change to a claim while its file waits: the file holds the claim as it was approved. */
-export async function notWaiting(ctx: Ctx, claimId: string, why = 'so that the file does not leave with the earlier version'): Promise<void> {
+export async function notWaiting(ctx: Ctx, claimId: string, why = 'so the file doesn\'t go out with the earlier version'): Promise<void> {
   const batch = await waitingBatch(ctx, claimId);
   if (batch) throw conflict(`This claim is in batch ${batch}, which can still be sent. Cancel the batch first, ${why}.`);
 }
@@ -44,7 +44,7 @@ export async function countAnswers(ctx: Ctx, batchId: string): Promise<void> {
 export async function holdForSending(ctx: Ctx, batchId: string): Promise<() => Promise<void>> {
   const at = now();
   const got = await query(`update o_billing_batch set sending_since = $3 where agency_id = $1 and id = $2 and (sending_since is null or sending_since < $3::timestamptz - interval '10 minutes') returning id`, [ctx.agency.id, batchId, at]);
-  if (!got.length) throw conflict('Someone is sending this batch right now. Wait a moment, then look at the result.');
+  if (!got.length) throw conflict('This batch is being sent now. Wait a moment, then check the result.');
   return async () => { await query(`update o_billing_batch set sending_since = null where agency_id = $1 and id = $2`, [ctx.agency.id, batchId]); };
 }
 
@@ -60,7 +60,7 @@ async function cancelBatch(ctx: Ctx, batchId: string, reason: string): Promise<{
   const batch = await get(ctx, 'billing_batch', batchId); const release = await holdForSending(ctx, batch.id);
   try {
     const waiting = await waitingIn(ctx, batch.id);
-    if (!waiting.length || !CAN_LEAVE.includes(String(batch.status))) throw conflict(batch.status === 'cancelled' ? 'This batch is already canceled.' : 'Nothing in this batch waits to be sent.');
+    if (!waiting.length || !CAN_LEAVE.includes(String(batch.status))) throw conflict(batch.status === 'cancelled' ? 'This batch is already canceled.' : 'Nothing in this batch is waiting to be sent.');
     for (const s of waiting) {
       await update(ctx, 'claim_submission', s.id, { status: 'cancelled', errors: `Batch canceled: ${reason}` });
       const claim = await get(ctx, 'claim', s.claim_id);
@@ -79,10 +79,10 @@ defineAction({
   description: 'Makes a new batch with the same claims for another way of sending, and cancels the first one. Nothing is sent yet.',
   input: z.object({ batch_id: z.uuid().describe('The batch that has not been sent.'), transport: z.enum(['partner', 'download', 'stedi', 'sftp']).describe('partner: the payer’s own connection. download: a person downloads the file and uploads it. stedi: the clearinghouse.') }),
   run: async (ctx, i) => {
-    const old = await get(ctx, 'billing_batch', i.batch_id); if (old.transport === i.transport) throw badRequest('This batch already goes that way.');
+    const old = await get(ctx, 'billing_batch', i.batch_id); if (old.transport === i.transport) throw badRequest('This batch already uses that submission method.');
     const { createBatch, transportsFor } = await import('./claims.js'); const way = (await transportsFor(ctx, String(old.payer_id), String(old.file_name).includes('837I') ? '837i' : '837p')).find((t) => t.key === i.transport);
-    if (!way?.ok) throw badRequest(way?.message ?? 'This way of sending is not set up.');
-    return atOnce(async () => { const { claimIds } = await cancelBatch(ctx, old.id, `Sent another way: ${way.label}`); const { file_content: _file, ...batch } = await createBatch(ctx, { claimIds, transport: i.transport }); return { batch }; });
+    if (!way?.ok) throw badRequest(way?.message ?? 'This submission method isn\'t set up.');
+    return atOnce(async () => { const { claimIds } = await cancelBatch(ctx, old.id, `Submission method changed: ${way.label}`); const { file_content: _file, ...batch } = await createBatch(ctx, { claimIds, transport: i.transport }); return { batch }; });
   },
 });
 
@@ -161,6 +161,6 @@ export async function payerFile(ctx: Ctx, source: PayerFile['source'], id: strin
     batch: ['billing_batch', 'file_content', 'claims'], answer: ['edi_file', 'content', 'answer'], status_out: ['claim_status_inquiry', 'request_x12', '276'], status_in: ['claim_status_inquiry', 'response_x12', '277'], eligibility_out: ['eligibility_check', 'request_x12', '270'], eligibility_in: ['eligibility_check', 'response_x12', '271'],
   };
   const [object, field, word] = from[source]; if (object === 'eligibility_check' && !ctx.can('eligibility.messages')) throw forbidden('Your role does not include eligibility files.');
-  const row: Row = await get(ctx, object, id); const text = row[field]; if (!text) throw badRequest('No file was kept for this one.');
+  const row: Row = await get(ctx, object, id); const text = row[field]; if (!text) throw badRequest('No file was saved for this batch.');
   return { object, number: String(row.number), name: String(row.file_name ?? `${row.number}-${word}.edi`), text: String(text), sha256: (row.file_sha256 as string) ?? null };
 }

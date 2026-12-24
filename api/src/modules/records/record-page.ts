@@ -1,4 +1,5 @@
 // What every record page can do beside its own fields: show what a person opened last, give a record and its open work to somebody else, print it, and bring back what was deleted.
+import { assertPrint } from '../../platform/record-rights.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -19,7 +20,7 @@ const KEEP = 60;
 
 // ----- Recently viewed -----
 defineAction({
-  name: 'remember_record', title: 'Remember a record was opened', effect: 'change', permission: [], description: 'Puts a record on the person’s own list of recently viewed records.', input: z.object({ object: objectKey.describe('Record type'), id: recordId }),
+  name: 'remember_record', title: 'Record that a record was opened', effect: 'change', permission: [], description: 'Puts a record on the person’s own list of recently viewed records.', input: z.object({ object: objectKey.describe('Record type'), id: recordId }),
   run: async (ctx, i) => {
     await objectFor(ctx, i.object); if (!(await visibleNames(ctx, i.object, [i.id])).size) return { ok: false }; const me = [ctx.agency.id, ctx.user.id];
     await query(`insert into record_seen (agency_id, user_id, object, record_id, seen_at) values ($1, $2, $3, $4, $5) on conflict (agency_id, user_id, object, record_id) do update set seen_at = excluded.seen_at`, [...me, i.object, i.id, now()]);
@@ -65,7 +66,7 @@ defineAction({
   name: 'change_record_owner', title: 'Change owner', effect: 'change', permission: [], description: 'Gives a record to another person, with the chosen open tasks and open related records of the present owner.',
   input: z.object({ object: objectKey.describe('Record type'), id: recordId, owner_id: z.string().max(80).describe('The new owner'), with: z.array(z.string().max(120)).max(40).optional().describe('Keys of the open work to move too, from check_owner_change') }),
   run: async (ctx, i) => {
-    if (!ctx.can(`${i.object}.edit`)) throw forbidden(); const record = await getRecord(ctx, i.object, i.id, { audit: false }); if (record.owner_id === i.owner_id) throw fieldError('owner_id', 'This person is the owner already.');
+    if (!ctx.can(`${i.object}.edit`)) throw forbidden(); const record = await getRecord(ctx, i.object, i.id, { audit: false }); if (record.owner_id === i.owner_id) throw fieldError('owner_id', 'This person is already the owner.');
     const work = i.with?.length && record.owner_id ? (await openWork(ctx, i.object, i.id, String(record.owner_id))).filter((w) => i.with!.includes(w.key)) : [];
     await updateRecord(ctx, i.object, i.id, { owner_id: i.owner_id }); let moved = 0; let left = 0;
     // A related record that its own rules keep back stays with the person who had it, and is counted.
@@ -76,8 +77,8 @@ defineAction({
 
 // ----- Print -----
 defineAction({
-  name: 'record_print', title: 'Record that a record was printed', effect: 'change', permission: ['data.export'], description: 'Keeps in the audit log that the details of a record were printed or saved as a PDF.', input: z.object({ object: objectKey.describe('Record type'), id: recordId }),
-  run: async (ctx, i) => { const record = await getRecord(ctx, i.object, i.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: i.object, recordId: i.id, recordLabel: String(record._name ?? ''), summary: 'Printed the record', ip: ctx.ip, userAgent: ctx.userAgent }); return { ok: true }; },
+  name: 'record_print', title: 'Record that a record was printed', effect: 'change', permission: [], description: 'Keeps in the audit log that the details of a record were printed or saved as a PDF.', input: z.object({ object: objectKey.describe('Record type'), id: recordId }),
+  run: async (ctx, i) => { assertPrint(ctx, i.object); const record = await getRecord(ctx, i.object, i.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: i.object, recordId: i.id, recordLabel: String(record._name ?? ''), summary: 'Printed the record', ip: ctx.ip, userAgent: ctx.userAgent }); return { ok: true }; },
 });
 
 // ----- Deleted records -----

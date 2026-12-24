@@ -20,7 +20,7 @@ export function SafetyCheckIn({ eventId }: { eventId: string }) {
     catch (e) { void message.error((e as Error).message); }
   };
   return (
-    <div className="ss-gap-top">
+    <div className="cal-details-safety">
       {running ? (
         <Space wrap>
           <span>Safety check-in until {formatClock(d.expected_end!)}{d.alerted_at ? ', alert sent' : ''}</span>
@@ -30,9 +30,9 @@ export function SafetyCheckIn({ eventId }: { eventId: string }) {
       <Modal open={open} title="Start safety check-in" okText="Start check-in" destroyOnHidden onCancel={() => setOpen(false)}
         onOk={() => void form.validateFields().then((v) => run('start_safety_checkin', { minutes: v.minutes, backup_id: v.backup_id ?? null }, 'Check-in started'))}>
         <Form form={form} layout="vertical" initialValues={{ minutes: 60 }} preserve={false}>
-          <Form.Item name="minutes" label="I expect to be done in (minutes)" rules={[{ required: true, message: 'Minutes are required.' }]}><InputNumber min={5} max={720} precision={0} className="ss-full" /></Form.Item>
+          <Form.Item name="minutes" label="Expected duration (minutes)" rules={[{ required: true, message: 'Minutes are required.' }]}><InputNumber min={5} max={720} precision={0} className="ss-full" /></Form.Item>
           <Form.Item name="backup_id" label="Also alert" extra={d.supervisor_id ? `${personName(d.supervisor_id)}, your supervisor, is alerted if you do not check out.` : 'You have no supervisor on your staff profile, so name someone.'}
-            rules={d.supervisor_id ? [] : [{ required: true, message: 'Also alert is required.' }]}>
+            rules={d.supervisor_id ? [] : [{ required: true, message: 'Person to alert is required.' }]}>
             <Select allowClear showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />
           </Form.Item>
         </Form>

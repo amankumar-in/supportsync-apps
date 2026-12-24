@@ -13,8 +13,10 @@ import { now } from '../lib/clock.js';
 import type { Ctx } from '../lib/context.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import { audit } from './audit.js';
-import { registerDdl } from './ddl.js';
-import { definePicklist } from './registry.js';
+import { registerDdl, tableOf } from './ddl.js';
+import { definePicklist, getObject } from './registry.js';
+import { grantedTags, TRAINEE_SQL } from './trainee-grants.js';
+import { isTrainee } from './staff-roles.js';
 
 export const SENSITIVE_TAGS = { sensitive_service: 'Sensitive service', abortion: 'Abortion', part2: 'Substance use treatment (Part 2)', minor_consent: 'Minor consent', hiv: 'HIV', mental_health: 'Mental health' } as const;
 export type SensitiveTag = keyof typeof SENSITIVE_TAGS;
@@ -41,8 +43,9 @@ registerDdl(
 
 /** The tags this person may open: approved by the privacy officer for them or for their role. A refusal for the person counts before the role. An approval counts through its end date;
  *  the daily check then ends it and tells the person (security/sensitive-records.ts). */
-export async function approvedTags(ctx: Ctx): Promise<SensitiveTag[]> {
+export async function approvedTags(ctx: Ctx, /** Whom it is about: a trainee is let in to one member at a time, by their supervisor. */ memberId?: string | null): Promise<SensitiveTag[]> {
   if (assistantScope()) return []; if (ctx.support) return ctx.support.tags;
+  if (isTrainee(ctx)) { const has = memberId ? await grantedTags(ctx.agency.id, ctx.user.id, memberId, agencyToday(ctx)) : []; return TAG_KEYS.filter((t) => has.includes(t)); }
   const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = any($3::uuid[]))`, [ctx.agency.id, ctx.user.id, heldIds(ctx), agencyToday(ctx)]);
   // Substance use treatment records need the confirmation of a lawyer besides (modules/compliance/auditors.ts).
   return TAG_KEYS.filter((t) => { if (t === 'part2' && ctx.auditor && !ctx.auditor.part2) return false; const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
@@ -50,7 +53,7 @@ export async function approvedTags(ctx: Ctx): Promise<SensitiveTag[]> {
 
 /** The staff who may open a record with all these tags, by the same rules as `approvedTags`. For choosing who works on it and who hears of it, never for showing. */
 export async function approvedStaff(agencyId: string, tags: readonly string[], today: string): Promise<Set<string>> {
-  const rows = tags.length ? await query<{ user_id: string }>(`select m.user_id from membership m where m.agency_id = $1 and m.status = 'active' and not exists (select 1 from unnest($2::text[]) t where coalesce(
+  const rows = tags.length ? await query<{ user_id: string }>(`select m.user_id from membership m where m.agency_id = $1 and m.status = 'active' and not exists (select 1 from role r where r.id = m.role_id and ${TRAINEE_SQL}) and not exists (select 1 from unnest($2::text[]) t where coalesce(
       (select a.approved from tag_approval a where a.agency_id = $1 and a.ended_at is null and (a.ends_on is null or a.ends_on >= $3::date) and a.tag = t and a.user_id = m.user_id),
       (select bool_or(a.approved) from tag_approval a where a.agency_id = $1 and a.ended_at is null and (a.ends_on is null or a.ends_on >= $3::date) and a.tag = t and (a.role_id = m.role_id or a.role_id in (select s.role_id from staff_role s where s.agency_id = $1 and s.user_id = m.user_id and (s.starts_on is null or s.starts_on <= $3::date) and (s.ends_on is null or s.ends_on >= $3::date)))), false) is false)`, [agencyId, tags, today]) : [];
   return new Set(rows.map((r) => r.user_id));
@@ -97,7 +100,8 @@ export async function useOpening(ctx: Ctx, request: FastifyRequest): Promise<voi
   const id = request.headers['x-restricted-open'] ?? (request.method === 'GET' ? (request.query as Record<string, unknown> | undefined)?.restricted_open : undefined); if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || assistantScope() || NEVER.test(request.url)) return;
   const [o] = await query<TagOpening>(`select * from tag_opening where id = $1 and agency_id = $2 and user_id = $3 and ended_at is null`, [id, ctx.agency.id, ctx.user.id]); const at = now();
   if (!o || endsAt(o) <= at) return;
-  const may = await approvedTags(ctx); const mine = o.tags.filter((t) => may.includes(t)); const tags = openFrom(mine, placeOf(request));
+  const [about] = o.member_id || !o.record_id || !isTrainee(ctx) ? [] : await openTags('opening', () => query<{ member_id: string | null }>(`select to_jsonb(t) ->> 'member_id' as member_id from ${tableOf(getObject(o.object!)!)} t where t.id = $1 and t.agency_id = $2`, [o.record_id, ctx.agency.id]));
+  const may = await approvedTags(ctx, o.member_id ?? about?.member_id); const mine = o.tags.filter((t) => may.includes(t)); const tags = openFrom(mine, placeOf(request));
   if (tags.length < mine.length && (await query(`update tag_opening set outside_at = $2 where id = $1 and outside_at is null returning 1`, [o.id, at])).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_refused', object: o.object ?? 'member', recordId: o.record_id ?? o.member_id!, summary: 'Refused: restricted records kept closed outside California', ip: ctx.ip, userAgent: ctx.userAgent });
   if (!tags.length) return;
   // Used means that a person did something: a page that refreshes by itself does not keep the records open.

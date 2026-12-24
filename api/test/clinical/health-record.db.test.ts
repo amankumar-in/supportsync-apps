@@ -45,7 +45,7 @@ describe.skipIf(!url)('health record', () => {
     await engine.updateRecord(clinician, 'medication', med.id, { dose: '20 mg' });
     expect(await refused(() => engine.updateRecord(clinician, 'medication', med.id, { status: 'stopped' }))).toMatch(/Stop reason is required/);
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
-    expect(await refused(() => act(clinician, 'discontinue_medication', { medication_id: med.id, reason: 'other', stopped_on: today }))).toMatch(/what the reason was/);
+    expect(await refused(() => act(clinician, 'discontinue_medication', { medication_id: med.id, reason: 'other', stopped_on: today }))).toMatch(/Enter the reason/);
     await act(clinician, 'discontinue_medication', { medication_id: med.id, reason: 'side_effect', comment: 'ZZTEST cough', stopped_on: today });
     const c = await chart(cm, member.id); expect(c.medications.active).toHaveLength(0); expect(c.medications.stopped[0]).toMatchObject({ stop_reason: 'Side effect: ZZTEST cough' });
     const h = await act(cm, 'get_health_entry_history', { object: 'medication', id: med.id }); expect(h.changes.length).toBeGreaterThanOrEqual(3); expect(JSON.stringify(h.changes)).toContain('20 mg');

@@ -2,6 +2,8 @@
 // from the sign-in. When a helper helps several people, the chosen person travels in a header.
 import { API_URL } from '../config';
 import { activityHeader } from '../lib/activity';
+import { noteClosed } from '../lib/closed';
+import { once } from '../lib/once';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -31,7 +33,12 @@ async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
   return (strong || body?.code === 'prove_again') && await prover(strong) ? send() : response;
 }
 
-export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> } = {}): Promise<T> {
+type Init = { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> };
+export function papi<T>(path: string, init: Init = {}): Promise<T> {
+  const method = init.method ?? (init.json !== undefined ? 'POST' : 'GET'); if (method === 'GET' || init.form) return send<T>(path, init);
+  return once(`${method} ${path} ${place ?? ''} ${actingMember ?? ''} ${JSON.stringify(init.json ?? null)}`, (key) => send<T>(path, { ...init, headers: { ...init.headers, 'x-request-key': key } }));
+}
+async function send<T>(path: string, init: Init): Promise<T> {
   let response: Response;
   try {
     response = await sendingAgain(() => fetch(`${API_URL}${path}`, {
@@ -41,7 +48,7 @@ export async function papi<T>(path: string, init: { method?: string; json?: unkn
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
+  if (!response.ok) { noteClosed(response.status, body); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
 }
 
@@ -82,7 +89,7 @@ export interface Me {
   terms_due?: boolean;
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
-  agency?: { slug?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
+  agency?: { slug?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null; icon?: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
   rights_spanish?: string | null; quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { shows?: 'address' | 'phone' | 'email' | 'privacy_notice' | null; id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
@@ -96,7 +103,8 @@ export interface Doc { id: string; name: string; signed: boolean; date: string; 
 export interface MyReferral { id: string; service: string; organization: string | null; sent_on: string; status: 'sent' | 'accepted' | 'declined' | 'completed' | 'closed' }
 export interface CarePlan { referrals?: MyReferral[]; available: boolean; shared: boolean; summary?: string | null; in_your_words?: string | null; strengths?: string | null; review_due?: string | null; goals?: Array<{ id: string; goal: string; in_your_words: string | null; status: string | null; target_date: string | null; progress: number | null; actions: Array<{ id: string; told: boolean; what: string; who: string | null; how_often: string | null; due: string | null; status: string | null }> }> }
 export interface CareTeam { office: { name: string; phone: string | null } | null; people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> }
-export interface Choice { value: string; label: string }
+/** `own`: the agency's translation, which goes before the website's built-in word. */
+export interface Choice { value: string; label: string; own?: boolean }
 export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean; translated: boolean }
 export interface MyConsents { consents: MyConsent[]; electronic: { on: boolean; since: string | null; terms: { title: string; body: string } | null } }
 export interface Profile { address_private?: boolean; checking: string[]; declined: string | null; name: string; date_of_birth: string | null; preferred_name: string | null; pronouns: string | null; phone: string | null; email: string | null; street: string | null; unit: string | null; city: string | null; state: string | null; zip: string | null; mailing_street: string | null; mailing_unit: string | null; mailing_city: string | null; mailing_state: string | null; mailing_zip: string | null; emergency: { first_name: string; last_name: string; relationship: string | null; phone: string | null } | null; choices: { pronouns: Choice[]; relationships: Choice[] } }
@@ -104,7 +112,7 @@ export interface Prefs { notices: Array<{ key: string; label: string; text: bool
 export interface Helper { id: string; name: string; relationship: string | null; can_see_words: string[]; ends_on: string | null }
 export interface RecordsRequest { id: string; number: string; kind: string; stage: string; requested_on: string; due_on: string | null; done_on: string | null; in_documents: boolean; some_withheld: boolean; second_review: 'can_ask' | 'asked' | 'decided' | null; correction: 'accepted' | 'can_disagree' | 'answered' | null }
 export interface Grievance { id: string; number: string; appeal: boolean; filed_on: string; words: string; stage: string; answered_on: string | null; answer: string | null; can_appeal: boolean; plan: { name: string | null; phone: string | null; sent_on: string | null } | null; hearing_by: string | null; letters: Array<{ title: string; on: string; body: string }> }
-export interface HealthMed { id: string; name: string; dose: string | null; how_often: string | null; how_taken: string | null; route: string | null; as_needed: boolean; why: string | null; prescriber: string | null; pharmacy: string | null; on_hold: boolean; refill_asked_at: string | null }
+export interface HealthMed { id: string; name: string; dose: string | null; how_often: string | null; how_taken: string | null; own_words?: boolean; route: string | null; as_needed: boolean; why: string | null; prescriber: string | null; pharmacy: string | null; on_hold: boolean; refill_asked_at: string | null }
 export interface HealthResult { id: string; test: string; value: string; unit: string | null; range: string | null; flag: string; corrected: boolean; day: string | null; comment: string | null; is_new: boolean }
 export interface HealthScore { form_id: string; name: string; explain: string; explain_in_english: boolean; history: Array<{ id: string; day: string; value: number }> }
 export interface Health { available: boolean; scores?: HealthScore[]; medications?: HealthMed[]; results?: HealthResult[]; allergies?: Array<{ id: string; name: string; reaction: string | null }>; conditions?: Array<{ id: string; name: string }> | null; no_known_allergies?: boolean; vaccines?: Array<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }> }

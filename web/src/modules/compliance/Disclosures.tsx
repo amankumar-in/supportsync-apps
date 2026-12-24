@@ -51,7 +51,7 @@ export function DisclosureActions({ record: r }: { record: RecordRow }) {
   ];
   const suspend: Ask[] = [
     { key: 'asked_by', label: 'Agency and official', type: 'text', required: true }, { key: 'form', label: 'Request', type: 'picklist', picklist: 'delay_form', required: true, initial: 'written' }, { key: 'stated_on', label: 'Request date', type: 'date', required: true, initial: agencyToday() },
-    { key: 'until', label: 'Leave out until', type: 'date', required: true, help: 'A spoken request holds for 30 days at most.' },
+    { key: 'until', label: 'Leave out until', type: 'date', required: true, help: 'A verbal request is valid for up to 30 days.' },
   ];
   const changed = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([k, x]) => k !== 'kind' && (k === 'reason' || JSON.stringify(x ?? null) !== JSON.stringify(r[k] ?? null))));
   return (

@@ -86,11 +86,11 @@ const ALL_REPORTS: LibraryReport[] = [
     rows: [g('calc:verified')], cols: [g('payer_id')], measures: [count('Coverages')], chart: chart('stacked_column'), columns: cols('member_id', 'payer_id', 'plan_name', 'last_verified_on', 'last_verified_result'), showDetails: true, dashboardFields: { date: 'none' },
   }),
   // ----- Referrals and outreach -----
-  report('referrals_by_source', 'Referrals by source', 'Referrals and outreach', 'Referrals received by where they came from: how many were accepted and enrolled, how long enrollment took and when the last one came.', {
+  report('referrals_by_source', 'Referrals by source', 'Referrals and outreach', 'Referrals received by source: how many were accepted and enrolled, time to enrollment, and date of the latest.', {
     object: 'referral', filters: [RECEIVED], rows: [g('origin')], ...REFERRAL_WAY,
     sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
   }),
-  report('referrals_by_organization', 'Referrals by organization', 'Referrals and outreach', 'Referrals received from each organization: how many were accepted and enrolled, how long enrollment took and when the last one came.', {
+  report('referrals_by_organization', 'Referrals by organization', 'Referrals and outreach', 'Referrals from each organization: how many were accepted and enrolled, time to enrollment, and date of the latest.', {
     object: 'referral', filters: [RECEIVED, f('source_organization_id', 'is_not_empty')], rows: [g('source_organization_id')], ...REFERRAL_WAY,
     sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
   }),
@@ -164,7 +164,7 @@ const ALL_REPORTS: LibraryReport[] = [
   report('ar_aging_by_contract', 'Accounts receivable aging by contract', 'Billing', 'What payers still have to pay, by age of the service date and by contract.', aging(g('contract_id'))),
   report('ar_aging_by_program', 'Accounts receivable aging by program', 'Billing', 'What payers still have to pay, by age of the service date and by program.', aging(g('program_id'))),
   report('ar_aging_by_staff', 'Accounts receivable aging by provider', 'Billing', 'What payers still have to pay, by age of the service date and by rendering provider.', aging(g('rendering_user_id'))),
-  report('payments_by_payer', 'Payments by payer', 'Billing', 'Payments posted each month, less money taken back, by payer.', {
+  report('payments_by_payer', 'Payments by payer', 'Billing', 'Payments posted each month, net of recoupments, by payer.', {
     object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['payment', 'recoupment']), f('posted_on', 'relative', 'last_12_months')], rows: [g('payer_id')], cols: [g('posted_on', 'month')],
     measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Payments' }], chart: chart('stacked_column', 'amount'), dashboardFields: { date: 'posted_on' },
   }),
@@ -361,7 +361,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Referrals sent, no answer yet', 'referral_out', [f('sent_on', 'is_not_empty'), f('accepted_on', 'is_empty'), f('closed_on', 'is_empty')], noDate),
     lib('referrals_by_program'), lib('referrals_by_organization'), lib('referrals_sent_by_need'), lib('referrals_sent_by_organization'), lib('referral_loops_open', 'Open loops, referrals received'), lib('sent_loops_open', 'Open loops, referrals sent'), lib('referral_loop_results', 'Closed loops, referrals received'), lib('sent_loops_closed', 'Closed loops, referrals sent'),
   ], 'last_90_days'),
-  dashboard('home_general', 'Agency overview', 'A general starting point for anyone.', [], [
+  dashboard('home_general', 'Agency overview', 'A general starting dashboard for any role.', [], [
     metric('My open tasks', 'task', myOpenTasks, noDate),
     metric('My overdue tasks', 'task', [...myOpenTasks, f('due_date', 'relative', 'past')], noDate),
     metric('Referrals to review', 'referral', [RECEIVED, f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),

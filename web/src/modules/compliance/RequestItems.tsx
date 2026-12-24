@@ -42,7 +42,7 @@ export function RequestItems({ detail, onDone }: { detail: CaseDetail; onDone: (
     if (detail.can_review && !detail.license?.problem && i.asked_by !== meta.user.id) {
       if (waiting(i) || i.state === 'included') add('withhold', 'Withhold', [
         { key: 'ground', label: 'Legal ground', type: 'picklist', picklist: 'withhold_ground', required: true, choices: GROUNDS.filter((g) => r.requester === 'representative' || !['representative_harm', 'minor_harm'].includes(g)) },
-        area('reason', 'Reason', true, 'For the file. The letter gives the ground in plain words, not this text.'),
+        area('reason', 'Reason', true, 'Internal only. The letter states the reason in plain language.'), ...(detail.license?.number ? [] : [{ key: 'license', label: 'Your license number', type: 'text', required: true } as Ask]),
         ...(detail.info_blocking ? [{ key: 'exception', label: 'Information-blocking exception', type: 'picklist', picklist: 'sharing_exception' } as Ask] : []),
       ], forMember ? 'The member gets a letter that some records are not included.' : 'The requester gets a letter that some records are not included.');
       if (waiting(i) || i.state === 'withheld') add('keep', 'Include', [area('reason', 'Reason')]);

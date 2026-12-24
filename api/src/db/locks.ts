@@ -19,6 +19,8 @@ export const LOCKS = {
   'functions and views': 81520,
   'tables at start-up': 81521,
   'audit chain': 81522,
+  'bulk changes': 81523,
+  viewers: 81613,
 } as const;
 export type LockName = keyof typeof LOCKS;
 

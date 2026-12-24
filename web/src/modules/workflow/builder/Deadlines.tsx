@@ -21,7 +21,7 @@ function clockProblem(d: ClockDef, confirming: boolean, was: ClockDef): string |
   if (!d.name.trim()) return 'Name is required.';
   if (needsLength(d, was) && lengthProblem(d)) return lengthProblem(d);
   if (!confirming) return null;
-  if (!d.confirmationNote?.trim()) return 'Where it is confirmed is required.';
+  if (!d.confirmationNote?.trim()) return 'Confirmation source is required.';
   return d.label !== 'AGENCY' && (!d.edition?.trim() || !d.confirmedOn) ? 'Edition and the day it was confirmed are required.' : null;
 }
 
@@ -31,7 +31,7 @@ function DeadlinePanel({ clock, users, onClose, onRemove }: { clock: ClockDef; u
   const set = (patch: Partial<ClockDef>) => { setDraft({ ...draft, ...patch }); setDirty(true); };
   // An outside rule is confirmed with the document it stands in. The agency's own rule needs no document.
   const outside = draft.label !== 'AGENCY'; const confirming = draft.confirmed && ((creating && outside) || (!creating && !clock.confirmed));
-  const close = () => (dirty && !readOnly ? modal.confirm({ title: 'Discard changes?', content: 'What you changed in this deadline is lost.', okText: 'Discard changes', cancelText: 'Keep editing', onOk: onClose }) : onClose());
+  const close = () => (dirty && !readOnly ? modal.confirm({ title: 'Discard changes?', content: 'Your changes to this deadline will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', onOk: onClose }) : onClose());
   const save = async () => {
     setCheck(true); const wrong = clockProblem(draft, confirming, clock); if (wrong) { message.error(wrong); return; }
     const next: ClockDef = { ...draft, name: draft.name.trim(), key: creating ? makeKey(draft.name, body.clocks.map((c) => c.key), 'c') : draft.key };
@@ -48,17 +48,17 @@ function DeadlinePanel({ clock, users, onClose, onRemove }: { clock: ClockDef; u
       <Form layout="vertical" component="div" disabled={readOnly}>
         <Form.Item label="Name" required htmlFor="wfb-clock-name" validateStatus={nameless ? 'error' : undefined} help={nameless ? 'Name is required.' : undefined}><Input id="wfb-clock-name" maxLength={160} autoFocus={creating} value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Form.Item>
         <LengthFields value={draft} onChange={(patch) => set(patch as Partial<ClockDef>)} skipClock={draft.key} check={check && needsLength(draft, clock)} />
-        <Form.Item label="Who has to keep it" required><Choose label="Who has to keep it" value={draft.party ?? 'agency'} onChange={(party) => set({ party })} options={PARTIES} /></Form.Item>
+        <Form.Item label="Responsible party" required><Choose label="Responsible party" value={draft.party ?? 'agency'} onChange={(party) => set({ party })} options={PARTIES} /></Form.Item>
         <SourceFields single labels={[draft.label]} onLabels={([label]) => set({ label })} confirmed={draft.confirmed} onConfirmed={(confirmed) => set({ confirmed })} />
-        {draft.confirmed && (outside || confirming || draft.confirmationNote) && <Form.Item label="Where it is confirmed" required={confirming} htmlFor="wfb-clock-proof" extra="Document, contract section or email" validateStatus={unproven ? 'error' : undefined} help={unproven ? 'Where it is confirmed is required.' : undefined}><Input.TextArea id="wfb-clock-proof" autoSize={{ minRows: 1, maxRows: 4 }} maxLength={500} value={draft.confirmationNote ?? ''} onChange={(e) => set({ confirmationNote: e.target.value })} /></Form.Item>}
+        {draft.confirmed && (outside || confirming || draft.confirmationNote) && <Form.Item label="Confirmation source" required={confirming} htmlFor="wfb-clock-proof" extra="Document, contract section or email" validateStatus={unproven ? 'error' : undefined} help={unproven ? 'Confirmation source is required.' : undefined}><Input.TextArea id="wfb-clock-proof" autoSize={{ minRows: 1, maxRows: 4 }} maxLength={500} value={draft.confirmationNote ?? ''} onChange={(e) => set({ confirmationNote: e.target.value })} /></Form.Item>}
         {draft.confirmed && outside && <>
           <Form.Item label="Edition of the source" required={confirming} htmlFor="wfb-clock-edition"><Input id="wfb-clock-edition" maxLength={200} value={draft.edition ?? ''} onChange={(e) => set({ edition: e.target.value || undefined })} /></Form.Item>
           <Form.Item label="Confirmed on" required={confirming} htmlFor="wfb-clock-day"><DateInput id="wfb-clock-day" value={draft.confirmedOn} onChange={(confirmedOn) => set({ confirmedOn: confirmedOn ? String(confirmedOn).slice(0, 10) : undefined })} /></Form.Item>
         </>}
-        <Form.Item label="Rule in the source’s words" htmlFor="wfb-clock-text"><Input.TextArea id="wfb-clock-text" autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Form.Item>
-        <Form.Item label="Remind this many days before" extra="Empty uses the agency’s usual reminders."><DaysInput label="Remind this many days before" value={draft.leadTimes} onChange={(leadTimes) => set({ leadTimes })} /></Form.Item>
-        <Form.Item label="At risk this many days before" extra="Empty means 3 days." htmlFor="wfb-clock-warn"><InputNumber id="wfb-clock-warn" min={0} max={365} precision={0} value={draft.warnDays ?? null} onChange={(n) => set({ warnDays: n ?? undefined })} /></Form.Item>
-        <Form.Item label="When it falls on a closed day" required><Choose label="When it falls on a closed day" value={draft.roll ?? 'none'} onChange={(roll) => set({ roll })} options={[{ value: 'none', label: 'Stays' }, { value: 'previous_business_day', label: 'Business day before' }, { value: 'next_business_day', label: 'Business day after' }]} /></Form.Item>
+        <Form.Item label="Rule text from the source" htmlFor="wfb-clock-text"><Input.TextArea id="wfb-clock-text" autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Form.Item>
+        <Form.Item label="Remind this many days before" extra="If blank, the agency’s usual reminders are used."><DaysInput label="Remind this many days before" value={draft.leadTimes} onChange={(leadTimes) => set({ leadTimes })} /></Form.Item>
+        <Form.Item label="At risk this many days before" extra="If blank, 3 days." htmlFor="wfb-clock-warn"><InputNumber id="wfb-clock-warn" min={0} max={365} precision={0} value={draft.warnDays ?? null} onChange={(n) => set({ warnDays: n ?? undefined })} /></Form.Item>
+        <Form.Item label="If it falls on a non-working day" required><Choose label="If it falls on a non-working day" value={draft.roll ?? 'none'} onChange={(roll) => set({ roll })} options={[{ value: 'none', label: 'Keep the date' }, { value: 'previous_business_day', label: 'Business day before' }, { value: 'next_business_day', label: 'Business day after' }]} /></Form.Item>
         {users.length > 0 && <Form.Item label="Used by"><ul className="wfb-links">{users.map((s) => <li key={s.key}>{s.title}</li>)}</ul></Form.Item>}
       </Form>
     </Drawer>
@@ -94,7 +94,7 @@ export function Deadlines() {
           { title: 'Deadline', key: 'name', render: (_, r) => <><b>{r.name}</b>{editor.lockedClocks.includes(r.key) && <> <Status tone="none">{r.label === 'PLAN' ? 'Locked by the plan' : 'Locked by law'}</Status></>}</> },
           { title: 'When', key: 'rule', render: (_, r) => ruleWords(r, editor) },
           { title: 'Source', key: 'source', render: (_, r) => (!r.confirmed || r.label === 'TV' ? 'Not confirmed' : r.label === 'LAW' ? 'Law or DHCS policy' : r.label === 'PLAN' ? 'Plan document' : 'Agency setting') },
-          { title: 'Kept by', key: 'party', render: (_, r) => PARTIES.find((p) => p.value === (r.party ?? 'agency'))!.label },
+          { title: 'Responsible party', key: 'party', render: (_, r) => PARTIES.find((p) => p.value === (r.party ?? 'agency'))!.label },
           { title: 'Used by', key: 'used', render: (_, r) => (usedBy.get(r.key)?.length ? count(usedBy.get(r.key)!.length, 'step') : <span className="wfb-quiet">No step</span>) },
           { title: 'Status', key: 'status', render: (_, r) => (r.confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>) },
         ]} />

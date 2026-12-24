@@ -50,7 +50,7 @@ export function ReportsHomePage() {
   const status = (i: Item) => (i.official ? <Status tone="good">Official</Status> : i.outside ? <Status tone="warn">For outside readers</Status> : !i.shared ? <Status tone="none">Private</Status> : null);
   const own = (i: Item) => [
     ...(i.kind === 'report' && i.canChange && !i.filtersOnly ? [{ key: 'edit', label: 'Edit', onClick: () => navigate(`/reports/${i.id}/edit`) }] : []),
-    ...(i.kind === 'report' && data.can.customize && i.shared && !i.filtersOnly ? [{ key: 'usual', label: 'Usual for roles', onClick: () => setUsual(data.reports.find((r) => r.id === i.id) ?? null) }] : []),
+    ...(i.kind === 'report' && data.can.customize && i.shared && !i.filtersOnly ? [{ key: 'usual', label: 'Default for roles', onClick: () => setUsual(data.reports.find((r) => r.id === i.id) ?? null) }] : []),
     ...(i.canChange && !i.viewOf && data.folders.length ? [{ key: 'move', label: 'Move to folder', children: [...data.folders.filter((f) => f.level !== 'view' && (!f.private || !i.shared)).map((f) => ({ id: f.id as string | null, name: f.name })), { id: null, name: 'No folder' }].filter((f) => f.id !== i.folder).map((f) => ({ key: `move:${f.id}`, label: f.name, onClick: () => void shelf.run(() => api(`/api/${i.kind === 'dashboard' ? 'dashboards' : 'reports'}/${i.id}`, { method: 'PATCH', json: { folderId: f.id } }), i.kind === 'dashboard' ? 'Dashboard moved' : 'Report moved') })) }] : []),
   ];
 
@@ -83,16 +83,16 @@ export function ReportsHomePage() {
           {favorites.length > 0 && <Section title="Favorites"><Short items={favorites} /></Section>}
           {recent.length > 0 && <Section title="Opened recently"><Short items={recent} /></Section>}
         </div>}
-        {usual.length > 0 && <Section title={`Usual for ${meta.role.name}`}><Short items={usual} wide /></Section>}
+        {usual.length > 0 && <Section title={`Default for ${meta.role.name}`}><Short items={usual} wide /></Section>}
         <Section title="All reports by folder"><ul className="rp-short is-folders">{[...data.folders.map((f) => ({ id: f.id, name: f.name })), { id: 'none', name: 'No folder' }].map((f) => ({ ...f, n: groups.reports!.filter((i) => (f.id === 'none' ? !i.folder : i.folder === f.id)).length })).filter((f) => f.n).map((f) => <li key={f.id}><Link to={`/reports?tab=reports&folder=${f.id}`}><b>{f.name}</b><Count n={f.n} /></Link></li>)}</ul></Section>
-      </> : <DataTable<Item> key={tab} opens={{ to: pathOf }} rowKey={(i) => `${i.kind}:${i.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={[mixed ? 'Type' : tab === 'dashboards' ? 'Home page of' : 'Folder', 'Last used']}
+      </> : <DataTable<Item> key={tab} opens={{ to: pathOf }} rowKey={(i) => `${i.kind}:${i.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={[mixed ? 'Type' : tab === 'dashboards' ? 'Home page for' : 'Folder', 'Last used']}
         locale={{ emptyText: words.length || folder || mine ? 'No results' : EMPTY[tab] }}
         columns={[
           { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, i) => <div className="rp-name"><Link to={pathOf(i)} className="ss-row-link">{i.name}</Link>{status(i)}{i.viewOf && !i.filtersOnly ? <small>View of {nameOf.get(i.viewOf)}</small> : i.description && <small>{i.description}</small>}</div> },
           ...(mixed ? [{ title: 'Type', key: 'kind', width: 130, render: (_: unknown, i: Item) => kindName(i) }] : []),
           ...((filed || mixed) && pool.some((i) => i.folder) ? [{ title: 'Folder', key: 'folder', width: 180, render: (_: unknown, i: Item) => data.folders.find((f) => f.id === i.folder)?.name ?? '' }] : []),
           ...(tab === 'reports' ? [{ title: 'Records', key: 'object', width: 170, render: (_: unknown, i: Item) => getObject(i.object ?? '')?.plural ?? (i.object === 'audit_entry' ? 'Audit log' : '') }] : []),
-          ...(tab === 'dashboards' ? [{ title: 'Home page of', key: 'roles', width: 260, render: (_: unknown, i: Item) => i.roles.map(roleName).join(', ') }] : []),
+          ...(tab === 'dashboards' ? [{ title: 'Home page for', key: 'roles', width: 260, render: (_: unknown, i: Item) => i.roles.map(roleName).join(', ') }] : []),
           ...(!mixed ? [{ title: 'Owner', key: 'owner', width: 160, render: (_: unknown, i: Item) => i.owner ?? (i.library ? 'SupportSync' : '') }] : []),
           { title: 'Last used', key: 'used', width: 130, sorter: (a, b) => String(a.used ?? '').localeCompare(String(b.used ?? '')), render: (_, i) => (i.used ? formatDate(i.used) : 'Never') },
           { title: '', key: 'actions', width: 56, align: 'right', render: (_, i) => <MoreActions label={`More actions for ${i.name}`} items={shelf.items(i, own(i))} /> },

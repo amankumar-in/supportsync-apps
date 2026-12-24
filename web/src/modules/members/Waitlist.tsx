@@ -10,10 +10,10 @@ export function Waitlist({ episode }: { episode: RecordRow }) {
   const { can } = useMeta(); const [open, setOpen] = useState(false); const on = Boolean(episode.waitlisted_on);
   if (!can('episode.edit') || !['referral', 'outreach'].includes(String(episode.stage ?? 'referral'))) return null;
   return <>
-    <Button onClick={() => setOpen(true)}>{on ? 'Take off the waitlist' : 'Put on the waitlist'}</Button>
-    {open && <Ask title={on ? 'Take off the waitlist' : 'Put on the waitlist'} ok={on ? 'Take off' : 'Put on the waitlist'} done={on ? 'Taken off the waitlist' : 'On the waitlist'} onClose={() => setOpen(false)} initial={{ priority: 50 }}
+    <Button onClick={() => setOpen(true)}>{on ? 'Remove from waitlist' : 'Put on the waitlist'}</Button>
+    {open && <Ask title={on ? 'Remove from waitlist' : 'Put on the waitlist'} ok={on ? 'Remove' : 'Put on the waitlist'} done={on ? 'Removed from the waitlist' : 'On the waitlist'} onClose={() => setOpen(false)} initial={{ priority: 50 }}
       run={(v) => act('set_episode_waitlist', { episode_id: episode.id, priority: on ? null : v.priority, reason: v.reason })}>
-      {!on && <Form.Item name="priority" label="Priority" extra="1 to 100. Higher is served first." rules={[{ required: true, message: 'Priority is required.' }]}><InputNumber min={1} max={100} precision={0} className="ss-full" /></Form.Item>}
+      {!on && <Form.Item name="priority" label="Priority" extra="1 to 100. Higher numbers go first." rules={[{ required: true, message: 'Priority is required.' }]}><InputNumber min={1} max={100} precision={0} className="ss-full" /></Form.Item>}
       <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
     </Ask>}
   </>;

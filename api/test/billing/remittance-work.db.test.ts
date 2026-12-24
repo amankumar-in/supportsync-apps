@@ -33,7 +33,7 @@ describe.skipIf(!url)('payments from payers', () => {
 
   it('posts by the approved rule of the payer and code, after a second person approved it', async () => {
     const ask = (input: Record<string, unknown>) => t.act(t.ctx, 'ask_posting_rule', { payer_id: t.payer.id, note: 'ZZTEST letter of the plan', ...input });
-    await expect(ask({ reason: 'ZZZ', action: 'member' })).rejects.toThrow('not on the list'); const rule = await ask({ reason: '97', action: 'case_rate' }); await expect(ask({ reason: '97', action: 'denial' })).rejects.toThrow('already waits');
+    await expect(ask({ reason: 'ZZZ', action: 'member' })).rejects.toThrow('not on the list'); const rule = await ask({ reason: '97', action: 'case_rate' }); await expect(ask({ reason: '97', action: 'denial' })).rejects.toThrow('already waiting');
     const zero = async () => { const c = await sent(); const r = await pay(c.claim.id, { paid: 0, adjustments: [{ group: 'CO', reason: '97', amount: 75 }] }); return (await lineOf(r.remittance.id)).result; };
     expect(await zero()).toBe('denied'); await expect(t.act(t.ctx, 'decide_posting_rule', { rule_id: rule.id, approve: true })).rejects.toThrow('someone else must approve'); await t.act(t.approver, 'decide_posting_rule', { rule_id: rule.id, approve: true }); expect(await zero()).toBe('zero_pay_encounter');
     const deny = await ask({ reason: '253', action: 'denial' }); await t.act(t.approver, 'decide_posting_rule', { rule_id: deny.id, approve: true }); const c = await sent();

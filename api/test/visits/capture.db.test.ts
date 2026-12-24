@@ -106,7 +106,7 @@ describe.skipIf(!url)('recording a session', () => {
     const txt = await rec.exportTranscript(all(admin), r.id, saved.id!, 'txt'); expect(txt.data.toString()).toMatch(/^Machine transcript\. Not a clinical record\./); expect((await rec.exportTranscript(all(admin), r.id, saved.id!, 'pdf')).data.subarray(0, 4).toString()).toBe('%PDF'); expect((await rec.exportTranscript(all(admin), r.id, saved.id!, 'docx')).data.subarray(0, 2).toString()).toBe('PK');
     // A colleague who is not on the visit learns nothing until it is shared, and only when they can open the member.
     await expect(rec.oneRecording(ben, r.id, saved.id!)).rejects.toThrow(/not found/i);
-    const note = await rec.transcriptToNote(ana, r.id, saved.id!); expect(String((await engine.getRecord(ana, 'note', note.id)).narrative)).toMatch(/^Transcript \(machine-made|^Transcript \(simulated|Better than last month/);
+    const note = await rec.transcriptToNote(ana, r.id, saved.id!); expect(String((await engine.getRecord(ana, 'note', note.id)).narrative)).toMatch(/^Automated transcript|^Transcript \(simulated|Better than last month/);
     // A restricted note hides that a recording exists.
     await engine.updateRecord(ana, 'note', note.id, { sensitive: true, restriction_reason: 'other' }, { system: true }); const plain: Ctx = { ...admin, can: (p) => p !== 'phi.sensitive' && admin.can(p) };
     expect((await rec.recordings(plain, r.id)).recordings).toHaveLength(0); await engine.updateRecord(ana, 'note', note.id, { sensitive: false }, { system: true });
@@ -121,7 +121,7 @@ describe.skipIf(!url)('recording a session', () => {
 
   it('takes a no for the whole session, and asks what to do with the recorded part after a withdrawal', async () => {
     const r = await inRoom(await member(), '2027-04-22T17:00:00Z'); r.host.send({ t: 'recording_ask' }); await r.guest.until(state('asking')); r.guest.send({ t: 'recording_answer', agree: false }); await r.host.until(state('off', 'declined'));
-    await expect.poll(async () => (await visits.refreshVisit(r.id))!.capture_declined?.name).toBe('Zed R.'); r.host.send({ t: 'recording_ask' }); expect((await r.host.until((m) => m.t === 'error')).message).toMatch(/said no to recording/);
+    await expect.poll(async () => (await visits.refreshVisit(r.id))!.capture_declined?.name).toBe('Zed R.'); r.host.send({ t: 'recording_ask' }); expect((await r.host.until((m) => m.t === 'error')).message).toMatch(/declined recording/);
     await expect(rec.saveRecording(ana, r.id, { audio: Buffer.from('zz'), mime: 'audio/webm', seconds: 3 })).rejects.toThrow(/everyone’s consent/); r.host.close(); r.guest.close();
     const w = await inRoom(await member(), '2027-04-23T17:00:00Z'); await agree(w); w.guest.send({ t: 'recording_stop' }); await w.host.until(state('off', 'withdrawn')); await w.guest.until((m) => m.t === 'withdrawn_ask');
     const saved = await rec.saveRecording(ana, w.id, { audio: Buffer.from('ZZTEST part'), mime: 'audio/webm', seconds: 9 }); expect((await rec.recordings(ana, w.id)).recordings[0]).toMatchObject({ waits_for_member: true, transcript: null }); await expect(rec.recordingAudio(ana, w.id, saved.id!)).rejects.toThrow(/withdrew consent/);
@@ -134,7 +134,7 @@ describe.skipIf(!url)('recording a session', () => {
     const { sessionGate, askerOf } = await import('../../src/modules/visits/capture.js'); let day = 1;
     const gateOf = async (ctx: Ctx, memberId: string) => { const start = `2027-05-${String(++day).padStart(2, '0')}T17:00:00Z`; setNow(start); const { id } = await visits.openForEvent(ana, await book(memberId, start)); return sessionGate(ctx.agency, (await visits.refreshVisit(id))!, await askerOf(ctx.agency.id, ctx.user.id)); };
     expect((await gateOf(ana, await member())).transcription).toEqual([]);
-    const held = await member({ safety_hold: true }); expect((await gateOf(ana, held)).recording.map((s) => s.text)).toEqual(['This session cannot be recorded. Write the note by hand.']); expect((await gateOf(priya, held)).recording[0]!.text).toMatch(/Safety hold/);
+    const held = await member({ safety_hold: true }); expect((await gateOf(ana, held)).recording.map((s) => s.text)).toEqual(['This session can’t be recorded. Write the note yourself.']); expect((await gateOf(priya, held)).recording[0]!.text).toMatch(/Safety hold/);
     await expect(run(admin, 'allow_recording_for_tag', { tag: 'part2', recording: true, ai: true, reason: 'ZZTEST' })).rejects.toThrow(); await expect(run(priya, 'allow_recording_for_tag', { tag: 'part2', recording: true, ai: true, reason: 'ZZTEST' })).rejects.toThrow(/Name the lawyer/);
     await run(priya, 'allow_recording_for_tag', { tag: 'safety_hold', recording: true, ai: false, reason: 'ZZTEST decided' }); await fresh(ana, admin, priya); const g = await gateOf(ana, held); expect(g.recording).toEqual([]); expect(g.transcription).toHaveLength(1);
     const child = await member({ date_of_birth: '2015-02-02' }); expect((await gateOf(ana, child)).recording[0]!.text).toMatch(/under 18, and no representative/);
@@ -161,7 +161,7 @@ describe.skipIf(!url)('recording a session', () => {
 
     // The member said yes to video and no to phone, so a phone visit is blocked for its own consent.
     setNow('2027-06-11T17:00:00Z'); const phone = await visits.openForEvent(ana, await book(m, '2027-06-11T17:00:00Z', 'phone')); await expect(run(ana, 'start_session', { visit_id: phone.id, people: [] })).rejects.toMatchObject({ code: 'telehealth_consent' }); await consent(m, 'telehealth_audio');
-    await expect(run(ana, 'enter_phone_visit', { visit_id: phone.id, started_at: '2027-06-11T16:30:00Z', minutes: 45, phone: '805-555-0142', people: [{ name: 'Zztest Vega', role: 'Member' }] })).rejects.toThrow(/cannot end in the future/);
+    await expect(run(ana, 'enter_phone_visit', { visit_id: phone.id, started_at: '2027-06-11T16:30:00Z', minutes: 45, phone: '805-555-0142', people: [{ name: 'Zztest Vega', role: 'Member' }] })).rejects.toThrow(/can’t be in the future/);
     await run(ana, 'enter_phone_visit', { visit_id: phone.id, started_at: '2027-06-11T16:30:00Z', minutes: 20, phone: '805-555-0142', people: [{ name: 'Zztest Vega', role: 'Member' }] }); expect(await kinds(phone.id)).toContain('entered_by_hand');
     const { startVisitNote } = await import('../../src/modules/visits/care.js'); const note = await engine.getRecord(ana, 'note', (await startVisitNote(ana, phone.id)).id); expect(note).toMatchObject({ contact_method: 'phone', duration_minutes: 20, start_time: '09:30:00', member_present: true });
 

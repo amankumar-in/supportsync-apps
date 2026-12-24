@@ -74,7 +74,7 @@ export function NoteChargeBanner({ note }: { note: RecordRow }) {
   if (!note.billable) return null;
 
   // People who do not work in billing see only that billing has the note; details stay with billing.
-  if (!seeCharges) return note.service_line_id && signed ? <Notice of={[{ tone: 'info', title: 'Billing has this note', why: 'You get a task if something is to be fixed.' }]} /> : null;
+  if (!seeCharges) return note.service_line_id && signed ? <Notice of={[{ tone: 'info', title: 'This note is with billing', why: 'You’ll get a task if something needs fixing.' }]} /> : null;
   if (charges.isLoading) return <Skeleton active paragraph={{ rows: 1 }} title={false} className="ss-gap-bottom" />;
   if (charges.error) return <div className="ss-gap-bottom"><LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charge" /></div>;
 

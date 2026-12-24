@@ -163,7 +163,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string }; Querystring: { at?: string } }>('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
   app.get('/api/portal/releases', async (request) => myReleases(await portal.requireView(request)));
   app.post('/api/portal/releases', async (request) => {
-    const body = z.object({ recipient: z.string().trim().min(1, 'Say who.').max(200), contact: z.string().trim().min(1, 'Say how to reach them.').max(300), what: z.string().trim().min(1, 'Say what to send.').max(500), purpose: z.string().trim().min(1, 'Say why.').max(300), categories: z.array(z.enum(RELEASE_CATEGORIES)).min(1, 'Choose what may be sent.'), until_on: z.iso.date() }).parse(request.body);
+    const body = z.object({ recipient: z.string().trim().min(1, 'Recipient is required.').max(200), contact: z.string().trim().min(1, 'Contact method is required.').max(300), what: z.string().trim().min(1, 'Enter what to send.').max(500), purpose: z.string().trim().min(1, 'Say why.').max(300), categories: z.array(z.enum(RELEASE_CATEGORIES)).min(1, 'Choose what may be sent.'), until_on: z.iso.date() }).parse(request.body);
     return askRelease(await sure(request), body);
   });
   app.post<{ Params: { id: string; release: string } }>('/api/members/:id/portal/releases/:release/form', async (request) =>
@@ -336,7 +336,7 @@ export async function portalRoutes(app: FastifyInstance) {
       const quiet = await discreetFor(ctx.agency, member(request), 'email', url, 'en');
       await queueOutbox({
         agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: quiet ? quiet.subject : `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
-        body: quiet ? quiet.body : `Hello,\n\nYour online account with ${ctx.agency.name} is ready.\n\nChoose your password: ${url}\n\nThis link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
+        body: quiet ? quiet.body : `Hello,\n\nYour online account with ${ctx.agency.name} is ready.\n\nChoose your password: ${url}\n\nThis link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}. ${ctx.agency.name}`,
       });
       emailed = true;
     }

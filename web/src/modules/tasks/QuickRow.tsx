@@ -21,7 +21,7 @@ export function QuickRow({ today, label, values, due: fallback, sectionId, posit
     if (!parsed.subject || busy) return;
     setBusy(true);
     try {
-      const base = { assignee_id: meta.user.id, priority: 'normal', ...values };
+      const base = { assignee_id: meta.user.id, ...values };
       const due = parsed.due ?? (values?.due_date as string | undefined) ?? fallback ?? null;
       const created = await api<{ id: string }>('/api/o/task', { json: { ...base, subject: parsed.subject, due_date: due, due_time: parsed.time, ...(parsed.priority ? { priority: parsed.priority } : {}), ...(parsed.assigneeId ? { assignee_id: parsed.assigneeId } : {}), ...(parsed.labels.length ? { labels: parsed.labels } : {}), ...(parsed.recurrence ? { recurrence: parsed.recurrence } : {}), status: 'open' } });
       const mine = (parsed.assigneeId ?? base.assignee_id) === meta.user.id;

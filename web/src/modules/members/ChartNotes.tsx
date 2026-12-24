@@ -79,7 +79,7 @@ function StickyDialog({ memberId, note, onClose }: { memberId: string; note?: St
         <Form.Item name="text" label="Text" rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea rows={3} maxLength={500} showCount autoFocus /></Form.Item>
         <Form.Item name="category" label="Category"><Select allowClear options={picklist('sticky_note_category')?.options.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item name="is_alert" valuePropName="checked"><Checkbox>Alert</Checkbox></Form.Item>
-        <Form.Item name="visibility" label="Shown to"><Segmented options={[{ value: 'staff', label: 'All staff' }, { value: 'me', label: 'Only me' }]} /></Form.Item>
+        <Form.Item name="visibility" label="Visible to"><Segmented options={[{ value: 'staff', label: 'All staff' }, { value: 'me', label: 'Only me' }]} /></Form.Item>
         <Form.Item name="show_until" label="Show until"><DateInput /></Form.Item>
       </Form>
     </Modal>

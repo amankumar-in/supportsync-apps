@@ -207,6 +207,6 @@ export async function refreshSubscription(ctx: Ctx, calendar: CalendarRow): Prom
 export async function assertCanImport(ctx: Ctx, calendarId: string): Promise<CalendarRow> {
   if (!ctx.can('calendar_event.create')) throw forbidden('Your role does not allow you to add calendar entries.');
   const calendar = await requireCalendar(ctx, calendarId, 'edit');
-  if (calendar.type === 'external') throw badRequest('A subscribed calendar is filled from its outside address. Import into another calendar.');
+  if (calendar.type === 'external') throw badRequest('This calendar syncs from an outside address. Import into another calendar.');
   return calendar;
 }

@@ -18,7 +18,7 @@ export function TillTab({ filters, canTake }: { filters: Filters; canTake: boole
   const asked = new URLSearchParams({ ...(day ? { day } : {}), ...(user ? { user_id: user } : {}) }); const q = useBilling<Till>(['till', asked.toString()], `/till${asked.size ? `?${asked}` : ''}`, { keep: true }); const t = q.data;
   const alone = useAlone(); const nobody = useSecondPerson('till', Boolean(t?.count) && t?.user_id === meta.user.id && t.can_reopen && !alone);
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load the till" />; if (!t) return <Skeleton active paragraph={{ rows: 5 }} />;
-  const c = t.count; const mustOther = Boolean(c) && t.user_id === meta.user.id && !alone; const reopen = () => setReason({ title: 'Reopen till', okText: 'Reopen till', about: 'Receipts of this day can be added and corrected again. Then the till is counted once more.', onSubmit: (why) => done(billingPost(`/till/${c!.id}/reopen`, { reason: why }), 'Till reopened') });
+  const c = t.count; const mustOther = Boolean(c) && t.user_id === meta.user.id && !alone; const reopen = () => setReason({ title: 'Reopen till', okText: 'Reopen till', about: 'Receipts for this day can be added or corrected again. Then count the till again.', onSubmit: (why) => done(billingPost(`/till/${c!.id}/reopen`, { reason: why }), 'Till reopened') });
   return (
     <>
       <div className="ss-list-toolbar"><div className="bl-filter"><DateInput value={t.day} disabledDate={future} onChange={(d) => filters.set({ day: (d as string | null) ?? null })} /></div>{t.can_choose && <div className="bl-filter"><UserInput value={t.user_id} onChange={(v) => filters.set({ user: (v as string | null) ?? null })} /></div>}
@@ -31,7 +31,7 @@ export function TillTab({ filters, canTake }: { filters: Filters; canTake: boole
           { title: 'Receipt', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'Member', key: 'w', render: (_, r) => r.member?.name ?? 'Restricted' }, { title: 'Payment method', key: 'm', render: (_, r) => [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
         ]} />
       </Section>
-      {t.refunds.length > 0 && <Section title="Cash given back"><Facts items={t.refunds.map((r) => [r.number, money(r.amount)])} /></Section>}
+      {t.refunds.length > 0 && <Section title="Change given"><Facts items={t.refunds.map((r) => [r.number, money(r.amount)])} /></Section>}
       {closing && <CloseTill till={t} onClose={() => setClosing(false)} />}<ReasonModal request={reason} onClose={() => setReason(null)} />
     </>
   );
@@ -43,7 +43,7 @@ function CloseTill({ till: t, onClose }: { till: Till; onClose: () => void }) {
   return (
     <FormDialog<Counted> title="Count and close" ok="Close till" about={`${formatDate(t.day)}. ${money(t.expected_total)} is expected.`} initial={{ check: t.expected.check ? undefined : 0, money_order: t.expected.money_order ? undefined : 0 }} onClose={onClose} onSave={(v) => done(billingPost('/till/close', { day: t.day, counted: { cash: v.cash ?? 0, check: v.check ?? 0, money_order: v.money_order ?? 0 }, explanation: v.explanation?.trim() || null }), 'Till closed')}>
       {amount('cash', 'Cash counted')}{amount('check', 'Checks counted')}{amount('money_order', 'Money orders counted')}
-      <Form.Item noStyle shouldUpdate>{(f) => { const v = f.getFieldsValue(true) as Counted; if ([v.cash, v.check, v.money_order].some((x) => x === undefined || x === null) || Math.abs(off(v)) < 0.005) return null; return <Form.Item name="explanation" label={`Why it is ${over(off(v))}`} rules={[required('The explanation')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>; }}</Form.Item>
+      <Form.Item noStyle shouldUpdate>{(f) => { const v = f.getFieldsValue(true) as Counted; if ([v.cash, v.check, v.money_order].some((x) => x === undefined || x === null) || Math.abs(off(v)) < 0.005) return null; return <Form.Item name="explanation" label={`Reason the till is ${over(off(v))}`} rules={[required('Explanation')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>; }}</Form.Item>
     </FormDialog>
   );
 }

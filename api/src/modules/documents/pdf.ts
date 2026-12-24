@@ -5,6 +5,7 @@ import {
   PDFButton, PDFCheckBox, PDFDocument, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFSignature, PDFTextField, StandardFonts, rgb,
   type PDFFont, type PDFPage,
 } from 'pdf-lib';
+import { anyLine, anyLines, drawLine, isWestern, simplified } from '../../lib/any-script.js';
 import { badRequest } from '../../lib/errors.js';
 import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
 import { evaluateCondition, evaluateSource } from './template.js';
@@ -28,6 +29,7 @@ function drawable(font: PDFFont): (value: string) => string {
 }
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+  if (!isWestern(text)) return anyLines(text, size, width);
   const lines: string[] = [];
   let line = '';
   for (const word of text.split(/\s+/).filter(Boolean)) {
@@ -90,18 +92,18 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   doc.setCreator('SupportSync');
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const safe = drawable(regular);
+  const safe = simplified;
   const size = Math.min(Math.max(options.fontSize ?? 11, 9), 18);
   const width = LETTER[0] - MARGIN * 2;
   let page = doc.addPage(LETTER);
-  const pen = { regular, bold, safe, edge: MARGIN, width };
+  const pen = { regular, bold, safe: drawable(regular), edge: MARGIN, width };
   let y = options.letterhead ? await drawHead(doc, page, options.letterhead, pen, LETTER[1] - 40) : LETTER[1] - MARGIN;
   const foot = footLines(options.letterhead, pen);
   const newPage = () => { page = doc.addPage(LETTER); y = LETTER[1] - MARGIN; };
   const draw = (line: string, font: PDFFont, fontSize: number, indent = 0) => {
     if (y - fontSize < MARGIN + 18) newPage();
     y -= fontSize;
-    page.drawText(line, { x: MARGIN + indent, y, size: fontSize, font, color: rgb(0.1, 0.1, 0.12) });
+    drawLine(page, line, { x: MARGIN + indent, y, size: fontSize, font, bold: font === bold, color: rgb(0.1, 0.1, 0.12), width: width - indent });
     y -= fontSize * 0.42;
   };
   /** Room a heading or a question needs with what follows it, down to the first line of its text, so that neither stands alone at the foot of a page. */
@@ -147,7 +149,7 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
       const box = 13;
       const bottom = y - box - 1;
       page.drawRectangle({ x: MARGIN + 4, y: bottom, width: box, height: box, borderWidth: 0.9, borderColor: rgb(0.3, 0.3, 0.35) });
-      page.drawText(safe(answer), { x: MARGIN + 26, y: bottom + 3, size, font: regular, color: rgb(0.1, 0.1, 0.12) });
+      drawLine(page, answer, { x: MARGIN + 26, y: bottom + 3, size, font: regular, color: rgb(0.1, 0.1, 0.12) });
       answers.push({ key: question.key, answer: index, page: doc.getPageCount(), x: (MARGIN + 4) / LETTER[0], y: (LETTER[1] - bottom - box) / LETTER[1], w: box / LETTER[0], h: box / LETTER[1] });
       y = bottom - 6;
     });
@@ -164,13 +166,13 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   for (const caption of lines) {
     if (y - (tight ? 62 : 84) < MARGIN) newPage();
     y -= lead;
-    page.drawText(safe(caption), { x: MARGIN, y, size: 9, font: regular, color: rgb(0.35, 0.35, 0.4) });
+    drawLine(page, caption, { x: MARGIN, y, size: 9, font: regular, color: rgb(0.35, 0.35, 0.4) });
     const top = y - (tight ? 3 : 6);
     const bottom = top - high;
     page.drawLine({ start: { x: MARGIN, y: bottom }, end: { x: MARGIN + 300, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
     page.drawLine({ start: { x: MARGIN + 324, y: bottom }, end: { x: MARGIN + 464, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
-    page.drawText(safe(captions.signature), { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
-    page.drawText(safe(captions.date), { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    drawLine(page, captions.signature, { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    drawLine(page, captions.date, { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
     const fraction = (x: number, w: number) => ({ x: x / LETTER[0], y: (LETTER[1] - top) / LETTER[1], w: w / LETTER[0], h: high / LETTER[1] });
     anchors.push({ page: doc.getPageCount(), signature: fraction(MARGIN, 300), date: fraction(MARGIN + 324, 140) });
     y = bottom - after;
@@ -179,7 +181,7 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   if (!options.noFooter) pages.forEach((p, index) => {
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
     drawFoot(p, foot, pen, 36);
-    p.drawText(footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    drawLine(p, footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
   });
   return { bytes: await doc.save(), anchors, answers, alone: !keepTogether && anchors.some((a) => a.page > textEndsOn) };
 }
@@ -250,28 +252,28 @@ export interface MapRow {
 
 /** Checks the shape of a mapping (not yet against a particular form). Returns the cleaned rows. */
 export function checkMapping(value: unknown): MapRow[] {
-  if (!Array.isArray(value)) throw badRequest('A form mapping is a list of rows, one per control on the form.');
+  if (!Array.isArray(value)) throw badRequest('The field mapping is invalid. Reload the template and try again.');
   if (value.length > 2000) throw badRequest('This mapping has too many rows.');
   const seen = new Set<string>();
   return value.map((raw, index) => {
     const row = (raw ?? {}) as Record<string, unknown>;
     const control = String(row.control ?? '').trim();
     const where = `Row ${index + 1}${control ? ` (${control})` : ''}`;
-    if (!control) throw badRequest(`${where}: choose the control on the form.`);
-    if (seen.has(control)) throw badRequest(`${where}: this control is listed twice.`);
+    if (!control) throw badRequest(`${where}: Select a form field.`);
+    if (seen.has(control)) throw badRequest(`${where}: This form field is mapped twice.`);
     seen.add(control);
     const rule = String(row.rule ?? 'mapped') as MapRule;
-    if (!['mapped', 'staff_entry', 'attested', 'never_fill'].includes(rule)) throw badRequest(`${where}: choose how this control is filled.`);
+    if (!['mapped', 'staff_entry', 'attested', 'never_fill'].includes(rule)) throw badRequest(`${where}: Select a fill method.`);
     const transform = row.transform ? (String(row.transform) as Transform) : undefined;
     if (transform && !TRANSFORMS.includes(transform)) throw badRequest(`${where}: “${transform}” is not a known format.`);
     const source = typeof row.source === 'string' ? row.source.trim() : '';
     const blankWhen = typeof row.blank_when === 'string' ? row.blank_when.trim() : '';
     const label = typeof row.label === 'string' ? row.label.trim().slice(0, 300) : undefined;
     if (rule === 'mapped') {
-      if (!source) throw badRequest(`${where}: say where the value comes from, for example member.first_name.`);
+      if (!source) throw badRequest(`${where}: Source field is required (for example, member.first_name).`);
       if (looksLikeSignature({ control, label }, 'text')) throw badRequest(`${where}: this looks like a signature or initials. The software never fills those in. Set it to “A person completes it by hand”.`);
       try { evaluateSource(source, {}, '2000-01-01'); } catch (error) { throw badRequest(`${where}: ${(error as Error).message}`); }
-      if (blankWhen) { try { evaluateCondition(blankWhen, { data: {}, parent: null }); } catch (error) { throw badRequest(`${where}: the “leave blank when” rule is not understood. ${(error as Error).message}`); } }
+      if (blankWhen) { try { evaluateCondition(blankWhen, { data: {}, parent: null }); } catch (error) { throw badRequest(`${where}: The “Leave blank when” rule is invalid. ${(error as Error).message}`); } }
     }
     return { control, label, rule, ...(source && rule === 'mapped' ? { source } : {}), ...(transform ? { transform } : {}), ...(row.on_state ? { on_state: String(row.on_state) } : {}), ...(blankWhen && rule === 'mapped' ? { blank_when: blankWhen } : {}) };
   });
@@ -345,8 +347,8 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
 
   for (const row of input.mapping) {
     const field = byName.get(row.control);
-    if (!field) throw badRequest(`The mapping names a control “${row.control}” that this form does not have. Nothing was filled in. Open the mapping and correct it.`);
-    if (seen.has(row.control) && !(field instanceof PDFRadioGroup)) throw badRequest(`The mapping lists the control “${row.control}” twice.`);
+    if (!field) throw badRequest(`Field “${row.control}” isn’t on this form. Nothing was filled in. Correct the field mapping.`);
+    if (seen.has(row.control) && !(field instanceof PDFRadioGroup)) throw badRequest(`Field “${row.control}” is mapped twice.`);
     seen.add(row.control);
     const type = controlType(field);
     const label = row.label || row.control;
@@ -364,17 +366,17 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
       fields.push({ ...base, status: cleared && status === 'blank' ? 'preset_cleared' : status, value: null, reason: cleared ? `${reason} The form came with a value already chosen here; it was cleared so a person chooses.` : reason });
     };
 
-    if (row.rule === 'never_fill' || looksLikeSignature(row, type)) { blank('A person must complete this by hand. The software never signs.', 'left_for_person'); continue; }
-    if (type === 'button' || type === 'other' || field.isReadOnly()) { blank('This control cannot be written.', 'left_for_person'); continue; }
+    if (row.rule === 'never_fill' || looksLikeSignature(row, type)) { blank('Complete this by hand. SupportSync never signs for anyone.', 'left_for_person'); continue; }
+    if (type === 'button' || type === 'other' || field.isReadOnly()) { blank('This field can’t be filled in.', 'left_for_person'); continue; }
 
     let value: string | boolean | null = null;
     if (row.rule === 'attested' || (row.rule === 'mapped' && looksLikeAttestation(row, type))) {
-      if (!(field instanceof PDFCheckBox)) { blank('Only tick boxes can be attested.', 'needs_attestation'); continue; }
-      if (!input.attestations?.[row.control]) { blank('A named reviewer must tick this box. It is never ticked from other information.', 'needs_attestation'); continue; }
+      if (!(field instanceof PDFCheckBox)) { blank('Only checkboxes can be attested.', 'needs_attestation'); continue; }
+      if (!input.attestations?.[row.control]) { blank('A reviewer must check this box. It is never filled automatically.', 'needs_attestation'); continue; }
       value = true;
     } else if (row.rule === 'staff_entry') {
       const entry = input.staffEntries?.[row.control];
-      if (!entry || entry.value === '' || entry.value === null) { blank('A person needs to enter this during review.', 'needs_entry'); continue; }
+      if (!entry || entry.value === '' || entry.value === null) { blank('Enter this during review.', 'needs_entry'); continue; }
       value = entry.value;
     } else {
       if (row.blank_when) {
@@ -383,7 +385,7 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
         if (leaveBlank) { blank(`Left blank on purpose: the rule “${row.blank_when}” applies.`); continue; }
       }
       const raw = evaluateSource(row.source ?? '', input.data, input.today);
-      if (raw === '') { blank('Missing fact: nothing is recorded for this.'); continue; }
+      if (raw === '') { blank('Missing: not recorded.'); continue; }
       const result = applyTransform(raw, row.transform ?? 'text');
       if ('problem' in result) { blank(`Invalid value: “${raw}” ${result.problem}.`); continue; }
       value = result.value;
@@ -399,7 +401,7 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
     } else if (field instanceof PDFCheckBox) {
       const on = typeof value === 'boolean' ? value : row.on_state ? String(value).toLowerCase() === row.on_state.toLowerCase() : truthyText(String(value));
       if (on) { field.check(); intended.set(row.control, true); fields.push({ ...base, status: 'filled', value: true }); }
-      else { const cleared = clearPreset(); fields.push({ ...base, status: cleared ? 'preset_cleared' : 'blank', value: false, reason: 'Not ticked: the recorded value does not select this box.' }); }
+      else { const cleared = clearPreset(); fields.push({ ...base, status: cleared ? 'preset_cleared' : 'blank', value: false, reason: 'Not checked: the recorded value doesn’t match.' }); }
     } else if (field instanceof PDFRadioGroup || field instanceof PDFDropdown || field instanceof PDFOptionList) {
       const wanted = String(value);
       const option = field.getOptions().find((o) => o.toLowerCase() === wanted.toLowerCase());
@@ -463,7 +465,7 @@ export async function buildSampleForm(): Promise<Uint8Array> {
   label('Member needs an interpreter', 74, 375);
   const attest = form.createCheckBox('Check14');
   attest.addToPage(page, { x: 54, y: 342, width: 12, height: 12 });
-  label('I attest that the member is not enrolled in a duplicate program (reviewer ticks this)', 74, 345);
+  label('I attest that the member is not enrolled in a duplicate program (checked by the reviewer)', 74, 345);
   textBox('Text15', 'Reason for request (staff writes this)', 54, 270, 502).enableMultiline();
   textBox('Text16', 'Signature of staff member / credentials (sign by hand)', 54, 200, 326);
   textBox('Text17', 'Date signed', 396, 200, 160);
@@ -554,13 +556,13 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
       page.drawImage(image, { x, y: y + (h - room) + (room - image.height * scale) / 2, width: image.width * scale, height: image.height * scale });
     } else {
       const face = field.type === 'signature' || field.type === 'initials' ? script : font;
-      const value = safe(field.value);
+      const value = simplified(field.value); const wide = (at: number) => (isWestern(value) ? face.widthOfTextAtSize(value, at) : anyLine(value, at).width);
       const room = field.caption ? h * 0.7 : h;
       let size = Math.min(room * 0.8, field.type === 'signature' ? 26 : 12);
-      while (size > 5 && face.widthOfTextAtSize(value, size) > w) size -= 0.5;
-      page.drawText(value, { x: x + 1, y: y + (h - room) + (room - size) / 2 + size * 0.2, size, font: face, color: ink });
+      while (size > 5 && wide(size) > w) size -= 0.5;
+      drawLine(page, value, { x: x + 1, y: y + (h - room) + (room - size) / 2 + size * 0.2, size, font: face, color: ink });
     }
-    if (field.caption) page.drawText(safe(field.caption), { x, y: y + 3, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
+    if (field.caption) drawLine(page, field.caption, { x, y: y + 3, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
   }
   const stamp = safe(`SupportSync signature request ${certificate.requestNumber}${certificate.documentNumber ? `, document ${certificate.documentNumber}` : ''}`);
   for (const page of pages) page.drawText(stamp, { x: 18, y: 10, size: 6.5, font, color: grey });
@@ -570,9 +572,9 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   let y = LETTER[1] - 56;
   const line = (text: string, options: { font?: PDFFont; size?: number; indent?: number; color?: ReturnType<typeof rgb>; gap?: number } = {}) => {
     const size = options.size ?? 9.5;
-    for (const piece of wrap(safe(text), options.font ?? font, size, LETTER[0] - 112 - (options.indent ?? 0))) {
+    for (const piece of wrap(simplified(text), options.font ?? font, size, LETTER[0] - 112 - (options.indent ?? 0))) {
       if (y < 60) { page = doc.addPage(LETTER); y = LETTER[1] - 56; }
-      page.drawText(piece, { x: 56 + (options.indent ?? 0), y, size, font: options.font ?? font, color: options.color ?? rgb(0.1, 0.1, 0.12) });
+      drawLine(page, piece, { x: 56 + (options.indent ?? 0), y, size, font: options.font ?? font, color: options.color ?? rgb(0.1, 0.1, 0.12) });
       y -= size + (options.gap ?? 4);
     }
   };
@@ -582,8 +584,8 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   line(`Signature request: ${certificate.requestNumber}`);
   if (certificate.documentNumber) line(`Document ID: ${certificate.documentNumber}`);
   if (certificate.template) line(`Template: ${certificate.template}`);
-  if (certificate.templateHash) line(`Fingerprint of the template text (SHA-256): ${certificate.templateHash}`);
-  line(`Fingerprint of the document that was signed (SHA-256): ${certificate.documentHash}`);
+  if (certificate.templateHash) line(`Template hash (SHA-256): ${certificate.templateHash}`);
+  line(`Signed document hash (SHA-256): ${certificate.documentHash}`);
   line(`Sent by: ${certificate.createdBy} on ${certificate.createdAt}`);
   line(`Completed: ${certificate.completedAt} (${certificate.timezone})`, { gap: 12 });
   line('People who signed', { font: bold, size: 12, gap: 6 });
@@ -592,7 +594,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
     if (signer.basis) line(`Consent basis: ${signer.basis}`, { indent: 12 });
     line(`Result: ${signer.status}${signer.signedAt ? ` on ${signer.signedAt}` : ''}`, { indent: 12 });
     line(`How: ${signer.method}`, { indent: 12 });
-    line(`How we checked who they are: ${signer.identity}`, { indent: 12 });
+    line(`Identity verification: ${signer.identity}`, { indent: 12 });
     if (signer.email) line(`Sent to: ${signer.email}`, { indent: 12 });
     if (signer.ip) line(`Internet address: ${signer.ip}`, { indent: 12 });
     if (signer.meaning) line(`Meaning of the signature: ${signer.meaning}`, { indent: 12 });
@@ -601,11 +603,11 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
     y -= 4;
   }
   y -= 6;
-  line('What happened, in order', { font: bold, size: 12, gap: 6 });
+  line('Audit trail', { font: bold, size: 12, gap: 6 });
   for (const event of certificate.events) line(`${event.at}  ·  ${event.kind}  ·  ${event.who}${event.detail ? `  ·  ${event.detail}` : ''}  ·  ${event.hash.slice(0, 12)}`, { size: 8.5 });
   y -= 8;
-  line('Each event above carries the fingerprint of the event before it, so a change to any of them can be detected. This page was added by SupportSync as a system. It is not a person’s signature. The signatures on the earlier pages were made by the people named, by their own action.', { size: 8.5, color: grey });
-  if (certificate.sealed) line(`${certificate.sealed}. The seal is this system’s, over the whole file.`, { size: 8.5, color: grey });
+  line('Each event includes the hash of the previous event, so any change can be detected. SupportSync added this page. It is not a person’s signature. The signatures on the earlier pages were made by the people named, by their own action.', { size: 8.5, color: grey });
+  if (certificate.sealed) line(`${certificate.sealed}. SupportSync’s seal covers the whole file.`, { size: 8.5, color: grey });
   doc.setProducer('SupportSync');
   return doc.save();
 }

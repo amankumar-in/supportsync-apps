@@ -45,6 +45,13 @@ input.pf-input { white-space: nowrap; }
 .pf-value { min-width: 0; white-space: pre-wrap; padding-top: var(--ss-4); }
 .pf-radios .ant-radio-wrapper { align-items: flex-start; }
 .pf-radios .ant-radio { align-self: flex-start; margin-top: 3px; }
+.pf-asked { padding-top: var(--ss-4); }
+.pf-by { grid-column: 2 / -1; color: var(--ant-color-text-secondary); }
+/* What another record says or the assistant offers: beside the box, never in it. */
+.pf-suggest { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: space-between; padding: var(--ss-8); border: 1px dashed var(--ss-coral); border-radius: var(--ss-8); }
+.pf-suggest small { color: var(--ant-color-text-secondary); }
+.pf-suggest-do { display: inline-flex; gap: var(--ss-4); }
+.pf-suggest-item { margin-bottom: var(--ss-8); }
 .pf-odd { display: block; margin-top: var(--ss-4); color: var(--ant-color-text-secondary); }
 .pf-value small { display: block; color: var(--ant-color-text-secondary); white-space: normal; }
 .pf-radios { display: grid; gap: var(--ss-4); }

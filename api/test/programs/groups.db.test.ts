@@ -42,15 +42,15 @@ describe.skipIf(!url)('groups under a county referral', () => {
   });
 
   it('nobody gets on the roster without the right referral, by any way', async () => {
-    const nobody = await person(); await expect(add(group, nobody)).rejects.toThrow(/active county referral/); await expect(add(group, accountable)).rejects.toThrow(/never mixed/); await expect(classes.registerForClass(ctx, group.id, null, [accountable.id])).rejects.toThrow(/never mixed/);
-    await expect(session(3, { group_service: 'dv_survivor', roster: [{ member_id: accountable.id }] })).rejects.toThrow(/never mixed/); await expect(actions.updateEvent(ctx, group.id, { roster: [{ member_id: nobody.id }] }, { check_conflicts: false })).rejects.toThrow(/active county referral/);
+    const nobody = await person(); await expect(add(group, nobody)).rejects.toThrow(/active county referral/); await expect(add(group, accountable)).rejects.toThrow(/can’t be mixed/); await expect(classes.registerForClass(ctx, group.id, null, [accountable.id])).rejects.toThrow(/can’t be mixed/);
+    await expect(session(3, { group_service: 'dv_survivor', roster: [{ member_id: accountable.id }] })).rejects.toThrow(/can’t be mixed/); await expect(actions.updateEvent(ctx, group.id, { roster: [{ member_id: nobody.id }] }, { check_conflicts: false })).rejects.toThrow(/active county referral/);
     await add(group, survivor);
     // The county referral is what authorizes the service: its dates count, and nothing asks for a plan's authorization.
     expect((await classes.classView(ctx, group.id)).roster[0]).toMatchObject({ authorized: true }); const late = await session(91, { group_service: 'dv_survivor' }); await add(late, survivor); expect((await classes.classView(ctx, late.id)).roster[0]).toMatchObject({ authorized: false });
     // Not marked as such, the group would be open to all: the person is refused, in words that say nothing about them.
     const plain = await session(4); await expect(add(plain, survivor)).rejects.toThrow('This participant can’t be added to this group. Check their county referral first.');
     const other = await session(5, { program_id: null }); await add(other, survivor); await expect(add(other, accountable)).rejects.toThrow('This participant can’t be added');
-    await expect(actions.updateEvent(ctx, group.id, { group_service: 'dv_accountability' }, { check_conflicts: false })).rejects.toThrow(/never mixed/);
+    await expect(actions.updateEvent(ctx, group.id, { group_service: 'dv_accountability' }, { check_conflicts: false })).rejects.toThrow(/can’t be mixed/);
   });
 
   it('no message goes out without a safe-contact check of the last 30 days, and what goes out names nothing', async () => {

@@ -38,9 +38,9 @@ const known = (n: TextNumber) => ({ label: n.label, address: n.address, queue_id
 export interface NumberInput { id?: string | null; label: string; address: string; queue_id?: string | null; registration: Registration; free_to_member: keyof typeof FREE; free_proof?: string | null; answers_keywords?: boolean; is_main?: boolean }
 export async function saveNumber(ctx: Ctx, input: NumberInput): Promise<TextNumber> {
   mayManage(ctx); const agencyId = ctx.agency.id; const address = normalizeAddress('sms', input.address); if (!address) throw fieldError('address', 'Enter a 10-digit US phone number.');
-  const proof = input.free_proof?.trim() || null; if (input.free_to_member === 'yes' && !proof) throw fieldError('free_proof', 'Say where the contract with the provider covers this.');
+  const proof = input.free_proof?.trim() || null; if (input.free_to_member === 'yes' && !proof) throw fieldError('free_proof', 'Contract reference is required.');
   if (input.queue_id && !(await query(`select 1 from o_message_queue where agency_id = $1 and id = $2 and deleted_at is null and coalesce(active, true)`, [agencyId, input.queue_id])).length) throw fieldError('queue_id', 'Choose a team inbox that is in use.');
-  const taken = await numberAt(address); if (taken && taken.id !== input.id) throw fieldError('address', taken.agency_id === agencyId ? `This number is already here as “${taken.label}”.` : 'This number is already in use. Contact SupportSync if it is yours.');
+  const taken = await numberAt(address); if (taken && taken.id !== input.id) throw fieldError('address', taken.agency_id === agencyId ? `This number is already listed as “${taken.label}”.` : 'This number is already in use. Contact SupportSync if it is yours.');
   const before = input.id ? (await textNumbers(agencyId)).find((n) => n.id === input.id) : undefined; if (input.id && !before) throw notFound('Texting number');
   const others = (await textNumbers(agencyId)).filter((n) => n.id !== input.id); const main = !others.length || input.is_main === true || (before?.is_main === true && !others.some((n) => n.is_main));
   if (before?.is_main && input.is_main === false && others.length) throw fieldError('is_main', 'Choose another number as the main one instead.');

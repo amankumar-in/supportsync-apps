@@ -1,6 +1,7 @@
 // The format of the agency export, open to anybody: each file with its columns. Precedent: the export format pages that certified health records publish (45 CFR 170.315(b)(10)).
 import { useQuery } from '@tanstack/react-query';
-import { Button, Collapse, Input, Table } from 'antd';
+import { Button, Collapse, Input } from 'antd';
+import { DataTable } from '../../platform/DataTable';
 import { useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { setPageTitle } from '../../lib/title';
@@ -21,7 +22,7 @@ export function FormatPage() {
       <div className="de-format">
         <h1>Export file format</h1>
         {data && <><p>Version {data.version}. {data.encoding}</p><div className="de-format-bar"><Input.Search allowClear aria-label="Search files and columns" placeholder="Search files and columns" value={q} onChange={(e) => setQ(e.target.value)} /><Button onClick={save}>Download as JSON</Button></div></>}
-        <Collapse items={files.map((f) => ({ key: f.file, label: <><strong>{f.file}</strong><span className="de-holds">{f.holds}</span></>, collapsible: f.columns.length ? undefined : 'icon' as const, showArrow: f.columns.length > 0, children: f.columns.length ? <Table<Column> size="small" rowKey={(c) => `${c.title}${c.type}`} pagination={false} dataSource={f.columns} columns={[{ title: 'Column', render: (_, c) => <strong>{c.title}</strong> }, { title: 'Type', dataIndex: 'type' }, { title: 'About', dataIndex: 'about' }]} scroll={{ x: 'max-content' }} /> : null }))} />
+        <Collapse items={files.map((f) => ({ key: f.file, label: <><strong>{f.file}</strong><span className="de-holds">{f.holds}</span></>, collapsible: f.columns.length ? undefined : 'icon' as const, showArrow: f.columns.length > 0, children: f.columns.length ? <DataTable<Column> opens={null} size="small" rowKey={(c) => `${c.title}${c.type}`} pagination={false} dataSource={f.columns} columns={[{ title: 'Column', render: (_, c) => <strong>{c.title}</strong> }, { title: 'Type', dataIndex: 'type' }, { title: 'About', dataIndex: 'about' }]} scroll={{ x: 'max-content' }} /> : null }))} />
         {data && !files.length && <p>No files or columns match “{q}”.</p>}
       </div>
     </PublicFrame>

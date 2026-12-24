@@ -31,7 +31,7 @@ export function CaseTasks({ ids, onDone }: { ids: string[]; onDone: () => void }
 /** The caseload as counts: how many cases by program, stage and care manager, and no member (MEMB-171). */
 export function ExportCounts() {
   const { can } = useMeta(); const { message } = App.useApp();
-  if (!can('data.export')) return null;
+  if (!can('data.export&task.export')) return null;
   const run = async () => {
     try {
       const { rows } = await act<{ rows: Array<{ program: string; stage: string; care_manager: string; cases: number }> }>('count_caseload', {});

@@ -144,7 +144,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
   const shownTz = v.time_zone ?? tz;
   const startAt = instantAt(v.start_day, v.start_min, shownTz);
-  const endAt = instantAt(v.end_day, v.end_min, v.end_time_zone ?? shownTz);
+  // On the night clocks go back an end such as 1:30 AM comes twice: the one after the start is meant.
+  const firstEnd = instantAt(v.end_day, v.end_min, v.end_time_zone ?? shownTz); const secondEnd = new Date(firstEnd.getTime() + 3_600_000);
+  const endAt = firstEnd <= startAt && minuteOf(secondEnd, v.end_time_zone ?? shownTz) === v.end_min ? secondEnd : firstEnd;
   const backwards = !v.all_day ? endAt.getTime() <= startAt.getTime() : v.end_day < v.start_day;
   const type = v.appointment_type_id ? typeById.get(v.appointment_type_id) : undefined;
   const { hidden, named, needed } = fields;
@@ -298,11 +300,11 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           </Space>
           {backwards && <Typography.Text type="danger">End must be after start.</Typography.Text>}
           {!v.all_day && clockNote(v.start_day, v.start_min, startAt, shownTz, format) && <Typography.Text type="warning" className="cal-note">{clockNote(v.start_day, v.start_min, startAt, shownTz, format)}</Typography.Text>}
+          {!v.all_day && (v.time_zone ?? tz) !== tz && <Typography.Text type="secondary" className="cal-note">Times are in {zoneLabel(shownTz, startAt)}. Your time: {shortDate(dayOf(startAt, tz))}, {timeRange(startAt, endAt, tz, format)}</Typography.Text>}
           {zones && !v.all_day && (
             <div className="cal-editor-zones">
               <label className="cal-editor-zone"><span>Start time zone</span><ZoneSelect value={v.time_zone ?? tz} onChange={(z) => patch({ time_zone: z === tz ? null : z })} /></label>
               <label className="cal-editor-zone"><span>End time zone</span><ZoneSelect value={v.end_time_zone ?? v.time_zone ?? tz} onChange={(z) => patch({ end_time_zone: z === (v.time_zone ?? tz) ? null : z })} /></label>
-              {(v.time_zone ?? tz) !== tz && <Typography.Text type="secondary" className="cal-note">In your calendar ({zoneLabel(tz, startAt)}): {shortDate(dayOf(startAt, tz))}, {timeRange(startAt, endAt, tz, format)}</Typography.Text>}
             </div>
           )}
           {v.rrule && (
@@ -495,7 +497,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         <Field icon={<LockOutlined />} label="Privacy" compact>
           <Radio.Group value={v.visibility} onChange={(e) => set('visibility', e.target.value)} className="cal-scope" aria-label="Visibility">
             <Radio value="default">Calendar default</Radio>
-            <Radio value="public">Public: details visible to calendar viewers</Radio>
+            <Radio value="public">Shared: calendar viewers see the details</Radio>
             <Radio value="private">Private: others see Busy only</Radio>
           </Radio.Group>
           <Segmented className="ss-gap-top" value={v.show_as} onChange={(s) => set('show_as', s as Values['show_as'])} options={[{ value: 'busy', label: 'Busy' }, { value: 'free', label: 'Free' }]} aria-label="Show as" />
@@ -503,7 +505,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         <Field icon={<BellOutlined />} label="Reminders" compact>
           <Checkbox checked={v.use_default_reminders} onChange={(e) => patch({ use_default_reminders: e.target.checked, reminders: e.target.checked ? [] : v.reminders.length ? v.reminders : (calendarById.get(v.calendar_id ?? '')?.default_reminders ?? boot?.settings.default_reminders ?? []) })}>Use default reminders</Checkbox>
           {!v.use_default_reminders && <RemindersEditor value={v.reminders} onChange={(r) => set('reminders', r)} channels={isAppt ? ['in_app', 'email', 'sms'] : ['in_app', 'email']} />}
-          {v.use_default_reminders && isAppt && <Typography.Text type="secondary" className="cal-note">Members get the appointment type’s reminders if they agreed to contact.</Typography.Text>}
+          {v.use_default_reminders && isAppt && <Typography.Text type="secondary" className="cal-note">Members get the appointment type’s reminders if they agreed to be contacted.</Typography.Text>}
         </Field>
       </div>
     </div>
@@ -516,12 +518,12 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={close} />
         <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />
         {event && event.can_edit && !event.external_source && (boot?.permissions.calendar_event.delete || event.organizer_id === boot?.me.id) && <Tooltip title="Delete"><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={isLocked(event)} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
-        <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>Save</Button>
+        {screens.md && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>Save</Button>}
       </div>
       <div className="cal-editor-kinds">
         {event && event.kind === 'appointment'
           ? <Tag className="cal-editor-kindtag">Appointment</Tag>
-          : <Segmented value={v.kind} onChange={(k) => patch({ kind: k as Kind, all_day: k === 'appointment' ? false : v.all_day, show_as: k === 'focus_time' ? 'busy' : v.show_as, auto_decline: k === 'out_of_office' })} options={KINDS.filter((k) => !event || k.value !== 'appointment')} aria-label="Entry type" />}
+          : <Segmented value={v.kind} onChange={(k) => patch({ kind: k as Kind, all_day: k === 'appointment' ? false : v.all_day, show_as: k === 'focus_time' ? 'busy' : v.show_as, auto_decline: k === 'out_of_office' })} options={KINDS.filter((k) => !event || k.value !== 'appointment')} aria-label="Entry type" className="cal-editor-kind" />}
         {duplicateOf && <Tag color="blue">Copy of {duplicateOf.title || 'entry'}</Tag>}
         {event && isRepeating(event) && <Tag icon={<RetweetOutlined />}>Repeating</Tag>}
       </div>
@@ -547,7 +549,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         </div>
       )}
       {customOpen && <CustomRepeat day={v.start_day} value={v.rrule} onClose={() => setCustomOpen(false)} onSave={(rule) => { set('rrule', rule); setCustomOpen(false); }} />}
-      {!screens.md && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving}>Save</Button></div>}
+      {!screens.md && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving} disabled={backwards}>Save</Button></div>}
       <Typography.Text className="ss-sr-only">Times are in {shownTz}. {longDate(v.start_day)}.</Typography.Text>
     </div>
   );
@@ -557,7 +559,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 function clockNote(day: Day, minutes: number, at: Date, tz: string, format: '12h' | '24h'): string | null {
   if (minuteOf(at, tz) !== minutes % 1440) return `Clocks go forward that night, so ${clock(minutes, format)} doesn’t exist. ${clock(minuteOf(at, tz), format)} is used.`;
   const later = new Date(at.getTime() + 3_600_000); const earlier = new Date(at.getTime() - 3_600_000);
-  if (minuteOf(later, tz) === minutes % 1440 && dayOf(later, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The first one is used (${zoneLabel(tz, at)}).`;
+  if (minuteOf(later, tz) === minutes % 1440 && dayOf(later, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} occurs twice. The first one is used (${zoneLabel(tz, at)}).`;
   if (minuteOf(earlier, tz) === minutes % 1440 && dayOf(earlier, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The second one is used (${zoneLabel(tz, at)}).`;
   return null;
 }
@@ -720,7 +722,7 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
           </div>
         ))}
       </div>
-      <Typography.Text type="secondary" className="cal-note">Select a free spot to use that time. Gray is outside working hours, dark is busy, striped is time off.</Typography.Text>
+      <Typography.Text type="secondary" className="cal-note">Select an open slot. Gray is outside working hours, dark is busy, striped is time off.</Typography.Text>
       <Typography.Title level={5} className="ss-gap-top">Suggested times</Typography.Title>
       {!required.length ? <Typography.Text type="secondary">Mark at least one guest as required.</Typography.Text> : suggestions.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : suggestions.isError ? <Alert type="error" showIcon title={errorText(suggestions.error)} /> : suggestions.data?.suggestions.length ? (
         <div className="cal-ft-suggestions">

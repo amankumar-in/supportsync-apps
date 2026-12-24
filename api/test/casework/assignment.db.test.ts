@@ -36,7 +36,7 @@ describe.skipIf(!url)('care team', () => {
   it('needs a handoff note, moves the open tasks and asks the new lead to take on the case', async () => {
     const { people } = await actions.runAction(admin, 'list_care_manager_choices', { episode_id: episodeId }) as { people: Array<{ user_id: string; cases: number; in_program: boolean }> };
     expect(people.find((p) => p.user_id === ana.user.id)).toMatchObject({ cases: 1, in_program: true });
-    await expect(actions.runAction(admin, 'assign_case', { episode_id: episodeId, role: 'lead', user_id: ben.user.id })).rejects.toThrow(/needs to know/);
+    await expect(actions.runAction(admin, 'assign_case', { episode_id: episodeId, role: 'lead', user_id: ben.user.id })).rejects.toThrow(/Enter notes for the new care manager/);
     const done = await actions.runAction(admin, 'assign_case', { episode_id: episodeId, role: 'lead', user_id: ben.user.id, note: 'Speaks Spanish; mornings' }) as { moved: number };
     expect(done.moved).toBeGreaterThan(0);
     expect(await db.query(`select 1 from o_task where episode_id = $1 and assignee_id = $2 and status <> 'done' and deleted_at is null`, [episodeId, ana.user.id])).toHaveLength(0);

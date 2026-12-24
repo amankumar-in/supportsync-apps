@@ -126,7 +126,7 @@ export function SignDialog({ open, onClose, view, template, cosign, flush, onSig
       {cosign.required ? <div className="nt-why"><Icon name="info" /><div><b>Co-signature required</b><span>{cosign.reason}</span></div></div> : <Checkbox checked={askCosign} onChange={(e) => setAskCosign(e.target.checked)}>Request a co-signature</Checkbox>}
       <Form layout="vertical" className="nt-sign-form">
         {willCosign && <Form.Item label="Co-signer" htmlFor="cln-cosigner" required><UserInput reviewers id="cln-cosigner" value={chosen ?? undefined} onChange={(v) => setCosignerId((v as string) ?? null)} placeholder="Anyone who may co-sign" /></Form.Item>}
-        {note.late_entry && <Form.Item label="Why this note is late" htmlFor="cln-late-reason" required><Input id="cln-late-reason" maxLength={250} value={lateReason} onChange={(e) => setLateReason(e.target.value)} /></Form.Item>}
+        {note.late_entry && <Form.Item label="Reason for late note" htmlFor="cln-late-reason" required><Input id="cln-late-reason" maxLength={250} value={lateReason} onChange={(e) => setLateReason(e.target.value)} /></Form.Item>}
       </Form>
       {mayNotSign && <p className="nt-need"><Icon name="warning" />Your role signs notes only with a co-signature.</p>}
       <p>Signing as <b>{meta.user.name}{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}</b></p>

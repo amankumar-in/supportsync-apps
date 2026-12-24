@@ -83,7 +83,8 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
 - **No solid button on every row.** A solid button repeated down a list points nowhere. A work queue's own button (Approve, Find a time) is a plain one.
 - Tabs split by state with the count. Filters stand in one row; more than three go behind Filter.
 - On a phone each row is a block: name, then "Label value" pairs. `cards` names the columns that come first, `KEEP` the ones that never go away. No table scrolls sideways.
-- Empty: "No claims" and, when the person may add one, the button. No picture.
+- Empty: "No claims" and, when the person may add one, the button. No picture and **no column heads**: `DataTable` leaves them out by itself, so give it `locale.emptyText`. A list that never had a record shows no search, filters or views either;
+  a filtered list without matches keeps them, with "Clear filters".
 
 ## 10. Phone (up to 600) and tablet
 - One main button; everything else under `…`. Nothing to press is lower than 44 pixels in a page, 32 inside a row.

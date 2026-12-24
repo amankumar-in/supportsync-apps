@@ -111,6 +111,6 @@ export async function proposeFromPdf(ctx: Ctx, documentId: string): Promise<{ pr
     const type: FormFieldType = c.type === 'checkbox' ? 'yes_no' : c.type === 'radio' ? 'single_choice' : c.type === 'dropdown' || c.type === 'list' ? 'dropdown' : c.type === 'signature' ? 'signature' : 'short_text';
     return { control: c.name, field: { key: toKey(words(c.name), taken), type, label: words(c.name), ...(c.options?.length ? { options: c.options.map((o) => ({ value: o, label: o })) } : {}) } as FormField };
   });
-  if (!proposals.length) throw badRequest('This PDF has no fillable boxes. Place your questions on its pages instead.');
+  if (!proposals.length) throw badRequest('This PDF has no fillable fields. Add questions on its pages instead.');
   return { proposals };
 }

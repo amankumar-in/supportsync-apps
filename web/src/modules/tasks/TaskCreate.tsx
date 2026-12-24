@@ -10,6 +10,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
+import { useOtherPrograms } from '../../lib/offered';
 import { searchBox } from '../../ui/Choose';
 import { listRecords } from '../../lib/records';
 import { RecordSelect } from '../calendar/shared';
@@ -27,8 +28,9 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   const [more, setMore] = useState(false);
   const today = agencyToday();
   const templates = useQuery({ queryKey: ['records', 'task_template', 'active'], queryFn: () => listRecords('task_template', { filters: [{ field: 'active', op: 'ne', value: false }], sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }), enabled: open });
+  const others = useOtherPrograms('task_template', { member_id: (Form.useWatch('member_id', form) as string | undefined) ?? memberId }, open);
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<{ queues: Array<{ id: string; name: string }> }>('/api/tasks/queues'), enabled: open });
-  const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ memberRequired: string[] }>('/api/tasks/setup'), enabled: open });
+  const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ memberRequired: string[]; priorities: Record<string, string> }>('/api/tasks/setup'), enabled: open });
   const category = Form.useWatch('type', form) as string | undefined;
   const queue = Form.useWatch('queue_id', form) as string | undefined;
   // The agency's own fields; one that belongs to a type of task shows once that type is chosen.
@@ -40,10 +42,12 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   const off = useOff(dueDay ? dueDay.format('YYYY-MM-DD') : null);
   const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: off(p.id, p.name) }));
 
+  /** The usual priority of the chosen type, until somebody chooses another. */
+  const usual = (type?: string) => { if (!form.isFieldTouched('priority')) form.setFieldValue('priority', (type && setup.data?.priorities[type]) || 'normal'); };
   const applyTemplate = (id: string | undefined) => {
     const t = (templates.data?.records ?? []).find((r) => r.id === id) as unknown as Template | undefined;
     if (!t) return;
-    form.setFieldsValue({ subject: t.subject, type: t.type ?? undefined, priority: t.priority ?? 'normal', description: t.description ?? '', due: t.due_in_days !== null && t.due_in_days !== undefined ? dayjs(today).add(Number(t.due_in_days), 'day') : undefined, ...(t.queue_id ? { queue_id: t.queue_id, assignee_id: undefined } : {}) });
+    form.setFieldsValue({ subject: t.subject, type: t.type ?? undefined, priority: t.priority ?? (t.type && setup.data?.priorities[t.type]) ?? 'normal', description: t.description ?? '', due: t.due_in_days !== null && t.due_in_days !== undefined ? dayjs(today).add(Number(t.due_in_days), 'day') : undefined, ...(t.queue_id ? { queue_id: t.queue_id, assignee_id: undefined } : {}) });
     form.setFieldValue('_checklist', Array.isArray(t.checklist) ? t.checklist : null);
     form.setFieldValue('_subtasks', String((t as unknown as { subtask_list?: string }).subtask_list ?? '').split('\n').map((x) => x.trim()).filter(Boolean));
   };
@@ -77,7 +81,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
       footer={<Space className="tk-create-foot"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Add task</Button></Space>}>
       <Form form={form} layout="vertical" requiredMark={(label, { required }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label)} initialValues={{ priority: 'normal', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (
-          <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
+          <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).filter((r) => !others.has(String(r.id))).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
         )}
         <Form.Item label="Subject" name="subject" required rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}>
           <AutoComplete autoFocus options={subjects} filterOption={(input, o) => String(o?.value ?? '').toLowerCase().includes(input.toLowerCase())} placeholder="Task" />
@@ -93,7 +97,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         {/* Kept in the form while folded, so that a template's values are sent. */}
         <div hidden={!more}>
           <div className="tk-create-grid">
-            <Form.Item label="Type" name="type"><Select allowClear placeholder="To-do" options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+            <Form.Item label="Type" name="type"><Select allowClear placeholder="To-do" onChange={usual} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             <Form.Item label="Priority" name="priority"><Select options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             <Form.Item label="Team queue" name="queue_id"><Select allowClear placeholder="None" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
           </div>

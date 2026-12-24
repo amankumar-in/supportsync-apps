@@ -27,8 +27,8 @@ export function MyFixesPage() {
       <Head title="My billing fixes" />
       {mine && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === 'fixes' ? {} : { tab: k })} items={[{ key: 'fixes', label: <>To fix{q.data?.fixes.length ? <Count n={q.data.fixes.length} /> : null}</> }, { key: 'services', label: 'My services' }]} />}
       {tab === 'services' ? <MyServices /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load billing fixes" /> : (
-        <DataTable<Fix> scroll={{ x: 'max-content' }} rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (f) => place(f)?.to ?? null }} cards={['To fix', 'Fix it in', 'Waiting']} locale={{ emptyText: <Nothing title="Nothing to fix" /> }} columns={[
-          { title: 'Member', render: (_, f) => <b>{f.member_name ?? `Charge ${f.line_number}`}</b> }, { title: 'Service', render: (_, f) => formatDate(f.service_date) }, { title: 'To fix', dataIndex: 'message' }, { title: 'Fix it in', render: (_, f) => { const p = place(f); return p ? `${p.label}${p.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; } }, { title: 'Waiting', render: (_, f) => <AgeTag since={f.since} /> },
+        <DataTable<Fix> scroll={{ x: 'max-content' }} rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (f) => place(f)?.to ?? null }} cards={['To fix', 'Fix in', 'Waiting']} locale={{ emptyText: <Nothing title="Nothing to fix" /> }} columns={[
+          { title: 'Member', render: (_, f) => <b>{f.member_name ?? `Charge ${f.line_number}`}</b> }, { title: 'Service', render: (_, f) => formatDate(f.service_date) }, { title: 'To fix', dataIndex: 'message' }, { title: 'Fix in', render: (_, f) => { const p = place(f); return p ? `${p.label}${p.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; } }, { title: 'Waiting', render: (_, f) => <AgeTag since={f.since} /> },
         ]} />
       )}
     </Page>

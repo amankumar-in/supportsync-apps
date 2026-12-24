@@ -40,13 +40,13 @@ export async function assistantRoutes(app: FastifyInstance) {
   app.get('/api/assistant/reports', async (request) => { const ctx = await requireMember(request); return { reports: await myReports(ctx, z.object({ conversation_id: z.uuid() }).parse(request.query).conversation_id), released: await knowledgeRelease() }; });
   app.post('/api/assistant/reports', async (request) => { const ctx = await requireMember(request); const b = z.object({ conversation_id: z.uuid(), kind: z.enum(['wrong', 'gap', 'helpful']), answer: z.string().max(20_000), note: z.string().trim().max(500).default('') }).refine((b) => b.kind === 'helpful' || b.note.length > 0, { message: 'Write what is wrong or missing.', path: ['note'] }).parse(request.body); return fileReport(ctx, { conversationId: b.conversation_id, kind: b.kind, answer: b.answer, note: b.note }); });
   app.post('/api/assistant/say', async (request, reply) => {
-    const ctx = await requireMember(request); const b = z.object({ conversation_id: z.uuid().nullish(), text: z.string().trim().min(1, 'Write something first.').max(20_000, 'Use 20,000 characters or fewer.'), page: z.object({ path: z.string().max(500).nullish(), title: z.string().max(200).nullish() }).nullish(), documents: z.array(z.uuid()).max(5, 'Attach up to 5 files.').optional() }).parse(request.body);
+    const ctx = await requireMember(request); const b = z.object({ conversation_id: z.uuid().nullish(), text: z.string().trim().min(1, 'Write something first.').max(20_000, 'Use 20,000 characters or fewer.'), about: z.object({ plan: z.string().max(80).nullish(), program: z.string().max(40).nullish() }).nullish(), page: z.object({ path: z.string().max(500).nullish(), title: z.string().max(200).nullish() }).nullish(), documents: z.array(z.uuid()).max(5, 'Attach up to 5 files.').optional() }).parse(request.body);
     // Only files the person may open are passed on.
     const files = await Promise.all((b.documents ?? []).map(async (d) => { const r = await getRecord(ctx, 'document', d); return { id: r.id, name: String(r.name ?? r._name ?? 'File') }; }));
     await assertAssistant(ctx); let cid = b.conversation_id ?? null;
     if (!cid) cid = (await query<Conversation>(`insert into assistant_conversation (agency_id, user_id, title, created_at, updated_at) values ($1, $2, $3, $4, $4) returning id`, [ctx.agency.id, ctx.user.id, b.text.replace(/\s+/g, ' ').slice(0, 80), now()]))[0]!.id;
     reply.header('x-conversation', cid).header('access-control-expose-headers', 'x-conversation');
-    return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, b.page ?? null, emit, files));
+    return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, b.page ?? null, emit, files, b.about ?? null));
   });
   app.addContentTypeParser('audio/l16', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_request, body, done) => done(null, body));
   // One stretch of speech into words, for the message box. Neither the sound nor the words are kept here.

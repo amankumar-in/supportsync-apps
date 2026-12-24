@@ -25,7 +25,7 @@ describe.skipIf(!url)('reports and lists show the same records', () => {
     const [team] = await db.query<{ id: string }>(`insert into team (agency_id, name) values ($1, 'ZZTEST Team') returning id`, [agencyId]); await db.query(`update membership set team_id = $2 where agency_id = $1 and user_id = any($3::text[])`, [agencyId, team!.id, [people.ana, people.lead]]);
     for (const key of Object.keys(people)) who[key] = (await store.ctxForUser(agencyId, people[key]!))!;
     const as = (ctx: Ctx, access: 'own' | 'team' | 'all', extra: string[] = []): Ctx => ({ ...ctx, role: { ...ctx.role, record_access: access }, can: (p: string) => extra.includes(p) || ctx.can(p) }) as Ctx;
-    who.ana = as(who.ana!, 'own', ['data.export', 'reports.view']); who.ben = as(who.ben!, 'own'); who.cora = as(who.cora!, 'own'); who.lead = as(who.lead!, 'team', ['data.export']); who.wideTrainee = as(who.trainee!, 'all'); who.trainee = as(who.trainee!, 'own');
+    who.ana = as(who.ana!, 'own', ['data.export', 'reports.view', 'member.export', 'referral.export', 'task.export']); who.ben = as(who.ben!, 'own'); who.cora = as(who.cora!, 'own'); who.lead = as(who.lead!, 'team', ['data.export', 'member.export', 'referral.export', 'task.export']); who.wideTrainee = as(who.trainee!, 'all'); who.trainee = as(who.trainee!, 'own');
     const open = await make('program', { name: 'ZZTEST Open', type: 'ecm', status: 'active' }); const closed = await make('program', { name: 'ZZTEST Closed', type: 'other', status: 'active', staff_ids: [people.ben] });
     for (const [key, owner] of [['ana', 'ana'], ['ben', 'ben'], ['far', 'admin'], ['held', 'trainee'], ['theirs', 'trainee']] as const) {
       ids[key] = await make('member', { first_name: 'ZZTEST', last_name: `Same-${key}`, date_of_birth: '1980-01-01', status: 'active', care_manager_id: people[owner], owner_id: people.admin, safety_hold: key === 'held' });
@@ -56,7 +56,7 @@ describe.skipIf(!url)('reports and lists show the same records', () => {
     expect(await reported(who.cora!, 'member')).toEqual([ids.far]); expect(await reported(who.cora!, 'referral')).toEqual([ids.far_ref]);
     expect(await counted(who.ana!, 'organization')).toBeGreaterThan(0); expect((await reported(who.ana!, 'program')).length).toBe(2);
     expect(await reported(who.trainee!, 'member')).toEqual([ids.theirs]); expect(await reported(who.wideTrainee!, 'member')).not.toContain(ids.held); expect((await reported(who.wideTrainee!, 'member')).length).toBe(4);
-    await db.query(`insert into trainee_hold_access (agency_id, member_id, user_id, reason, granted_by, granted_at) values ($1, $2, $3, 'ZZTEST', $4, now())`, [agencyId, ids.held, who.trainee!.user.id, who.admin!.user.id]);
+    await db.query(`insert into trainee_grant (agency_id, member_id, trainee_id, tags, reason, starts_on, granted_by_name, granted_at) values ($1, $2, $3, array['safety_hold'], 'ZZTEST', '2026-01-01', 'ZZTEST', now())`, [agencyId, ids.held, who.trainee!.user.id]);
     expect(await reported(who.trainee!, 'member')).toEqual([ids.held, ids.theirs].sort()); expect(await listed(who.trainee!, 'member')).toEqual([ids.held, ids.theirs].sort());
   });
   it('lets a scope narrow what somebody sees and never widen it', async () => {

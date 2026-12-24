@@ -42,7 +42,7 @@ describe.skipIf(!url)('claim outputs', () => {
     await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: null }); await t.sql("update o_payer_contract set claim_form = '837p' where id = $1", [t.contract.id]);
     // A claim made for an electronic file before the county's format was on the contract stays out of the file too, and becomes an invoice when it is checked as a draft.
     const before = await t.approvedClaim(); expect(before.claim.form).toBe('837p'); await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format });
-    await expect(t.claims.createBatch(t.approver, { claimIds: [before.claim.id] })).rejects.toThrow('takes only its own invoice');
+    await expect(t.claims.createBatch(t.approver, { claimIds: [before.claim.id] })).rejects.toThrow('accepts only its own invoice');
     await t.claims.returnToDraft(t.approver, before.claim.id, 'ZZTEST county format'); expect((await t.claims.scrub(t.ctx, before.claim.id)).claim.form).toBe('invoice');
     await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: null }); await t.sql("update o_payer_contract set claim_form = '837p' where id = $1", [t.contract.id]);
   });
@@ -79,7 +79,7 @@ describe.skipIf(!url)('claim outputs', () => {
     await t.useRoute(t.payer.id, 'direct_edi'); const m = await t.member(); const { line } = await t.signedNote(m.member.id); const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [line!.id] })).claims[0]!; const doc = await file(claim.id, 'zztest-record.txt');
     const { attachments } = await t.act(t.ctx, 'attach_to_claim', { claim_id: claim.id, document_id: doc, kind: 'M1', way: 'FX' }); const a = attachments[0];
     await t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked' }); const batch = await t.claims.createBatch(t.approver, { claimIds: [claim.id] }); expect(String(batch.file_content)).toContain(`PWK*M1*FX***AC*${String(a.control).toUpperCase()}~`);
-    await expect(t.act(t.ctx, 'remove_claim_attachment', { attachment_id: a.id })).rejects.toThrow('names this attachment'); await expect(t.act(t.approver, 'record_attachment_sent', { attachment_id: a.id, on: day })).rejects.toThrow('Proof is required');
+    await expect(t.act(t.ctx, 'remove_claim_attachment', { attachment_id: a.id })).rejects.toThrow('references this attachment'); await expect(t.act(t.approver, 'record_attachment_sent', { attachment_id: a.id, on: day })).rejects.toThrow('Proof is required');
     expect((await t.act(t.approver, 'record_attachment_sent', { attachment_id: a.id, on: day, reference: 'ZZTEST fax 1' })).attachments[0]).toMatchObject({ sent_on: day, sent_by_name: 'Blake Biller' });
   });
 

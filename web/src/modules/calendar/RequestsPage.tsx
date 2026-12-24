@@ -111,7 +111,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
         { title: 'Member', key: 'w', render: (_, c: OutsideChange) => <EventWho event={c.event} /> },
         { title: 'Staff', key: 's', render: (_, c: OutsideChange) => c.event._labels?.staff_id ?? '' },
         { title: 'Change', key: 'c', render: (_, c: OutsideChange) => (c.kind === 'deleted' ? <Tag color="red">Deleted</Tag> : <span>Moved to {whenText({ ...c.event, start_at: c.start_at!, end_at: c.end_at! }, tz, format)}</span>) },
-        { title: 'Made in', key: 'p', render: (_, c: OutsideChange) => c.provider },
+        { title: 'Created in', key: 'p', render: (_, c: OutsideChange) => c.provider },
         { title: '', key: 'a', width: 200, render: (_, c: OutsideChange) => c.event.restricted ? null : <Space onClick={(e) => e.stopPropagation()}><Button size="small" type="primary" onClick={() => setAccepting(c)}>Accept</Button><Button size="small" onClick={() => void answer(c, { accept: false }, 'Change declined')}>Decline</Button></Space> },
       ])}
     /></div>
@@ -123,7 +123,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
       <Tabs size="small" activeKey={['booking', 'timeoff', 'outside'].includes(params.get('list') ?? '') ? params.get('list')! : 'booking'} onChange={(key) => setParams((p) => { p.set('list', key); return p; }, { replace: true })} items={[
         { key: 'booking', label: <Badge count={asked.data?.requests.filter((r) => !r.proposed).length ?? 0} offset={[10, 0]} size="small">Appointment requests</Badge>, children: <AppointmentRequests /> },
         { key: 'timeoff', label: <Badge count={requests.data?.time_off.length ?? 0} offset={[10, 0]} size="small">Time off requests</Badge>, children: timeOffTab },
-        { key: 'outside', label: <Badge count={outside.data?.changes.length ?? 0} offset={[10, 0]} size="small">Changed outside</Badge>, children: outsideTab },
+        { key: 'outside', label: <Badge count={outside.data?.changes.length ?? 0} offset={[10, 0]} size="small">Changed in outside calendar</Badge>, children: outsideTab },
       ]} />
       <Modal open={Boolean(decline)} title="Decline time off" okText="Decline" okButtonProps={{ danger: true }} onCancel={() => setDecline(null)} onOk={() => { if (decline) void decide(decline, false, declineNote); setDecline(null); }} destroyOnHidden>
         <Typography.Paragraph type="secondary">{decline ? whenText(decline, tz, format) : ''}</Typography.Paragraph>

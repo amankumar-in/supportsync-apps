@@ -59,9 +59,9 @@ export const actionCards = new Map<string, CardSpec>();
 export const actionCard = (name: string, spec: CardSpec): void => { actionCards.set(name, spec); };
 /** Named actions that are not offered, with the same few reasons, or because the words belong to nobody but their author. test/assistant/catalog.test.ts holds the whole list. */
 export const hiddenActions: Record<string, SkipReason | 'closed'> = {
-  /* The heartbeat of a writing window, and the list of what was opened. */ hold_pen: 'by_itself', release_pen: 'by_itself', remember_record: 'by_itself',
-  /* The keys and the outbox of a person's own device. */ register_offline_device: 'by_itself', unlock_offline_device: 'by_itself', send_offline_items: 'by_itself', check_offline_password: 'by_itself', make_visit_available_offline: 'by_itself', end_offline_visits: 'by_itself',
-  /* No screen offers these. */ get_lead_score: 'no_screen', get_scoring_rules: 'no_screen', save_scoring_rules: 'no_screen', save_migration_wave: 'no_screen',
+  /* The heartbeat of a writing window, and the lists of what was opened and searched for. */ hold_pen: 'by_itself', release_pen: 'by_itself', remember_record: 'by_itself', remember_search: 'by_itself',
+  /* The keys and the outbox of a person's own device. */ register_offline_device: 'by_itself', unlock_offline_device: 'by_itself', send_offline_items: 'by_itself',
+  /* No screen offers these. */ get_lead_score: 'no_screen', get_scoring_rules: 'no_screen', save_scoring_rules: 'no_screen', save_migration_wave: 'no_screen', make_visit_available_offline: 'no_screen', end_offline_visits: 'no_screen', get_offline_item: 'no_screen', decide_offline_item: 'no_screen',
   /* Psychotherapy notes are open to their author alone; no AI reads one. The page opens from the chat, and a new note is typed on a card. */ list_psychotherapy_notes: 'closed', delete_psychotherapy_note: 'closed', record_psychotherapy_authorization: 'closed', release_psychotherapy_note: 'closed',
 };
 /** A route that no person uses at a screen. */

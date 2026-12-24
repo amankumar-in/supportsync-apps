@@ -1,4 +1,5 @@
 // Public lead forms: the form decides what is saved, a form about a person's health needs the privacy officer, and a try-out saves nothing.
+import { solved } from '../challenge.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../../src/lib/context.js';
@@ -15,7 +16,7 @@ describe.skipIf(!url)('web-to-lead forms', () => {
     return { user: { id, name, email: `${id}@x.test` }, agency, membership: { id: '', role_id: roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: roles[role]!, key: role, name: role, record_access: r!.record_access }, permissions, can: (p: string) => permissions.has(p), ip: null, userAgent: null } as unknown as Ctx;
   };
   // Every visitor comes from an address of its own, so the flood limit stays out of the way.
-  const send = (token: string, payload: Record<string, unknown>, ip = `10.0.${++n}.1`) => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, payload: { first_name: 'ZZTEST Vera', consent: true, ...payload }, headers: { 'x-forwarded-for': ip } });
+  const send = async (token: string, payload: Record<string, unknown>, ip = `10.0.${++n}.1`) => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, payload: { first_name: 'ZZTEST Vera', consent: true, challenge: await solved(app, `/api/public/lead-forms/${token}`), ...payload }, headers: { 'x-forwarded-for': ip } });
   const leadOf = async (email: string) => (await db.query<Record<string, unknown>>(`select * from o_lead where agency_id = $1 and email = $2`, [admin.agency.id, email]))[0];
 
   beforeAll(async () => {

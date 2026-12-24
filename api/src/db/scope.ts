@@ -9,6 +9,7 @@ export const WAYS = {
   'connected-app': 'Apps and partner systems on /fhir, and systems with an API key on /api/v1, until the address or the key names the agency',
   'member-website': 'Finding the member website account of a signed-in person, before its agency is known',
   console: 'SupportSync Operators, after their Operator account was checked',
+  sales: 'SupportSync’s own sales staff, in the company workspace: the requests and accounts of the agencies they sold, after the workspace and the record were checked',
   controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',
   'audit-log': 'Writing an entry that belongs to no agency, or to another agency than the one at work',
   jobs: 'Background work that looks for what is due in all agencies',
@@ -21,7 +22,7 @@ export type Way = keyof typeof WAYS;
 export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
   /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
   /** Who the request is for, so that a notice can say who did it. */ user?: string;
-  /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
+  /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** The device of the sign-in, as the list of a person's devices names it. */ device?: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
   /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean } }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,

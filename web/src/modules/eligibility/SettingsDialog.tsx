@@ -63,18 +63,18 @@ export function EligibilitySettings({ onClose }: { onClose: () => void }) {
             <Button onClick={() => add({ every: 'monthly', day: 1, hour: s.runHour, on: true })}>Add rule</Button>
           </>)}</Form.List>
         </Section>
-        <Section title="Asking payers">
+        <Section title="Payer request limits">
           <Form.Item name="service_types" label="Service types" rules={need('Service types')}><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={(options.data?.serviceTypes ?? []).map((x) => ({ value: x.value, label: `${x.value} ${x.label}` }))} /></Form.Item>
           <div className="elig-two">
-            <Form.Item name="recheck_days" label="A check is good for" rules={need('Days')}>{days}</Form.Item><Form.Item name="duplicate_minutes" label="Show the same answer again for" rules={need('Minutes')}><InputNumber min={0} max={240} precision={0} suffix="minutes" className="ss-full" /></Form.Item>
-            <Form.Item name="timeout_seconds" label="Wait for an answer" rules={need('Seconds')}><InputNumber min={5} max={60} precision={0} suffix="seconds" className="ss-full" /></Form.Item><Form.Item name="per_minute" label="Most checks per payer and minute" rules={need('Checks per minute')}><InputNumber min={1} max={600} precision={0} className="ss-full" /></Form.Item>
+            <Form.Item name="recheck_days" label="A check is good for" rules={need('Days')}>{days}</Form.Item><Form.Item name="duplicate_minutes" label="Reuse a result for" rules={need('Minutes')}><InputNumber min={0} max={240} precision={0} suffix="minutes" className="ss-full" /></Form.Item>
+            <Form.Item name="timeout_seconds" label="Wait for an answer" rules={need('Seconds')}><InputNumber min={5} max={60} precision={0} suffix="seconds" className="ss-full" /></Form.Item><Form.Item name="per_minute" label="Maximum checks per payer per minute" rules={need('Checks per minute')}><InputNumber min={1} max={600} precision={0} className="ss-full" /></Form.Item>
             <Form.Item name="answer_hours" label="Tell billing about a batch file with no answer after" rules={need('Hours')}><InputNumber min={1} max={240} precision={0} suffix="hours" className="ss-full" /></Form.Item>
           </div>
-          <Form.Item name="limited" valuePropName="checked"><Checkbox>Runs ask payers only at certain hours</Checkbox></Form.Item>{limited && <div className="elig-two"><Form.Item name="ask_from" label="From" rules={need('From')}><Select options={HOURS} /></Form.Item><Form.Item name="ask_to" label="Until" rules={need('Until')}><Select options={HOURS} /></Form.Item></div>}
+          <Form.Item name="limited" valuePropName="checked"><Checkbox>Run batches only during certain hours</Checkbox></Form.Item>{limited && <div className="elig-two"><Form.Item name="ask_from" label="From" rules={need('From')}><Select options={HOURS} /></Form.Item><Form.Item name="ask_to" label="Until" rules={need('Until')}><Select options={HOURS} /></Form.Item></div>}
         </Section>
         <Section title="Coverage changes">
           <Form.Item name="quiet" label="Changes that need no decision"><Select mode="multiple" allowClear showSearch={searchBox(QUIET.length)} options={(picklist('coverage_change_kind')?.options ?? []).filter((o) => QUIET.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-          <Form.Item name="also" label="Also tell about lost coverage and a new plan"><Select mode="multiple" allowClear showSearch={{ optionFilterProp: 'label' }} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+          <Form.Item name="also" label="Also notify about lost coverage and new plans"><Select mode="multiple" allowClear showSearch={{ optionFilterProp: 'label' }} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
           <Form.Item name="assignee" label="Follow-up tasks without a care manager go to"><UserInput /></Form.Item><Form.Item name="aging" label="Escalate an open change after" rules={need('Days')}><InputNumber min={1} max={30} precision={0} suffix="days" className="ss-full" /></Form.Item>
         </Section>
       </Form>

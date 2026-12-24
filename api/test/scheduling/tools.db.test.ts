@@ -57,7 +57,7 @@ describe.skipIf(!url)('calendar tools', () => {
     const cal = (await make('calendar', { name: 'ZZTEST Import', type: 'team', owner_id: ana.user.id, agency_access: 'edit' })).id;
     const text = 'Subject,Start Date,Start Time,End Date,End Time,All Day Event,Location\r\nStaff meeting,5/10/2027,9:00 AM,5/10/2027,10:30 AM,False,"Room 1, upstairs"\r\nOffice closed,2027-05-31,,2027-05-31,,True,\r\nBad one,13/40/2027,9:00 AM,,,,\r\nBackwards,5/11/2027,2:00 PM,5/11/2027,1:00 PM,,\r\n';
     const seen = await run(ana, 'preview_calendar_import', { calendar_id: cal, file_type: 'csv', text });
-    expect(seen).toMatchObject({ total: 4, new: 2, update: 0, problem_count: 2 }); expect(seen.problems.map((x: any) => [x.line, x.problem])).toEqual([[4, 'Start Date "13/40/2027" is not a date.'], [5, 'The end is not after the start.']]);
+    expect(seen).toMatchObject({ total: 4, new: 2, update: 0, problem_count: 2 }); expect(seen.problems.map((x: any) => [x.line, x.problem])).toEqual([[4, 'Start Date "13/40/2027" is not a date.'], [5, 'End must be after start.']]);
     expect(seen.first[0].start_at).toBe(at(10, 9)); expect(await db.query(`select 1 from o_calendar_event where calendar_id = $1`, [cal])).toHaveLength(0);
     expect(await run(ana, 'import_calendar_entries', { calendar_id: cal, file_type: 'csv', text })).toMatchObject({ created: 2, updated: 0, skipped: 2 });
     expect(await run(ana, 'import_calendar_entries', { calendar_id: cal, file_type: 'csv', text })).toMatchObject({ created: 0, updated: 2 });

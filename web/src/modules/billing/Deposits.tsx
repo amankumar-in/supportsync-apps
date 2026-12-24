@@ -19,7 +19,7 @@ const OPEN: Filter[] = [{ field: 'status', op: 'eq', value: 'unmatched' }]; cons
 export function DepositsPage() {
   const { can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const [params, setParams] = useSearchParams(); const tab = OF[params.get('tab') ?? ''] ? params.get('tab')! : 'open'; const [page, setPage] = useState(1); const [ask, setAsk] = useState<'import' | 'add' | null>(null); const [matching, setMatching] = useState<RecordRow | null>(null); const allowed = can('bank_deposit.view'); const canPost = can('billing.post');
   const list = useRecords('bank_deposit', { filters: OF[tab], sort: [{ field: 'deposit_date', dir: 'desc' }], page, pageSize: 50 }, allowed); const open = useRecords('bank_deposit', { filters: OPEN, pageSize: 1 }, allowed);
-  const undo = (d: RecordRow) => modal.confirm({ title: d.status === 'matched' ? 'Undo the match?' : 'Put it back in the list?', okText: 'Undo', content: d.status === 'matched' ? 'The remittance then has no deposit again.' : undefined, onOk: async () => { try { await billingPost(`/deposits/${d.id}/unmatch`); refresh(); message.success('Match undone'); } catch (e) { message.error(errorText(e)); } } });
+  const undo = (d: RecordRow) => modal.confirm({ title: d.status === 'matched' ? 'Undo the match?' : 'Put it back in the list?', okText: 'Undo', content: d.status === 'matched' ? 'The remittance will be unmatched again.' : undefined, onOk: async () => { try { await billingPost(`/deposits/${d.id}/unmatch`); refresh(); message.success('Match undone'); } catch (e) { message.error(errorText(e)); } } });
   if (!allowed) return <Page><NoAccess what="see bank deposits" /></Page>;
   return (
     <Page className="ss-list">
@@ -30,7 +30,7 @@ export function DepositsPage() {
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'deposit') }} columns={[
             { title: 'Deposited', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.deposit_date)}</b> }, { title: 'Description', key: 'e', render: (_, r) => <span className="bl-needs">{String(r.description ?? '') || 'None'}{r.reference ? <span className="bl-under">{String(r.reference)}</span> : null}</span> },
             { title: 'Remittance', key: 'm', render: (_, r) => (r.remittance_id ? <>{label(r, 'remittance_id', 'Remittance')}{r.match_note ? <span className="bl-under">{String(r.match_note)}</span> : null}</> : <PickTag list="bank_deposit_status" value={r.status} />) }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
-            ...(canPost ? [{ title: '', key: 'x', render: (_: unknown, r: RecordRow) => (r.status === 'unmatched' ? <Button size="small" onClick={() => setMatching(r)}>Match</Button> : <MoreActions label="Steps for this deposit" items={[{ key: 'u', label: r.status === 'matched' ? 'Undo match' : 'Put back in the list', onClick: () => undo(r) }]} />) }] : []),
+            ...(canPost ? [{ title: '', key: 'x', render: (_: unknown, r: RecordRow) => (r.status === 'unmatched' ? <Button size="small" onClick={() => setMatching(r)}>Match</Button> : <MoreActions label="Steps for this deposit" items={[{ key: 'u', label: r.status === 'matched' ? 'Undo match' : 'Return to list', onClick: () => undo(r) }]} />) }] : []),
           ]} />
       )}
       {ask === 'import' && <ImportDialog onClose={() => setAsk(null)} />}

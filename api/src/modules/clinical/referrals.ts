@@ -1,7 +1,9 @@
 // Referrals out: what was sent, by which confirmed route and on what basis; where the referral stands; its outcome and follow-ups.
 // Two paths. A referral that a health plan tracks takes the state's five statuses, after the plan's decision where one is needed. Any other takes the agency's own list, from draft to closed
 // (EXCH-158). `closed_on` says for both that nothing is open any more. Precedents: findhelp and Unite Us (status history, one next step), Salesforce Health Cloud (referral with its route and owner).
+import { assertMaySend, sendKey } from '../workforce/trainee-grants.js';
 import { z } from 'zod';
+import { isTrainee } from '../../platform/staff-roles.js';
 import { defineAction } from '../../platform/actions.js';
 import { keepRefusal, needPart2Notice } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
@@ -83,6 +85,7 @@ async function readyToSend(ctx: Ctx, r: Row, how: Sending): Promise<{ patch: Row
 }
 /** What follows from sending: the disclosure in the log, the first status, the follow-up task. */
 async function afterSending(ctx: Ctx, referral: RecordRow, how: Sending, link: 'agreement' | 'consent' | null): Promise<RecordRow> {
+  await closeTask(ctx, sendKey('referral_out', String(referral.id)));
   const categories = how.shared_categories ?? []; const patch: Row = { shared_kinds: categories, ...(await caseManagementTeam(ctx, referral)) }; const on = toDay(referral.sent_on) ?? todayOf(ctx);
   if (categories.length && ctx.can('disclosure.create')) {
     const logged = await logDisclosure(ctx, { memberId: String(referral.member_id), episodeId: referral.episode_id as string | null, recipientName: String(referral.organization_name ?? 'Receiving organization'), recipientOrganizationId: referral.organization_id as string | null, purpose: 'care_coordination', purposeDetail: `Referral ${referral.number}`, categories, description: String(referral.what_was_sent ?? `Referral for ${referral.service}`), route: referral.route as string | null, referralOutId: referral.id, part2Notice: how.part2_notice === true, place: 'Outgoing referral' });
@@ -120,6 +123,7 @@ export async function createReferralOut(ctx: Ctx, input: Row & Sending) {
   const { shared_categories, part2_notice, screening_response_id, ...fields } = input; const how = { shared_categories, part2_notice };
   const screened = async (r: RecordRow) => (typeof screening_response_id === 'string' ? (await import('./forms.js')).attachToReferral(ctx, screening_response_id, r.id) : r);
   if (fields.sent_on === null) return { referral: await screened(await sysUpdate(ctx, 'referral_out', (await createRecord(ctx, 'referral_out', { ...fields, need_id: (await needOf(ctx, fields))?.id ?? null, sent_by: null })).id, { shared_kinds: shared_categories ?? [] })), sharingCheck: [] };
+  if (isTrainee(ctx)) throw badRequest('Save this referral as a draft. Your supervisor sends it.');
   await handoverReady(ctx, fields); await caseManagementTeam(ctx, fields); const { patch, decisions, link } = await readyToSend(ctx, fields, how);
   return { referral: await screened(await afterSending(ctx, await createRecord(ctx, 'referral_out', sys({ ...fields, sent_on: fields.sent_on ?? todayOf(ctx), sent_by: ctx.user.id, ...patch })), how, link)), sharingCheck: decisions };
 }
@@ -134,7 +138,7 @@ defineAction({
 });
 /** Sends a draft: the same checks, the same traces. */
 export async function sendDraft(ctx: Ctx, id: string, input: Row & Sending) {
-  assertCan(ctx, 'referral_out.edit'); const draft = await getRecord(ctx, 'referral_out', id); if (draft.sent_on) throw badRequest('This referral was sent already.'); if (!open(draft)) throw badRequest('This referral is closed.');
+  assertCan(ctx, 'referral_out.edit'); const draft = await getRecord(ctx, 'referral_out', id); if (draft.sent_on) throw badRequest('This referral was sent already.'); if (!open(draft)) throw badRequest('This referral is closed.'); await assertMaySend(ctx, 'referral_out', id);
   const { shared_categories, part2_notice, ...fields } = input; const how = { shared_categories, part2_notice }; const next = { ...draft, ...fields, sent_on: fields.sent_on ?? todayOf(ctx) } as Row;
   await handoverReady(ctx, next, id); const { patch, decisions, link } = await readyToSend(ctx, next, how); Object.assign(patch, await caseManagementTeam(ctx, next)); const follow = next.follow_up_date ?? addDays(String(next.sent_on), settingsOf(ctx).referralFollowUpDays);
   return { referral: await afterSending(ctx, await updateRecord(ctx, 'referral_out', id, sys({ ...fields, ...patch, sent_on: next.sent_on, sent_by: ctx.user.id, follow_up_date: follow })), how, link), sharingCheck: decisions };
@@ -146,7 +150,7 @@ export async function addReferralStatus(ctx: Ctx, id: string, input: { status: s
   const referral = await getRecord(ctx, 'referral_out', id); if (referral.plan_tracked !== true) return ownStatus(ctx, referral, { ...input, source: 'staff', byName: ctx.user.name });
   const history = ((referral.status_history ?? []) as LoopEntry[]); const on = input.on ?? todayOf(ctx);
   const { problems, warnings } = loopEntryProblems(history, { status: input.status, on, closure_reason: input.closureReason }, { today: todayOf(ctx), plan_authorized: true, authorization_decision_on: toDay(referral.authorization_decision_on) });
-  if (input.closureReason && !['declined', 'loop_closed'].includes(input.status)) problems.push('A closure reason goes only with Declined or Referral Loop Closed.');
+  if (input.closureReason && !['declined', 'loop_closed'].includes(input.status)) problems.push('Closure reason applies only to Declined or Referral Loop Closed.');
   if (problems.length) throw badRequest(problems.join(' '));
   return { referral: await loopEntry(ctx, referral, { status: input.status, on, reason: input.closureReason ?? null, note: input.note ?? null }), warnings, closureReasonLabel: input.status === 'loop_closed' ? loopClosureReasons[String(input.closureReason)]! : null };
 }
@@ -177,8 +181,8 @@ export async function planDecided(ctx: Ctx, id: string, d: { status: string; on:
 /** The agency's own path. `source` says whether staff or the receiving organization answered, and `byName` who. */
 export async function ownStatus(ctx: Ctx, referral: RecordRow, input: { status: string; on?: string; reason?: string | null; outcome?: string | null; note?: string | null; source: 'staff' | 'receiver'; byName: string }) {
   const list = await statuses(ctx.agency.id); const option = list.find((o) => o.value === input.status && o.active !== false); const on = input.on ?? todayOf(ctx); const history = (referral.status_history ?? []) as OwnEntry[]; const last = history.at(-1);
-  if (!option) throw fieldError('status', 'Status is required.'); if (!open(referral)) throw badRequest('This referral is closed. A new need is a new linked referral.');
-  if (!referral.sent_on) throw badRequest('This referral is a draft. Send it first.'); if (option.value === 'draft') throw fieldError('status', 'A referral that was sent does not become a draft again.');
+  if (!option) throw fieldError('status', 'Status is required.'); if (!open(referral)) throw badRequest('This referral is closed. Create a new linked referral for a new need.');
+  if (!referral.sent_on) throw badRequest('This referral is a draft. Send it first.'); if (option.value === 'draft') throw fieldError('status', 'A sent referral can’t go back to draft.');
   if (on > todayOf(ctx)) throw fieldError('on', 'The status date cannot be in the future.'); if (last && on < last.on) throw fieldError('on', 'The status date cannot be earlier than the previous entry.');
   if (option.required?.includes('decline_reason') && !input.reason?.trim()) throw fieldError('reason', 'Reason is required.');
   const outcome = input.outcome ?? (option.closed && option.outcome === 'won' ? 'connected' : null); if (option.required?.includes('outcome') && !outcome) throw fieldError('outcome', 'Reason is required.');
@@ -196,7 +200,7 @@ export async function recordReferralOutcome(ctx: Ctx, id: string, input: { outco
   assertCan(ctx, 'referral_out.edit');
   const referral = await getRecord(ctx, 'referral_out', id);
   if (referral.plan_tracked === true) throw badRequest('This referral follows the state’s referral statuses. Record a status instead of an outcome.');
-  if (!open(referral)) throw badRequest('The outcome is already recorded. A new need is a new linked referral.');
+  if (!open(referral)) throw badRequest('The outcome is already recorded. Create a new linked referral for a new need.');
   const list = await statuses(ctx.agency.id); const good = input.outcome === 'connected';
   return ownStatus(ctx, referral, { status: stepFor(list, good ? 'closed_resolved' : 'closed_unresolved', (o) => Boolean(o.closed) && (o.outcome === (good ? 'won' : 'lost') || !o.outcome)), on: input.date, outcome: input.outcome, note: input.notes, source: 'staff', byName: ctx.user.name });
 }

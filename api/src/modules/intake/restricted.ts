@@ -43,7 +43,7 @@ export async function checkRecordTag(ctx: HookContext, next: Values, existing: V
 export type Early = 'referral' | 'lead';
 const KIND: Record<Early, { table: string; second: string; page: (id: string) => string; from: string; over: string[]; work: string }> = {
   referral: { table: 'o_referral', second: 'backup_owner_id', page: (id) => `/referrals/${id}`, from: 'Open it from the referral inbox with a reason.', over: ['converted', 'declined', 'duplicate'], work: 'referral.edit' },
-  lead: { table: 'o_lead', second: 'null::text', page: (id) => `/o/lead/${id}`, from: 'Open it with a reason.', over: ['converted', 'unqualified', 'lost'], work: 'lead.edit' },
+  lead: { table: 'o_lead', second: 'null::text', page: (id) => `/o/lead/${id}`, from: 'Open it, and enter a reason.', over: ['converted', 'unqualified', 'lost'], work: 'lead.edit' },
 };
 /** The approved staff who can work on one of these, intake first. */
 const workers = (agencyId: string, kind: Early, may: Set<string>) => query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id = any($2::text[]) and (held_permissions(m.agency_id, m.user_id) @> array[$3] or '*' = any(held_permissions(m.agency_id, m.user_id))) order by (ro.key = 'intake_coordinator') desc, m.created_at`, [agencyId, [...may], KIND[kind].work]);
@@ -98,7 +98,7 @@ export async function arrived(ctx: Ctx, kind: Early, record: RecordRow): Promise
   if (!owner && record.queue_id && (await queuePeople(ctx.agency.id, String(record.queue_id))).some((p) => may.has(p))) return;
   const officer = await officerFor(ctx.agency.id); if (!officer) return;
   await createTask(system, { subject: `Approve someone to work on restricted ${kind} ${String(record.number)}`, assignee_id: officer, due_date: agencyToday(ctx), priority: 'high', source: 'Compliance', source_key: `${kind}:${record.id}:approve` });
-  await notify(system, officer, `A restricted ${kind} has nobody who may open it`, `Approve a person or role for its tag. The ${kind} then goes to them.`, '/compliance?tab=restricted-access&view=tags');
+  await notify(system, officer, `A restricted ${kind} has no one approved to open it`, `Approve a person or role for its tag. The ${kind} then goes to them.`, '/compliance?tab=restricted-access&view=tags');
 }
 /** Who works on a team queue. */
 export const queuePeople = async (agencyId: string, queueId: string): Promise<string[]> => (await query<{ people: string[] | null }>(`select (select array_agg(distinct m.user_id) from membership m where m.agency_id = q.agency_id and m.status = 'active' and (coalesce(q.member_ids, '[]'::jsonb) ? m.user_id or m.user_id = q.owner_id)) as people from o_task_queue q where q.id = $1 and q.agency_id = $2`, [queueId, agencyId]))[0]?.people ?? [];
@@ -111,7 +111,7 @@ export async function placeWaiting(agency: Ctx['agency']): Promise<void> {
       const may = await approvedStaff(agency.id, r.tags, today); if (r.owner_id && may.has(r.owner_id)) { await closeTask(system, `${kind}:${r.id}:approve`); continue; }
       if (r.queue_id && (await queuePeople(agency.id, r.queue_id)).some((p) => may.has(p))) { await closeTask(system, `${kind}:${r.id}:approve`); continue; }
       const people = await workers(agency.id, kind, may);
-      if (people[0]) { await updateRecord(system, kind, r.id, { owner_id: people[0].user_id, ...(kind === 'referral' ? { backup_owner_id: people[1]?.user_id ?? null } : { queue_id: null }) }, { system: true, reason: 'Given to somebody approved for it' }); await closeTask(system, `${kind}:${r.id}:approve`); }
+      if (people[0]) { await updateRecord(system, kind, r.id, { owner_id: people[0].user_id, ...(kind === 'referral' ? { backup_owner_id: people[1]?.user_id ?? null } : { queue_id: null }) }, { system: true, reason: 'Assigned to an approved user' }); await closeTask(system, `${kind}:${r.id}:approve`); }
       await arrived(system, kind, await getRecord(system, kind, r.id, { system: true }));
     }
   } });

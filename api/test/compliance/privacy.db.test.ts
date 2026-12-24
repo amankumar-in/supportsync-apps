@@ -97,7 +97,7 @@ describe.skipIf(!url)('privacy incidents', () => {
 
   it('limits a spoken law enforcement delay to 30 days and shows it on the clocks', async () => {
     const id = await report(); await step(id, 'triage', triage); const ask = { delay_basis: 'ZZTEST Police', delay_official: 'Zztest Officer', delay_form: 'oral', delay_stated_on: '2026-12-22' };
-    await expect(step(id, 'delay', { ...ask, delay_until: '2027-02-10' })).rejects.toThrow(/30 days at most, until Jan 21, 2027/);
+    await expect(step(id, 'delay', { ...ask, delay_until: '2027-02-10' })).rejects.toThrow(/An oral request can delay the notice for up to 30 days, until Jan 21, 2027/);
     expect((await step(id, 'delay', { ...ask, delay_until: '2027-01-21' })).notice_due).toBe('2027-01-21');
     expect((await notices.incidentClocks(officer, await f.get(PI, id))).find((c) => c.key === 'federal')).toMatchObject({ paused_until: '2027-01-21', due: '2027-02-19' });
     expect((await step(id, 'delay', { ...ask, delay_form: 'written', delay_until: '2027-03-01' })).notice_due).toBe('2027-03-01');
@@ -112,7 +112,7 @@ describe.skipIf(!url)('privacy incidents', () => {
     const file = await evidence.evidenceFile(officer, await f.get(PI, id), kept[1]!.id); expect(file.csv).toContain('Hale');
     await expect(evidence.evidenceFile(worker, await f.get(PI, id), kept[1]!.id)).rejects.toThrow();
     await f.db.query(`update privacy_evidence set content = jsonb_set(content, '{versions}', '[]') where id = $1`, [kept[1]!.id]);
-    await expect(evidence.evidenceFile(officer, await f.get(PI, id), kept[1]!.id)).rejects.toThrow(/fingerprint/);
+    await expect(evidence.evidenceFile(officer, await f.get(PI, id), kept[1]!.id)).rejects.toThrow(/This evidence has changed since it was saved/);
   });
 
   it('opens one incident for a detected event, adds repeats to it, and closes a false alarm only with a reason', async () => {

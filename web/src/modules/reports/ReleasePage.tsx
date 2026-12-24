@@ -30,7 +30,7 @@ interface Release {
   names_members: boolean; recipient_type: string | null; recipient_state: string | null; disclosure_purpose: string | null; legal_basis: string | null; basis_detail: string | null; categories: string[] | null; disclosed_at: string | null;
   members: Shared[]; kept_back: Kept[]; events: Event[]; history: History[]; may_not_decide: string | null; may_download: boolean; rule: string; caution: string;
 }
-const WHY: Record<string, string> = { small: 'Small number', with_small: 'Would give a small number away', derived: 'Rests on a number that is not shown', differencing: 'An earlier copy would give it away' };
+const WHY: Record<string, string> = { small: 'Small number', with_small: 'Would reveal a small number', derived: 'Based on a number that is hidden', differencing: 'Could be worked out from an earlier copy' };
 
 /** The copy holds every row; the page shows them in parts. */
 const paged = (result: ReportResult, [page, size]: [number, number]): ReportResult => (result.details ? { ...result, details: { ...result.details, rows: result.details.rows.slice((page - 1) * size, page * size), page, pageSize: size } } : result);
@@ -52,14 +52,14 @@ export function ReleasePage() {
         {r.may_download && !over && <><MoreActions items={[{ key: 'x', label: 'Download Excel', onClick: () => file('xlsx') }]} /><Button type="primary" icon={<Icon name="download" />} loading={busy} onClick={() => file('pdf')}>Download PDF</Button></>}
       </>} />
       <Notice of={[
-        r.status === 'declined' && { tone: 'bad', title: `Declined by ${r.decided_by_name ?? 'an approver'}`, why: r.decision_note }, over && { tone: 'warn', title: 'This approval has ended', why: `It was good until ${formatDate(r.expires_on)}.` },
+        r.status === 'declined' && { tone: 'bad', title: `Declined by ${r.decided_by_name ?? 'an approver'}`, why: r.decision_note }, over && { tone: 'warn', title: 'This approval has ended', why: `It was valid until ${formatDate(r.expires_on)}.` },
         waiting && r.may_not_decide && { tone: 'info', title: 'Someone else has to decide this request', why: r.may_not_decide }, c?.practice && { tone: 'info', title: 'Practice copy with fictional people', why: 'It is marked so on every page.' },
         ...(c?.cautions ?? []).map((why) => ({ tone: 'warn' as const, title: 'Check before approving', why })),
       ]} />
       {!c ? <Nothing title="No copy on file">This request was made before copies were kept.</Nothing> : (
         <Columns side={<>
-          <Side title="Request"><Facts items={[['For', r.recipient], r.recipient_type && ['Recipient type', RECIPIENTS.find((x) => x.value === r.recipient_type)?.label], r.names_members && ['State', label('us_state', r.recipient_state) ?? 'Not recorded'], ['Purpose', r.purpose], r.names_members && ['Legal basis', [label('disclosure_basis', r.legal_basis), r.basis_detail].filter(Boolean).join(': ')], r.names_members && ['Information', (r.categories ?? []).map((x) => label('disclosure_category', x)).join(', ')], r.disclosed_at && ['Disclosed', formatDateTime(r.disclosed_at)], ['Period', c.period_text ?? 'All time'], ['Asked by', `${r.requested_by_name ?? ''}, ${formatDate(r.requested_at)}`], ['Built by', r.built_by_name], r.decided_at && ['Decided by', `${r.decided_by_name ?? ''}, ${formatDate(r.decided_at)}`], r.status === 'approved' && r.decision_note && ['Comment', r.decision_note], r.expires_on && ['Good until', formatDate(r.expires_on)]]} /></Side>
-          <Side title="Copy"><Facts items={[['Report version', r.report_version], ['Figures of', formatDateTime(c.cutoff)]]} /></Side>
+          <Side title="Request"><Facts items={[['For', r.recipient], r.recipient_type && ['Recipient type', RECIPIENTS.find((x) => x.value === r.recipient_type)?.label], r.names_members && ['State', label('us_state', r.recipient_state) ?? 'Not recorded'], ['Purpose', r.purpose], r.names_members && ['Legal basis', [label('disclosure_basis', r.legal_basis), r.basis_detail].filter(Boolean).join(': ')], r.names_members && ['Information', (r.categories ?? []).map((x) => label('disclosure_category', x)).join(', ')], r.disclosed_at && ['Disclosed', formatDateTime(r.disclosed_at)], ['Period', c.period_text ?? 'All time'], ['Requested by', `${r.requested_by_name ?? ''}, ${formatDate(r.requested_at)}`], ['Built by', r.built_by_name], r.decided_at && ['Decided by', `${r.decided_by_name ?? ''}, ${formatDate(r.decided_at)}`], r.status === 'approved' && r.decision_note && ['Comment', r.decision_note], r.expires_on && ['Valid until', formatDate(r.expires_on)]]} /></Side>
+          <Side title="Copy"><Facts items={[['Report version', r.report_version], ['Data as of', formatDateTime(c.cutoff)]]} /></Side>
         </>}>
           {c.description && <p className="rp-means">{c.description}</p>}
           {drawn && <ReportVisual result={c.result} definition={c.definition} height={280} />}
@@ -87,7 +87,7 @@ export function ReleasePage() {
         <Form form={form} layout="vertical" onFinish={(v: { note?: string; expiresOn?: string }) => void run(() => api(`/api/reports/releases/${r.id}/decide`, { json: { approve: asking === 'approve', note: v.note || null, expiresOn: v.expiresOn ?? null } }), asking === 'approve' ? 'Release approved' : 'Request declined')}>
           {asking === 'approve' && <p>{r.names_members ? `The copy names ${count(r.members.length, 'member')}. It can then be downloaded and sent.` : 'This copy can then be downloaded and sent. It never changes.'}</p>}
           <Form.Item name="note" label={asking === 'approve' ? 'Comment' : 'Reason'} rules={asking === 'approve' ? [] : [{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
-          {asking === 'approve' && <Form.Item name="expiresOn" label="Good until"><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>}
+          {asking === 'approve' && <Form.Item name="expiresOn" label="Valid until"><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>}
         </Form>
       </Modal>
       <Modal open={Boolean(asking) && !deciding} width={480} title={`Share with ${r.recipient}`} okText={asking === 'xlsx' ? 'Download Excel' : 'Download PDF'} confirmLoading={busy} onCancel={() => setAsking(null)} onOk={() => form.submit()} destroyOnHidden>

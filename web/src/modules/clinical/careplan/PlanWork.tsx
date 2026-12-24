@@ -23,7 +23,7 @@ export function RateModal({ goal, index, run, onClose }: { goal: GoalRow; index:
     <Modal open onCancel={onClose} title="Rate objective" okText="Save rating" confirmLoading={busy} onOk={() => void save()}>
       <p className="pl-about-it"><b>{o?.text}</b>{(o?.baseline || o?.target) && <span>{[o.baseline && `Baseline ${o.baseline}`, o.target && `Target ${o.target}`, o.measure && `Measured by ${o.measure}`].filter(Boolean).join('. ')}</span>}</p>
       <Form form={form} layout="vertical" initialValues={{ status: o?.status ?? 'not_started' }}>
-        <Form.Item name="status" label="How far is it" rules={[{ required: true, message: 'How far is it is required.' }]}><Choose options={OBJECTIVE_STATUS} /></Form.Item>
+        <Form.Item name="status" label="Progress (%)" rules={[{ required: true, message: 'Progress is required.' }]}><Choose options={OBJECTIVE_STATUS} /></Form.Item>
         <Form.Item name="value" label="Measured today"><Input maxLength={200} placeholder={o?.target ? `Target: ${o.target}` : undefined} /></Form.Item>
         <Form.Item name="note" label="Note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
       </Form>
@@ -61,7 +61,7 @@ export function FundRequest({ view, run, onClose }: { view: PlanView; run: Run; 
         <Form.Item name="vendor" label="Vendor" rules={[{ required: true, whitespace: true, message: 'Vendor is required.' }]}><Input maxLength={200} autoComplete="off" /></Form.Item>
         <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><PicklistInput picklist="flex_fund_category" /></Form.Item>
         {view.goals.length > 0 && <Form.Item name="goal_id" label="Goal"><Select allowClear placeholder="Select" showSearch={searchBox(view.goals.length)} options={view.goals.map((g, i) => ({ value: g.id, label: `${view.levels.goal.label} ${i + 1}. ${g.goal}` }))} /></Form.Item>}
-        <Form.Item name="purpose" label="What it is for"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>
+        <Form.Item name="purpose" label="Purpose"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -101,7 +101,7 @@ export function Funds({ view, run }: { view: PlanView; run: Run }) {
           <li key={f.id}>
             <div><b>{formatMoney(f.amount)} to {f.vendor}</b><span>{[label('flex_fund_category', f.category), f.purpose].filter(Boolean).join('. ')}</span></div>
             <div><Status tone={TONE[f.status] ?? 'none'}>{label('flex_fund_status', f.status)}</Status><span>{f.status === 'requested' ? `Requested by ${personName(f.requested_by)} on ${formatDate(f.requested_on)}` : f.status === 'paid' ? `Approved by ${f.approver_name}, paid ${formatDate(f.paid_on)}` : `${f.status === 'approved' ? 'Approved' : 'Declined'} by ${f.approver_name} on ${formatDateTime(f.approved_at)}`}</span>{f.decision_note && <span>{f.decision_note}</span>}{f.receipt_id && <Link to={`/o/document/${f.receipt_id}`}>Receipt</Link>}</div>
-            <div className="pl-do">{decide && <><Button size="small" onClick={() => setOpen({ fund: f, what: 'approved' })}>Approve</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'd', label: 'Decline', danger: true, onClick: () => setOpen({ fund: f, what: 'declined' }) }] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More for ${f.number}`} /></Dropdown></>}{pay && <Button size="small" onClick={() => setOpen({ fund: f, what: 'paid' })}>Mark paid</Button>}</div>
+            <div className="pl-do">{decide && <><Button size="small" onClick={() => setOpen({ fund: f, what: 'approved' })}>Approve</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'd', label: 'Decline', danger: true, onClick: () => setOpen({ fund: f, what: 'declined' }) }] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More actions for ${f.number}`} /></Dropdown></>}{pay && <Button size="small" onClick={() => setOpen({ fund: f, what: 'paid' })}>Mark paid</Button>}</div>
           </li>);
       })}</ul>
       {open && (open.what === 'paid' ? <Paid fund={open.fund} memberId={view.plan.member_id} run={run} onClose={() => setOpen(null)} /> : <Decide fund={open.fund} how={open.what} run={run} onClose={() => setOpen(null)} />)}

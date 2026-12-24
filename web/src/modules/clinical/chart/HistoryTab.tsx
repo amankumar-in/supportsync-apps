@@ -47,7 +47,7 @@ function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kin
     try { await api(`/api/o/health_history${record ? `/${record.id}` : ''}`, { method: record ? 'PATCH' : 'POST', json: record ? values : { member_id: memberId, kind, ...values } }); onSaved(); }
     catch (e) { void message.error(errorText(e)); setBusy(false); }
   };
-  const remove = () => modal.confirm({ title: 'Delete this entry?', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/health_history/${record!.id}`, { method: 'DELETE' }); onSaved(); } });
+  const remove = () => modal.confirm({ title: `Delete ${String(record?._name || 'this entry')}?`, content: 'It leaves the health history. An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/health_history/${record!.id}`, { method: 'DELETE' }); onSaved(); } });
   const required = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
     <Modal open title={record ? TITLE[kind] : ADD[kind]} okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={560} destroyOnHidden
@@ -55,7 +55,7 @@ function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kin
       <Form form={form} layout="vertical" initialValues={initial}>
         {kind === 'procedure' && <>
           <Form.Item name="name" label="Procedure" rules={required('Procedure')}><Input maxLength={200} autoFocus /></Form.Item>
-          <div className="cl-two"><Form.Item name="happened_on" label="Date"><DateInput /></Form.Item><Form.Item name="happened_text" label="Date in words, if not exact"><Input maxLength={60} placeholder="Summer 2015" /></Form.Item></div>
+          <div className="cl-two"><Form.Item name="happened_on" label="Date"><DateInput /></Form.Item><Form.Item name="happened_text" label="Approximate date (text)"><Input maxLength={60} placeholder="Summer 2015" /></Form.Item></div>
           <div className="cl-two"><Form.Item name="provider" label="Surgeon or provider"><Input maxLength={120} /></Form.Item><Form.Item name="facility" label="Facility"><Input maxLength={160} /></Form.Item></div>
         </>}
         {kind === 'family' && <>

@@ -81,7 +81,7 @@ async function write(ctx: Ctx, input: Inquiry, facts: Record<string, unknown>, t
   // A new restricted lead is told as it is saved, to whoever is approved for it.
   if (input.tell !== false && !(tag && !known)) {
     const [row] = await query<{ owner_id: string | null; number: string }>(`select owner_id, number from o_lead where id = $1`, [leadId]);
-    await notifyUsers(ctx.agency.id, [row?.owner_id], { kind: 'lead', title: known ? `New message on lead ${row?.number}` : `New lead ${row?.number}`, body: tag ? 'Open it with a reason.' : input.title, link: `/o/lead/${leadId}` });
+    await notifyUsers(ctx.agency.id, [row?.owner_id], { kind: 'lead', title: known ? `New message on lead ${row?.number}` : `New lead ${row?.number}`, body: tag ? 'Open it, and enter a reason.' : input.title, link: `/o/lead/${leadId}` });
   }
   return { leadId: leadId!, isNew: !known };
 }

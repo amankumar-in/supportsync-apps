@@ -13,6 +13,7 @@ import './cards.js';
 import './casework.js';
 import './chat.js';
 import './client-errors.js';
+import './form-drafts.js';
 import './clinical.js';
 import './closings.js';
 import './compliance.js';

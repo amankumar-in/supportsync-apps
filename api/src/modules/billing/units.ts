@@ -91,6 +91,6 @@ export const typedUnits = (line: Record<string, unknown>): boolean => !line.mont
 /** What to say when typed units differ from what the contract's rule gives, or cannot be compared with it. Null when they agree. */
 export function unitsDiffer(rule: UnitRule, minutes: number | null, units: number, days = 1): string | null {
   const one = computeUnits(rule, minutes); const given = rule === 'per_day' && days > 1 ? { ...one, units: days, explanation: `One unit per day, ${count(days, 'day')}.` } : one;
-  if (given.needsMinutes) return `The units were typed by hand, and the charge has no minutes to check them with the contract’s rule.`;
-  return given.units === units ? null : `The units were changed by hand to ${units}. The contract’s rule gives ${given.units}${minutes !== null && ruleNeedsMinutes(rule) ? ` for ${count(minutes, 'minute')}` : ''}.`;
+  if (given.needsMinutes) return `The units were entered manually, and the charge has no minutes to check them against the contract’s rule.`;
+  return given.units === units ? null : `The units were manually changed to ${units}. The contract’s rule gives ${given.units}${minutes !== null && ruleNeedsMinutes(rule) ? ` for ${count(minutes, 'minute')}` : ''}.`;
 }

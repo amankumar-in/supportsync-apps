@@ -93,6 +93,6 @@ describe.skipIf(!url)('the audit trail', () => {
     await pastTheRules(`delete from audit_log where id = ${victim.id}`); expect(await chain.checkAuditChain(agencyId)).toMatchObject({ intact: false, kind: 'missing' });
     // The operators get the most serious alert there is.
     const health = await import('../../src/modules/platform-console/health.js'); const { across } = await import('../../src/db/scope.js'); await across('console', async () => { await health.dailyChecks(); await health.evaluateAlerts(); });
-    expect(await db.query(`select severity, title from pc_alert where agency_id = $1 and key = 'check:agency_audit_chain'`, [agencyId])).toEqual([{ severity: 1, title: 'The audit log of an agency does not add up' }]);
+    expect(await db.query(`select severity, title from pc_alert where agency_id = $1 and key = 'check:agency_audit_chain'`, [agencyId])).toEqual([{ severity: 1, title: 'The audit log of an agency failed its integrity check' }]);
   });
 });

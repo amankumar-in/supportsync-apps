@@ -5,6 +5,7 @@ import { AgencySetup } from './AgencySetup';
 import { AuditTrail } from './AuditTrail';
 import { HistoryPage } from './HistoryPage';
 import { ListSetup, ListsSetup } from './ListsSetup';
+import { LanguagesPage } from './LanguagesPage';
 import { NamesSetup } from './NamesSetup';
 import { ObjectSetup, ObjectsSetup } from './ObjectsSetup';
 import { RolesSetup } from './RolesSetup';
@@ -25,8 +26,9 @@ export function SetupPage() {
       <Route path="agency" element={<Guard permission="setup.agency"><AgencySetup /></Guard>} />
       <Route path="users" element={<Navigate to="/workforce/staff" replace />} />
       <Route path="teams" element={<Guard permission="setup.users"><TeamsSetup /></Guard>} />
-      <Route path="roles" element={<Guard permission="setup.roles"><RolesSetup /></Guard>} />
+      <Route path="roles/*" element={<Guard permission="setup.roles"><RolesSetup /></Guard>} />
       <Route path="names" element={<Guard permission="setup.customize"><NamesSetup /></Guard>} />
+      <Route path="languages" element={<Guard permission="setup.customize"><LanguagesPage /></Guard>} />
       <Route path="objects" element={<Guard permission="setup.customize"><ObjectsSetup /></Guard>} />
       <Route path="objects/:object" element={<Guard permission="setup.customize"><ObjectSetup /></Guard>} />
       <Route path="lists" element={<Guard permission="setup.customize"><ListsSetup /></Guard>} />

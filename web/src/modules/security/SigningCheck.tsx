@@ -10,10 +10,10 @@ export function SigningCheck() {
   const { meta } = useMeta(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ secret: string }>(); const done = useRef<((ok: boolean) => void) | null>(null);
   useEffect(() => { answerIdentityWith(() => new Promise((resolve) => { done.current = resolve; setOpen(true); })); return () => answerIdentityWith(null); }, []);
   const finish = (ok: boolean) => { setOpen(false); done.current?.(ok); done.current = null; };
-  const check = async ({ secret }: { secret: string }) => { setBusy(true); try { await api('/api/security/signing/check', { json: { secret } }); finish(true); } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Could not check it.'] }]); } finally { setBusy(false); } };
+  const check = async ({ secret }: { secret: string }) => { setBusy(true); try { await api('/api/security/signing/check', { json: { secret } }); finish(true); } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Couldn’t check your password or PIN.'] }]); } finally { setBusy(false); } };
   const [key, setKey] = useState<PasskeyRequest | null>(null);
   useEffect(() => { if (open && passkeysWork()) void api<{ passkey: PasskeyRequest | null }>('/api/security/signing/passkey').then((r) => setKey(r.passkey)).catch(() => setKey(null)); }, [open]);
-  const touch = async () => { setBusy(true); try { const answer = await askPasskey(key!); if (answer) { await api('/api/security/signing/check', { json: { passkey: answer } }); finish(true); } } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Could not check it.'] }]); } finally { setBusy(false); } };
+  const touch = async () => { setBusy(true); try { const answer = await askPasskey(key!); if (answer) { await api('/api/security/signing/check', { json: { passkey: answer } }); finish(true); } } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Couldn’t check your password or PIN.'] }]); } finally { setBusy(false); } };
   return (
     <Modal open={open} title="Confirm it is you" okText="Continue" width={400} zIndex={1200} confirmLoading={busy} onCancel={() => finish(false)} onOk={() => form.submit()} destroyOnHidden afterOpenChange={(o) => { if (o) form.getFieldInstance('secret')?.focus(); }}>
       <Typography.Paragraph>Signed in as <strong>{meta.user.name}</strong></Typography.Paragraph>

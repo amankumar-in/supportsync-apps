@@ -29,7 +29,10 @@ describe.skipIf(!url)('message templates', () => {
   const mail = (from: string, more: object = {}) => svc.receiveInbound(agencyId, { channel: 'email', from, body: 'Hello', subject: 'Question', ...more }); const list = async (more: object) => (await post('/api/messaging/threads/query', more)).body.threads.map((t: any) => t.id);
   const member = async (more: object = {}) => { n += 1; const m = await make('member', { first_name: 'ZZTEST', last_name: `Inbox ${n}`, date_of_birth: '1980-02-02', email: `m${n}@${slug}.test`, ok_email: true, status: 'active', ...more }); await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, m.email, m.id]); return m; };
   // Another hour is another sign-in: a session ends after a time without use.
-  const at = async (iso: string) => { clock.setClockOffset(new Date(iso).getTime() - Date.now()); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `avery@${slug}.test`, password } }); headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId }; };
+  // One sign-in per person and hour: a tenth within minutes is refused, as it should be.
+  const signed = new Map<string, Record<string, string>>(); let hour = '';
+  const signIn = async (who: string) => { const key = `${hour}:${who}`; const had = signed.get(key); if (had) { headers = had; return; } const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `${who}@${slug}.test`, password } }); expect(r.statusCode, r.body).toBe(200); headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId }; signed.set(key, headers); };
+  const at = async (iso: string) => { hour = iso; clock.setClockOffset(new Date(iso).getTime() - Date.now()); await signIn('avery'); };
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -47,7 +50,7 @@ describe.skipIf(!url)('message templates', () => {
 
   const template = (more: object) => make('message_template', { name: 'ZZTEST words', channel: 'sms', purpose: 'operational', language: 'english', body: 'Please call us.', ...more });
   const decide = (id: string, more: object = {}) => act('decide_message_template', { template_id: id, decision: 'approve', ...more }); const read = async (id: string) => get(`/api/o/message_template/${id}`);
-  const as = async (who: string) => { const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `${who}@${slug}.test`, password } }); headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId }; };
+  const as = signIn;
 
   it('keeps the approved words in use until another person approves the new ones', async () => {
     const t = await template({}); expect(t.approved).toBe(false); expect((await decide(t.id)).code).toBe(200);
@@ -68,13 +71,47 @@ describe.skipIf(!url)('message templates', () => {
   it('sends the agency’s own appointment words, and tells the day by text only after the warning', async () => {
     const { composeMemberMessage } = await import('../../src/modules/scheduling/notify.js'); const { loadAgency } = await import('../../src/modules/messaging/settings.js'); const agency = async () => (await loadAgency(agencyId))!;
     const m = await member({ phone: '8055550123', ok_text: true, first_name: 'ZZTEST Rosa' }); const row = { id: 'x', member_id: m.id, start_at: new Date('2026-12-28T18:00:00Z'), confirm_token: 'abc', all_day: false } as any; const text = async (use: any = 'reminder') => (await composeMemberMessage(await agency(), row, m.id, use)) as any;
-    expect((await text()).body).toBe('ZZTEST Harbor: you have an appointment coming up. Reply 1 to confirm, 2 to change. Details: http://localhost:5183/appointment/abc');
+    expect((await text()).body).toMatch(/^ZZTEST Harbor: you have an appointment coming up\. Reply 1 to confirm, 2 to change\. Details: http:\/\/localhost:\d+\/appointment\/abc$/);
     expect((await act('allow_text_details', { member_id: m.id, how: 'told', agreed: true })).body.message).toMatch(/not approved/);
-    const w = await template({ name: 'ZZTEST warning', used_for: 'text_warning', body: 'Texts are not encrypted. Other people may be able to read them.' }); expect((await decide(w.id)).body.message).toMatch(/counsel/); expect((await decide(w.id, { counsel_name: 'ZZTEST Lawyer' })).code).toBe(200);
+    const w = await template({ name: 'ZZTEST warning', used_for: 'text_warning', body: 'Texts are not encrypted. Other people may be able to read them.' }); expect((await decide(w.id)).body.message).toMatch(/Counsel reviewer is required/); expect((await decide(w.id, { counsel_name: 'ZZTEST Lawyer' })).code).toBe(200);
     expect((await act('allow_text_details', { member_id: m.id, how: 'told', agreed: true })).code).toBe(200); expect((await text()).body).toMatch(/Mon, Dec 28(?: at|,) 10:00 AM/);
     const own = await template({ name: 'ZZTEST reminder', used_for: 'appointment_reminder', body: 'See you {{appointment.date}}! {{link.appointment}}' }); expect((await text()).body).toMatch(/appointment Mon, Dec 28, 10:00 AM\. Reply 1/); await decide(own.id); expect((await text()).body).toMatch(/^ZZTEST Harbor: See you Mon, Dec 28!/);
-    expect((await post('/api/o/message_template', { name: 'ZZTEST again', channel: 'sms', purpose: 'operational', language: 'english', used_for: 'appointment_reminder', body: 'x' })).body.message).toMatch(/already sent for this/);
+    expect((await post('/api/o/message_template', { name: 'ZZTEST again', channel: 'sms', purpose: 'operational', language: 'english', used_for: 'appointment_reminder', body: 'x' })).body.message).toMatch(/already used for this event/);
     expect((await act('stop_text_details', { member_id: m.id })).code).toBe(200); expect((await text()).body).toMatch(/you have an appointment coming up/); expect((await act('get_text_details', { member_id: m.id })).body.history).toHaveLength(1);
+  });
+  it('shows a template as it arrives, and sends a test to nobody but the person who asks', async () => {
+    const t = await template({ name: 'ZZTEST hello', body: 'Hi {{person.first_name}}, please call us.' }); const seen = (await act('preview_message_template', { template_id: t.id })).body;
+    expect(seen.shown.body).toMatch(/^ZZTEST Harbor: Hi Rosa, please call us\./); expect(seen.shown.body).toMatch(/STOP/); expect(seen.checks.every((c: any) => c.ok)).toBe(true); expect(seen.shown.segments).toBeGreaterThan(0);
+    const mailed = await template({ name: 'ZZTEST letter', channel: 'email', subject: 'Hello {{person.first_name}}', body: 'We are here.' }); expect((await act('preview_message_template', { template_id: mailed.id })).body.shown.html).toMatch(/We are here/);
+    expect((await act('send_template_test', { template_id: mailed.id })).body).toEqual({ sent_to: `avery@${slug}.test` });
+    expect(await db.query(`select "to", subject, member_id from outbox_message where agency_id = $1 and kind = 'template_test'`, [agencyId])).toEqual([{ to: `avery@${slug}.test`, subject: 'Test: Hello Rosa', member_id: null }]);
+    expect((await act('send_template_test', { template_id: t.id })).body.message).toMatch(/work phone/); await as('casey'); expect((await act('send_template_test', { template_id: mailed.id })).body).toEqual({ sent_to: `casey@${slug}.test` });
+  });
+  it('refuses to approve words that name a wrong way to stop or tell a detail', async () => {
+    const wrong = await template({ name: 'ZZTEST stop', body: 'Call us to opt out of texts.' }); expect((await decide(wrong.id)).body.message).toMatch(/replying STOP/); expect(await read(wrong.id)).toMatchObject({ approved: false });
+  });
+  it('starts approved words on their day', async () => {
+    const t = await template({ name: 'ZZTEST later', body: 'Old words.' }); await decide(t.id); await patch(`/api/o/message_template/${t.id}`, { body: 'New words.' });
+    // One administrator is alone here, so the same person may decide.
+    expect((await decide(t.id, { starts_on: '2026-12-26' })).code).toBe(200); expect(await read(t.id)).toMatchObject({ approved: true, body: 'Old words.' });
+    const { startDueWording } = await import('../../src/modules/messaging/template-tools.js'); await startDueWording(); expect(await read(t.id)).toMatchObject({ body: 'Old words.' });
+    await at('2026-12-26T18:00:00Z'); await startDueWording(); expect(await read(t.id)).toMatchObject({ approved: true, body: 'New words.' });
+    expect((await act('list_template_versions', { template_id: t.id })).body.versions.map((v: any) => v.state)).toEqual(['approved', 'replaced']);
+  });
+  it('keeps a team’s template to that team, and a private one to its writer', async () => {
+    const [team] = await db.query<{ id: string }>(`insert into team (agency_id, name) values ($1, 'ZZTEST North') returning id`, [agencyId]); expect((await post('/api/o/message_template', { name: 'ZZTEST t', channel: 'sms', purpose: 'operational', language: 'english', body: 'Hi', scope: 'group' })).body.message).toBe('Team is required.');
+    const t = await template({ name: 'ZZTEST team words', scope: 'group', team_id: team!.id }); const mine = await template({ name: 'ZZTEST own words', scope: 'personal' }); await as('casey'); const open = async (id: string) => (await app.inject({ url: `/api/o/message_template/${id}`, headers })).statusCode;
+    expect([await open(t.id), await open(mine.id)]).toEqual([404, 404]); await db.query(`update membership set team_id = $2 where agency_id = $1 and user_id = $3`, [agencyId, team!.id, care]); expect([await open(t.id), await open(mine.id)]).toEqual([200, 404]);
+    await db.query(`update membership set team_id = null where agency_id = $1 and user_id = $2`, [agencyId, care]);
+  });
+  it('gives a browser notification the agency’s neutral words, and refuses anything personal in them', async () => {
+    const { pushWords } = await import('../../src/modules/messaging/template-tools.js'); const push = (more: object) => post('/api/o/message_template', { name: 'ZZTEST push', channel: 'push', purpose: 'operational', language: 'english', subject: '{{agency.name}}', body: 'Something waits for you.', used_for: 'push_any', ...more });
+    expect(await get('/api/messaging/push-words')).toEqual({ title: 'SupportSync', body: 'You have a new notification.' }); expect((await push({ body: 'Hi {{person.first_name}}' })).body.message).toMatch(/can only name the agency/); expect((await push({ used_for: null })).code).toBe(400); expect((await push({ used_for: 'appointment_reminder' })).code).toBe(400);
+    const t = (await push({})).body; expect((await pushWords(agencyId, care)).body).toBe('You have a new notification.'); expect((await decide(t.id)).code).toBe(200); expect(await pushWords(agencyId, care)).toEqual({ title: 'ZZTEST Harbor', body: 'Something waits for you.' });
+  });
+  it('tells where a template is used', async () => {
+    const t = await template({ name: 'ZZTEST used' }); await db.query(`insert into auto_rule (agency_id, name, object, body) values ($1, 'ZZTEST rule', 'member', $2)`, [agencyId, JSON.stringify({ actions: [{ template_id: t.id }] })]);
+    expect((await act('preview_message_template', { template_id: t.id })).body.uses).toEqual([{ kind: 'Automation rule', name: 'ZZTEST rule', to: '/setup/automation' }]);
   });
   it('starts texts again only with a new agreement', async () => {
     const m = await member({ phone: '8055550177', ok_text: true }); const say = (body: string) => svc.receiveInbound(agencyId, { channel: 'sms', from: '+18055550177', body }); const out = () => db.query(`select 1 from msg_optout where agency_id = $1 and address = '+18055550177'`, [agencyId]);

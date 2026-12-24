@@ -21,15 +21,15 @@ export type RouteType = 'portal' | 'paper' | 'fax' | 'secure_email' | 'phone' | 
 export const TRANSACTIONS: Transaction[] = ['claims_out', 'ack_in', 'remit_in', 'claim_status', 'eligibility', 'authorization', 'plan_forms'];
 /** What each kind of work can go by. An authorization request is sent by staff: no electronic connection for it exists yet. */
 export const ALLOWED: Record<Transaction, RouteType[]> = { claims_out: ['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'], ack_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], remit_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], claim_status: ['portal', 'phone', 'direct_edi', 'clearinghouse'], eligibility: ['portal', 'phone', 'direct_edi', 'clearinghouse'], authorization: ['portal', 'fax', 'secure_email', 'phone', 'paper'], plan_forms: ['portal', 'fax', 'secure_email', 'paper'] };
-const fits = (transaction: unknown, type: unknown) => { if (!ALLOWED[transaction as Transaction]?.includes(type as RouteType)) throw badRequest(`${label('route_transaction', transaction)} cannot go by “${label('route_type', type)}”.`); };
+const fits = (transaction: unknown, type: unknown) => { if (!ALLOWED[transaction as Transaction]?.includes(type as RouteType)) throw badRequest(`${label('route_transaction', transaction)} can’t be sent by “${label('route_type', type)}”.`); };
 const ELECTRONIC: RouteType[] = ['direct_edi', 'clearinghouse'];
 const label = (list: string, value: unknown) => getPicklist(list)?.options.find((o) => o.value === value)?.label ?? String(value ?? '');
 
 /** The onboarding steps of an electronic route, in the order a payer takes an agency through them. */
 export const ONBOARDING: Array<{ key: string; label: string; help: string; required: boolean }> = [
-  { key: 'agreement_requested', label: 'Trading partner agreement requested', help: 'The date the agreement was asked for.', required: false },
+  { key: 'agreement_requested', label: 'Trading partner agreement requested', help: 'Date the agreement was requested.', required: false },
   { key: 'agreement_signed', label: 'Trading partner agreement signed', help: 'The signed agreement and its date.', required: true },
-  { key: 'questionnaire', label: 'Payer questionnaire or enrollment form completed', help: 'The form the payer asks for before issuing identifiers.', required: false },
+  { key: 'questionnaire', label: 'Payer questionnaire or enrollment form completed', help: 'The form the payer requires before issuing IDs.', required: false },
   { key: 'agent_authorized', label: 'The agency authorized its software or clearinghouse in writing', help: 'The agency’s own written authorization for whoever sends and receives files on its behalf.', required: true },
   { key: 'identifiers_issued', label: 'Identifiers and account issued by the payer', help: 'Submitter or trading partner ID, mailbox or account. The identifiers go in the field above, never a password.', required: true },
   { key: 'test_passed', label: 'Certification test passed for this transaction', help: 'The payer’s confirmation that a test file for this kind of transaction was accepted.', required: true },
@@ -119,7 +119,7 @@ export async function ensureRoutes(ctx: Ctx): Promise<number> {
       if (have.has(`${payer.id}:${transaction}`)) continue;
       // Claims follow the payer's own setting. Everything else starts as "a person uses the payer's website", which is always possible; staff change it when an electronic route is set up.
       const type: RouteType = transaction === 'claims_out' && payer.claim_route === 'edi_837p' ? 'direct_edi' : transaction === 'claims_out' ? manual : 'portal';
-      await create(ctx, 'billing_route', { payer_id: payer.id, transaction, route_type: type, status: 'draft', onboarding: {}, notes: 'Started from the payer’s record. Check it, name the owner and backup, then approve it.' });
+      await create(ctx, 'billing_route', { payer_id: payer.id, transaction, route_type: type, status: 'draft', onboarding: {}, notes: 'Created from the payer record. Review it, name the owner and backup, then approve it.' });
       made += 1;
     }
   }
@@ -164,12 +164,12 @@ export async function setOnboardingStep(ctx: Ctx, id: string, input: { key: stri
   const route = await get(ctx, 'billing_route', id);
   const step = onboardingFor(route, await typeOfPayer(ctx, route.payer_id)).find((s) => s.key === input.key);
   if (!step) throw badRequest('That is not one of the onboarding steps.');
-  if (input.done && !String(input.reference ?? '').trim()) throw badRequest('Say where the proof of this step is kept (the document, email or portal page and its date).');
+  if (input.done && !String(input.reference ?? '').trim()) throw badRequest('Enter where the proof is filed (document, email or portal page, and date).');
   if (input.reference && SECRET.test(input.reference)) throw badRequest('Do not put a password here.');
   const onboarding = { ...((route.onboarding ?? {}) as Onboarding), [step.key]: { done: input.done, on: input.done ? input.on ?? agencyToday(ctx) : null, reference: input.done ? String(input.reference).trim().slice(0, 300) : null, by: input.done ? ctx.user.id : null } };
   const undone = !input.done && route.status === 'approved' && step.required;
   if (undone) await rememberRoute(ctx, route);
-  return seen(ctx, await put(ctx, route, { onboarding, prepared_by: ctx.user.id, ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was taken back.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
+  return seen(ctx, await put(ctx, route, { onboarding, prepared_by: ctx.user.id, ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was undone.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
 }
 
 /** Approves a route. An electronic route needs its evidence and every required onboarding step; where the agency asks for two people, the approver did not prepare it. */
@@ -180,7 +180,7 @@ export async function approveRoute(ctx: Ctx, id: string) {
   if (route.status === 'retired') throw conflict('This route is retired.');
   const payerType = await typeOfPayer(ctx, route.payer_id); const gaps = approvalGaps(route, payerType.startsWith('medicare'), payerType);
   if (gaps.length) throw badRequest(`This route cannot be approved yet. ${gaps.join(' ')}`);
-  if (ELECTRONIC.includes(route.route_type as RouteType) && twoPeopleRequired(ctx) && route.prepared_by === ctx.user.id) throw forbidden('You prepared this route’s evidence, so someone else approves it.');
+  if (ELECTRONIC.includes(route.route_type as RouteType) && twoPeopleRequired(ctx) && route.prepared_by === ctx.user.id) throw forbidden('You added this route’s evidence, so someone else must approve it.');
   const [clash] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status = 'approved' and t.id <> $4`, [route.payer_id, route.transaction, id], 'limit 1');
   if (clash) throw conflict(`${clash.number} is already the approved route for this payer and transaction. Suspend or retire it first.`);
   return seen(ctx, await put(ctx, route, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), status_reason: null }, 'Route approved'));
@@ -188,7 +188,7 @@ export async function approveRoute(ctx: Ctx, id: string) {
 
 export async function setRouteStatus(ctx: Ctx, id: string, status: 'suspended' | 'retired' | 'draft', reason: string) {
   if (!(ctx.can('setup.agency') || ctx.can('billing.submit') || ctx.can('payer_contract.edit'))) throw forbidden('Your role does not allow you to change billing setup.');
-  if (status !== 'draft' && reason.trim().length < 3) throw badRequest('Say why.');
+  if (status !== 'draft' && reason.trim().length < 3) throw badRequest('Enter a reason.');
   const route = await get(ctx, 'billing_route', id);
   if (route.status === 'retired') throw conflict('This route is retired.');
   await rememberRoute(ctx, route);
@@ -220,9 +220,9 @@ export async function requireRoute(ctx: Ctx, payerId: string, transaction: Trans
   if (!route) {
     const [open] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status in ('draft', 'suspended')`, [payerId, transaction], 'order by t.created_at desc limit 1') as unknown as RecordRow[];
     const at = !open ? '' : open.status === 'suspended' ? ` ${open.number} is suspended.` : ` ${open.number} is at the step “${ROUTE_STAGE_LABEL[stageOf(open, await typeOfPayer(ctx, payerId))]}”.`;
-    throw badRequest(`No approved route is on the register for ${what}.${at} Open Billing setup, Routes, complete that entry and have it approved.`);
+    throw badRequest(`There’s no approved route for ${what}.${at} In Billing setup, Routes, complete the entry and get it approved.`);
   }
-  if (kinds && !kinds.includes(route.route_type as RouteType)) throw badRequest(`The approved route for ${what} is “${label('route_type', route.route_type)}” (${route.number}), which does not cover this way of sending. Change the route on the register, or send it the approved way.`);
+  if (kinds && !kinds.includes(route.route_type as RouteType)) throw badRequest(`The approved route for ${what} is “${label('route_type', route.route_type)}” (${route.number}), which doesn’t cover this submission method. Change the route or use the approved method.`);
   return route;
 }
 
@@ -256,13 +256,13 @@ export async function billingReadiness(ctx: Ctx) {
     need(rates.length && rates.every((r) => Number(r.amount ?? 0) > 0), 'Rates', rates.length ? `${rates.filter((r) => !(Number(r.amount ?? 0) > 0)).length} of ${count(rates.length, 'rate')} have no amount.` : 'The contract has no rates.', 'Payer contracts and rates');
     const [codes] = c.program_type ? await query<{ n: number }>(`select count(*)::int as n from o_service_code where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and (program_type = $2 or program_type is null)`, [ctx.agency.id, codeProgramOf(c.program_type)]) : [{ n: 0 }];
     need((codes?.n ?? 0) > 0, 'Coding profile', 'No service codes are set up for this program.', 'Service codes');
-    need(c.unit_rule, 'Unit rule', 'The contract does not say how minutes become units.', 'Payer contracts and rates');
+    need(c.unit_rule, 'Unit rule', 'The contract doesn’t say how to convert minutes to units.', 'Payer contracts and rates');
     need(c.filing_rule && (c.filing_months || c.timely_filing_days), 'Deadline rules', 'The contract has no filing deadline.', 'Payer contracts and rates');
-    need(c.default_diagnosis, 'Diagnosis policy', 'No diagnosis is named for services with none of their own.', 'Payer contracts and rates');
+    need(c.default_diagnosis, 'Diagnosis policy', 'No default diagnosis is set for services without one.', 'Payer contracts and rates');
     need(c.terms_confirmed === true, 'Terms confirmed', 'The contract’s terms have not been confirmed against the signed contract.', 'Payer contracts and rates');
     need(c.billing_owner_id && c.billing_backup_id && c.billing_owner_id !== c.billing_backup_id, 'Billing owner and backup', 'Name a billing owner and a different backup for this payer and program.', 'Payer contracts and rates');
     const route = await approvedRoute(ctx, String(c.payer_id), 'claims_out');
-    need(route, 'Route', 'No approved route for claims is on the register.', 'Routes');
+    need(route, 'Route', 'There’s no approved route for claims.', 'Routes');
     out.push({ contract_id: c.id, name: c.name, payer: c.payer, program: c.program, missing, ready: missing.length === 0 });
   }
   return { contracts: out };

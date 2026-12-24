@@ -15,7 +15,7 @@ export const part2Mode = (settings: Settings): boolean => (settings?.compliance 
 /** The same in SQL, for a row with this agency. */
 export const part2ModeSql = (agency: string): string => `coalesce((select (g.settings->'compliance'->>'part2_mode')::boolean from agency g where g.id = ${agency}), false)`;
 
-export const CLAUSE_MISSING = 'Part 2 mode needs the service organization clause on file. SupportSync records it with its date before the mode is used with real records.';
+export const CLAUSE_MISSING = 'Part 2 mode needs the service organization clause on file. Ask SupportSync to record it before you use real records.';
 /** Whether the mode would stand on real records without its clause. Asked when the mode is switched on, and when an agency gets real records or loses the clause. */
 export const clauseMissing = (settings: Settings): boolean => { const a = platformInfo({ settings }).agreements; return part2Mode(settings) && !isFictionalOnly({ settings }) && !(a.part2Reference && a.part2SignedOn); };
 
@@ -25,7 +25,7 @@ export async function checkPart2Mode(agencyId: string, before: Settings, after: 
   if (!part2Mode(before) || part2Mode(after)) return;
   const tables = allObjects().filter((o) => o.fields.some((f) => f.key === 'sensitive_tags')).map((o) => tableOf(o));
   const [kept] = await openTags('tagging', () => query<{ on: boolean }>(`select exists (select 1 from tag_approval where agency_id = $1 and tag = 'part2' and approved and ended_at is null) or ${tables.map((t) => `exists (select 1 from ${t} where agency_id = $1 and 'part2' = any(sensitive_tags) and deleted_at is null)`).join(' or ')} as on`, [agencyId]));
-  if (kept?.on) throw conflict('Part 2 mode stays on while records have the tag Substance use treatment (Part 2) or somebody is approved for it.');
+  if (kept?.on) throw conflict('You can’t turn off Part 2 mode while records have the Substance use treatment (Part 2) tag or anyone is approved for it.');
 }
 
 /** A record of substance use treatment came in while the agency does not use the mode: one task asks the privacy officer. It names no member. */

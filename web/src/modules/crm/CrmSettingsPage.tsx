@@ -13,10 +13,10 @@ import '../../styles/crm.css';
 
 /** Kept by SupportSync in the server; no setting reaches them (SCRM-187). */
 const LOCKED_RULES: Array<[rule: string, source: string]> = [
-  ['A number that stands for 1 to 10 people is not shown.', 'DHCS Data De-Identification Guidelines, version 2.2, December 2022'],
+  ['Reports hide counts of 1 to 10 people.', 'DHCS Data De-Identification Guidelines, version 2.2, December 2022'],
   ['A member’s records leave the agency only with a consent or another legal basis, and each send is logged.', '45 CFR 164.528 and 42 CFR 2.32'],
-  ['Texts without a written agreement: at most 1 a day and 3 a week.', '47 CFR 64.1200(a)(9)(iv)'],
-  ['Campaigns and outreach groups hold leads and contacts, never members.', 'SupportSync'],
+  ['Texts to people who have not agreed in writing: at most 1 a day and 3 a week.', '47 CFR 64.1200(a)(9)(iv)'],
+  ['Campaigns and outreach groups can include leads and contacts, but not members.', 'SupportSync rule'],
 ];
 
 interface Rule { source?: string | null; priority?: string | null; hours: number | null }
@@ -49,7 +49,7 @@ function SettingsForm({ start }: { start: Settings }) {
       <Form layout="vertical">
         <Section title="Response time">
           <Form.Item label="First response to a new lead" htmlFor="hours"><InputNumber id="hours" min={0} max={720} value={s.lead_response_hours} suffix="hours" onChange={(v) => set({ lead_response_hours: v ?? 0 })} /></Form.Item>
-          <Form.Item label="Other times">
+          <Form.Item label="Other response times">
             <div className="crm-rules">
               {s.response_rules.map((r, i) => (
                 <div key={i} className="crm-rule">
@@ -77,7 +77,7 @@ function SettingsForm({ start }: { start: Settings }) {
           <Form.Item label="Intake email address" htmlFor="intake"><Input id="intake" className="crm-short" type="email" maxLength={120} placeholder="None" value={s.intake_email ?? ''} onChange={(e) => set({ intake_email: e.target.value.trim() || null })} /></Form.Item>
         </Section>
         <Section title="Partner agreements">
-          <Form.Item label="Renewal task before a BAA or MOU ends" htmlFor="days"><InputNumber id="days" min={1} max={365} value={s.agreement_reminder_days} suffix="days" onChange={(v) => set({ agreement_reminder_days: v ?? 60 })} /></Form.Item>
+          <Form.Item label="Create a renewal task this long before a BAA or MOU ends" htmlFor="days"><InputNumber id="days" min={1} max={365} value={s.agreement_reminder_days} suffix="days" onChange={(v) => set({ agreement_reminder_days: v ?? 60 })} /></Form.Item>
         </Section>
         <Section title="Closed leads">
           <Form.Item><Checkbox checked={Boolean(s.referrer_updates)} onChange={(e) => set({ referrer_updates: e.target.checked })}>Staff can send referrers the status of their referral</Checkbox></Form.Item>

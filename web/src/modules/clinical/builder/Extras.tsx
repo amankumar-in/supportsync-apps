@@ -57,14 +57,14 @@ export function FormRulesPanel({ form, def, disabled, onSaved }: { form: FormRow
           <Form.Item label="Opens on"><DateInput value={rules.opensOn ?? undefined} onChange={(v) => put({ opensOn: v })} aria-label="Opens on" /></Form.Item>
           <Form.Item label="Closes on"><DateInput value={rules.closesOn ?? undefined} onChange={(v) => put({ closesOn: v })} aria-label="Closes on" /></Form.Item>
         </div>
-        <Form.Item label="Tell when a response comes in">
+        <Form.Item label="Notify when a response comes in">
           {(rules.notify ?? []).map((n, i) => (
             <div key={whoValue(n)} className="clb-rule-box">
-              <header><b>{people.find((p) => p.value === whoValue(n))?.label ?? 'Staff member'}</b><Button type="text" icon={<Icon name="trash" />} aria-label="Stop telling them" onClick={() => put({ notify: rules.notify!.filter((_, j) => j !== i) })} /></header>
+              <header><b>{people.find((p) => p.value === whoValue(n))?.label ?? 'Staff member'}</b><Button type="text" icon={<Icon name="trash" />} aria-label="Stop notifying them" onClick={() => put({ notify: rules.notify!.filter((_, j) => j !== i) })} /></header>
               <ConditionEditor def={def} value={n.when} disabled={disabled} emptyText="Every response." onChange={(when) => put({ notify: rules.notify!.map((x, j) => (j === i ? { ...x, when } : x)) })} />
             </div>
           ))}
-          <Select aria-label="Add who is told" placeholder="Add a person or role" showSearch={{ optionFilterProp: 'label' }} value={null} options={people.filter((p) => !(rules.notify ?? []).some((n) => whoValue(n) === p.value))} onChange={(v: string | null) => { if (v) put({ notify: [...(rules.notify ?? []), whoOf(v)] }); }} />
+          <Select aria-label="Add recipient" placeholder="Add a person or role" showSearch={{ optionFilterProp: 'label' }} value={null} options={people.filter((p) => !(rules.notify ?? []).some((n) => whoValue(n) === p.value))} onChange={(v: string | null) => { if (v) put({ notify: [...(rules.notify ?? []), whoOf(v)] }); }} />
         </Form.Item>
         <Form.Item label="Approver"><Select allowClear aria-label="Approver" placeholder="No approval" showSearch={{ optionFilterProp: 'label' }} value={rules.approver ? whoValue(rules.approver) : undefined} options={people} onChange={(v?: string) => put({ approver: v ? whoOf(v) : null })} /></Form.Item>
         <Form.Item label="Link check"><Choose label="Link check" value={rules.linkCheck ?? 'none'} onChange={(linkCheck) => put({ linkCheck })} options={[{ value: 'none', label: 'None' }, { value: 'dob', label: 'Date of birth' }, { value: 'code', label: 'Code' }]} /></Form.Item>
@@ -168,7 +168,7 @@ export function LibraryDrawer({ open, onClose, def, mutate, selected }: { open: 
           { title: 'Name', dataIndex: 'name', render: (v: string) => <b>{v}</b> },
           { title: 'Kind', render: (_, b) => (b.kind === 'field' ? typeLabel((b.content as FormField).type) : 'Section') },
           { title: '', align: 'right', render: (_, b) => <span className="clb-block-do">
-            {stale(b) && <Button size="small" onClick={() => pull(b)}>Pull in change</Button>}
+            {stale(b) && <Button size="small" onClick={() => pull(b)}>Apply library update</Button>}
             <Button size="small" onClick={() => { insert(b); message.success('Added to the form'); }}>Add</Button>
             <Button size="small" type="text" icon={<Icon name="trash" />} aria-label={`Remove ${b.name} from the library`} onClick={() => void act('remove_form_block', { id: b.id }).then(refresh).catch((e: unknown) => void message.error(errorText(e)))} />
           </span> },
@@ -185,21 +185,9 @@ export function PublishModal({ open, version, needsApproval, onClose, onPublish 
       onOk={async () => { setBusy(true); const ok = await onPublish(note.trim(), on); setBusy(false); if (ok) { setNote(''); setOn(null); onClose(); } }}>
       <Form layout="vertical" component="div">
         <Form.Item label="Change note"><Input.TextArea aria-label="Change note" autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></Form.Item>
-        <Form.Item label="Effective date" extra="Empty: from today."><DateInput aria-label="Effective date" value={on ?? undefined} onChange={setOn} /></Form.Item>
+        <Form.Item label="Effective date" extra="If blank, starts today."><DateInput aria-label="Effective date" value={on ?? undefined} onChange={setOn} /></Form.Item>
       </Form>
       <p>A published version can’t be edited. Forms in progress keep their version.</p>
     </Modal>
   );
 }
-
-export function TranslatorModal({ open, formId, onClose, onDone }: { open: boolean; formId: string; onClose: () => void; onDone: (next: FormDetail) => void }) {
-  const { message } = App.useApp();
-  const [name, setName] = useState(''); const [busy, setBusy] = useState(false);
-  return (
-    <Modal title="Record translator review" open={open} onCancel={onClose} okText="Record review" confirmLoading={busy} destroyOnHidden okButtonProps={{ disabled: name.trim().length < 3 }}
-      onOk={async () => { setBusy(true); try { onDone(await act<FormDetail>('record_translator_review', { form_id: formId, reviewer: name.trim() })); message.success('Review recorded'); setName(''); onClose(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } }}>
-      <Form layout="vertical" component="div"><Form.Item label="Translator who reviewed the Spanish" extra="The review holds for the wording as it is now."><Input aria-label="Translator who reviewed the Spanish" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></Form.Item></Form>
-    </Modal>
-  );
-}
-

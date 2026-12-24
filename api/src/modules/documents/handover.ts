@@ -29,7 +29,7 @@ export function registerHandover(app: FastifyInstance): void {
     if (!path.startsWith('/api/') && !path.startsWith('/fhir/')) return;
     if (path.startsWith('/api/public/') || path.startsWith('/api/auth/') || path === '/api/esign/unlock') return;
     const raw = cookieToken(request);
-    if (raw && (await across('sign-in', () => query(`select 1 from sig_lock where session_token = $1`, [decodeURIComponent(raw).split('.')[0]]))).length) throw new HttpError(423, 'handed_over', 'This device was handed to a signer. Enter your password or signing PIN to go on.');
+    if (raw && (await across('sign-in', () => query(`select 1 from sig_lock where session_token = $1`, [decodeURIComponent(raw).split('.')[0]]))).length) throw new HttpError(423, 'handed_over', 'This device was handed to a signer. Enter your password or signing PIN to continue.');
   });
 }
 

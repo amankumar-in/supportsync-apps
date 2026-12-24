@@ -6,7 +6,7 @@ import type { TaskRow } from './taskUtils';
 
 const FIXED = [
   { value: 'due', label: 'Due date' }, { value: 'priority', label: 'Priority' }, { value: 'type', label: 'Type' },
-  { value: 'member', label: 'Member' }, { value: 'status', label: 'Status' }, { value: 'source', label: 'Deadline source' }, { value: 'rests', label: 'Deadline rests on' },
+  { value: 'member', label: 'Member' }, { value: 'status', label: 'Status' }, { value: 'source', label: 'Deadline source' }, { value: 'rests', label: 'Deadline basis' },
 ];
 /** A fixed field, or `own:<key>` for one the agency added to tasks. */
 export type GroupField = string;
@@ -51,7 +51,7 @@ function place(t: TaskRow, field: GroupField, today: string, label: Label, field
     const name = (t._labels as Record<string, string | null> | undefined)?.member_id;
     return t.member_id ? { key: t.member_id, name: name ?? 'Member', rank: 0, values: { member_id: t.member_id } } : { key: 'none', name: 'No member', rank: 1, values: {} };
   }
-  const from = t.source === 'workflow' ? 'Workflow deadline' : t.source && t.source !== 'manual' ? 'Set by the app' : 'Set by a person';
+  const from = t.source === 'workflow' ? 'Workflow deadline' : t.source && t.source !== 'manual' ? 'Automatic' : 'Manual';
   return { key: from, name: from, rank: 0, values: {} };
 }
 

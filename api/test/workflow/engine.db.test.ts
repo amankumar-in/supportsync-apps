@@ -136,7 +136,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await steps(instance.id)).get('b_dup')).toMatchObject({ status: 'in_progress', outcome: null });
     await expect(finish(instance.id, owner, 'b_dup')).rejects.toThrow(/Choose an outcome/);
     // "Yes" must agree with the records: identity is certain only once the member was confirmed on the referral.
-    await expect(finish(instance.id, owner, 'b_dup', { outcome: 'Yes' })).rejects.toThrow(/records do not show/);
+    await expect(finish(instance.id, owner, 'b_dup', { outcome: 'Yes' })).rejects.toThrow(/No record shows/);
     await engine.updateRecord(admin, 'referral', referralId, { identity_confirmed_at: '2026-11-01T18:00:00Z', identity_confirmed_how: 'Test: a person chose the member' }, { system: true });
     await finish(instance.id, owner, 'b_dup', { outcome: 'Yes' }).catch(() => undefined);
     await settle();
@@ -145,7 +145,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     // …and finishing a step on the workflow closes its task.
     const next = rows.get('b_elem')!;
     // The referral elements step cannot be ticked: it completes when the referral carries them.
-    await expect(finish(instance.id, owner, 'b_elem')).rejects.toThrow(/completes by itself/);
+    await expect(finish(instance.id, owner, 'b_elem')).rejects.toThrow(/This step completes automatically when it’s on record/);
     await engine.updateRecord(owner, 'referral', referralId, { person_dob: '1970-02-03' }, { system: true });
     await settle();
     const task = await engine.getRecord(admin, 'task', next.task_id!, { system: true });
@@ -179,7 +179,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     let rows = await steps(instance.id);
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);
     const pofTask = await engine.getRecord(admin, 'task', rows.get('b_pof')!.task_id!, { system: true });
-    expect(String(pofTask.description)).toContain('Nobody is named as Qualified reviewer yet');
+    expect(String(pofTask.description)).toContain('No one is named as Qualified reviewer yet');
     // No task text shows a missing value as "undefined" (review 21 Dec).
     const texts = await db.query<{ description: string | null }>(`select description from o_task where agency_id = $1 and description like '%undefined%'`, [admin.agency.id]);
     expect(texts).toEqual([]);
@@ -192,7 +192,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await done('b_pof', { evidence: { populations: ['avoidable_utilization'], basis: 'Fictional: hospital discharge papers' } });
     expect(await engine.getRecord(admin, 'episode', episode.id, { system: true })).toMatchObject({ populations_confirmed: ['avoidable_utilization'], populations_confirmed_by: supervisor.user.id });
     // The eligibility step cannot be ticked off by hand: it completes when an eligibility check is on the episode.
-    await expect(done('b_elig')).rejects.toThrow(/completes by itself/);
+    await expect(done('b_elig')).rejects.toThrow(/This step completes automatically when it’s on record/);
     await engine.updateRecord(admin, 'episode', episode.id, { eligibility_verified_on: '2026-11-15' }, { system: true });
     await settle();
     expect((await steps(instance.id)).get('b_elig')!.status).toBe('done');
@@ -247,10 +247,10 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('f_assess')!.status).toBe('available');
     expect(rows.get('f_assess')!.owner_id).toBe(careManager.user.id);
     // The assessment step completes from a completed assessment form, not a tick.
-    await expect(done('f_assess')).rejects.toThrow(/completes by itself/);
+    await expect(done('f_assess')).rejects.toThrow(/This step completes automatically when it’s on record/);
     await done('f_assess', { override: true, reason: 'Test: assessment kept on paper' } as never); await done('f_scr', { outcome: 'No' });
     // "Approved?" answers itself from the review queue, and cannot be answered against it.
-    await expect(done('f_rev', { outcome: 'Yes' })).rejects.toThrow(/records do not show/);
+    await expect(done('f_rev', { outcome: 'Yes' })).rejects.toThrow(/No record shows/);
     await make('review_item', { type: 'assessment', member_id: member.id, episode_id: episode.id, status: 'approved', summary: 'ZZTEST assessment review' }, supervisor);
     await settle();
     expect((await steps(instance.id)).get('f_rev')).toMatchObject({ status: 'done', outcome: 'Yes' });
@@ -334,7 +334,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('c_plan')).toMatchObject({ status: 'available', owner_id: careManager.user.id });
     await finish(instance.id, careManager, 'c_plan');
     // "Attempt contact" completes when an attempt is logged, not by ticking it.
-    await expect(finish(instance.id, careManager, 'c_attempt')).rejects.toThrow(/completes by itself/);
+    await expect(finish(instance.id, careManager, 'c_attempt')).rejects.toThrow(/This step completes automatically when it’s on record/);
     await make('outreach_attempt', { member_id: member.id, episode_id: episode.id, method: 'phone', outcome: 'left_message', staff_id: careManager.user.id }, careManager);
     await settle();
     rows = await steps(instance.id);
@@ -350,7 +350,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('c_d2')!.status).toBe('available');
     expect(rows.get('c_d3')!.status).toBe('done'); // not reopened: the second pass did not go that way
     // Agreeing to take part moves to consent; declining would have gone to closure.
-    await expect(finish(instance.id, careManager, 'c_d2', { outcome: 'Yes' })).rejects.toThrow(/records do not show/);
+    await expect(finish(instance.id, careManager, 'c_d2', { outcome: 'Yes' })).rejects.toThrow(/No record shows/);
     await engine.updateRecord(careManager, 'episode', episode.id, { engagement_status: 'accepted' }, { system: true });
     await settle();
     rows = await steps(instance.id);
@@ -482,6 +482,20 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await engine.listRecords(admin, 'task', { filters: [{ field: 'lead_id', op: 'eq', value: lead.id }], system: true })).total).toBe(0);
   });
 
+  it('runs a rule from any of its triggers, and the Otherwise actions when the conditions are not met', async () => {
+    const rule = await automation.saveRule(admin, null, {
+      name: 'ZZTEST two triggers', object: 'lead', enabled: true,
+      body: { trigger: { type: 'record_created' }, more: [{ type: 'record_updated' }], conditions: { match: 'all', conditions: [{ field: 'first_name', op: 'eq', value: 'ZZTEST Yes' }] },
+        actions: [{ type: 'create_task', subject: 'Call the lead', assignee: { type: 'user', userId: intakeA.user.id } }], otherwise: [{ type: 'create_task', subject: 'Check the lead', assignee: { type: 'user', userId: intakeA.user.id } }] },
+    });
+    const subjects = async (id: string) => (await engine.listRecords(admin, 'task', { filters: [{ field: 'lead_id', op: 'eq', value: id }], system: true })).records.map((t) => t.subject).sort();
+    const lead = await make('lead', { first_name: 'ZZTEST No', source: 'walk_in' }); await settle();
+    expect(await subjects(lead.id)).toEqual(['Check the lead']);
+    await engine.updateRecord(admin, 'lead', lead.id, { first_name: 'ZZTEST Yes' }, { system: true }); await settle();
+    expect(await subjects(lead.id)).toEqual(['Call the lead', 'Check the lead']);
+    await db.query(`update auto_rule set enabled = false where id = $1`, [rule.id]); automation.forgetRules(agencyId);
+  });
+
   it('stops a rule that would set itself off again', async () => {
     const rule = await automation.saveRule(admin, null, {
       name: 'ZZTEST loop', object: 'lead', enabled: true,
@@ -575,7 +589,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await expect(engine.updateRecord(careManager, 'episode', episode.id, { closure_reason: '3' }, { system: true })).rejects.toThrow(/waiting for approval/);
     await engine.updateRecord(careManager, 'episode', episode.id, { summary: 'Fictional summary' }, { system: true });
     await expect(approvals.decide(careManager, request.id, 'approve')).rejects.toThrow(/not an approver/);
-    await expect(approvals.decide(supervisor, request.id, 'reject', ' ')).rejects.toThrow(/Say why/);
+    await expect(approvals.decide(supervisor, request.id, 'reject', ' ')).rejects.toThrow(/Enter why you’re rejecting it, so the requester knows what to change/);
     // An approver hands the request on; an administrator moves somebody else's with a reason; nobody else can, and the person who asked never gets it (CUST-134).
     const { runAction } = await import('../../src/platform/actions.js'); const move = (ctx: Ctx, to: string, more = {}) => runAction(ctx, 'reassign_approval', { request_id: request.id, to, ...more });
     await expect(move(careManager, admin.user.id)).rejects.toThrow(/Only the approver or an administrator/);
@@ -658,7 +672,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     const { lockedForRules } = await import('../../src/modules/workflow/actions.js');
     const [step] = await db.query<{ task_id: string }>(`select task_id from wf_step where agency_id = $1 and task_id is not null and deadline->>'label' = 'LAW' and (deadline->>'confirmed')::boolean limit 1`, [agencyId]);
     expect(await lockedForRules(agencyId, 'task', step!.task_id, { due_date: '2027-01-01' })).toMatch(/law or a health plan/);
-    expect(await lockedForRules(agencyId, 'note', 'x', { signed_at: 'now' })).toMatch(/cannot sign/);
+    expect(await lockedForRules(agencyId, 'note', 'x', { signed_at: 'now' })).toMatch(/Rules can’t sign, attest or verify/);
     expect(await lockedForRules(agencyId, 'claim', 'x', { status: 'sent' })).toMatch(/claim/);
     expect(await lockedForRules(agencyId, 'task', step!.task_id, { priority: 'high' })).toBeNull();
   });

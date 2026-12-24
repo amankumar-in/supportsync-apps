@@ -63,8 +63,8 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
   if (!episode || !state.applies) throw badRequest('“Unable to reach” is proposed for a member in outreach.');
   if (state.review?.status === 'pending') throw badRequest('A proposal is already waiting for the supervisor.');
   // Before the minimum, only with the reason for proposing early; never for a member who agreed (MEMB-196).
-  if (state.needs.length && (!early?.trim() || state.needs.some((n) => n.startsWith('nothing')))) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}. To propose it anyway, say why it cannot wait.`);
-  if (!note.trim()) throw badRequest('Say what was tried and why more attempts would not help.');
+  if (state.needs.length && (!early?.trim() || state.needs.some((n) => n.startsWith('nothing')))) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}. To propose it anyway, explain why it can’t wait.`);
+  if (!note.trim()) throw badRequest('Describe what was tried and why more attempts wouldn’t help.');
   const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
     `select attempted_at, method, outcome, contact_used from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')} order by attempted_at`, [ctx.agency.id, episode.id]);
   const review = await openReview(ctx, {
@@ -140,7 +140,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (input.outcome === 'declined' && !input.comment?.trim()) throw badRequest('Write the reason the member gave for declining.');
   // What the Inbox sent has passed the sending rules already. A contact made by hand against the member's answers is recorded with its reason (MEMB-187).
   const gap = options.system ? null : await consentGap(ctx.agency.id, member, input.method, input.outcome);
-  if (gap && !input.consentException?.trim()) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
+  if (gap && !input.consentException?.trim()) throw fieldError('consent_exception', `${gap.why} If this contact did happen, explain why.`);
   if (input.startPrograms?.length && !['in_person', 'street'].includes(input.method)) throw badRequest('A referral is started here from a contact in person.');
   const { episode, referralId } = await openCase(ctx, memberId);
   // The program's spacing between attempts gives the next date when the person names none (MEMB-193).
@@ -148,7 +148,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   const born = String(member.date_of_birth ?? '').slice(0, 10); const today = agencyToday(ctx);
   const adult = born ? born <= `${Number(today.slice(0, 4)) - 18}${today.slice(4)}` : null;
   const basis = input.agreed === 'yes' ? input.consentBasis ?? (adult === false ? null : 'adult_self') : null;
-  if (input.agreed === 'yes' && !basis) throw fieldError('consent_basis', 'This member is under 18. Say who agreed.');
+  if (input.agreed === 'yes' && !basis) throw fieldError('consent_basis', 'This member is under 18. Enter who consented.');
   if (adult === false && basis === 'adult_self') throw fieldError('consent_basis', 'This member is under 18. Choose the law that lets them consent, or who consents for them.');
   if (adult === true && basis === 'minor_self') throw fieldError('consent_basis', 'This member is 18 or older.');
   const attempt = await createRecord(ctx, 'outreach_attempt', {
@@ -197,7 +197,7 @@ export function installContactLog(): void {
       await (await import('./closing.js')).startDecided(ctx, String(record.episode_id), { from: 'The supervisor approved “unable to reach”', why: `Unable to reach after the plan’s minimum outreach.${record.comment ? ` ${String(record.comment)}` : ''}`, means: 'unreachable' });
       if (who) await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/closing/${String(record.episode_id)}` });
     } else if (record.status === 'returned' && who) {
-      await createRecord(ctx, 'task', { subject: 'More outreach asked for before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: addDays(agencyToday(ctx), 2), priority: 'high', status: 'open' }, { system: true });
+      await createRecord(ctx, 'task', { subject: 'More outreach requested before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: addDays(agencyToday(ctx), 2), priority: 'high', status: 'open' }, { system: true });
     }
   });
   onDelivered(async (event) => {

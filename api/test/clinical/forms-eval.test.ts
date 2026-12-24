@@ -402,8 +402,8 @@ describe('conditional logic', () => {
   it('serves Spanish text where it exists and lists what is missing', () => {
     expect(tr(def.title, 'es')).toBe('Revisión de vivienda');
     expect(tr(def.pages[0]!.sections[0]!.fields[1]!.label, 'es')).toBe('Where?');
-    expect(missingTranslations(def, 'es')).toContain('field where');
-    expect(missingTranslations(def, 'es')).not.toContain('field has_home');
+    expect(missingTranslations(def, 'es')).toContain('Question: “Where?”');
+    expect(missingTranslations(def, 'es').join()).not.toContain('Do you have a place');
   });
   it('the print payload lists only what was shown, in order', () => {
     const r = evaluateForm(def, { has_home: 'yes', where: 'family', family_name: 'Aunt Zztest', needs: ['ride'] });

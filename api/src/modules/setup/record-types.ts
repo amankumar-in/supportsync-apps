@@ -9,6 +9,7 @@ import { badRequest, fieldError, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { agencyObjects, invalidateAgencySetup, placeRest, resolveObject, type ObjectConfig } from '../../platform/engine.js';
+import { SAFETY_FIELDS } from '../../platform/safety-fields.js';
 import { getObject } from '../../platform/registry.js';
 import { discardDraftOf, draftOf, latestNumber, publishDraftOf, recordSetupChange, refuseStale, registerSetupItem, saveDraftOf, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 
@@ -28,11 +29,19 @@ export async function applyLook(kind: Kind, ctx: Ctx, object: string, state: Set
   const base = getObject(object); if (!base) throw notFound('Record type'); const s = lookOf((state ?? {}) as ObjectConfig, kind); const live = await resolveObject(ctx.agency.id, object); const known = new Set(live.fields.map((f) => f.key)); for (const f of base.fields) known.add(f.key);
   for (const k of ['label', 'plural'] as const) { const words = s[k]?.trim(); if (!words || words === base[k]) delete s[k]; else s[k] = words; }
   if (s.sections) {
-    const keys = new Set<string>(); const placed = new Set<string>();
+    const keys = new Set<string>(); const placed = new Set<string>(); const marks = { required: new Set(s.sections.flatMap((x) => x.required ?? [])), locked: new Set(s.sections.flatMap((x) => x.locked ?? [])) };
     s.sections = s.sections.map((x) => { const label = x.label.trim(); if (!label) throw fieldError('sections', 'Section name is required.'); if (keys.has(x.key)) throw badRequest(`Section “${label}” is listed twice.`); keys.add(x.key); return { ...x, label, fields: x.fields.filter((f) => known.has(f) && !placed.has(f) && placed.add(f)) }; });
+    // A mark goes with its field, whichever section it was dragged to.
+    s.sections = s.sections.map(({ required: _r, locked: _l, ...x }) => { const of = (k: keyof typeof marks) => x.fields.filter((f) => marks[k].has(f) && !live.fieldMap.get(f)?.readOnly); const [required, locked] = [of('required'), of('locked')]; return { ...x, ...(required.length ? { required } : {}), ...(locked.length ? { locked } : {}) }; });
+    for (const key of s.sections.flatMap((x) => x.locked ?? [])) {
+      const f = live.fieldMap.get(key)!; if (key === base.stageField) throw fieldError('sections', `${f.label} is moved with its own steps. Set who may move it on the stages.`);
+      if (SAFETY_FIELDS[object]?.[key]) throw fieldError('sections', `${f.label} must stay open to changes. ${SAFETY_FIELDS[object]![key]}`);
+      if ((base.fields.find((x) => x.key === key)?.required || marks.required.has(key) || (await configOf(ctx.agency.id, object)).requiredFields?.includes(key) || (f.custom && f.required)) && f.default === undefined) throw fieldError('sections', `${f.label} is needed to save a record, so it cannot be read-only.`);
+    }
     if (!s.sections.length) throw fieldError('sections', 'A page needs at least one section.');
     // A new record must be able to get what must be filled in.
-    const lost = live.fields.find((f) => f.required && !f.readOnly && (f.custom || base.sections.some((x) => x.fields.includes(f.key))) && !placed.has(f.key)); if (lost) throw fieldError('sections', `${lost.label} is needed to save a record, so it must stand in a section.`);
+    const lost = live.fields.find((f) => f.required && !f.readOnly && (f.custom || base.sections.some((x) => x.fields.includes(f.key))) && !placed.has(f.key)); if (lost) throw fieldError('sections', `${lost.label} is required to save a record. Add it to a section.`);
+    const safe = Object.entries(SAFETY_FIELDS[object] ?? {}).find(([k]) => base.sections.some((x) => x.fields.includes(k)) && live.fieldMap.has(k) && !placed.has(k)); if (safe) throw fieldError('sections', `${live.fieldMap.get(safe[0])!.label} must stay on the page. ${safe[1]}`);
     s.offPage = (s.offPage ?? live.fields.filter((f) => f.custom).map((f) => f.key)).filter((k) => !placed.has(k));
   } else delete s.offPage;
   if (s.listColumns) { s.listColumns = [...new Set(s.listColumns)].filter((k) => known.has(k) || SYSTEM_COLUMNS.includes(k)); if (!s.listColumns.length) throw fieldError('listColumns', 'A list needs at least one column.'); }
@@ -47,7 +56,7 @@ export async function applyLook(kind: Kind, ctx: Ctx, object: string, state: Set
 for (const [kind, label] of [['record_type', 'Record type'], ['record_layout', 'Page layout']] as const) registerSetupItem({ kind, label, permission: 'setup.customize', read: async (ctx, item) => lookOf(await configOf(ctx.agency.id, item), kind) as SetupState, apply: (ctx, item, state, how) => applyLook(kind, ctx, item, state, how) });
 
 const OBJECT = z.string().max(60).describe('Record type key, such as member or referral.');
-const SECTIONS = z.array(z.object({ key: z.string().max(60), label: z.string().max(80), columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(), collapsed: z.boolean().optional(), fields: z.array(z.string().max(80)).max(300) })).max(60);
+const SECTIONS = z.array(z.object({ key: z.string().max(60), label: z.string().max(80), columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(), collapsed: z.boolean().optional(), fields: z.array(z.string().max(80)).max(300), required: z.array(z.string().max(80)).max(300).optional().describe('Fields of the section that a person must fill in.'), locked: z.array(z.string().max(80)).max(300).optional().describe('Fields of the section that a person only reads.') })).max(60);
 const VERSION = z.number().int().nullish().describe('Version from get_record_type, so that nobody else’s change is overwritten.');
 const ownFields = (ctx: Ctx, object: string) => query<{ key: string; section: string | null; config: Record<string, unknown> }>(`select key, section, config from custom_field where agency_id = $1 and object = $2 and active and deleted_at is null order by position, created_at`, [ctx.agency.id, object]);
 const leftOut = async (ctx: Ctx, object: string, sections: Array<{ fields: string[] }>) => { const placed = new Set(sections.flatMap((x) => x.fields)); return (await ownFields(ctx, object)).map((f) => f.key).filter((k) => !placed.has(k)); };

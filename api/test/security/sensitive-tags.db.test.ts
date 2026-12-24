@@ -226,7 +226,7 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
 
   it('lets nobody approve their own role while somebody else can decide', async () => {
     const own = { tag: 'hiv', role_id: roles.agency_admin, approved: true }; expect((await act('officer', 'decide_tag_approval', own)).s).toBe(200);
-    expect((await db.query<any>(`select summary from audit_log where agency_id = $1 and summary like 'Access to the tag HIV%' order by at desc limit 1`, [agencyId]))[0].summary).toContain('nobody else could decide');
+    expect((await db.query<any>(`select summary from audit_log where agency_id = $1 and summary like 'Access to the tag HIV%' order by at desc limit 1`, [agencyId]))[0].summary).toContain('no one else could decide');
     await db.query(`update role set permissions = array_append(permissions, 'privacy.grant_sensitive') where id = $1`, [roles.clinician]); const r = await act('officer', 'decide_tag_approval', own); expect(r.s).toBe(403); expect(r.text).toContain('your own role');
     expect((await act('officer', 'decide_tag_approval', { ...own, approved: null })).s).toBe(200);
   });

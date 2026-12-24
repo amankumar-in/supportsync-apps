@@ -71,11 +71,11 @@ export async function billingOutlook(ctx: Ctx, note: RecordRow): Promise<{ code:
 export interface NextStep { id: string; text: string; kind: 'staff' | 'member' | 'contact'; assignee_id: string | null; backup_id: string | null; due_date: string | null; /** The care team member somebody will reach (kind `contact`), with the name as it stood when the note was written. */ contact_id?: string | null; contact_name?: string | null }
 const Step = z.object({ id: z.uuid(), text: z.string().max(240, 'A next step has at most 240 characters.'), kind: z.enum(['staff', 'member', 'contact']).default('staff'), contact_id: z.uuid().nullish(), assignee_id: z.string().max(80).nullish(), backup_id: z.string().max(80).nullish(), due_date: z.iso.date().nullish() });
 export async function checkSteps(ctx: Ctx, value: unknown, restricted: boolean, memberId: unknown): Promise<NextStep[] | null> {
-  const parsed = z.array(Step).max(30, 'A note has at most 30 next steps.').safeParse(value ?? []); if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'The next steps are not in the right form.');
+  const parsed = z.array(Step).max(30, 'A note has at most 30 next steps.').safeParse(value ?? []); if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'The next steps aren’t formatted correctly.');
   const steps = parsed.data.map((s): NextStep => ({ id: s.id, text: s.text.trim(), kind: s.kind, assignee_id: s.kind !== 'member' ? s.assignee_id ?? null : null, backup_id: s.kind !== 'member' ? s.backup_id ?? null : null, due_date: s.due_date ?? null, ...(s.kind === 'contact' ? { contact_id: s.contact_id ?? null } : {}) }));
   const team = [...new Set(steps.map((s) => s.contact_id).filter((x): x is string => Boolean(x)))]; const known = new Map(team.length ? (await query<{ id: string; name: string }>(`select id::text, name from o_care_team_member where agency_id = $1 and member_id = $2 and id = any($3::uuid[])`, [ctx.agency.id, memberId, team])).map((x) => [x.id, x.name]) : []);
   for (const s of steps) if (s.kind === 'contact') { const name = known.get(s.contact_id ?? ''); if (!name) throw badRequest('Choose somebody on this member’s care team for the next step.'); s.contact_name = name; }
-  if (restricted && steps.some((s) => s.kind === 'member')) throw badRequest('A next step for the member cannot stand on a restricted note, because it would be shown on the member website.');
+  if (restricted && steps.some((s) => s.kind === 'member')) throw badRequest('A restricted note can’t include a next step for the member, because next steps show on the member website.');
   const people = [...new Set(steps.flatMap((s) => [s.assignee_id, s.backup_id]).filter((x): x is string => Boolean(x)))];
   if (people.length && (await query(`select 1 from membership where agency_id = $1 and user_id = any($2::text[]) and status = 'active'`, [ctx.agency.id, people])).length < people.length) throw badRequest('One of the people chosen for a next step no longer works here.');
   return steps.length ? steps : null;
@@ -118,7 +118,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
 // ----- Files and assessments that belong to the note -----
 export interface Attached { object: 'document' | 'form_response'; id: string; label: string }
 export async function checkAttached(ctx: Ctx, memberId: unknown, value: unknown, restricted: boolean): Promise<Attached[] | null> {
-  const parsed = z.array(z.object({ object: z.enum(['document', 'form_response']), id: z.uuid() })).max(30, 'A note has at most 30 attachments.').safeParse(value ?? []); if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'The attachments are not in the right form.');
+  const parsed = z.array(z.object({ object: z.enum(['document', 'form_response']), id: z.uuid() })).max(30, 'A note has at most 30 attachments.').safeParse(value ?? []); if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'The attachments aren’t formatted correctly.');
   const out: Attached[] = [];
   for (const a of parsed.data) {
     const r = await getRecord(ctx, a.object, a.id); if (r.member_id !== memberId) throw badRequest('Only files and assessments of this member can be attached.');

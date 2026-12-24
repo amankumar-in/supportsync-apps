@@ -151,7 +151,7 @@ export function NewNote() {
             )}
             {Boolean(episodeId) && can('authorization.view') && authorizations.data && (
               <Form.Item name="authorization_id" label="Authorization" extra={memberId ? <AddAuthorization memberId={memberId} /> : undefined}>
-                <Select allowClear disabled={!authorizations.data.records.length} placeholder={authorizations.data.records.length ? 'Chosen by date of service' : 'No approved authorization'} options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
+                <Select allowClear disabled={!authorizations.data.records.length} placeholder={authorizations.data.records.length ? 'Selected by date of service' : 'No approved authorization'} options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
               </Form.Item>
             )}
           </>

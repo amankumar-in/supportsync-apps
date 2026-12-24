@@ -136,7 +136,7 @@ defineObject({
     { key: 'main', label: 'Lead', columns: 2, fields: ['number', 'type', 'first_name', 'last_name', 'company', 'job_title', 'status', 'rating', 'owner_id', 'queue_id', 'assigned_by'] },
     { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'email', 'preferred_contact', 'language', 'best_time', 'contact_instructions'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_to_contact', 'sms_ok', 'ok_voicemail', 'ok_mail', 'consent_method', 'consent_on', 'consent_by', 'do_not_contact'] },
-    { key: 'need', label: 'Needs', columns: 2, fields: ['program_id', 'interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm'] },
+    { key: 'need', label: 'What they need', columns: 2, fields: ['program_id', 'interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm'] },
     { key: 'source', label: 'Source', columns: 2, fields: ['source', 'source_detail', 'campaign_id', 'referred_by_org_id', 'referred_by_contact_id'] },
     { key: 'address', label: 'Address', columns: 2, fields: [...addressKeys(), 'county'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['response_due_at', 'first_response_at', 'contact_attempts', 'last_contact_date', 'next_follow_up', 'lost_reason', 'converted_member_id', 'converted_referral_id', 'converted_organization_id', 'converted_opportunity_id', 'converted_on', 'closed_on', 'details_removed_on', 'tags'] },
@@ -147,7 +147,7 @@ defineObject({
     const me = p(ctx.user.id); const mine = `t.owner_id = ${me} or t.created_by = ${me}`;
     return [care ? null : `(t.type = 'partner' or ${mine})`, all ? null : `(t.queue_id is null or ${mine} or t.queue_id in ${myQueuesSql(p(ctx.agency.id), me)})`].filter(Boolean).join(' and ');
   },
-  exportNeeds: { permission: 'lead.export_health', when: `t.type is distinct from 'partner'`, message: 'Your role may not export leads with health information. Filter the list to partner leads.' },
+  exportNeeds: { permission: 'lead.export_health', when: `t.type is distinct from 'partner'`, message: 'Your role can’t export leads with health information. Filter the list to partner leads.' },
   related: [{ object: 'task', field: 'lead_id' }, { object: 'crm_request', field: 'lead_id', label: 'Requests' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
   listColumns: ['number', 'first_name', 'last_name', 'status', 'type', 'rating', 'phone', 'owner_id', 'source', 'created_at', 'interests'],
   hooks: {
@@ -174,7 +174,7 @@ defineObject({
       const hours = responseHours(crmSettings(agency?.settings), { source: next.source, rating: next.rating });
       if (hours > 0) next.response_due_at = new Date(now().getTime() + hours * 3_600_000).toISOString();
     },
-    beforeDelete: (_ctx, lead) => { if (lead.status === 'converted') throw badRequest('A converted lead is kept as the source of the record it became.'); },
+    beforeDelete: (_ctx, lead) => { if (lead.status === 'converted') throw badRequest('You can’t delete a converted lead. It’s the source of its new record.'); },
   },
 });
 

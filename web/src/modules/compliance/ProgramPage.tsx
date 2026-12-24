@@ -40,7 +40,7 @@ export function ProgramPage() {
   return (
     <Page>
       <Head title="Compliance program" tab="Compliance program" status={<TestData />} actions={action} />
-      {!tab ? <Nothing title="Nothing here is open to your role" /> : <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams(key === lists[0]!.key ? {} : { tab: key }, { replace: true }); }} destroyOnHidden items={lists.map((l) => ({ key: l.key, label: l.label, children: body(l.key, l.object) }))} />}
+      {!tab ? <Nothing title="Your role can’t open anything on this page" /> : <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams(key === lists[0]!.key ? {} : { tab: key }, { replace: true }); }} destroyOnHidden items={lists.map((l) => ({ key: l.key, label: l.label, children: body(l.key, l.object) }))} />}
       {starting && <StartAudit onClose={() => setStarting(false)} />}
     </Page>
   );

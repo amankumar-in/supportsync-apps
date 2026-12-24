@@ -30,7 +30,7 @@ interface AgencyLike { id?: string; settings?: Record<string, unknown> | null; s
 const GROUP: Record<string, string> = { care: 'core', setup: 'core', work: 'core', crm: 'crm', scheduling: 'scheduling', clinical: 'clinical', documents: 'documents', messaging: 'messaging', billing: 'billing', exchange: 'exchange', compliance: 'compliance', workforce: 'workforce', foster: 'foster', reports: 'reports' };
 /** Record types that belong somewhere else than their group. */
 const OBJECT: Record<string, string> = { destination_contact: 'clinical', assessment_template: 'clinical',
-  organization: 'core', contact: 'core', partner_agreement: 'core', partner_route: 'core', partner_user: 'core', need_category: 'core', resource: 'core', resource_list: 'core', resource_suggestion: 'core', resource_share: 'core', payer: 'core', legacy_record: 'core', legacy_claim: 'core', legacy_open_item: 'core', agency_holiday: 'core', care_team_member: 'core', staff_profile: 'core', staff_emergency_contact: 'core', staff_document: 'core', agency_contract: 'core', contract_duty: 'core',
+  organization: 'core', contact: 'core', partner_agreement: 'core', partner_route: 'core', partner_user: 'core', need_category: 'core', resource: 'core', resource_list: 'core', resource_suggestion: 'core', resource_share: 'core', payer: 'core', legacy_record: 'core', legacy_claim: 'core', legacy_open_item: 'core', agency_holiday: 'core', care_team_member: 'core', staff_profile: 'core', staff_personal_contact: 'core', staff_emergency_contact: 'core', staff_document: 'core', agency_contract: 'core', contract_duty: 'core',
   coverage: 'eligibility', coverage_change: 'eligibility', authorization: 'eligibility', auth_flag: 'eligibility', eligibility_check: 'eligibility', eligibility_batch: 'eligibility', plan_form: 'documents',
   consent: 'safety', disclosure: 'safety', disclosure_refusal: 'safety', records_request: 'safety', legal_hold: 'safety', privacy_incident: 'safety', grievance: 'safety', incident_report: 'safety', access_review: 'safety', retention_rule: 'safety', corrective_action: 'safety', corrective_plan: 'safety', compliance_duty: 'safety', plan_requirement: 'safety',
 };
@@ -58,7 +58,8 @@ export function holding(agency: AgencyLike, module: string): Holding { const a =
 export const openFor = (agency: AgencyLike, module: string, day: string): boolean => { const h = holding(agency, module); return h === 'held' || (h === 'closing' && day <= String(entitlementsOf(agency)?.modules[module]?.to ?? '')); };
 
 export interface Why { code: 'read_only' | 'not_in_package' | 'suspended' | 'switched_off'; message: string }
-const READS = /\.view$/;
+/** An ended module's records can still be read, exported and printed. */
+const READS = /\.(view|export|print)$/;
 /** SupportSync's own sales workspace (SCRM-014): it holds business contacts, so it has no record types about members, coverage, referrals or care. */
 const COMPANY_CLOSED = new Set(['care', 'clinical', 'billing', 'foster', 'exchange']);
 export const isCompanyAgency = (agency: { settings?: Record<string, unknown> | null }) => (agency.settings?.platform as { company?: boolean } | undefined)?.company === true;
@@ -104,4 +105,4 @@ export const jobMayRun = (agency: AgencyLike, module: string): boolean => (agenc
 export const moduleOn = (idColumn: string, module: string): string => `module_on(${idColumn}, '${module}', '${now().toISOString()}'::timestamptz)`;
 /** Whether a job that watches over open work may go on: also while an ended module is being finished. */
 export const jobMayFinish = (agency: AgencyLike, module: string): boolean => (agency.status ?? 'active') === 'active' && ['held', 'closing'].includes(holding(agency, module));
-export const moduleOpen = (idColumn: string, module: string): string => { if (!(module in CLOSING)) throw new Error(`${module} has no work to finish`); return `module_open(${idColumn}, '${module}', '${now().toISOString()}'::timestamptz)`; };
+export const moduleOpen = (idColumn: string, module: string): string => { if (!(module in CLOSING)) throw new Error(`${module} has no open work`); return `module_open(${idColumn}, '${module}', '${now().toISOString()}'::timestamptz)`; };

@@ -35,6 +35,8 @@ export function FindOpenTime({ memberId: given, typeId: givenType, staffId: give
   const [siteId, setSiteId] = useState<string | null>(null);
   const [modality, setModality] = useState<string | null>(null);
   const [language, setLanguage] = useState<string | null | undefined>(undefined);
+  const [specialties, setSpecialties] = useState<string[]>([]);
+  const [populations, setPopulations] = useState<string[]>([]);
   const [weekdays, setWeekdays] = useState<string[]>([]);
   const [after, setAfter] = useState<string | null>(null);
   const [before, setBefore] = useState<string | null>(null);
@@ -51,8 +53,9 @@ export function FindOpenTime({ memberId: given, typeId: givenType, staffId: give
   const wrongTimes = Boolean(after && before && before <= after);
   const criteria = {
     ...(typeId ? { appointment_type_id: typeId } : {}), ...(length ? { duration_minutes: length } : {}), ...(staffIds.length ? { staff_ids: staffIds } : {}), ...(siteId ? { site_id: siteId } : {}), ...(modality ? { modality } : {}),
-    ...(speaks ? { language: speaks } : {}), ...(weekdays.length ? { weekdays } : {}), ...(after ? { time_from: after } : {}), ...(before && !wrongTimes ? { time_to: before } : {}),
+    ...(speaks ? { language: speaks } : {}), ...(specialties.length ? { specialties } : {}), ...(populations.length ? { populations } : {}), ...(weekdays.length ? { weekdays } : {}), ...(after ? { time_from: after } : {}), ...(before && !wrongTimes ? { time_to: before } : {}),
   };
+  const listed = (key: 'specialties' | 'populations') => [...new Set((boot?.staff ?? []).flatMap((p) => p[key] ?? []))].sort().map((value) => ({ value, label: value }));
   const change = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPicked(null); setWho(null); };
   const load = async (from: Day, to: Day): Promise<StaffedSlot[]> => {
     const r = await act<Found>('find_open_times', { ...criteria, from, days: diffDays(from, to) + 1, every: true });
@@ -82,6 +85,8 @@ export function FindOpenTime({ memberId: given, typeId: givenType, staffId: give
         {(boot?.sites ?? []).length > 0 && <Form.Item label="Site" htmlFor="find-site"><Select id="find-site" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any" value={siteId ?? undefined} onChange={(v) => change(setSiteId)(v ?? null)} options={boot!.sites.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>}
         <Form.Item label="Modality" htmlFor="find-modality"><Select id="find-modality" allowClear placeholder="Any" value={modality ?? undefined} onChange={(v) => change(setModality)(v ?? null)} options={(picklist('appointment_modality')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item label="Language" htmlFor="find-language"><Select id="find-language" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any" value={speaks ?? undefined} onChange={(v) => change<string | null | undefined>(setLanguage)(v ?? null)} options={(picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+        {listed('specialties').length > 0 && <Form.Item label="Specialty" htmlFor="find-specialty"><Select id="find-specialty" mode="multiple" maxTagCount="responsive" allowClear placeholder="Any" value={specialties} onChange={change(setSpecialties)} options={listed('specialties')} /></Form.Item>}
+        {listed('populations').length > 0 && <Form.Item label="Population" htmlFor="find-population"><Select id="find-population" mode="multiple" maxTagCount="responsive" allowClear placeholder="Any" value={populations} onChange={change(setPopulations)} options={listed('populations')} /></Form.Item>}
         <Form.Item label="Days" htmlFor="find-days"><Select id="find-days" mode="multiple" maxTagCount="responsive" allowClear placeholder="Any" value={weekdays} onChange={change(setWeekdays)} options={WEEKDAY_KEYS.map((d) => ({ value: d, label: WEEKDAY_LABELS[d] }))} /></Form.Item>
         <Form.Item label="Not before" htmlFor="find-after"><TimePicker id="find-after" {...clock} value={time(after)} onChange={(v) => change(setAfter)(v?.format('HH:mm') ?? null)} /></Form.Item>
         <Form.Item label="Not after" htmlFor="find-before" validateStatus={wrongTimes ? 'error' : undefined} help={wrongTimes ? 'Not after must be later than Not before.' : undefined}><TimePicker id="find-before" {...clock} value={time(before)} onChange={(v) => change(setBefore)(v?.format('HH:mm') ?? null)} /></Form.Item>

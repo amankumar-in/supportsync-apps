@@ -35,7 +35,7 @@ describe.skipIf(!url)('who gets the bill, and who may decide', () => {
     await b.sql(`update role set permissions = array_remove(permissions, 'billing.write_off') where agency_id = $1 and key <> 'agency_admin'`, [id]);
     await b.sql(`update membership set status = 'inactive' where agency_id = $1 and user_id <> $2 and role_id in (select id from role where key = 'agency_admin')`, [id, b.ctx.user.id]);
     const d = await can('write_off'); expect(d).toMatchObject({ needed: true, others: [], can_give: true }); expect(d.people.length).toBeGreaterThan(0);
-    await expect(s.needSecond(b.ctx, 'write_off')).rejects.toThrow('Nobody else at your agency can approve this'); expect(await s.deciderOf(b.ctx, 'write_off')).toBeNull();
+    await expect(s.needSecond(b.ctx, 'write_off')).rejects.toThrow('No one else at your agency can approve this'); expect(await s.deciderOf(b.ctx, 'write_off')).toBeNull();
     await expect(b.act(b.ctx, 'name_second_person', { step: 'write_off', user_id: b.ctx.user.id })).rejects.toThrow('other than yourself');
     await b.act(b.ctx, 'name_second_person', { step: 'write_off', user_id: d.people[0].user_id }); await s.needSecond(b.ctx, 'write_off'); expect(await s.deciderOf(b.ctx, 'write_off')).toBe(d.people[0].user_id);
     expect(before.length && claim.claim.id).toBeTruthy();

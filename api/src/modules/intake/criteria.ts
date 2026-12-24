@@ -27,9 +27,9 @@ type Table = { table: string; population: string; title: string; needs: string[]
 const TABLES: Table[] = [
   { table: '3A', population: 'homeless_adult', title: 'Homelessness', needs: [['A'], ['B']], rule: 'A and B' },
   { table: '3B', population: 'avoidable_utilization', title: 'Avoidable hospital or emergency room use', needs: [['A', 'B']], rule: 'A or B' },
-  { table: '3C', population: 'smi_sud_adult', title: 'Serious mental health or substance use needs', needs: [['A'], ['B'], ['C']], rule: 'one of A, and B, and one of C' },
+  { table: '3C', population: 'smi_sud_adult', title: 'Serious mental health or substance use needs', needs: [['A'], ['B'], ['C']], rule: 'At least one from each of A, B, and C' },
   { table: '3D', population: 'justice_adult', title: 'Transitioning from incarceration', needs: [['A'], ['B']], rule: 'A and one of B' },
-  { table: '3E', population: 'ltc_risk', title: 'At risk of long-term care institutionalization', needs: [['A'], ['B'], ['C']], rule: 'one of A, and B, and C' },
+  { table: '3E', population: 'ltc_risk', title: 'At risk of long-term care institutionalization', needs: [['A'], ['B'], ['C']], rule: 'At least one from each of A, B, and C' },
   { table: '3F', population: 'nf_transition', title: 'Leaving a nursing facility', needs: [['A'], ['B'], ['C']], rule: 'A, B and C' },
   { table: '3G', population: 'birth_equity', title: 'Birth equity', needs: [['A'], ['B']], rule: 'A and B' },
   { table: '4A', population: 'homeless_child', title: 'Homelessness', needs: [['A', 'B']], rule: 'A or B' },
@@ -106,7 +106,7 @@ const referralId = z.uuid('Referral is required.').describe('The referral.');
 
 /** The referral, for a person who may mark it. The assistant never does, whatever it is asked. */
 async function forTick(ctx: Ctx, id: string): Promise<RecordRow> {
-  if (assistantScope()) throw forbidden('A person ticks this. Open the referral and tick it there.');
+  if (assistantScope()) throw forbidden('A person must check this. Open the referral and check it there.');
   if (isTrainee(ctx)) throw forbidden('A trainee cannot mark the eligibility checklist.');
   const r = await getRecord(ctx, 'referral', id);
   if (r.criteria_locked) throw conflict('This checklist is locked. Start a new review to change it.');
@@ -128,13 +128,13 @@ defineAction({
 });
 
 defineAction({
-  name: 'tick_referral_criterion', title: 'Tick an eligibility criterion', effect: 'change', permission: ['referral.edit', 'plan_form.attest'],
+  name: 'tick_referral_criterion', title: 'Check an eligibility criterion', effect: 'change', permission: ['referral.edit', 'plan_form.attest'],
   description: 'Ticks or unticks one item of the Population of Focus checklist in your own name. Only a person does this.',
   input: z.object({ referral_id: referralId, item: z.string().describe('Item ID such as 3A.A.'), ticked: z.boolean().describe('True ticks it, false leaves it blank.'), note: z.string().max(500).optional().describe('Evidence for the tick.') }),
   run: async (ctx, i) => {
     const r = await forTick(ctx, i.referral_id);
     const set = await criteriaSetFor(ctx, r); const check = checklistOf(ctx, r, set);
-    if (check.age === null) throw badRequest('Record the date of birth first. It decides which tables apply.');
+    if (check.age === null) throw badRequest('Enter the date of birth first. It determines which criteria apply.');
     if (!check.tables.some((t) => t.items.some((x) => x.id === i.item && !x.heading))) throw badRequest('That item is not on this member’s checklist.');
     const ticks = { ...mapOf<Tick>(r.criteria_ticks) };
     if (i.ticked) ticks[i.item] = { ...stamp(ctx, set.version), note: i.note?.trim() || ticks[i.item]?.note || null }; else delete ticks[i.item];
@@ -146,14 +146,14 @@ defineAction({
 });
 
 defineAction({
-  name: 'decide_referral_population', title: 'Decide a population that needs review', effect: 'final', permission: ['referral.edit', 'plan_form.attest'],
+  name: 'decide_referral_population', title: 'Review a population of focus', effect: 'final', permission: ['referral.edit', 'plan_form.attest'],
   description: 'Records your decision and reason for a Population of Focus whose ticks do not settle it.',
   input: z.object({ referral_id: referralId, table: z.string().describe('Table such as 3C.'), decision: z.enum(['meets', 'does_not_meet']).describe('Your decision.'), reason: z.string().max(1000).describe('Why.') }),
   run: async (ctx, i) => {
     const r = await forTick(ctx, i.referral_id);
     const set = await criteriaSetFor(ctx, r);
-    if (!checklistOf(ctx, r, set).tables.some((t) => t.table === i.table && t.result !== 'meets' && t.result !== 'not_ascertained')) throw badRequest('Only a population that needs review is decided by hand.');
-    if (!i.reason.trim()) throw badRequest('Say why.');
+    if (!checklistOf(ctx, r, set).tables.some((t) => t.table === i.table && t.result !== 'meets' && t.result !== 'not_ascertained')) throw badRequest('Only a population that needs review is decided manually.');
+    if (!i.reason.trim()) throw badRequest('Reason is required.');
     const decisions = { ...mapOf<Decision>(r.criteria_decisions), [i.table]: { ...stamp(ctx, set.version), decision: i.decision, reason: i.reason.trim() } };
     return checklist(ctx, await save(ctx, r.id, { criteria_decisions: decisions, populations_met: met(mapOf(r.criteria_ticks), decisions, set.tables) }, `Population ${i.table} decided`));
   },
@@ -174,7 +174,7 @@ defineAction({
   description: 'Keeps the locked checklist as it was and opens a new one that starts from the same ticks.',
   input: z.object({ referral_id: referralId }),
   run: async (ctx, i) => {
-    if (assistantScope()) throw forbidden('A person starts a new review.');
+    if (assistantScope()) throw forbidden('A staff member must start a new review.');
     const r = await getRecord(ctx, 'referral', i.referral_id);
     if (!r.criteria_locked) throw badRequest('The checklist is not locked.');
     const history = [...(Array.isArray(r.criteria_history) ? r.criteria_history : []), { locked: r.criteria_locked, ticks: r.criteria_ticks ?? {}, decisions: r.criteria_decisions ?? {} }];
@@ -195,7 +195,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'answer_other_program', title: 'Answer whether a member is in another program', effect: 'change', permission: ['referral.edit'],
+  name: 'answer_other_program', title: 'Record whether a member is in another program', effect: 'change', permission: ['referral.edit'],
   description: 'Records Yes, No or Unsure for one of the other programs on the state’s referral list. A Yes asks someone to confirm with the plan; it never changes eligibility.',
   input: z.object({ referral_id: referralId, program: z.string().describe('Item ID such as T5.B.'), answer: z.enum(['yes', 'no', 'unsure']).nullable().describe('The answer, or null to clear it.') }),
   run: async (ctx, i) => {

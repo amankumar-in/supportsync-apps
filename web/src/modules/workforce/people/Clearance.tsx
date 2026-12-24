@@ -27,7 +27,7 @@ export function ClearanceCard({ userId }: { userId: string }) {
   const [allow, setAllow] = useState<Item | null>(null);
   const d = q.data; if (!d?.needed) return null;
   return (
-    <Card size="small" title="Cleared to work with members" extra={<Status tone={d.cleared ? 'good' : d.enforced ? 'bad' : 'warn'}>{d.cleared ? 'Cleared' : 'Not cleared'}</Status>}>
+    <Card size="small" title="Clearance to work with members" extra={<Status tone={d.cleared ? 'good' : d.enforced ? 'bad' : 'warn'}>{d.cleared ? 'Cleared' : 'Not cleared'}</Status>}>
       {!d.enforced && !d.cleared && <Typography.Paragraph type="secondary">Your agency shows this but does not yet enforce it.</Typography.Paragraph>}
       {d.enforced && !d.cleared && <Typography.Paragraph>Cannot be assigned members or open member records until cleared.</Typography.Paragraph>}
       <ul className="wf-clear">

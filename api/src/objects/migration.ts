@@ -64,6 +64,6 @@ defineObject({
       if (next.status === 'resolved' && !(next.outcome ?? existing?.outcome)) throw badRequest('Outcome is required to resolve an item.');
       if (next.status !== undefined && next.status !== existing?.status) { const { now } = await import('../lib/clock.js'); next.resolved_at = next.status === 'resolved' ? now().toISOString() : null; }
     },
-    beforeDelete: () => { throw badRequest('An open item is resolved with an outcome, not deleted.'); },
+    beforeDelete: () => { throw badRequest('You can’t delete an open item. Resolve it with an outcome.'); },
   },
 });

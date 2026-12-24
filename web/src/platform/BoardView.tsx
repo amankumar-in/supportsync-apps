@@ -46,7 +46,7 @@ function Column({ option, count, money, folded, onFold, children }: { option: Pi
   const { setNodeRef, isOver } = useDroppable({ id: option.value });
   return (
     <section ref={setNodeRef} className={['bd-col', isOver && 'is-over', folded && 'is-folded'].filter(Boolean).join(' ')} aria-label={option.label}>
-      <button type="button" className="bd-head" aria-expanded={!folded} onClick={onFold}><b>{option.label}</b><span className="pg-count">{count}</span><Icon name={folded ? 'right' : 'left'} size={12} label={folded ? 'Unfold' : 'Fold'} />{money && !folded && <small>{money}</small>}</button>
+      <button type="button" className="bd-head" aria-expanded={!folded} onClick={onFold}><b>{option.label}</b><span className="pg-count">{count}</span><Icon name={folded ? 'right' : 'left'} size={12} label={folded ? 'Expand' : 'Collapse'} />{money && !folded && <small>{money}</small>}</button>
       {!folded && <div className="bd-cards">{children}</div>}
     </section>
   );
@@ -71,7 +71,7 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
   };
   const amount = def.fields.find((f) => f.type === 'currency'); const chance = def.fields.find((f) => f.key === 'probability');
   const cardFields = (onCards ?? def.listColumns).map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && ![boardField, def.nameField, 'number', 'next_step_date', 'next_follow_up', 'probability', 'forecast', processField?.key].includes(f!.key) && !def.nameTemplate?.includes(`{${f!.key}}`)).slice(0, onCards ? 6 : 3);
-  const groupable = def.fields.filter((f) => f.type === 'picklist' && f.picklist && !f.readOnly && (picklist(f.picklist)?.options.length ?? 0) <= 20);
+  const groupable = def.fields.filter((f) => f.type === 'picklist' && f.picklist && !f.readOnly && !f.locked && (picklist(f.picklist)?.options.length ?? 0) <= 20);
   const bar = (
     <div className="bd-bar">
       {process && <Choose label={processField!.label} value={process} onChange={(v) => { setChosen(v); setColumn(null); }} options={processes.map((p) => ({ value: p.value, label: p.label }))} />}

@@ -38,7 +38,7 @@ function MemberPicker({ value, onChange }: { value: string[]; onChange: (ids: st
       <div className="elig-picker-bar">
         <Input className="elig-picker-search" allowClear placeholder="Name, Medi-Cal ID, or phone" aria-label="Search members" value={search} onChange={(e) => setSearch(e.target.value)} />
         {statusField?.picklist && <div className="elig-picker-status"><PicklistInput picklist={statusField.picklist} value={status ?? undefined} onChange={(v) => { setStatus((v as string | null) ?? null); setPage(1); }} /></div>}
-        <span>{value.length} chosen</span>
+        <span>{value.length} selected</span>
         {value.length > 0 && <Button size="small" type="link" onClick={() => onChange([])}>Clear</Button>}
       </div>
       {list.error && <Nothing title="Members could not be loaded">{errorText(list.error, '')}</Nothing>}
@@ -87,13 +87,13 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
   };
 
   return (
-    <Drawer title="Check many members" open={open} onClose={onClose} size={kind === 'members' ? 960 : 640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Start checks</Button></div>}>
+    <Drawer title="Batch eligibility check" open={open} onClose={onClose} size={kind === 'members' ? 960 : 640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Start checks</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ kind: initialKind }}>
-        <Form.Item required name="kind" label="Members"><Choose options={[{ value: 'unverified', label: 'Not checked recently', note: 'Active coverage with no check in the last days' }, { value: 'members', label: 'Chosen members' }, { value: 'appointments', label: 'With an upcoming appointment' }, { value: 'monthly', label: 'All with active coverage', note: options.data?.settings.monthlyRecheck ? 'Also runs by itself once a month' : undefined }]} /></Form.Item>
+        <Form.Item required name="kind" label="Members"><Choose options={[{ value: 'unverified', label: 'Not checked recently', note: 'Active coverage with no check in the last days' }, { value: 'members', label: 'Selected members' }, { value: 'appointments', label: 'With an upcoming appointment' }, { value: 'monthly', label: 'All with active coverage', note: options.data?.settings.monthlyRecheck ? 'Also runs automatically once a month' : undefined }]} /></Form.Item>
         {kind === 'unverified' && <Form.Item name="days" label="Not checked within" rules={[{ required: true, message: 'Days are required.' }]}><InputNumber min={1} max={365} precision={0} suffix="days" className="ss-full" /></Form.Item>}
         {kind === 'appointments' && <Form.Item name="days" label="Appointments within" rules={[{ required: true, message: 'Days are required.' }]}><InputNumber min={1} max={60} precision={0} suffix="days" className="ss-full" /></Form.Item>}
-        {kind === 'members' && <Form.Item required label="Chosen members"><MemberPicker value={memberIds} onChange={setMemberIds} /></Form.Item>}
+        {kind === 'members' && <Form.Item required label="Selected members"><MemberPicker value={memberIds} onChange={setMemberIds} /></Form.Item>}
         {(kind === 'unverified' || kind === 'monthly') && <Form.Item name="payerId" label="Payer"><Select allowClear showSearch={searchBox(options.data?.payers.length ?? 0)} placeholder="All payers" options={(options.data?.payers ?? []).filter((p) => !p.manual).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
         <div className="elig-two"><Form.Item name="serviceDate" label="Date of service"><DateInput /></Form.Item><Form.Item name="title" label="Name"><Input maxLength={120} autoComplete="off" /></Form.Item></div>
         {(options.data?.payers ?? []).some((p) => p.takesFiles) && <Form.Item name="way" label="Where a payer takes batch files" initialValue="file"><Choose options={[{ value: 'file', label: 'Send a file' }, { value: 'live', label: 'Ask one at a time' }]} /></Form.Item>}
@@ -157,7 +157,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
         <BatchFiles batchId={batch.id} files={data.files} messages={data.messages} mayRun={can('eligibility.run')} onChanged={() => { void refetch(); refresh(); }} />
       </>}
     </Drawer>
-      <Modal title="Add follow-up tasks" open={assigning} onCancel={() => setAssigning(false)} okText="Add tasks" confirmLoading={busy === 'assign'} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { assignee?: string }) => void assign(v.assignee)}><p>{count(picked.length, 'task')} will be added.</p><Form.Item name="assignee" label="Assigned to" extra="Left empty, each task goes to the member’s care manager."><UserInput /></Form.Item></Form></Modal></>
+      <Modal title="Add follow-up tasks" open={assigning} onCancel={() => setAssigning(false)} okText="Add tasks" confirmLoading={busy === 'assign'} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { assignee?: string }) => void assign(v.assignee)}><p>{count(picked.length, 'task')} will be added.</p><Form.Item name="assignee" label="Assigned to" extra="If blank, each task goes to the member’s care manager."><UserInput /></Form.Item></Form></Modal></>
   );
 }
 
@@ -178,7 +178,7 @@ export function BatchesTab({ startKind, onStartHandled, batchId, onOpenBatch, on
 
   return (
     <>
-      <div className="elig-show">{can('eligibility.run') && <Button type="primary" onClick={() => setStarting('unverified')}>Check many members</Button>}</div>
+      <div className="elig-show">{can('eligibility.run') && <Button type="primary" onClick={() => setStarting('unverified')}>Batch eligibility check</Button>}</div>
       {list.error ? <Nothing title="Runs could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{errorText(list.error, '')}</Nothing> : <DataTable<Batch> opens={{ run: (row) => onOpenBatch(row.id), to: (row) => `/eligibility?tab=batches&batch=${row.id}` }} cards={['Status', 'Started']}
         rowKey="id" size="middle" loading={list.isLoading} dataSource={list.data?.records ?? []} pagination={{ current: page, pageSize: 20, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No runs" /> }}
         columns={[

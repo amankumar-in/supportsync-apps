@@ -62,7 +62,7 @@ defineAction({
   input: z.object({ batch_id: z.uuid('Run is required.').describe('The run.'), member_ids: z.array(z.uuid()).min(1, 'Choose at least one member.').max(500).describe('The members.'), assignee_id: z.string().max(80).nullish().describe('Who gets the tasks. The member’s care manager when left out.') }),
   run: async (ctx, i) => {
     const batch = await getRecord(ctx, 'eligibility_batch', i.batch_id, { audit: false }); const items = (batch.items ?? []) as BatchItem[]; let made = 0;
-    if (i.assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.assignee_id])).length) throw badRequest('Choose a person in this agency.');
+    if (i.assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.assignee_id])).length) throw badRequest('Choose a staff member.');
     for (const id of new Set(i.member_ids)) {
       const item = items.find((x) => x.member_id === id); if (!item) throw badRequest('Choose members of this run.'); const member = await getRecord(ctx, 'member', id, { audit: false }).catch(ifMissing(null)); if (!member) continue;
       const [episode] = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, id]); const key = `eligibility_run:${i.batch_id}:${id}`;
@@ -74,7 +74,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'get_payer_eligibility_health', title: 'See how the eligibility connection to a payer does', effect: 'read', permission: ['payer.view'], description: 'Last answered check, checks and failures in the last 24 hours, failures in a row and the usual time to an answer. Checks by hand do not count.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.') }),
+  name: 'get_payer_eligibility_health', title: 'Check a payer’s eligibility connection status', effect: 'read', permission: ['payer.view'], description: 'Last answered check, checks and failures in the last 24 hours, failures in a row and the usual time to an answer. Checks by hand do not count.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.') }),
   run: async (ctx, i) => {
     const rows = await query<{ status: string; run_at: Date; ms: number | null }>(`select status, run_at, duration_ms::float as ms from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(method, '') not like 'manual%' and status <> 'pending' and run_at is not null order by run_at desc limit 500`, [ctx.agency.id, i.payer_id]);
     const failed = (s: string) => ['payer_unavailable', 'error'].includes(s); const since = now().getTime() - 86_400_000; const day = rows.filter((r) => new Date(r.run_at).getTime() >= since); const good = rows.filter((r) => !failed(r.status)); const times = good.map((r) => r.ms ?? 0).filter((n) => n > 0).slice(0, 100); const at = rows.findIndex((r) => !failed(r.status));

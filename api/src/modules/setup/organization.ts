@@ -54,6 +54,12 @@ registerSetupItem({
   },
 });
 
+/** What stands about a person's access and job, in words, so that a change is logged with what was there before (CUST-178). */
+export const accessNow = async (ctx: Ctx, userId: string): Promise<Record<string, string | null>> => (await query<Record<string, string | null>>(`select u.name as "Name", r.name as "Role", t.name as "Team", case m.status when 'active' then 'Active' when 'invited' then 'Invited' else 'Inactive' end as "Access", u.email as "Sign-in email",
+    s.name as "Supervisor", m.title as "Job title", m.credentials as "Credential suffix", m.npi as "NPI", m.phone as "Work phone", nullif(array_to_string(m.languages, ', '), '') as "Languages", case m.staff_classification when 'clinical' then 'Clinical' when 'non_clinical' then 'Non-clinical' end as "Staff classification"
+  from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join team t on t.id = m.team_id left join "user" s on s.id = m.supervisor_user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, userId]))[0] ?? {};
+export const accessDiff = (before: Record<string, string | null>, after: Record<string, string | null>) => Object.fromEntries(Object.keys(after).filter((k) => (before[k] ?? null) !== (after[k] ?? null)).map((k) => [k, { from: before[k] ?? null, to: after[k] ?? null }]));
+
 export const teamNow = async (ctx: Ctx, id: string): Promise<SetupState> => (await query<{ name: string; description: string | null; lead_user_id: string | null; people: string[] }>(`select name, description, lead_user_id, coalesce((select jsonb_agg(m.user_id order by m.user_id) from membership m where m.team_id = team.id and m.agency_id = $2 and m.status = 'active'), '[]') as people from team where id = $1 and agency_id = $2`, [id, ctx.agency.id]))[0] as SetupState ?? null;
 /** Puts exactly these people on the team. A person is on one team, so whoever was on another one leaves it. */
 export async function setTeamPeople(ctx: Ctx, id: string, people: string[]): Promise<void> {

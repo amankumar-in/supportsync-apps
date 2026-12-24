@@ -16,7 +16,7 @@ import { parseX12 } from './x12.js';
 
 const SENT = ['submitted', 'accepted'];
 
-export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA' | 'Payer', codes: string, text: string, suggestion = 'The claim was rejected before the payer processed it, so it can be corrected and sent again as the same claim. Return it to draft, fix what the message names, approve it and put it in a new batch.'): Promise<RecordRow | null> {
+export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA' | 'Payer', codes: string, text: string, suggestion = 'The claim was rejected before the payer processed it. Return it to draft, fix the problem in the message, approve it, and add it to a new batch.'): Promise<RecordRow | null> {
   const claim = await get(ctx, 'claim', submission.claim_id);
   // A claim the payer has already processed is not pushed back by a late or repeated acknowledgment.
   if (['adjudicated', 'closed', 'voided', 'superseded'].includes(String(claim.status))) return null;
@@ -141,7 +141,7 @@ async function applyTa1(ctx: Ctx, acks: Ta1[]) {
     for (const s of mine) {
       if (s.batch_record_id) batches.add(String(s.batch_record_id)); if (accepted) { await update(ctx, 'claim_submission', s.id, { transport_response: words }); continue; }
       if (!['transmitted', 'test'].includes(String(s.status))) continue; await update(ctx, 'claim_submission', s.id, { status: 'rejected', errors: words, transport_response: words });
-      const claim = await get(ctx, 'claim', s.claim_id); if (s.status === 'transmitted' && claim.status === 'submitted') await update(ctx, 'claim', claim.id, { status: 'approved', batch_id: null, submitted_at: null, submitted_by: null }, `${words}. The payer read none of the file, so the claim can go in a new batch`);
+      const claim = await get(ctx, 'claim', s.claim_id); if (s.status === 'transmitted' && claim.status === 'submitted') await update(ctx, 'claim', claim.id, { status: 'approved', batch_id: null, submitted_at: null, submitted_by: null }, `${words}. The payer didn't read the file, so the claim can go in a new batch.`);
     }
     for (const id of batches) { const b = await update(ctx, 'billing_batch', id, accepted ? { ack_ta1_result: words } : { ack_ta1_result: words, status: 'rejected', error: words }); if (!accepted) await reportFailure(ctx, b, words, true); }
     for (const batchId of batches) results.push({ control: a.control, batchId, accepted, message: words }); if (!batches.size) results.push({ control: a.control, accepted, message: words });
@@ -195,7 +195,7 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
     summary = { remittances: imported };
   }
   const batchIds = [...new Set(((summary.results ?? []) as Row[]).map((r) => r.batchId).filter(Boolean).map(String))]; for (const id of batchIds) await countAnswers(ctx, id);
-  const file = await create(ctx, 'edi_file', { batch_ids: batchIds, kind, file_name: options.fileName ?? null, file_sha256: hash, content: text, received_at: now().toISOString(), imported_by: ctx.user.id, summary, exception_count: exceptions, result: exceptions ? `${exceptions} ${exceptions === 1 ? 'item needs' : 'items need'} attention` : 'Applied with nothing to follow up' });
+  const file = await create(ctx, 'edi_file', { batch_ids: batchIds, kind, file_name: options.fileName ?? null, file_sha256: hash, content: text, received_at: now().toISOString(), imported_by: ctx.user.id, summary, exception_count: exceptions, result: exceptions ? `${exceptions} ${exceptions === 1 ? 'item needs' : 'items need'} attention` : 'Imported. No follow-up needed' });
   await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === 'ta1' ? 'an envelope acknowledgment (TA1)' : kind === '999' ? 'a file acknowledgment (999)' : kind === '277' ? 'a claim status answer (277)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
   return { file, kind, summary };
 }
