@@ -239,7 +239,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
   });
 
   describe('notes', () => {
-    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, start_time: '06:00', end_time: '06:15', core_services: ['coordination'], narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
+    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, contact_method: 'phone', start_time: '06:00', end_time: '06:15', core_services: ['coordination'], narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
 
     it('offers templates for a note type, and a templated note carries its text', async () => {
       // Where the agency asks for it, nobody uses a template that nobody approved (CLIN-057). Without that every published one is offered.
@@ -613,7 +613,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => careplans.newVersion(manager, planId, 'Again'))).statusCode).toBe(409);
       const copied = draft.goals[0]!;
       await engine.updateRecord(manager, 'care_plan_goal', String(copied.id), { target_date: rules.addDays(today, 60) });
-      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
+      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', member_words: 'I want to eat every day.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
       const diff = await careplans.compareCarePlans(manager, draft.plan.id);
       expect(diff.from).toMatchObject({ version: 1 }); expect(diff.to).toMatchObject({ version: 2 });
       expect(diff.diff!.goals.added.map((g) => g.goal)).toEqual(['Enough food each month.']);
@@ -697,7 +697,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       // Twelve days on with no decision: the plan's five business days have passed, so it is time to ask. It is the plan's date, with its source.
       expect(guide.planDuties.find((d) => d.key === 'decision')).toMatchObject({ state: 'overdue', source: expect.stringMatching(/DHCS/) }); expect(guide.planDuties.map((d) => d.key)).toEqual(['decision', 'closure']);
       expect(guide.suggestion).toBeNull();
-      expect(guide.unknown).toEqual(expect.arrayContaining([expect.stringMatching(/plan’s authorization decision/), expect.stringMatching(/accepted the referral/), expect.stringMatching(/received the service/)]));
+      expect(guide.unknown).toEqual(expect.arrayContaining([expect.stringMatching(/plan’s authorization decision/), expect.stringMatching(/accepted the referral/), 'Service received']));
       expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed', closureReason: '7' }))).message).toMatch(/plan/);
       // The plan's denial closes the referral with that reason, set by the plan.
       const { runAction } = await import('../../src/platform/actions.js'); await runAction(manager, 'record_plan_authorization_status', { object: 'referral_out', referral_id: referral.id, status: 'denied', received_on: daysAgo(1), decision_on: daysAgo(2), source: 'ZZTEST letter', denial_reason: 'Not eligible' });

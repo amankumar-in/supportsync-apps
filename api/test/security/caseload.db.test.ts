@@ -236,7 +236,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     await inParallel(first);
     // Nell has no cases at all, Ana has another member, and the auditor was approved for a program in which this member has no case.
     const other = (await engine.createRecord(sys, 'program', { name: 'ZZTEST other program', type: 'ecm' }, { system: true, skipHooks: true })).id;
-    await db.query(`insert into auditor_access (agency_id, user_id, organization, purpose, program_ids, from_on, to_on, starts_on, ends_on, approved_by, approved_by_name, approved_at) values ($1, $2, 'ZZTEST County', 'Review', $3, '2020-01-01', '2099-01-01', '2020-01-01', '2099-01-01', 'zz', 'ZZTEST Officer', now())`, [agencyId, people.auditor!.id, [other]]);
+    await (await import('../auditor.js')).approveAuditor(agencyId, people.auditor!.id, [other]);
     for (const who of SECOND ? [] : ['nell', 'ana', 'trainee', 'outreach', 'part', 'auditor']) {
       const jobs: Array<() => Promise<void>> = [];
       for (const [method, route] of routes) { if (method !== 'GET' || elsewhere.test(route)) continue;

@@ -57,7 +57,7 @@ describe.skipIf(!url)('email', () => {
   });
   it('gives a copy of a member’s email only to their own helper, and none of a notice that says nothing', async () => {
     const m = await member(); const partner = await contact(); const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: 'Helper', email: `helper@${slug}.test`, may_receive_messages: true }); await sure('member_contact', h);
-    expect((await start('member', m.id, { cc: [{ object: 'contact', id: partner.id }] })).result.reasons.join(' ')).toMatch(/isn’t one of this member’s helpers/); expect((await start('member', m.id, { purpose: 'secure_prompt', cc: [{ object: 'member_contact', id: h.id }] })).result.reasons.join(' ')).toMatch(/Take the copies out/);
+    expect((await start('member', m.id, { cc: [{ object: 'contact', id: partner.id }] })).result.reasons.join(' ')).toMatch(/isn’t one of this member’s helpers/); expect((await start('member', m.id, { purpose: 'secure_prompt', cc: [{ object: 'member_contact', id: h.id }] })).result.reasons.join(' ')).toMatch(/can’t have Cc recipients/);
     expect((await start('member', m.id, { cc: [{ object: 'member_contact', id: h.id }] })).id).toBeTruthy(); expect((await start('member', m.id, { subject: 'Your HIV result' })).result.reasons.join(' ')).toMatch(/diagnosis or medication/);
   });
   it('sends files with an email, never somebody else’s, and asks about them when the email is about a member', async () => {
