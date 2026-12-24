@@ -18,6 +18,7 @@ import { part2Page } from './disclosures.js';
 import { MINOR_ALONE, MINOR_REASON, MINOR_SELF_REASON, PLACEMENT_REASON, rolledRows, SCOPE_OF, SECTIONS, SOURCES, type Source } from './packet-sources.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
 import { categoryOf, TAG_KIND } from '../health-exchange/sensitivity.js';
+import { PRIOR_KIND } from '../migration/prior-tags.js';
 import { HOLD_REASONS } from '../portal/release.js';
 import { publishedForm } from '../clinical/forms.js';
 import { readableItems, type RecItem } from '../clinical/reconciliation-items.js';
@@ -136,8 +137,12 @@ export async function kindsIn(ctx: Ctx, items: Item[], minorConsent: boolean): P
   const coded = { diagnosis: ['problem', `select id, description as name, code, 'icd10' as system, null::text as why from o_diagnosis`], medication: ['medication', `select id, name, rxnorm_code as code, 'rxnorm' as system, indication as why from o_medication`], lab_result: ['result', `select id, test_name as name, loinc_code as code, 'loinc' as system, null::text as why from o_lab_result`] } as const;
   const facts = new Map<string, { name: string; code: string | null; system: string; why: string | null }>();
   for (const [object, [, sql]] of Object.entries(coded)) { const ids = items.filter((i) => i.object === object).map((i) => i.record_id); if (ids.length) for (const r of await query<{ id: string; name: string; code: string | null; system: string; why: string | null }>(`${sql} where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])) facts.set(r.id, r); }
+  // The prior system said which kind a restricted record of it is.
+  const prior = items.filter((i) => i.object === 'legacy_record' && i.sensitive).map((i) => i.record_id); const said = new Map(prior.length ? (await openTags('records request', () => query<{ id: string; sensitivity: string | null }>(`select id, sensitivity from o_legacy_record where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, prior]))).map((r) => [r.id, PRIOR_KIND[r.sensitivity ?? '']]) : []);
   for (const i of items) {
-    if (i.tags?.length) { for (const t of i.tags) add(TAG_KIND[t] ?? 'general_medical', i); if (i.tags.some((t) => TAG_KIND[t])) continue; }
+    const known = said.get(i.record_id); if (known) add(known, i);
+    if (i.tags?.length) { for (const t of i.tags) if (TAG_KIND[t] || !known) add(TAG_KIND[t] ?? 'general_medical', i); if (i.tags.some((t) => TAG_KIND[t])) continue; }
+    if (known) continue;
     if (['claim', 'member_statement', 'coverage'].includes(i.object)) { add('health_insurance', i); continue; }
     const f = facts.get(i.record_id); const kind = categoryOf({ kind: f ? coded[i.object as keyof typeof coded][0] : 'text', name: f?.name ?? i.label, code: f?.code ?? null, system: (f?.system ?? null) as never, sensitive: i.sensitive, data: { indication: f?.why } });
     if (kind === 'unsorted') unsorted.push(i); else add(minorConsent && ['general_medical', 'mental_health'].includes(kind) ? 'minor_consent_service' : kind, i);

@@ -3,6 +3,7 @@
 // Precedents: Salesforce data load reconciliation; close checklists in FloQast; research PL-227, MIG-04, BL-094.
 import { PARTS_MORE, partKey } from '../export/setup-tables.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
@@ -46,7 +47,8 @@ export async function reconcile(p: Project, waveId: string | null = null): Promi
   const differences: MemberLine[] = []; for (const [member, want] of perMember) { const have = got.get(member) ?? new Map<string, number>(); if ([...want].some(([o, n]) => (have.get(o) ?? 0) !== n)) differences.push({ member, name: names.get(member) ?? null, ...(want.has('member') || !source.get('member')?.size ? {} : { stranger: true }), counts: Object.fromEntries([...want].map(([o, n]) => [o, { source: n, here: have.get(o) ?? 0 }])) }); }
 
   const originals: Report['originals'] = { checked: 0, missing: [], changed: [] };
-  for (const r of await query<{ id: string; title: string; sha256: string; manifest: string | null }>(`select l.id, l.title, l.sha256, f.sha256 as manifest from mig_record m join o_legacy_record l on l.id = m.record_id and l.deleted_at is null left join lateral (select sha256 from mig_file f where f.project_id = m.project_id and f.sha256 = l.sha256 limit 1) f on true where m.project_id = $1 and m.object = 'legacy_record'`, [p.id])) { originals.checked++; if (!r.sha256 || !(await blobExists(p.agency_id, r.sha256))) originals.missing.push({ id: r.id, title: r.title }); else if (!r.manifest || !(await readBlob(p.agency_id, r.sha256).then(() => true, () => false))) originals.changed.push({ id: r.id, title: r.title }); }
+  // Restricted originals are checked like every other one. Whoever reads the report learns that one is missing, not what it is.
+  for (const r of await openTags('keeping', () => query<{ id: string; title: string; sha256: string; manifest: string | null }>(`select l.id, case when l.restricted then 'Restricted record' else l.title end as title, l.sha256, f.sha256 as manifest from mig_record m join o_legacy_record l on l.id = m.record_id and l.deleted_at is null left join lateral (select sha256 from mig_file f where f.project_id = m.project_id and f.sha256 = l.sha256 limit 1) f on true where m.project_id = $1 and m.object = 'legacy_record'`, [p.id]))) { originals.checked++; if (!r.sha256 || !(await blobExists(p.agency_id, r.sha256))) originals.missing.push({ id: r.id, title: r.title }); else if (!r.manifest || !(await readBlob(p.agency_id, r.sha256).then(() => true, () => false))) originals.changed.push({ id: r.id, title: r.title }); }
 
   const claims = await query<{ payer: string; bucket: string; count: number; balance: number }>(`select coalesce(y.name, 'No payer') as payer, case when coalesce($2::date, c.as_of) - c.service_date <= 30 then '0-30' when coalesce($2::date, c.as_of) - c.service_date <= 60 then '31-60' when coalesce($2::date, c.as_of) - c.service_date <= 90 then '61-90' when coalesce($2::date, c.as_of) - c.service_date <= 120 then '91-120' else 'Over 120' end as bucket, count(*)::int as count, coalesce(sum(c.balance), 0) as balance
     from mig_record m join o_legacy_claim c on c.id = m.record_id and c.deleted_at is null left join o_payer y on y.id = c.payer_id where m.project_id = $1 and m.object = 'legacy_claim' and coalesce(c.balance, 0) <> 0 group by 1, 2`, [p.id, p.billing.as_of]);

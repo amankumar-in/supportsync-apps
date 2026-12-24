@@ -29,13 +29,13 @@ const MOD = /^[A-Za-z0-9]{2}$/; const DX = /^[A-TV-Za-tv-z][0-9][0-9A-Za-z](\.?[
 /** A procedure code, unless the charge has a revenue code alone (institutional billing). */
 const codeRule = (form: FormInstance) => ({ validator: async (_: unknown, v?: string | null) => { if (v ? !/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/.test(v) : !form.getFieldValue('revenue_code')) throw new Error('Enter a 5-character code.'); } });
 const revenueRule = { pattern: /^\d{4}$/, message: 'Enter 4 digits.' };
-const modifierRule = { validator: async (_: unknown, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 modifiers.'); if (v.some((m) => !MOD.test(m))) throw new Error('A modifier has 2 letters or numbers.'); } };
-const diagnosisRule = { validator: async (_: unknown, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 diagnosis codes.'); const bad = v.find((d) => !DX.test(d) && !/^•+$/.test(d)); if (bad) throw new Error(`${bad} is not an ICD-10-CM code.`); } };
-const upper = (v?: string[]) => (v ?? []).map((m) => m.trim().toUpperCase()).filter(Boolean);
-const ModifierInput = (p: { id?: string; value?: string[]; onChange?: (v: string[]) => void }) => <Select {...p} mode="tags" tokenSeparators={[' ', ',']} open={false} suffixIcon={null} className="bl-mono" placeholder="U1 GQ" />;
+export const modifierRule = { validator: async (_: unknown, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 modifiers.'); if (v.some((m) => !MOD.test(m))) throw new Error('A modifier has 2 letters or numbers.'); } };
+export const diagnosisRule = { validator: async (_: unknown, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 diagnosis codes.'); const bad = v.find((d) => !DX.test(d) && !/^•+$/.test(d)); if (bad) throw new Error(`${bad} is not an ICD-10-CM code.`); } };
+export const upper = (v?: string[]) => (v ?? []).map((m) => m.trim().toUpperCase()).filter(Boolean);
+export const ModifierInput = (p: { id?: string; value?: string[]; onChange?: (v: string[]) => void }) => <Select {...p} mode="tags" tokenSeparators={[' ', ',']} open={false} suffixIcon={null} className="bl-mono" placeholder="U1 GQ" />;
 
 /** Diagnosis codes in order (A to D). Offers the codes on file with where each was documented, the person's favorites, and the whole ICD-10-CM list by search. */
-function DiagnosisCodes({ id, value, onChange, choices }: { id?: string; value?: string[]; onChange?: (v: string[]) => void; choices: DiagnosisChoice[] }) {
+export function DiagnosisCodes({ id, value, onChange, choices }: { id?: string; value?: string[]; onChange?: (v: string[]) => void; choices: DiagnosisChoice[] }) {
   const [q, setQ] = useState(''); const favorites = useFavorites();
   const found = useQuery({ queryKey: ['clinical', 'icd10', q], enabled: q.trim().length >= 2, staleTime: 60_000, retry: false, queryFn: () => cGet<{ results: Array<{ code: string; description: string; billable: boolean }> }>(`/icd10?q=${encodeURIComponent(q.trim())}&limit=20`) });
   const has = (text: string) => !q.trim() || text.toLowerCase().includes(q.trim().toLowerCase()); const seen = new Set<string>(); const once = (code: string) => !seen.has(code) && Boolean(seen.add(code));

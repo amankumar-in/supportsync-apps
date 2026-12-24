@@ -3,7 +3,7 @@
 import { rules as minorRules, sudHold, SUD_HOLD_WORDS, underOwnAge } from '../documents/minor-rules.js';
 import { keptBasis } from '../documents/basis.js';
 import { verbalAccepted } from '../consents/verbal.js';
-import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
+import { keepRefusal, needPart2Notice, stateOf, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
@@ -146,7 +146,7 @@ export async function canDisclose(ctx: Ctx, request: DiscloseRequest): Promise<S
   const known = rows.map((r) => facts(r, who?.date_of_birth ?? null));
   const born = who?.date_of_birth ?? null; const about = {
     category: request.category, on, purpose: request.purpose, recipient_name: request.recipientName, recipient_organization_id: request.recipientOrganizationId,
-    out_of_state: request.outOfState, housing_consent_required: settingsOf(ctx).housingConsentRequired,
+    out_of_state: request.outOfState ?? !['CA', null].includes(await stateOf(ctx, request.recipientOrganizationId)), housing_consent_required: settingsOf(ctx).housingConsentRequired,
   };
   let decision = mayShare(known, about);
   // One that closed with a case counts as well. Where it changes the answer nobody shares on it unread: somebody who can open it decides.

@@ -39,6 +39,8 @@ defineObject({
     { key: 'file', label: 'File', columns: 3, fields: ['file_name', 'mime', 'size', 'pages', 'sha256', 'source_system', 'external_id', 'source_created', 'source_modified'] },
   ],
   listColumns: ['title', 'type', 'member_id', 'author_name', 'service_date', 'signed', 'sensitivity'], defaultSort: { field: 'service_date', dir: 'desc' }, hooks: kept('legacy_record', 'Records'),
+  // Its sensitivity closes it with the same tags as a record written here, in the save that brings it in.
+  aboutMemberOnly: () => false, tellsRestricted: async (agencyId, row) => { const tags = await (await import('../modules/migration/prior-tags.js')).tagsOfPrior(agencyId, row); return { tells: tags.length > 0, tags }; },
 });
 
 defineObject({

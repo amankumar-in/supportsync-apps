@@ -11,7 +11,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { area, date, datetime, money, multi, pick, ref, text, user } from '../../objects/helpers.js';
 import { sysCreate, sysUpdate, sys } from '../clinical/common.js';
 import { createRecord } from '../../platform/engine.js';
-import { accountingRows, entriesToDecide, keepRefusal, writeDisclosure, type DisclosureFile, type EntryDecision } from './disclosures.js';
+import { accountingRows, entriesToDecide, keepRefusal, stateOf, writeDisclosure, type DisclosureFile, type EntryDecision } from './disclosures.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { textToPdf } from '../documents/pdf.js';
@@ -61,9 +61,16 @@ const grievanceOptions = async (ctx: Ctx, r: RecordRow) => {
   return (await grievancesToAdd(ctx, r)).map((g) => ({ value: g.id, label: [`${g.kind === 'appeal' ? 'Appeal' : 'Grievance'} ${g.number}`, longDay(g.received_on), about.find((o) => o.value === g.category)?.label].filter(Boolean).join(', ') }));
 };
 const kindLabel = async (ctx: Ctx, k: string) => (await picklistOptions(ctx.agency.id, 'disclosure_category')).find((o) => o.value === k)?.label ?? k;
+/** Without the member's own release, records about abortion, contraception or gender-affirming care do not go outside California, whatever order asks for them (Civil Code 56.108, 56.109). Nobody guesses where a requester is. */
+export async function elsewhere(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[], keep: boolean): Promise<string | null> {
+  const held = kinds.filter((k) => k === 'reproductive_health' || k === 'gender_affirming_care'); if (!held.length) return null;
+  const state = await stateOf(ctx, r.requester_organization_id as string | null); if (state === 'CA') return null; const what = (await Promise.all(held.map((k) => kindLabel(ctx, k)))).join(' and ');
+  const reason = state ? `${what} records do not go to a requester outside California without the member’s signed release.` : `${what} records go only to a requester in California without the member’s signed release. Choose the requester organization, with its state.`;
+  if (keep) await keepRefusal(ctx, { memberId: String(r.member_id), recipientName: await who(ctx, r), categories: held, purpose: 'legal', reason, place: `Records request ${r.number}` }); return state ? `${reason} Leave them out.` : reason;
+}
 /** What the packet holds against what the release names. Another legal basis (law, subpoena, order) is judged by the person who recorded it. */
 async function packetProblem(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[], keep = false): Promise<string | null> {
-  if (!outsider(r) || !r.consent_id) return null; const ok = await covered(ctx, r, kinds); const missing = kinds.filter((_k, i) => !ok[i]); if (!missing.length) return null;
+  if (!outsider(r)) return null; if (!r.consent_id) return elsewhere(ctx, r, kinds, keep); const ok = await covered(ctx, r, kinds); const missing = kinds.filter((_k, i) => !ok[i]); if (!missing.length) return null;
   const reason = `The signed release does not cover ${(await Promise.all(missing.map((k) => kindLabel(ctx, k)))).join(', ')}.`;
   if (keep) await keepRefusal(ctx, { memberId: String(r.member_id), recipientName: await who(ctx, r), categories: missing, purpose: 'other', reason, place: `Records request ${r.number}` });
   return `${reason} Leave those records out, or get a release that names them.`;

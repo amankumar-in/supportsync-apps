@@ -16,7 +16,7 @@ const noMark = (object: string, fields: Array<{ key: string }> | undefined) => !
 /** The menu line and its dialog. Nothing for a record without a member (a referral needs none), for a kind that has no tags, and for people who cannot edit it. */
 export function useSensitiveTags(object: string, record: { id: string; memberId: unknown; tags?: unknown } | null, mayEdit = true): { items: Array<{ key: string; label: string; onClick: () => void }>; dialog: ReactNode } {
   const { object: objectOf, can } = useMeta(); const [open, setOpen] = useState(false);
-  const fits = Boolean(record && (record.memberId || ALONE[object]) && mayEdit && can(`${object}.edit`) && objectOf(object)?.fields.some((f) => f.key === 'sensitive_tags'));
+  const fits = Boolean(record && (record.memberId || ALONE[object]) && mayEdit && can(`${object}.${object === 'legacy_record' ? 'view' : 'edit'}`) && objectOf(object)?.fields.some((f) => f.key === 'sensitive_tags'));
   return fits && record ? { items: [{ key: 'sensitive-tag', label: 'Add sensitive tag', onClick: () => setOpen(true) }], dialog: open ? <TagDialog object={object} id={record.id} home={ALONE[object] ?? `/o/member/${String(record.memberId)}`} has={Array.isArray(record.tags) ? record.tags as string[] : []} onClose={() => setOpen(false)} /> : null } : { items: [], dialog: null };
 }
 
