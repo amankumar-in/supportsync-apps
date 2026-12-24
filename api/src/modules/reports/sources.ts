@@ -65,6 +65,9 @@ function facts(at: Date): Record<string, FieldDef[]> {
       fact('in_effect', 'In effect today', 'boolean', (a) => authInEffectSql(a, today(a))), fact('units_left', 'Units left', 'number', unitsLeftSql),
     ],
     claim: CLAIM_FACTS.map(([key, label, type, sql]) => fact(key, label, type, sql)),
+    // Which try it was when the claim was turned back. Test files and simulated sends never reached anybody.
+    work_item: [fact('attempt', 'Attempt number', 'number', (a) => `(select count(*)::numeric from o_claim_submission cs where cs.agency_id = ${a}.agency_id and cs.claim_id = ${a}.claim_id and cs.deleted_at is null and cs.sent_at is not null and cs.status not in ('drafted', 'test', 'simulated', 'withdrawn')
+      and cs.sent_at <= coalesce((select ls.sent_at from o_claim_submission ls where ls.id = ${a}.submission_id), ${a}.created_at))`)],
     outreach_attempt: [fact('counts', 'Counts as an attempt', 'boolean', attemptCountsSql)],
     coverage: [
       fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${today(a)} - ${recheckDaysSql(`${a}.agency_id`)}, false)`),

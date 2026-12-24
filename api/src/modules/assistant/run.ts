@@ -168,7 +168,7 @@ const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? 'Select Dow
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, started_at) values ($1, $2, $3, $4, 'running', $5, $6) returning id`, [ctx.agency.id, conversationId, ctx.user.id, ctx.role.key, CONFIG_VERSION, now()]);
-  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let reworded = 0; let searches = 0;
+  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let reworded = 0; let searches = 0; let chart: Extract<Shown, { kind: 'report' }> | null = null;
   try {
     // The same first words every time, so that the provider can reuse what it has already read.
     const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}` };

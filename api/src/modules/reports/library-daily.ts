@@ -1,7 +1,7 @@
 // Ready-made reports of the front desk, the biller and the plan liaison: what is due to a plan, the money of the day, open balances one claim at a time, and lists of members to work from.
 // Money is counted on charges, never on claims (figure-rules.ts). Precedents: day sheet, deposit slip and A/R detail of the leading practice systems; Epic's reporting workbench for the member list.
 import { chart, cols, count, dueCalc, f, g, OPEN_WITH_PAYER, rate, report, SENT, aging, type LibraryReport } from './library-parts.js';
-import type { CalcSpec, MeasureSpec, PromptSpec, ReportDefinition, ReportFilter } from './types.js';
+import type { CalcSpec, GroupSpec, MeasureSpec, PromptSpec, ReportDefinition, ReportFilter } from './types.js';
 
 const NO_DATE = { date: 'none' as const };
 const measure = (id: string, fn: MeasureSpec['fn'], field: string, label: string, more: Partial<MeasureSpec> = {}): MeasureSpec => ({ id, fn, field, label, ...more });
@@ -63,6 +63,10 @@ const follow = (row: string, filters: ReportFilter[] = []): Part => ({
   rows: [g(row)], cols: [g('bucket:aging')], measures: [count('Items'), money('amount', 'amount', 'Amount at risk')], sort: { by: 'amount', dir: 'desc' }, chart: chart('stacked_bar', 'amount'),
   columns: cols('number', 'type', 'claim_id', 'member_id', 'payer_id', 'service_line_id.rendering_user_id', 'claim_id.tags', 'root_cause', 'amount', 'received_on', 'calc:age', 'deadline', 'assignee_id'), detailSort: [{ field: 'deadline', dir: 'asc' }], showDetails: true, dashboardFields: { ...NO_DATE, careManager: 'assignee_id' },
 });
+const denials = (rows: GroupSpec[]): Part => ({
+  object: 'work_item', filters: [f('type', 'eq', 'denial')], rows, measures: [count('Denials'), money('amount', 'amount', 'Amount at risk'), money('recovered', 'recovered', 'Recovered')], sort: { by: 'amount', dir: 'desc' }, chart: chart('bar', 'amount'),
+  columns: cols('number', 'received_on', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'payer_reason_text', 'root_cause', 'amount', 'status'), detailSort: [{ field: 'received_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'received_on' },
+});
 const use = (rows: string[]): Part => ({
   object: 'service_line', filters: [LIVE, f('status', 'not_in', ['non_billable']), f('service_date', 'relative', 'last_90_days')], rows: rows.map((r) => g(r)), measures: [count('Charges'), members, measure('units', 'sum', 'units', 'Units'), money('charge', 'charge', 'Charge amount'), money('paid', 'paid', 'Paid')], sort: { by: 'count', dir: 'desc' },
   chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
@@ -112,6 +116,12 @@ export const DAILY_REPORTS: LibraryReport[] = [
   report('follow_up_aging', 'Claim follow-up', 'Billing', 'Claims that need action, by days open and payer.', follow('payer_id')),
   report('follow_up_by_provider', 'Claim follow-up by provider', 'Billing', 'Claims that need action, by days open and rendering provider.', follow('service_line_id.rendering_user_id')),
   report('follow_up_denials', 'Claim follow-up, denials only', 'Billing', 'Denied claims that need action, by days open and payer.', follow('payer_id', [f('type', 'eq', 'denial')])),
+  report('denials_by_code', 'Denials by payer code', 'Billing', 'Denials by the payer’s reason code, with what each code means, largest amount first.', denials([g('payer_reason_codes', undefined, 'Code'), g('payer_reason_text', undefined, 'Meaning')])),
+  report('denials_by_payer', 'Denials by payer', 'Billing', 'Denials by payer and cause, largest amount first.', denials([g('payer_id'), g('root_cause')])),
+  report('rejections_by_attempt', 'Rejections by attempt', 'Billing', 'Claims turned back before processing, by cause and by whether it was the first, second or a later try.', {
+    object: 'work_item', filters: [f('type', 'eq', 'rejection')], rows: [g('root_cause')], cols: [g('attempt')], measures: [count('Rejections'), money('amount', 'amount', 'Amount held up')], sort: { by: 'count', dir: 'desc' }, chart: chart('stacked_bar', 'count'),
+    columns: cols('number', 'received_on', 'claim_id', 'payer_id', 'root_cause', 'attempt', 'amount', 'status'), detailSort: [{ field: 'received_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'received_on' },
+  }),
   // ----- What was given -----
   report('procedure_by_modifier', 'Procedure utilization by code and modifier', 'Billing', 'Charges, members, units and money by service code and first modifier.', use(['service_code', 'modifier_1'])),
   report('procedure_by_staff', 'Procedure utilization by staff member', 'Billing', 'Charges, members, units and money by rendering provider and service code.', use(['rendering_user_id', 'service_code'])),
