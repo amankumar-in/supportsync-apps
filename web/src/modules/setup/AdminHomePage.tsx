@@ -1,50 +1,32 @@
-// Admin home: every configuration area for the agency, grouped like Salesforce Setup or Google Workspace Admin,
-// with a search across all admin pages and a few figures an administrator checks first.
+// Admin home: the steps of a new agency, every setting with a search that also finds a single field, what is shipped and what the agency changed, and requests to SupportSync.
+// Precedents: Shopify and Stripe (a setup guide that ticks itself off), Google Workspace Admin and Salesforce Setup (one place, found by typing).
 import { Stopped } from '../../platform/Stopped';
 import { useQuery } from '@tanstack/react-query';
-import { Card, Col, Empty, Row, Statistic, Typography } from 'antd';
-import { useMemo } from 'react';
-import { Link } from 'react-router';
-import { listRecords } from '../../lib/records';
+import { Tabs } from 'antd';
+import { useSearchParams } from 'react-router';
+import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
-import { Icon } from '../../ui/Icon';
-import { buildAdmin, isAdmin } from '../../shell/nav';
+import { isAdmin } from '../../shell/nav';
+import '../../styles/setup.css';
+import { Head, Page } from '../../ui/Page';
+import { AllSettings } from './home/AllSettings';
+import { SetupItems } from './home/SetupItems';
+import { SetupRequests } from './home/SetupRequests';
+import { SetupSteps, type StepsAnswer } from './home/SetupSteps';
 
-const zoneLabel = (tz: string | undefined) => { if (!tz) return '—'; try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz; } catch { return tz; } };
-
+const TABS = ['steps', 'settings', 'items', 'requests'];
 export function AdminHomePage() {
-  const { meta, can } = useMeta();
-  const groups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
-  const users = useQuery({ queryKey: ['admin', 'people'], queryFn: () => Promise.resolve(meta.people.filter((p) => p.status === 'active').length) });
-  const programs = useQuery({ queryKey: ['admin', 'programs'], queryFn: () => listRecords('program', { pageSize: 1 }), enabled: can('program.view') });
-  const payers = useQuery({ queryKey: ['admin', 'payers'], queryFn: () => listRecords('payer', { pageSize: 1 }), enabled: can('payer.view') });
-  if (!isAdmin(can)) return <Stopped kind="refused" title="Only administrators can open Admin" to={{ path: '/settings/profile', label: 'Your settings' }} />;
-  const shown = groups;
-  return (
-    <div className="ss-page ss-admin-home">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={1} className="ss-page-title">Admin</Typography.Title>
-        </div>
-      </header>
-      <Row gutter={[16, 16]} className="ss-gap-bottom">
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Active users" value={users.data ?? '—'} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Programs" value={programs.data?.total ?? '—'} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Payers" value={payers.data?.total ?? '—'} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="Agency time zone" value={zoneLabel(meta.agency.timezone)} /></Card></Col>
-      </Row>
-      {shown.length === 0 ? <Empty description="No pages" /> : (
-        <Row gutter={[16, 16]}>
-          {shown.map((g) => (
-            <Col key={g.key} xs={24} md={12} xl={8}>
-              <Card className="ss-admin-card" title={<span className="ss-admin-card-title"><Icon name={g.icon} size={20} /><span>{g.label}</span></span>}>
-                <Typography.Paragraph type="secondary">{g.description}</Typography.Paragraph>
-                <ul className="ss-admin-links">{g.pages.map((p) => <li key={p.key}><Link to={p.path}>{p.label}</Link></li>)}</ul>
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      )}
-    </div>
-  );
+  const { can, meta } = useMeta(); const [params, setParams] = useSearchParams(); const allowed = isAdmin(can);
+  const steps = useQuery({ queryKey: ['setup-steps'], queryFn: () => act<StepsAnswer>('show_setup_steps'), enabled: allowed });
+  if (!allowed) return <Stopped kind="refused" title="Only administrators can open Admin" to={{ path: '/settings/profile', label: 'Your settings' }} />;
+  const open = steps.data ? steps.data.total - steps.data.done : 0; const asked = params.get('tab'); const tab = asked && TABS.includes(asked) ? asked : steps.data && !open ? 'settings' : 'steps';
+  return <Page>
+    <Head title="Admin" about={meta.agency.name} tab="Admin" />
+    <Tabs activeKey={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} destroyOnHidden items={[
+      { key: 'steps', label: open ? `Setup steps (${open})` : 'Setup steps', children: <SetupSteps query={steps} /> },
+      { key: 'settings', label: 'All settings', children: <AllSettings /> },
+      { key: 'items', label: 'Shipped and changed', children: <SetupItems /> },
+      { key: 'requests', label: 'Requests to SupportSync', children: <SetupRequests /> },
+    ]} />
+  </Page>;
 }

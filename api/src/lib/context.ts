@@ -17,6 +17,7 @@ import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.
 import { heldPermissions, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
 import { assertNotOff, switchedOff } from '../modules/platform-console/switches.js';
 import { SEAT_OUT } from '../modules/platform-console/usage.js';
+import { withoutOff } from '../platform/features.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
@@ -49,7 +50,7 @@ export interface Ctx {
   auditor?: import('../platform/auditor-scope.js').AuditorScope;
   /** The members this person is, or acts for, on the member website: closed to them at work (PLAT-041). */
   ownMembers?: string[];
-  support?: { id: string; name: string; members: string[] | null; tags: SensitiveTag[]; ends: Date };
+  support?: { id: string; name: string; /** True: they work in Admin and see no member. */ setup?: boolean; members: string[] | null; tags: SensitiveTag[]; ends: Date };
   /** A system that calls the agency's API with a key (modules/developer). It never sees a tagged record or a code that gives one away. */
   api?: { keyId: string };
   /** The sign-in this request belongs to, when it came from a signed-in person. */
@@ -74,7 +75,7 @@ async function signedIn(request: FastifyRequest, locked = false): Promise<Sessio
   if (cameFromElsewhere(request)) throw otherSite();
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
-  const verdict = await checkSession(result.session, request.headers['x-activity-at']);
+  const verdict = await checkSession(result.session, request.headers['x-activity-at'], request.headers['user-agent']);
   if (!verdict.ok && !(locked && verdict.code === 'session_locked')) throw new HttpError(verdict.code === 'session_locked' ? 423 : 401, verdict.code, verdict.message);
   request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id), sessionId: result.session.id };
   return result.user;
@@ -118,6 +119,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   if (row.access_ends_on && String(row.access_ends_on) < dayIn(agency.timezone, now())) throw new HttpError(403, 'access_ended', 'Your access to this agency has ended. Your administrator can extend it.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
   const held = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  withoutOff(agency, held.permissions, held.withheld);
   assertTraineeStays(roleOfRow(row, all), request.url, user.id);
   // A person not yet cleared to work with members keeps their own pages and loses member records (workforce/clearance.ts).
   const { permissions, notCleared } = await (await import('../modules/workforce/clearance.js')).accessAfterClearance(agency, user.id, held.permissions); const withheld = held.withheld;

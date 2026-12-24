@@ -1,6 +1,6 @@
 // The locked screen of staff: who is signed in, and unlocking with a passkey or the password. See lib/lock.ts.
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input } from 'antd';
+import { Alert, Button, Form, Input, Modal } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { API_URL } from '../config';
@@ -13,15 +13,25 @@ import { useOnline } from '../lib/connection';
 import '../styles/lock.css';
 
 export function ScreenLock() {
-  const locked = useLocked(); const alone = useAlone(); const minutes = useRef(15);
+  const locked = useLocked(); const alone = useAlone(); const minutes = useRef(15); const warn = useRef(60); const [left, setLeft] = useState<number | null>(null);
   useEffect(() => {
     watchActivity(); if (!isLocked()) markActivity();
-    void api<{ idle_minutes: number }>('/api/session').then((s) => { minutes.current = s.idle_minutes; localStorage.setItem('supportsync.idle', String(s.idle_minutes)); }).catch(() => undefined);
-    const timer = window.setInterval(() => { if (!isLocked() && Date.now() - lastActivity() > minutes.current * 60_000) lockScreen(); }, 1000);
+    void api<{ idle_minutes: number; warn_seconds?: number }>('/api/session').then((s) => { minutes.current = s.idle_minutes; warn.current = s.warn_seconds ?? 60; localStorage.setItem('supportsync.idle', String(s.idle_minutes)); }).catch(() => undefined);
+    const timer = window.setInterval(() => {
+      if (isLocked()) { setLeft(null); return; } const rest = Math.ceil((lastActivity() + minutes.current * 60_000 - Date.now()) / 1000);
+      if (rest <= 0) { setLeft(null); lockScreen(); } else setLeft(rest <= warn.current ? rest : null);
+    }, 1000);
     return () => window.clearInterval(timer);
   }, []);
+  const stay = () => { markActivity(); setLeft(null); void api('/api/session').catch(() => undefined); };
   // The page for offline work has a lock of its own: this one needs the server.
-  return locked && !alone ? <Locked /> : null;
+  if (alone) return null;
+  if (locked) return <Locked />;
+  return <Modal open={left !== null} title="The screen is about to lock" closable={false} mask={{ closable: false }} onCancel={stay} footer={<><Button onClick={() => { setLeft(null); lockScreen(); }}>Lock now</Button><Button type="primary" autoFocus onClick={stay}>Stay signed in</Button></>} destroyOnHidden>
+    <p aria-hidden>{`It locks in ${left ?? 0} seconds. What you typed stays on the page.`}</p>
+    {/* Screen readers hear it when it opens and near the end, not every second. */}
+    <span className="ss-sr-only" role="status" aria-live="assertive">{left === null ? '' : left > 15 ? 'The screen is about to lock. Press Stay signed in to go on.' : 'The screen locks in 15 seconds.'}</span>
+  </Modal>;
 }
 
 interface Ways { name: string; passkey: PasskeyRequest | null; password: boolean }

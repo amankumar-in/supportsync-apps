@@ -13,6 +13,7 @@ import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { PolicyTab, useSecurity } from './SecurityPolicy';
+import { Head, Page } from '../../ui/Page';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/security.css';
 
@@ -29,19 +30,15 @@ export function AdminSecurityPage() {
   const { can } = useMeta();
   if (!can('setup.customize') && !can('setup.users')) return <Stopped kind="refused" />;
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={1} className="ss-page-title">Security</Typography.Title>
-        </div>
-      </header>
+    <Page>
+      <Head title="Security" tab="Security" />
       <Tabs items={[
         { key: 'policy', label: 'Policy', children: <PolicyTab /> },
         { key: 'people', label: 'Users', children: <PeopleTab /> },
         { key: 'history', label: 'Sign-in history', children: <HistoryTab /> },
         { key: 'after-hours', label: 'After-hours access', children: <AfterHoursTab /> },
       ]} />
-    </div>
+    </Page>
   );
 }
 

@@ -75,7 +75,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
       // The agency's API is called with a key, never with a cookie. From a browser only our own explorer calls it: a key does not belong in a web page.
       : (request.url ?? '').startsWith('/api/v1/') ? { origin: env.WEB_ORIGINS, credentials: false, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'Retry-After', 'X-Request-Id', 'X-API-Version'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view', 'x-request-reference', 'x-remember-device', 'x-pay-check', 'x-visit-ticket', 'x-form-proof', 'x-partner-session'], exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access', 'x-conversation', 'x-file-sha256', 'x-thumbnail-wanted'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -150,7 +150,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       if (request.url.startsWith('/api/auth/sign-up')) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
       const url = new URL(request.url, env.BETTER_AUTH_URL);
       // Behind a locked screen, or after the time of a sign-in, nothing about the account can be read or changed here either.
-      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined)) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
+      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined, request.headers['user-agent'])) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
       const response = await auth.handler(
         new Request(url, {
           method: request.method,
@@ -175,7 +175,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
   // A route that forgot to ask who is there hands nothing out (PLAT-030): without a recognized person, link or agency the answer is a refusal. Addresses without a sign-in stand in OPEN.
   app.addHook('onSend', async function refuseUnrecognized(request, reply) {
-    const scope = scopes.get(request);
+    // A browser on another address asks first whether it may send the request. That question carries no sign-in, and its answer holds headers only.
+    if (request.method === 'OPTIONS') return; const scope = scopes.get(request);
     if (reply.statusCode < 400 && request.url.startsWith('/api/') && !openWay(request.url) && !request.staff && !scope?.agency && !scope?.way) { reply.code(401); throw unauthenticated(); }
   });
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.

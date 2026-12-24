@@ -37,6 +37,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
+import { SetupWatch } from './SetupWatch';
 import { useAskAdmin } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
 import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
@@ -102,9 +103,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const linkedRecord = useRecord(linked ? linked.key.replace(/_id$/, '') : 'member', linked?.id).data;
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
-  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
+  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta), meta.off), [meta, can, memberBilling]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
-  const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
+  const adminGroups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]);
   const admin = isAdmin(can);
   // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
   const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(areas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [areas, adminGroups, admin, meta]);
@@ -194,7 +195,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
+      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}

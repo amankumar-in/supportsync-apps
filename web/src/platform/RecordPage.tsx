@@ -1,6 +1,7 @@
 import { Stopped } from './Stopped';
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Button, Select, Skeleton, Tabs } from 'antd';
+import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -40,7 +41,7 @@ export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
 export function RecordHistory({ object, id }: { object: string; id: string }) {
   const { meta } = useMeta();
   const def = meta?.objects.find((o) => o.key === object);
-  return def ? <HistoryTab def={def} id={id} /> : null;
+  return def ? <><HistoryTab def={def} id={id} /><AppliedSetup object={object} id={id} /></> : null;
 }
 
 const ACTION: Record<string, string> = { create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', activity: 'Activity added', export: 'Exported', sign: 'Signed', submit: 'Submitted' };
@@ -214,7 +215,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
-            { key: 'history', label: 'History', children: <HistoryTab def={def} id={id} /> },
+            { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
           ]}
         />
       </Columns>

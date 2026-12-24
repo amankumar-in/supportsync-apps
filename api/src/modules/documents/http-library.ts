@@ -87,7 +87,7 @@ export async function libraryRoutes(app: FastifyInstance) {
   app.get('/api/documents/:id/thumbnail', async (request, reply) => {
     const ctx = await requireMember(request);
     const { image, wanted } = await thumbnailOf(ctx, id.parse(request.params).id);
-    if (!image) return reply.code(204).header('x-thumbnail-wanted', wanted ? '1' : '0').header('access-control-expose-headers', 'x-thumbnail-wanted').send();
+    if (!image) return reply.code(204).header('x-thumbnail-wanted', wanted ? '1' : '0').send();
     return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=3600').send(image);
   });
   app.put('/api/documents/:id/thumbnail', async (request, reply) => {

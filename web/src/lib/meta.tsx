@@ -1,5 +1,5 @@
 import { LoadFailures } from './load-failures';
-import { setDisplayTimeZone, setOwnTimeZone } from './format';
+import { setDisplayTimeZone, setFormats, setOwnTimeZone } from './format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { api, ApiError } from './api';
@@ -37,7 +37,7 @@ export function useMetaQuery() {
 
 export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNode }) {
   // Every formatted date-time follows the agency's time zone, or the one this person chose under Settings, Region. Never the browser's.
-  setDisplayTimeZone(meta.agency.timezone); setOwnTimeZone(ownZone(meta));
+  setDisplayTimeZone(meta.agency.timezone); setOwnTimeZone(ownZone(meta)); setFormats(meta.formats);
   const client = useQueryClient();
   const refresh = useCallback(async () => { await client.invalidateQueries({ queryKey: ['meta'] }); }, [client]);
   const value = useMemo<MetaContextValue>(() => {

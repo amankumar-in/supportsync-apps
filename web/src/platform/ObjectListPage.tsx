@@ -30,6 +30,7 @@ import { StartImport } from '../modules/imports/StartImport';
 import { editableFields, RecordForm } from './RecordForm';
 import { searchBox } from '../ui/Choose';
 import { Drop } from '../ui/Drop';
+import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page } from '../ui/Page';
 
@@ -237,6 +238,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // Columns this person pinned follow the first one and stay in sight.
   const pinned = wide ? (pins[place] ?? []).filter((k) => shown.includes(k) && k !== shown[0]) : []; const inSight = pinned.length ? [shown[0]!, ...pinned, ...shown.slice(1).filter((k) => !pinned.includes(k))] : shown;
   const nameOf = (record: RecordRow) => (masked(record.id) && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
+  const origin = useOrigin<RecordRow>(inRecord ? null : originGroup(object), (r) => r._name).map(({ filters: _f, onFilter: _o, ...c }) => ({ ...c, onCell: () => ({ 'data-label': c.title }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement> }));
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
   const total = data?.total ?? 0; const [massOpen, setMassOpen] = useState(false); const canEdit = can(`${object}.edit`) && !def.addOnly; const undo = useUndo(); const [aside, setAside] = usePreference<boolean>('list_preview'); const [picked, setPicked] = useState<string | null>(null); const roomy = wide && !embedded; const beside = Boolean(aside) && roomy && layout === 'table';
   const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
@@ -283,6 +285,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
+  if (!inRecord) tableColumns.push(...origin as ColumnsType<RecordRow>);
   tableColumns.push({
     key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
     onCell: () => ({ className: 'ss-cell-actions' }),

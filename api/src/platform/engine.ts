@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { featureProblem } from './features.js';
 import { readAddress, writeAddress } from './addresses.js';
 import { mayOpenTags } from './sensitive.js';
 import { htmlWords, safeHtml } from '../lib/safe-html.js';
@@ -1041,7 +1042,11 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
   }
 }
 
-const nextNumber = (q: typeof query, agencyId: string, def: ObjectDef) => nextOf(q, agencyId, def.key, `${def.numberPrefix}-`, 6);
+/** The agency's own form of a record number (Admin, Defaults): letters in front and how many digits. Records on file keep theirs. */
+const nextNumber = async (q: typeof query, agencyId: string, def: ObjectDef) => {
+  const [own] = await q<{ n: { prefix?: string; digits?: number } | null }>(`select settings #> array['numbering', $2] as n from agency where id = $1`, [agencyId, def.key]);
+  return nextOf(q, agencyId, def.key, `${own?.n?.prefix ?? def.numberPrefix}-`, own?.n?.digits ?? 6);
+};
 async function nextOf(q: typeof query, agencyId: string, counter: string, prefix: string, digits: number): Promise<string> {
   const rows = await q<{ value: number }>(
     `insert into counter (agency_id, key, value) values ($1, $2, 1) on conflict (agency_id, key) do update set value = counter.value + 1 returning value`,
@@ -1285,6 +1290,12 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     } else if (!existing) columns.owner_id = personId(ctx);
 
     await sameMember(object, columns, custom, existing, issues, q);
+    // A feature that the agency turned off, everywhere or in this program or site. Only work of a person asks: nothing a member does, and no import, is stopped by it (CUST-015, CUST-215).
+    if (ctx.role.key !== 'system' && !options.incomplete && featureProblem(ctx.agency, def.key, columns, existing, () => '')) {
+      // Named only when this person chose it just now: the program of a record on file may be one they may not read.
+      const names = new Map((await q<{ id: string; name: string }>(`select id::text, name from o_program where agency_id = $1 union all select id::text, name from o_site where agency_id = $1`, [ctx.agency.id])).map((r) => [r.id, r.name]));
+      const no = featureProblem(ctx.agency, def.key, columns, existing, (kind, id) => (Object.values(columns).includes(id) ? names.get(id) : null) ?? `this ${kind}`)!; issues.push({ path: no.field, message: no.message });
+    }
     // A site that is out of use stays on what already names it and is chosen for nothing new (CUST-013).
     if (!options.system && !options.incomplete) for (const f of object.fields.filter((x) => x.ref === 'site' || x.listOf === 'site')) {
       const set = f.custom ? custom[f.key] : columns[f.key]; const had = currentValue(f); const fresh = (Array.isArray(set) ? set : set ? [set] : []).filter((v) => isUuid(v) && v !== had && !(Array.isArray(had) && had.includes(v)));

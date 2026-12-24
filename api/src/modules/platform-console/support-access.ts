@@ -32,6 +32,7 @@ registerDdl(
      reviewed_at timestamptz, reviewed_by text, reviewed_by_name text, outcome text, review_note text)`,
   `create index if not exists pc_support_access_open on pc_support_access (operator_id, agency_id) where opened_at is not null and ended_at is null`,
   `create index if not exists pc_support_access_agency on pc_support_access (agency_id, requested_at desc)`,
+  `alter table pc_support_access add column if not exists purpose text not null default 'look'`,
   // What is on record about an Operator before they may work with a real agency (PLAT-197).
   `alter table pc_operator add column if not exists trained_on date`, `alter table pc_operator add column if not exists confidentiality_on date`,
   `alter table pc_operator add column if not exists contractor boolean not null default false`, `alter table pc_operator add column if not exists subcontractor_on date`,
@@ -41,7 +42,7 @@ export const MOST_MINUTES = 240; const APPROVAL_DAYS = 7;
 export const SCOPES = { agency: 'The whole agency', program: 'Members of one program', records: 'Named members' } as const;
 interface Row {
   id: string; number: string; agency_id: string; operator_id: string; operator_name: string; scope: keyof typeof SCOPES; program_id: string | null; member_numbers: string[]; tags: SensitiveTag[]; reason: string; reference: string; minutes: number; renews_id: string | null;
-  requested_at: Date; decided_at: Date | null; decided_by_name: string | null; approved: boolean | null; decision_note: string | null; tags_approved_by: string | null; session_id: string | null; member_ids: string[] | null;
+  /** look: read the records. setup: work in Admin, without any record of a member. */ purpose: 'look' | 'setup'; requested_at: Date; decided_at: Date | null; decided_by_name: string | null; approved: boolean | null; decision_note: string | null; tags_approved_by: string | null; session_id: string | null; member_ids: string[] | null;
   opened_at: Date | null; expires_at: Date | null; ended_at: Date | null; ended_by_name: string | null; reviewed_at: Date | null; reviewed_by_name: string | null; outcome: string | null; review_note: string | null;
 }
 export const nameOf = (r: Pick<Row, 'number'>) => `SA-${r.number}`;
@@ -75,16 +76,37 @@ export function supportMay(method: string, route: string, params: Record<string,
   return allActions().find((a) => a.name === name)?.effect === 'read' && !COPIES.test(name) && !/audit/.test(name);
 }
 
+// ---------- Setting up for the agency ----------
+/** What a specialist who sets up an agency holds. No member, no case, no user, no sign-in rule, no money: those stay with the agency's own people. */
+const SETUP_RIGHTS = ['setup.agency', 'setup.customize', 'automation.build', 'forms.build', 'reports.build'];
+/** Shared records that are setup. They hold nothing about a member. */
+export const SETUP_RECORDS = ['program', 'program_rule', 'site', 'payer', 'service_code', 'appointment_type', 'schedule_resource', 'agency_holiday', 'task_template', 'task_queue', 'care_plan_template', 'care_plan_set', 'form_definition', 'document_template', 'document_requirement', 'message_template', 'message_queue'];
+/** Never by SupportSync, also with an approved access: who works here, how they sign in, what an approval decides, and the agency's own decisions about SupportSync. */
+const SETUP_CLOSED_ACTIONS = /(support_access|signature|sign_|approve|publish_consent|invite|password|passkey|export|setup_request|ask_setup|break_glass|audit)/;
+export function setupMay(method: string, route: string, params: Record<string, string>): boolean {
+  if (/^\/api\/(assistant|ai|data-exports|migrations|imports|console|esign|sign|session|audit|setup\/(users|invitations|roles)|admin\/(security|sign-ins|users)|members?|episodes?|claims?|billing\/(claims|charges|payments))\b/.test(route) || /(secret|password|token|credential)/i.test(route)) return route === '/api/admin/security' && method === 'GET';
+  if (route.startsWith('/api/o/:object')) return SETUP_RECORDS.includes(params.object ?? '') && !/export/.test(route);
+  if (method === 'GET' || method === 'HEAD') return !COPIES.test(route);
+  if (route === '/api/actions/:name') { const a = allActions().find((x) => x.name === params.name); return Boolean(a) && !SETUP_CLOSED_ACTIONS.test(a!.name) && ((a!.effect === 'read' && READS.test(a!.name)) || SETUP_ACTIONS.has(a!.name) || a!.permission.some((p) => ['setup.agency', 'setup.customize', 'automation.build', 'forms.build'].includes(p) || SETUP_RECORDS.some((o) => p.startsWith(`${o}.`)))); }
+  return /^\/api\/(setup|automation|workflow|workflows|forms|messaging\/settings|admin\/(scheduling|crm|todo|documents|names)|scheduling\/settings|crm\/settings|saved-views|preview)\b/.test(route);
+}
+/** Questions that check their permission themselves and are about setup. */
+const READS = /^(list|show|get|compare|preview|check)_[a-z_]*(setup|agency|default|feature|package|protected_rule|picklist|field|layout|names|format|brand|template)/;
+/** Steps whose permission is checked inside them. */
+const SETUP_ACTIONS = new Set(['save_agency_default', 'save_record_numbers', 'mark_setup_step', 'reset_setup_item', 'save_agency_profile', 'restore_setup_change']);
+const setupPermissions = () => [...SETUP_RIGHTS, ...SETUP_RECORDS.flatMap((o) => ['view', 'create', 'edit'].map((a) => `${o}.${a}`))];
+
 /** The access of a SupportSync Operator inside an agency they do not belong to, or null. Read again on every request, so that an end counts at once. */
 export async function supportCtx(request: FastifyRequest, user: SessionUser, agencyId: string): Promise<{ agency: AgencyRow; ctx: Pick<Ctx, 'user' | 'membership' | 'role' | 'support'>; permissions: string[] } | null> {
   const at = now(); const session = request.staff!.sessionId;
   const [r] = await query<Row & { agency: AgencyRow }>(`select s.*, row_to_json(a) as agency from pc_support_access s join agency a on a.id = s.agency_id where s.operator_id = $1 and s.agency_id = $2 and s.session_id = $3 and s.approved and s.ended_at is null and s.expires_at > $4 and exists (select 1 from platform_admin p where p.user_id = $1) order by s.opened_at desc limit 1`, [user.id, agencyId, session, at]);
   if (!r) return null; const tags = r.tags_approved_by ? r.tags : [];
   const name = `${user.name} (SupportSync, ${nameOf(r)})`; Object.assign(request.staff!, { agencyId, role: 'SupportSync support', userName: name, support: nameOf(r) });
-  if (request.headers.upgrade || !supportMay(request.method, request.routeOptions.url ?? '', (request.params ?? {}) as Record<string, string>, tags)) throw new HttpError(403, 'support_read_only', 'Support access is for reading only. Files, exports and changes are closed.');
-  return { agency: r.agency, permissions: allObjects().filter((o) => !o.ownAccessRule).map((o) => `${o.key}.view`), ctx: {
-    user: { ...user, name }, membership: { id: NIL, role_id: NIL, team_id: null, title: 'SupportSync', credentials: null, preferences: {} }, role: { id: NIL, key: 'support', name: 'SupportSync support', record_access: r.scope === 'agency' ? 'all' : 'own' },
-    support: { id: r.id, name: nameOf(r), members: r.scope === 'agency' ? null : r.member_ids ?? [], tags, ends: new Date(r.expires_at!) } } };
+  const may = r.purpose === 'setup' ? setupMay : (m: string, at: string, p: Record<string, string>) => supportMay(m, at, p, tags);
+  if (request.headers.upgrade || !may(request.method, request.routeOptions.url ?? '', (request.params ?? {}) as Record<string, string>)) throw new HttpError(403, 'support_read_only', r.purpose === 'setup' ? 'This access is for setup only. Records of members, users, sign-in rules and exports are closed.' : 'Support access is for reading only. Files, exports and changes are closed.');
+  return { agency: r.agency, permissions: r.purpose === 'setup' ? setupPermissions() : allObjects().filter((o) => !o.ownAccessRule).map((o) => `${o.key}.view`), ctx: {
+    user: { ...user, name }, membership: { id: NIL, role_id: NIL, team_id: null, title: 'SupportSync', credentials: null, preferences: {} }, role: { id: NIL, key: 'support', name: r.purpose === 'setup' ? 'SupportSync setup' : 'SupportSync support', record_access: r.scope === 'agency' && r.purpose !== 'setup' ? 'all' : 'own' },
+    support: { id: r.id, name: nameOf(r), setup: r.purpose === 'setup', members: r.purpose === 'setup' ? [] : r.scope === 'agency' ? null : r.member_ids ?? [], tags, ends: new Date(r.expires_at!) } } };
 }
 /** An answer to support that is a file is never sent, whatever route made it. */
 export function supportAnswers(app: FastifyInstance): void {
@@ -97,23 +119,24 @@ export function supportAnswers(app: FastifyInstance): void {
 }
 
 const byId = async (id: string, agencyId?: string): Promise<Row> => { const [r] = await query<Row>(`select * from pc_support_access where id = $1 ${agencyId ? 'and agency_id = $2' : ''}`, agencyId ? [id, agencyId] : [id]); if (!r) throw notFound('Support access'); return r; };
-const whatOf = (r: Row, program?: string | null) => `${r.scope === 'program' ? `members of ${program ?? 'one program'}` : r.scope === 'records' ? `${r.member_numbers.length === 1 ? 'member' : 'members'} ${r.member_numbers.join(', ')}` : 'the whole agency'}, ${r.minutes} minutes`;
+const whatOf = (r: Row, program?: string | null) => `${r.purpose === 'setup' ? 'setup, without records of members' : r.scope === 'program' ? `members of ${program ?? 'one program'}` : r.scope === 'records' ? `${r.member_numbers.length === 1 ? 'member' : 'members'} ${r.member_numbers.join(', ')}` : 'the whole agency'}, ${r.minutes} minutes`;
 const LINK = '/admin/support-access';
 const deciders = (agencyId: string) => query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and held_permissions(agency_id, user_id) && array['setup.users', 'compliance.manage']`, [agencyId]);
 
 const ask = z.object({
+  purpose: z.enum(['look', 'setup']).default('look'),
   scope: z.enum(['agency', 'program', 'records']), program_id: z.uuid().nullish(), member_numbers: z.array(z.string().trim().min(1).max(40)).max(20).default([]), tags: z.array(z.enum(TAG_KEYS as [SensitiveTag, ...SensitiveTag[]])).default([]),
   reason: z.string().trim().min(10, 'Describe the reason in at least 10 characters.').max(1000), reference: z.string().trim().min(2, 'Ticket is required.').max(120), minutes: z.number().int().min(15, 'The shortest time is 15 minutes.').max(MOST_MINUTES, 'The longest time is 4 hours.'),
 });
 async function requestAccess(request: FastifyRequest, o: Operator, agencyId: string, given: z.infer<typeof ask>, renews: Row | null): Promise<Row> {
-  assertAgencyScope(o, agencyId); await assertPapers(o.user.id);
+  assertAgencyScope(o, agencyId); await assertPapers(o.user.id); if (given.purpose === 'setup') Object.assign(given, { scope: 'agency', program_id: null, member_numbers: [], tags: [] });
   if (!fromUs(countryOf(request.headers['cf-ipcountry'] as string | undefined))) throw forbidden('Support access is asked for and used only from the United States. This server cannot tell that you are there now.');
   if (given.scope === 'program' && !given.program_id) throw fieldError('program_id', 'Program is required.'); if (given.scope === 'records' && !given.member_numbers.length) throw fieldError('member_numbers', 'Member number is required.');
   if ((await query(`select 1 from pc_support_access where operator_id = $1 and agency_id = $2 and ((approved is null and requested_at > $3) or (approved and opened_at is null and decided_at > $3)) limit 1`, [o.user.id, agencyId, new Date(now().getTime() - APPROVAL_DAYS * 86_400_000)])).length) throw conflict('You already have a request with this agency.');
-  const [r] = await query<Row>(`insert into pc_support_access (agency_id, operator_id, operator_name, scope, program_id, member_numbers, tags, reason, reference, minutes, renews_id, requested_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
-    [agencyId, o.user.id, o.user.name, given.scope, given.scope === 'program' ? given.program_id : null, given.scope === 'records' ? given.member_numbers : [], given.tags, given.reason, given.reference, given.minutes, renews?.id ?? null, now()]);
+  const [r] = await query<Row>(`insert into pc_support_access (agency_id, operator_id, operator_name, scope, program_id, member_numbers, tags, reason, reference, minutes, renews_id, requested_at, purpose) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
+    [agencyId, o.user.id, o.user.name, given.scope, given.scope === 'program' ? given.program_id : null, given.scope === 'records' ? given.member_numbers : [], given.tags, given.reason, given.reference, given.minutes, renews?.id ?? null, now(), given.purpose]);
   await consoleAudit(o, { action: 'support.request', area: 'support', agencyId, target: nameOf(r!), summary: `Support access ${nameOf(r!)} was requested.`, reason: given.reference, agencySummary: `SupportSync asked for support access ${nameOf(r!)}.` });
-  await inAgency(agencyId, async () => { const system = await systemCtx(agencyId); for (const p of await deciders(agencyId)) await notify(system, p.user_id, 'SupportSync asks for support access', `${o.user.name} asks to look into a ticket. Approve or refuse it.`, LINK); }).catch(logFailure('The agency could not be told of a request for support access'));
+  await inAgency(agencyId, async () => { const system = await systemCtx(agencyId); for (const p of await deciders(agencyId)) await notify(system, p.user_id, 'SupportSync asks for support access', given.purpose === 'setup' ? `${o.user.name} asks to work in your setup. Approve or refuse it.` : `${o.user.name} asks to look into a ticket. Approve or refuse it.`, LINK); }).catch(logFailure('The agency could not be told of a request for support access'));
   return r!;
 }
 
@@ -140,7 +163,7 @@ export async function runSupportJobs(at = now()): Promise<void> {
 }
 
 // ---------- The Operator's side ----------
-const shown = (r: Row & { agency_name?: string; program_name?: string | null }) => ({ id: r.id, name: nameOf(r), state: stateOf(r), agency_id: r.agency_id, agency_name: r.agency_name, operator_name: r.operator_name, scope: r.scope, what: whatOf(r, r.program_name), tags: r.tags.map((t) => SENSITIVE_TAGS[t]), tags_approved: Boolean(r.tags_approved_by), reason: r.reason, reference: r.reference, minutes: r.minutes,
+const shown = (r: Row & { agency_name?: string; program_name?: string | null }) => ({ id: r.id, purpose: r.purpose, name: nameOf(r), state: stateOf(r), agency_id: r.agency_id, agency_name: r.agency_name, operator_name: r.operator_name, scope: r.scope, what: whatOf(r, r.program_name), tags: r.tags.map((t) => SENSITIVE_TAGS[t]), tags_approved: Boolean(r.tags_approved_by), reason: r.reason, reference: r.reference, minutes: r.minutes,
   renews: Boolean(r.renews_id), requested_at: r.requested_at, decided_at: r.decided_at, decided_by_name: r.decided_by_name, decision_note: r.decision_note, opened_at: r.opened_at, expires_at: r.expires_at, ended_at: r.ended_at ?? (stateOf(r) === 'ended' ? r.expires_at : null), ended_by_name: r.ended_by_name, reviewed_at: r.reviewed_at, reviewed_by_name: r.reviewed_by_name, outcome: r.outcome, review_note: r.review_note });
 
 /** Before an Operator changes anything of an agency with real records: the training and agreements on record, and which written request of the agency it follows (PLAT-172, PLAT-197). */
@@ -168,7 +191,7 @@ export async function supportRoutes(app: FastifyInstance) {
   app.post<P>('/api/console/support-access/:id/renew', async (request, reply) => {
     const o = await requireOperator(request, 'support.request'); const r = await byId(z.uuid().parse(request.params.id)); if (r.operator_id !== o.user.id) throw notFound('Support access');
     if (r.renews_id || (await query(`select 1 from pc_support_access where renews_id = $1`, [r.id])).length) throw conflict('An access can be renewed once. Ask for a new one.'); if (!r.opened_at) throw conflict('This access was never opened.');
-    const n = await requestAccess(request, o, r.agency_id, ask.parse({ scope: r.scope, program_id: r.program_id, member_numbers: r.member_numbers, tags: r.tags, reason: r.reason, reference: r.reference, minutes: r.minutes }), r); return reply.code(201).send({ id: n.id, name: nameOf(n) });
+    const n = await requestAccess(request, o, r.agency_id, ask.parse({ purpose: r.purpose, scope: r.scope, program_id: r.program_id, member_numbers: r.member_numbers, tags: r.tags, reason: r.reason, reference: r.reference, minutes: r.minutes }), r); return reply.code(201).send({ id: n.id, name: nameOf(n) });
   });
   app.post<P>('/api/console/support-access/:id/open', async (request) => {
     const o = await requireOperator(request, 'support.request'); const r = await byId(z.uuid().parse(request.params.id)); if (r.operator_id !== o.user.id) throw notFound('Support access'); if (stateOf(r) !== 'approved') throw conflict('This support access is not approved.');
