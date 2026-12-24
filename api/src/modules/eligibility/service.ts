@@ -4,7 +4,7 @@
 import { intervalFor, readRules, ruleDue, type RecheckRule } from './schedules.js';
 import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
-import { moduleOn } from '../platform-console/holdings.js';
+import { jobMayRun, moduleOn } from '../platform-console/holdings.js';
 import { applyAnswer } from './apply.js';
 import { coverageInUseSql } from './in-use.js';
 import { belongsTo, identityDifferences } from './match.js';
@@ -53,6 +53,8 @@ export interface EligibilitySettings {
   scheduleApprovedBy: string | null;
   /** Re-check rules per payer and program. */
   rules: RecheckRule[];
+  /** Hours a batch file may wait for its answer before someone is told. */
+  answerHours: number;
   /** Check members this many days before an appointment, every morning. Empty: never. */
   appointmentDays: number | null;
   /** Service type codes asked about when the person running the check does not choose. */
@@ -84,6 +86,7 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     transport: isTransportName(raw?.transport) ? raw!.transport as TransportName : isTransportName(envTransport) ? envTransport : 'simulator',
     recheckDays: Number.isFinite(days) && days >= 1 && days <= 365 ? Math.floor(days) : 30,
     monthlyRecheck: raw?.monthlyRecheck !== false,
+    answerHours: whole(raw?.answerHours, 1, 240, 24),
     scheduleApprovedBy: typeof raw?.scheduleApprovedBy === 'string' ? raw.scheduleApprovedBy : null,
     rules: readRules(raw?.recheckRules),
     appointmentDays: raw?.appointmentDays === null ? null : Number.isInteger(raw?.appointmentDays) && (raw!.appointmentDays as number) >= 1 && (raw!.appointmentDays as number) <= 14 ? raw!.appointmentDays as number : 2,
@@ -107,6 +110,8 @@ export function transportFor(payer: Row, settings: EligibilitySettings): Transpo
 // ---------- One check ----------
 
 export interface RunInput {
+  /** A check that waited for the payer's system, asked now. */
+  resume?: RecordRow | null;
   memberId: string;
   /** Someone who is not a member yet: the answer stays with the lead until it is converted. */
   leadId?: string | null;
@@ -157,7 +162,7 @@ function splitName(full: string): { firstName: string; lastName: string } {
   return { firstName: words[0] ?? '', lastName: words.length > 1 ? words.slice(1).join(' ') : '' };
 }
 
-interface Prepared {
+export interface Prepared {
   member: Row; coverage: Row | null; payer: Row; transport: TransportName; serviceDate: string; serviceTypes: string[];
   request: Omit<Build270Input, 'controlNumber' | 'referenceId' | 'at'>; subscriberId: string; settings: EligibilitySettings;
 }
@@ -172,7 +177,7 @@ export async function eligibilityUsage(ctx: Ctx, payer: Row, transport: Transpor
 }
 
 /** Gathers everything a check needs and stops with a plain message when something is missing. */
-async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
+export async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   const forLead = Boolean(input.leadId); const personId = input.leadId ?? input.memberId;
   if (!isUuid(personId)) throw badRequest('Choose a member.');
   // Goes through the record engine so a person can only check members they are allowed to see.
@@ -261,7 +266,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   return { member, coverage, payer, transport, serviceDate, serviceTypes, request, subscriberId, settings };
 }
 
-async function nextControlNumber(agencyId: string): Promise<number> {
+export async function nextControlNumber(agencyId: string): Promise<number> {
   const rows = await query<{ value: string }>(
     `insert into counter (agency_id, key, value) values ($1, 'x12_interchange', 1) on conflict (agency_id, key) do update set value = counter.value + 1 returning value`,
     [agencyId],
@@ -323,7 +328,7 @@ async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, 
 }
 
 /** A real payer is asked only about somebody the agency serves: a referral, a case, an appointment or a charge is on file (ELIG-035). */
-async function served(agencyId: string, memberId: string): Promise<boolean> {
+export async function served(agencyId: string, memberId: string): Promise<boolean> {
   return (await openTags('billing', () => query(`select 1 where exists (select 1 from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, '') not in ('declined', 'duplicate')) or exists (select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null)
       or exists (select 1 from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null) or exists (select 1 from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null)`, [agencyId, memberId]))).length > 0;
 }
@@ -368,12 +373,18 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
     status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.scheduledBy !== undefined ? { scheduled_by: input.scheduledBy ?? '' } : input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
     idempotency_key: key, batch_id: input.batchId ?? null, run_reason: input.reason ?? 'on_demand', subscriber_id_sent: prepared.subscriberId,
   };
-  const claimed = await claim(ctx, key, clientKey, Boolean(input.force), () => createRecord(ctx, 'eligibility_check', base, { system: true }));
+  const claimed = input.resume ? { check: input.resume, duplicate: false } : await claim(ctx, key, clientKey, Boolean(input.force), () => createRecord(ctx, 'eligibility_check', base, { system: true }));
   if (claimed.duplicate) {
     const stored = claimed.check.summary as EligibilitySummary | null;
     return { check: claimed.check, summary: stored ?? null, changes: (claimed.check.changes as EligibilityChange[] | null) ?? [], duplicate: true, taskId: str(claimed.check.task_id) || null };
   }
   const check = claimed.check;
+
+  // While the payer's system is down a new question waits its turn instead of being asked into silence (ELIG-064).
+  if (!input.resume && !input.leadId && !input.force && await routeDown(ctx.agency.id, payer, check.id)) {
+    const waiting = await updateRecord(ctx, 'eligibility_check', check.id, { status: 'queued', headline: `${payerName}’s system has not been answering. This check is waiting and runs by itself when it answers again.`, reject_fix: 'If it cannot wait, look the member up on the payer’s portal and record what it shows.' }, { system: true });
+    return { check: waiting, summary: null, changes: [], duplicate: false, taskId: null };
+  }
 
   const finish = async (patch: Row): Promise<RecordRow> => updateRecord(ctx, 'eligibility_check', check.id, { ...patch, duration_ms: now().getTime() - startedAt.getTime() }, { system: true });
 
@@ -382,7 +393,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
     if (transport !== 'simulator') await turn(`${ctx.agency.id}:${String(payer.id)}`, settings.perMinute, deps.sleep ?? ((ms) => new Promise((go) => { setTimeout(go, ms); })));
     const ask = (way: Exclude<TransportName, 'manual'>) => sendWithRetry(
       getTransport(way, deps),
-      { x12: built.x12, senderId: prepared.request.sender.id, receiverId: prepared.request.receiver.id, endpoint: str(payer.eligibility_endpoint) || null, credentialKey: str(payer.eligibility_credential_key) || null, externalPatientId: String(member.id), at: startedAt },
+      { x12: built.x12, senderId: prepared.request.sender.id, receiverId: prepared.request.receiver.id, endpoint: str(payer.eligibility_endpoint) || null, credentialKey: str(payer.eligibility_credential_key) || null, externalPatientId: String(member.id), coreForm: str(payer.eligibility_core_form) === 'mime' ? 'mime' : 'soap', at: startedAt },
       {
         attempts: numberEnv('ELIGIBILITY_ATTEMPTS', input.background ? 4 : 3), baseDelayMs: numberEnv('ELIGIBILITY_RETRY_MS', input.background ? 2_000 : 1_000), maxDelayMs: input.background ? 30_000 : 8_000,
         timeoutMs: numberEnv('ELIGIBILITY_TIMEOUT_MS', settings.timeoutSeconds * 1000), sleep: deps.sleep,
@@ -401,53 +412,65 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
 
-    const reply = outcome.response;
-    const raw = { ...sent, response_x12: reply.x12, transport_reference: reply.reference ?? null };
-    let parsed;
-    try { parsed = parseResponse(reply.x12); } catch (error) {
-      const saved = await finish({ ...raw, status: 'error', headline: 'The payer’s reply could not be read.', reject_reason: (error as Error).message, reject_fix: 'The reply is saved with this check. Check on the payer’s portal and tell SupportSync support.' });
-      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
-    }
-    if (parsed.kind !== '271') {
-      const why = parsed.kind === '999' ? parsed.problems.join(' ') || 'The payer’s system rejected the request as badly formed.' : `${parsed.statusLabel}: ${parsed.note}.`;
-      const saved = await finish({ ...raw, status: 'rejected', headline: 'The payer’s system did not accept the request, so it did not look the member up.', reject_reason: why.slice(0, 1000), reject_code: parsed.kind, reject_fix: 'Check the member ID and the payer’s connection details. If they are right, tell SupportSync support.', parsed });
-      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
-    }
-
-    const summary = summarize271(parsed);
-    // A payer that says it is unavailable counts as no answer; any other answer proves the connection works again.
-    if (summary.status === 'payer_unavailable') await countFailures(ctx, payer, payerName); else { const { closeTask } = await import('../clinical/common.js'); await closeTask(ctx, `eligibility_connection:${String(payer.id)}`); }
-    const differences = identityDifferences(member, coverage, prepared.subscriberId, parsed);
-    const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
-    if (!belongsTo(built.traceNumber, traces, differences)) {
-      const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(built.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
-      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
-    }
-    const previous = input.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
-    const changes = compareResults(previous?.result ?? null, comparable(summary));
-    const first = summary.rejections[0];
-    const other = [...summary.otherPayers.map((p) => p.name || p.insuranceType), ...(summary.medicare && !str(payer.type).startsWith('medicare') ? [`Medicare ${[summary.medicare.partA ? 'Part A' : '', summary.medicare.partB ? 'Part B' : ''].filter(Boolean).join(' and ')}`.trim()] : [])];
-    let saved = await finish({
-      ...raw, status: summary.status, active: summary.active, headline: summary.headline, plan_name: summary.planName || null, managed_care_plan: summary.managedCarePlan || null,
-      coverage_start: summary.coverageStart, coverage_end: summary.coverageEnd, aid_code: summary.aidCode || null, county_code: summary.countyCode || null, share_of_cost: summary.shareOfCost,
-      pcp: summary.primaryCareProvider || null, other_coverage: [...new Set(other)].join('; ') || null, medicare: Boolean(summary.medicare),
-      trace_number: summary.traceNumber || built.traceNumber, reject_reason: first ? first.meaning : null, reject_code: first?.code ?? null, reject_fix: first?.fix ?? null,
-      benefits: (parsed.patient === 'dependent' ? parsed.dependent : parsed.subscriber)?.benefits ?? [], parsed, summary,
-      previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null,
-    });
-
-    let taskId: string | null = null;
-    // A test message proves the connection, not the coverage: it verifies nothing and asks nobody for anything (ELIG-030).
-    if (!practice && !input.leadId) try {
-      taskId = await applyAnswer(ctx, member, coverage, payer, { check: saved, status: summary.status, summary, changes, differences, source: 'payer', serviceDate, fallbackAssigneeId: settings.fallbackAssigneeId });
-      if (taskId) saved = await updateRecord(ctx, 'eligibility_check', saved.id, { task_id: taskId }, { system: true });
-    } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
-    return { check: saved, summary, changes, duplicate: false, taskId };
+    return await settle(ctx, check, { member, coverage, payer, serviceDate, settings, subscriberId: prepared.subscriberId, practice, traceNumber: built.traceNumber, leadId: input.leadId ?? null }, { x12: outcome.response.x12, reference: outcome.response.reference ?? null }, sent, finish);
   } catch (error) {
     // Never leave a check stuck on "Checking…".
     await finish({ status: 'error', headline: 'The check could not be completed.', reject_reason: error instanceof HttpError ? error.message : 'Something went wrong while checking. Please try again.' }).catch(() => undefined);
     throw error;
   }
+}
+
+
+/** What an answer belongs to: everything read before the question was asked. */
+export interface Asked { member: Row; coverage: Row | null; payer: Row; serviceDate: string; settings: EligibilitySettings; subscriberId: string; practice: boolean; traceNumber: string; leadId: string | null }
+
+/** Reads what came back, matches it to the question, records it and applies it. The same for an answer on the line and one in a file. */
+export async function settle(ctx: Ctx, check: RecordRow, asked: Asked, reply: { x12: string; reference: string | null }, sent: Row, finish: (patch: Row) => Promise<RecordRow> = (patch) => updateRecord(ctx, 'eligibility_check', check.id, patch, { system: true })): Promise<RunResult> {
+  const { member, coverage, payer, serviceDate, settings, practice } = asked;
+  const payerName = str(payer.short_name) || str(payer.name);
+  const raw = { ...sent, response_x12: reply.x12, transport_reference: reply.reference };
+  let parsed;
+  try { parsed = parseResponse(reply.x12); } catch (error) {
+    const saved = await finish({ ...raw, status: 'error', headline: 'The payer’s reply could not be read.', reject_reason: (error as Error).message, reject_fix: 'The reply is saved with this check. Check on the payer’s portal and tell SupportSync support.' });
+    return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
+  }
+  if (parsed.kind !== '271') {
+    const why = parsed.kind === '999' ? parsed.problems.join(' ') || 'The payer’s system rejected the request as badly formed.' : `${parsed.statusLabel}: ${parsed.note}.`;
+    const saved = await finish({ ...raw, status: 'rejected', headline: 'The payer’s system did not accept the request, so it did not look the member up.', reject_reason: why.slice(0, 1000), reject_code: parsed.kind, reject_fix: 'Check the member ID and the payer’s connection details. If they are right, tell SupportSync support.', parsed });
+    return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
+  }
+
+  const summary = summarize271(parsed);
+  // A payer that says it is unavailable counts as no answer; any other answer proves the connection works again.
+  if (summary.status === 'payer_unavailable') await countFailures(ctx, payer, payerName); else { const { closeTask } = await import('../clinical/common.js'); await closeTask(ctx, `eligibility_connection:${String(payer.id)}`); }
+  const differences = identityDifferences(member, coverage, asked.subscriberId, parsed);
+  const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
+  if (!belongsTo(asked.traceNumber, traces, differences)) {
+    const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(asked.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
+    return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
+  }
+  const previous = asked.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
+  const changes = compareResults(previous?.result ?? null, comparable(summary));
+  const first = summary.rejections[0];
+  const other = [...summary.otherPayers.map((p) => p.name || p.insuranceType), ...(summary.medicare && !str(payer.type).startsWith('medicare') ? [`Medicare ${[summary.medicare.partA ? 'Part A' : '', summary.medicare.partB ? 'Part B' : ''].filter(Boolean).join(' and ')}`.trim()] : [])];
+  let saved = await finish({
+    ...raw, status: summary.status, active: summary.active, headline: summary.headline, plan_name: summary.planName || null, managed_care_plan: summary.managedCarePlan || null,
+    coverage_start: summary.coverageStart, coverage_end: summary.coverageEnd, aid_code: summary.aidCode || null, county_code: summary.countyCode || null, share_of_cost: summary.shareOfCost,
+    pcp: summary.primaryCareProvider || null, other_coverage: [...new Set(other)].join('; ') || null, medicare: Boolean(summary.medicare),
+    trace_number: summary.traceNumber || asked.traceNumber, reject_reason: first ? first.meaning : null, reject_code: first?.code ?? null, reject_fix: first?.fix ?? null,
+    benefits: (parsed.patient === 'dependent' ? parsed.dependent : parsed.subscriber)?.benefits ?? [], parsed, summary,
+    previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null,
+  });
+
+  let taskId: string | null = null;
+  // What a person recorded while this question waited stands: the late answer is kept in the history only.
+  const [byHandSince] = await query(`select 1 from o_eligibility_check where agency_id = $1 and member_id = $2 and payer_id = $3 and method like 'manual%' and run_at > $4 and deleted_at is null limit 1`, [ctx.agency.id, member.id, payer.id, check.run_at]);
+  // A test message proves the connection, not the coverage: it verifies nothing and asks nobody for anything (ELIG-030).
+  if (!practice && !asked.leadId && !byHandSince) try {
+    taskId = await applyAnswer(ctx, member, coverage, payer, { check: saved, status: summary.status, summary, changes, differences, source: 'payer', serviceDate, fallbackAssigneeId: settings.fallbackAssigneeId });
+    if (taskId) saved = await updateRecord(ctx, 'eligibility_check', saved.id, { task_id: taskId }, { system: true });
+  } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
+  return { check: saved, summary, changes, duplicate: false, taskId };
 }
 
 /** The checks made while the person was a lead become the member's, and the last answer fills in the coverage as if it had come today. */
@@ -463,9 +486,45 @@ export async function carryLeadChecks(ctx: Ctx, leadId: string, memberId: string
   if (!member || !payer) return;
   await applyAnswer(ctx, member, coverage ?? null, payer, { check: last as unknown as RecordRow, status: str(last.status), summary: last.summary as never, changes: [], differences: [], source: 'payer', serviceDate: dateOnly(last.service_date), fallbackAssigneeId: eligibilitySettings(ctx).fallbackAssigneeId });
 }
+const alertAfter = (payer: Row): number => Number(payer.eligibility_alert_after) || 5;
+/** The last checks of this payer, up to its limit, all went unanswered. */
+async function routeDown(agencyId: string, payer: Row, exceptId: string): Promise<boolean> {
+  const limit = alertAfter(payer);
+  const rows = await query<{ status: string }>(`select status from o_eligibility_check where agency_id = $1 and payer_id = $2 and id <> $3 and deleted_at is null and method not like 'manual%' and method <> 'batch_file' and status not in ('pending', 'queued') order by run_at desc limit $4`, [agencyId, payer.id, exceptId, limit]);
+  return rows.length === limit && rows.every((r) => ['payer_unavailable', 'error'].includes(r.status));
+}
+
+/** Asks the questions that waited for a payer, oldest first. The first one that still gets no answer stops the run for that payer. */
+export async function runQueuedChecks(deps: ServiceDeps = {}, options: { agencyIds?: string[] } = {}): Promise<number> {
+  const rows = await query<{ id: string; agency_id: string; payer_id: string }>(`select id, agency_id, payer_id from o_eligibility_check where status = 'queued' and deleted_at is null and ($1::uuid[] is null or agency_id = any($1::uuid[])) order by run_at limit 500`, [options.agencyIds ?? null]);
+  const stopped = new Set<string>(); let answered = 0;
+  for (const row of rows) {
+    const key = `${row.agency_id}:${row.payer_id}`; if (stopped.has(key)) continue;
+    await inAgency(row.agency_id, async () => {
+      const ctx = await systemContext(row.agency_id); if (!ctx || !jobMayRun(ctx.agency, 'eligibility')) return;
+      const check = await getRecord(ctx, 'eligibility_check', row.id, { system: true, audit: false });
+      let result: RunResult;
+      try {
+        result = await runCheck(ctx, { memberId: str(check.member_id), payerId: str(check.payer_id), coverageId: str(check.coverage_id) || null, serviceDate: dateOnly(check.service_date), serviceTypes: str(check.service_type).split(',').filter(Boolean), resume: check, system: true, background: true }, deps);
+      } catch (error) {
+        await updateRecord(ctx, 'eligibility_check', check.id, { status: 'error', headline: 'The check that was waiting could not be run.', reject_reason: error instanceof HttpError ? error.message : 'Something went wrong while checking.' }, { system: true });
+        return;
+      }
+      if (['payer_unavailable', 'error'].includes(str(result.check.status))) {
+        stopped.add(key);
+        await updateRecord(ctx, 'eligibility_check', check.id, { status: 'queued', headline: 'The payer’s system still does not answer. This check is waiting.' }, { system: true });
+        return;
+      }
+      answered += 1;
+      const { noteAnswer, refresh } = await import('./batch-files.js'); await noteAnswer(ctx, result.check); if (check.batch_id) await refresh(ctx, str(check.batch_id));
+    });
+  }
+  return answered;
+}
+
 /** Failures in a row, whoever asked: from the payer's own limit on an administrator hears of it (ELIG-033). */
 async function countFailures(ctx: Ctx, payer: Row, payerName: string): Promise<void> {
-  const limit = Number(payer.eligibility_alert_after) || 5; const rows = await query<{ status: string }>(`select status from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and method not like 'manual%' and status <> 'pending' order by run_at desc nulls last limit $3`, [ctx.agency.id, payer.id, limit - 1]);
+  const limit = alertAfter(payer); const rows = await query<{ status: string }>(`select status from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and method not like 'manual%' and status not in ('pending', 'queued') order by run_at desc nulls last limit $3`, [ctx.agency.id, payer.id, limit - 1]);
   if (rows.length === limit - 1 && rows.every((r) => ['payer_unavailable', 'error'].includes(r.status))) await connectionProblem(ctx, String(payer.id), payerName, `${count(limit, 'check')} in a row had no answer.`);
 }
 /** The connection is broken, not the member's coverage: an administrator hears of it once, until a payer answers again. */
@@ -535,8 +594,11 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
 
 export interface BatchItem {
   member_id: string; member_name: string;
-  state: 'queued' | 'done' | 'skipped' | 'failed';
+  /** waiting: in a batch file that has gone to the payer, or is about to. */
+  state: 'queued' | 'waiting' | 'done' | 'skipped' | 'failed';
   check_id: string | null; result: string | null; result_label: string | null; message: string | null; changed: boolean;
+  /** For a member asked by file: the file, and the number of the question in it. */
+  file_id?: string; st?: string;
 }
 
 export interface BatchInput {
@@ -548,6 +610,8 @@ export interface BatchInput {
   serviceDate?: string | null;
   serviceTypes?: string[] | null;
   title?: string | null;
+  /** 'live': ask one at a time even where the payer takes batch files. */
+  way?: 'file' | 'live' | null;
   /** monthly only: the month (YYYY-MM) this run is for. Defaults to the current month. */
   month?: string | null;
 }
@@ -634,6 +698,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput, options: { system
   if (!ids.length) throw badRequest(input.kind === 'unverified' ? 'Everyone has been checked recently. There is nothing to run.' : input.kind === 'appointments' ? 'No members have appointments in that period.' : 'No members to check.');
   const names = (criteria.names ?? {}) as Record<string, string>;
   delete criteria.names;
+  if (input.way === 'live') criteria.way = 'live';
   const items: BatchItem[] = ids.map((id) => ({ member_id: id, member_name: names[id] ?? '', state: 'queued', check_id: null, result: null, result_label: null, message: null, changed: false }));
   const left: BatchItem[] = ['monthly', 'unverified'].includes(input.kind) && !input.payerId && (options.system || ctx.role.record_access === 'all') ? (await uncovered(ctx, ids)).map((m) => ({ member_id: m.id, member_name: m.name, state: 'skipped', check_id: null, result: null, result_label: null, message: 'No coverage on file', changed: false })) : []; items.push(...left);
   const titles: Record<BatchInput['kind'], string> = {
@@ -663,6 +728,9 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
     let cancelled = false; let paused = false; const settings = eligibilitySettings(ctx);
     let cursor = 0;
 
+    // Members whose payer takes batch files go in a file; the rest are asked one at a time.
+    const { sendByFile } = await import('./batch-files.js');
+    await sendByFile(ctx, batch, items, deps);
     const worker = async () => {
       while (!cancelled) {
         const index = cursor; cursor += 1;
@@ -682,8 +750,8 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
           }, deps);
           const status = str(result.check.status);
           next.check_id = result.check.id; next.result = status; next.result_label = statusLabels[status] ?? status; next.message = str(result.check.headline) || null; next.changed = result.changes.length > 0;
-          next.state = DEFINITIVE.includes(status) ? 'done' : 'failed';
-          if (status === 'active') counts.active = 1; else if (status === 'inactive') counts.inactive = 1; else if (status === 'not_found') counts.not_found = 1; else counts.failed = 1;
+          next.state = DEFINITIVE.includes(status) ? 'done' : status === 'queued' ? 'waiting' : 'failed';
+          if (status === 'active') counts.active = 1; else if (status === 'inactive') counts.inactive = 1; else if (status === 'not_found') counts.not_found = 1; else if (status !== 'queued') counts.failed = 1;
           if (next.changed) counts.changed = 1;
         } catch (error) {
           const manual = error instanceof HttpError && error.code === 'manual_check';
@@ -704,6 +772,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
     const concurrency = Math.min(Math.max(1, Math.floor(numberEnv('ELIGIBILITY_BATCH_CONCURRENCY', 3))), 8);
     await Promise.all(Array.from({ length: concurrency }, worker));
     if (cancelled || paused) return;
+    if (items.some((i) => i.file_id) || (await query(`select 1 from o_eligibility_batch b, jsonb_array_elements(b.items) i where b.id = $1 and b.agency_id = $2 and i->>'state' = 'waiting' limit 1`, [batchId, ctx.agency.id])).length) { const { refresh } = await import('./batch-files.js'); await refresh(ctx, batchId); const [after] = await query<{ items: BatchItem[]; status: string }>(`select items, status from o_eligibility_batch where id = $1 and agency_id = $2`, [batchId, ctx.agency.id]); if (after && !['queued', 'running'].includes(after.status) && !after.items.some((i) => i.state === 'waiting')) await tellAboutRun(ctx, batch, after.items); return; }
     const problems = items.some((i) => i.state === 'failed' || i.state === 'skipped');
     await updateRecord(ctx, 'eligibility_batch', batchId, { status: problems ? 'completed_with_problems' : 'completed', finished_at: now().toISOString() }, { system: true });
     await tellAboutRun(ctx, batch, items);
@@ -714,9 +783,12 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
   }
 }
 
+/** Where a batch stands while files are with a payer. */
+export const FILE_STATES = ['built', 'sent', 'envelope_acknowledged', 'format_accepted', 'partly_answered', 'answer_overdue'];
 export async function cancelBatch(ctx: Ctx, batchId: string): Promise<RecordRow> {
   const batch = await getRecord(ctx, 'eligibility_batch', batchId);
-  if (!['queued', 'running'].includes(str(batch.status))) throw badRequest('This batch has already finished.');
+  if (!['queued', 'running', ...FILE_STATES].includes(str(batch.status))) throw badRequest('This batch has already finished.');
+  const { cancelFiles } = await import('./batch-files.js'); await cancelFiles(ctx, batchId);
   return updateRecord(ctx, 'eligibility_batch', batchId, { status: 'cancelled', finished_at: now().toISOString() }, { system: true });
 }
 
@@ -724,7 +796,7 @@ export async function cancelBatch(ctx: Ctx, batchId: string): Promise<RecordRow>
 export async function retryBatch(ctx: Ctx, batchId: string, deps: ServiceDeps = {}): Promise<RecordRow> {
   const batch = await getRecord(ctx, 'eligibility_batch', batchId);
   if (['queued', 'running'].includes(str(batch.status))) throw badRequest('This batch is still running.');
-  const items = ((batch.items ?? []) as BatchItem[]).map((i) => (i.state === 'failed' ? { ...i, state: 'queued' as const, message: null } : i));
+  const items = ((batch.items ?? []) as BatchItem[]).map((i) => (i.state === 'failed' ? { ...i, state: 'queued' as const, message: null, file_id: undefined, st: undefined } : i));
   const again = items.filter((i) => i.state === 'queued').length;
   if (!again) throw badRequest('There is nothing to try again in this batch.');
   // A new key per retry, so the earlier failed check is not handed back as a duplicate.
@@ -906,6 +978,18 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
 }
 
 let timer: NodeJS.Timeout | null = null;
+/** Batch files of every agency: unsent ones are tried again, and ones with no answer are told about. */
+export async function runFileWork(deps: ServiceDeps = {}, options: { agencyIds?: string[] } = {}): Promise<{ sent: number; overdue: number }> {
+  const out = { sent: 0, overdue: 0 };
+  const rows = await query<{ agency_id: string }>(`select distinct agency_id from o_eligibility_batch where status = any($1::text[]) and deleted_at is null and ($2::uuid[] is null or agency_id = any($2::uuid[]))`, [['running', ...FILE_STATES], options.agencyIds ?? null]);
+  const { workFiles } = await import('./batch-files.js');
+  for (const row of rows) await inAgency(row.agency_id, async () => {
+    const ctx = await systemContext(row.agency_id); if (!ctx || !jobMayRun(ctx.agency, 'eligibility')) return;
+    const done = await workFiles(ctx, deps); out.sent += done.sent; out.overdue += done.overdue;
+  });
+  return out;
+}
+
 export function startEligibilityJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
   if (timer) return;
   const tick = () => {
@@ -914,6 +998,8 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
     askForStaleRechecks().catch((error: Error) => log.error({ error: error.message }, 'Eligibility re-check tasks failed'));
     escalateChanges().catch((error: Error) => log.error({ error: error.message }, 'Coverage change escalation failed'));
     runRecheckRules().catch((error: Error) => log.error({ error: error.message }, 'Scheduled eligibility checks failed'));
+    runQueuedChecks().catch((error: Error) => log.error({ error: error.message }, 'Waiting eligibility checks failed'));
+    runFileWork().catch((error: Error) => log.error({ error: error.message }, 'Eligibility batch files failed'));
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));

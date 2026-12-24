@@ -211,6 +211,21 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     await service.processBatch(ctx, batch.id, noSleep); const done = await read(batch.id); expect(done.done).toBe(done.total); expect((done.items as any[]).find((i) => i.member_id === m.member.id).state).toBe('done');
   }, 60_000);
 
+  it('holds new checks while a payer’s system is down, runs them in order when it answers, and never over a record made by hand', async () => {
+    const down = await make('payer', { name: 'ZZTEST Down Plan', type: 'medi_cal_mcp', status: 'active', payer_id: 'ZZDOWN', eligibility_payer_id: 'ZZDOWN', edi_receiver_id: 'ZZDOWN', eligibility_alert_after: 2 });
+    const quiet = await member('95', { payerId: down.id });
+    for (let i = 0; i < 2; i += 1) await service.runCheck(ctx, { memberId: quiet.member.id, force: true }, noSleep);
+    const first = await member('05', { payerId: down.id }); const second = await member('00', { payerId: down.id });
+    const a = (await service.runCheck(ctx, { memberId: first.member.id }, noSleep)).check; const b = (await service.runCheck(ctx, { memberId: second.member.id }, noSleep)).check;
+    expect([a.status, b.status]).toEqual(['queued', 'queued']); expect(a.request_x12 ?? null).toBeNull();
+    await service.recordManualCheck(ctx, { memberId: second.member.id, payerId: down.id, result: 'active', source: 'phone', evidenceNote: 'ZZTEST called the plan' });
+    expect(await service.runQueuedChecks(noSleep, { agencyIds: [ctx.agency.id] })).toBe(2);
+    const read = (id: string) => engine.getRecord(ctx, 'eligibility_check', id, { system: true });
+    expect(await read(a.id)).toMatchObject({ status: 'active', method: 'simulator' });
+    expect(await read(b.id)).toMatchObject({ status: 'inactive' });
+    expect((await coverageNow(second.coverage.id)).last_check_id).not.toBe(b.id);
+  });
+
   it('runs a batch with a result for every member', async () => {
     const members = [await member('05'), await member('00'), await member('04'), await member('95'), await member('06', { payerId: manualPayer.id })];
     const batch = await service.createBatch(ctx, { kind: 'members', memberIds: members.map((m) => m.member.id), serviceDate: '2026-12-20' }, { start: false }, noSleep);

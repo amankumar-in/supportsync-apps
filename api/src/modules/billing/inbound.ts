@@ -162,6 +162,7 @@ export function detectKind(text: string): EdiKind {
 export async function importEdi(ctx: Ctx, content: string, options: { fileName?: string | null; payerId?: string | null; post?: boolean } = {}): Promise<{ file: RecordRow; kind: EdiKind; summary: Row }> {
   const text = content.replace(/^\uFEFF/, '').trim();
   if (!text) throw badRequest('The file is empty.');
+  if (/(?:^|[~\n])\s*ST.271\b/.test(text)) throw badRequest('This is an eligibility answer. Add it on its batch under Eligibility, Batches.');
   let kind: EdiKind;
   try { kind = detectKind(text); } catch (error) { throw badRequest((error as Error).message); }
   const hash = sha256(text);
