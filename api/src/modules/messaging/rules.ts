@@ -229,7 +229,7 @@ export const neutralEmail = (agencyName: string, link?: string | null, lang: Lan
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
-  const sms = lang === 'es' ? `Tiene 1 elemento para revisar ${link}` : `You have 1 item to review ${link}`;
+  const sms = lang === 'es' ? `Tiene 1 cosa por revisar ${link}` : `You have 1 item to review ${link}`;
   return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `${count === 1 ? 'Tiene algo nuevo' : `Tiene ${count} cosas`} por revisar en su cuenta.\n\nInicie sesión para revisar: ${link}` : `You have ${count === 1 ? 'something new' : `${count} things`} to review in your account.\n\nSign in to review: ${link}` };
 };
 
@@ -250,7 +250,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     // Something that waits: one fixed sentence and the link, whatever was written (COMM-142). Urgent adds “today” (COMM-143).
     if (purpose === 'action_prompt') {
       const link = linkIn(body) ?? options.link; const today = options.urgent ? (lang === 'es' ? ' hoy' : ' today') : '';
-      return { subject: null, body: `${name}: ${lang === 'es' ? 'Tiene 1 elemento para revisar' : 'You have 1 item to review'}${today}${link ? ` ${link}` : ''}. ${optOutIn(lang)}` };
+      return { subject: null, body: `${name}: ${lang === 'es' ? 'Tiene 1 cosa por revisar' : 'You have 1 item to review'}${today}${link ? ` ${link}` : ''}. ${optOutIn(lang)}` };
     }
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;

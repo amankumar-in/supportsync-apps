@@ -5,7 +5,7 @@ import { picklistOptions } from '../../platform/engine.js';
 
 const SPANISH: Record<string, string> = {
   parent: 'Padre o madre', legal_guardian: 'Tutor legal', spouse_or_partner: 'Cónyuge o pareja', child: 'Hijo o hija', sibling: 'Hermano o hermana', other_relative: 'Otro familiar',
-  friend: 'Amigo o amiga', conservator: 'Curador', authorized_representative: 'Representante autorizado', foster_parent: 'Padre o madre de crianza', social_worker: 'Trabajador social', other: 'Otro',
+  friend: 'Amigo o amiga', conservator: 'Curador', authorized_representative: 'Representante autorizado', foster_parent: 'Padre o madre de crianza', social_worker: 'Trabajo social', other: 'Otro',
 };
 
 export async function relationWords(agencyId: string): Promise<(stored: string | null | undefined, spanish?: boolean) => string | null> {

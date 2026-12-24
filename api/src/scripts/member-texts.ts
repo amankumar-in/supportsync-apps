@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { CRITICAL_KEYS, NOT_MEMBERS, partOf, SENTENCES, TUPLES, type Part } from '../modules/languages/parts.js';
+import { CRITICAL_KEYS, CRITICAL_WORDS, NOT_MEMBERS, partOf, SENTENCES, TUPLES, type Part } from '../modules/languages/parts.js';
 
 export interface Text { key: string; part: Part; en: string; es: string; critical?: true; file: string }
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'); const TARGET = path.join(ROOT, 'api/src/modules/languages/texts.json');
@@ -27,6 +27,9 @@ class Reader {
     if (ts.isPropertyAccessExpression(e)) { const o = this.behind(e.expression, deep + 1); const p = o && ts.isObjectLiteralExpression(o) ? o.properties.find((x) => nameOf(x) === e.name.text) : null; return p && ts.isPropertyAssignment(p) ? this.behind(p.initializer, deep + 1) ?? open(p.initializer) : null; }
     return null;
   }
+  /** The language being read: of words that depend on the language only its own half counts. */
+  tongue: 'en' | 'es' | null = null;
+  half(e: ts.ConditionalExpression): ts.Expression | null { const c = e.condition.getText(this.sf); return !this.tongue ? null : ISES.test(c) && !/!==/.test(c) ? (this.tongue === 'es' ? e.whenTrue : e.whenFalse) : ISEN.test(c) ? (this.tongue === 'en' ? e.whenTrue : e.whenFalse) : null; }
   gap(n: ts.Expression): string { const words = n.getText(this.sf).match(/[A-Za-z_]\w*/g) ?? ['…']; return `{${words.filter((w) => !/^(String|formatDate|formatMoney|undefined|null|lang|es|en)$/.test(w)).at(-1) ?? '…'}}`; }
   /** A text as a reader sees it: a gap is {name}, and words that depend on something stand side by side with a stroke. */
   words(n: ts.Expression, deep = 0): string {
@@ -34,20 +37,22 @@ class Reader {
     if (ts.isStringLiteralLike(e)) return e.text; if (ts.isNumericLiteral(e)) return e.text;
     if (ts.isTemplateExpression(e)) return e.head.text + e.templateSpans.map((s) => this.inside(s.expression, deep + 1) + s.literal.text).join('');
     if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) return this.inside(e.left, deep + 1) + this.inside(e.right, deep + 1);
-    if (ts.isConditionalExpression(e)) { const both = [this.words(e.whenTrue, deep + 1), this.words(e.whenFalse, deep + 1)].filter(Boolean); return [...new Set(both)].join(' / '); }
+    if (ts.isConditionalExpression(e)) { const half = this.half(e); if (half) return this.words(half, deep + 1); const both = [this.words(e.whenTrue, deep + 1), this.words(e.whenFalse, deep + 1)].filter(Boolean); return [...new Set(both)].join(' / '); }
     if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) { if (!ts.isBlock(e.body)) return this.words(e.body, deep + 1); const out: string[] = []; const v = (x: ts.Node) => { if (ts.isReturnStatement(x) && x.expression) out.push(this.words(x.expression, deep + 1)); else ts.forEachChild(x, v); }; v(e.body); return out.filter(Boolean).join(' / '); }
     if (ts.isArrayLiteralExpression(e)) return e.elements.map((x) => this.words(x, deep + 1)).filter(Boolean).join(' / ');
     if (ts.isCallExpression(e)) { const own = ts.isIdentifier(e.expression) ? this.behind(e.expression) : null; const given = e.arguments.map((a) => this.words(a, deep + 1)).filter(letters).join(' / '); if (own && ts.isArrowFunction(own) && own.parameters.length === 1 && given) { const p = own.parameters[0]!.name.getText(this.sf); return this.words(own, deep + 1).replace(`{${p}}`, given); } return given; }
     if (ts.isIdentifier(e) || ts.isPropertyAccessExpression(e)) { const b = this.behind(e); return b && !ts.isObjectLiteralExpression(b) ? this.words(b, deep + 1) : ''; }
     return '';
   }
-  inside(n: ts.Expression, deep: number): string { const e = open(n); const w = this.words(e, deep); if (ts.isConditionalExpression(e)) { const a = this.words(e.whenTrue, deep), b = this.words(e.whenFalse, deep); return letters(a) || letters(b) ? `(${a || '–'} / ${b || '–'})` : this.gap(e.condition); } if (ts.isCallExpression(e) && !letters(w)) return this.gap(e); return w || this.gap(e); }
+  inside(n: ts.Expression, deep: number): string { const e = open(n); const half = ts.isConditionalExpression(e) ? this.half(e) : null; if (half) return this.inside(half, deep + 1); const w = this.words(e, deep); if (ts.isConditionalExpression(e)) { const a = this.words(e.whenTrue, deep), b = this.words(e.whenFalse, deep); return letters(a) || letters(b) ? `(${a || '–'} / ${b || '–'})` : this.gap(e.condition); } if (ts.isCallExpression(e) && !letters(w)) return this.gap(e); if (ts.isIdentifier(e) && !letters(w)) return this.gap(e); return w || this.gap(e); }
   /** The two halves of a pair, taken apart as far as they go together. */
   pairs(key: string, en: ts.Expression, es: ts.Expression): Array<{ key: string; en: string; es: string }> {
     const a = this.behind(en) ?? open(en), b = this.behind(es) ?? open(es);
     if (ts.isObjectLiteralExpression(a) && ts.isObjectLiteralExpression(b)) return a.properties.flatMap((p) => { const k = nameOf(p); const q = b.properties.find((x) => nameOf(x) === k); const of = (x?: ts.ObjectLiteralElementLike): ts.Expression | null => (x && ts.isPropertyAssignment(x) ? x.initializer : x && ts.isShorthandPropertyAssignment(x) ? x.name : null); const l = of(p), r = of(q); return l ? (r ? this.pairs(`${key}.${k}`, l, r) : [{ key: `${key}.${k}`, en: this.words(l), es: '' }].filter((x) => letters(x.en))) : []; });
     if (ts.isConditionalExpression(a) && ts.isConditionalExpression(b) && a.condition.getText(this.sf) === b.condition.getText(this.sf)) return [...this.pairs(key, a.whenTrue, b.whenTrue), ...this.pairs(key, a.whenFalse, b.whenFalse)];
-    const said = { key, en: this.words(a).trim(), es: this.words(b).trim() }; return CODE.test(said.es) || CODE.test(said.en) || /^(and|or)$/.test(said.en) || said.en === said.es || !(letters(said.en) || letters(said.es)) ? [] : [said];
+    const read = (tongue: 'en' | 'es', n: ts.Expression) => { this.tongue = tongue; try { return this.words(n).trim(); } finally { this.tongue = null; } };
+    // A setting that asks staff for the Spanish of something is no text for members.
+    const said = { key, en: read('en', a), es: read('es', b) }; if (/ in Spanish\b|no Spanish version/.test(said.es)) return []; return CODE.test(said.es) || CODE.test(said.en) || /^(and|or)$/.test(said.en) || said.en === said.es || !(letters(said.en) || letters(said.es)) ? [] : [said];
   }
   /** Where something stands: the names of the constants, functions and fields around it. */
   place(n: ts.Node): string { const out: string[] = []; for (let p = n.parent; p; p = p.parent) { if ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p) || ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p)) && p.name && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))) out.unshift(p.name.text.slice(0, 40)); } return out.filter((x, i) => x !== out[i - 1]).slice(-2).join('.'); }
@@ -94,7 +99,7 @@ export function collect(root = ROOT): { texts: Text[]; nowhere: string[] } {
     for (const f of found) {
       const part = partOf(file, f.key); if (!part) { missed = true; continue; } const named = f.key && file.includes('portal/strings') ? `site${f.key.replace(/^STRINGS/, '')}` : `${home}${f.key ? `.${f.key}` : ''}`; let key = f.key && /\.\w+$/.test(f.key) && !used.has(named) && !/[ ']/.test(f.key) ? named : `${named}.${slug(f.en || f.es)}`;
       if (used.has(key)) { const same = texts.find((t) => t.key === key); if (same && same.en === f.en && same.es === f.es) continue; let i = 2; while (used.has(`${key}_${i}`)) i += 1; key = `${key}_${i}`; } used.add(key);
-      texts.push({ key, part, en: f.en, es: f.es, ...(CRITICAL_KEYS.test(key) ? { critical: true as const } : {}), file });
+      texts.push({ key, part, en: f.en, es: f.es, ...(CRITICAL_KEYS.test(key) || CRITICAL_WORDS.test(f.en) ? { critical: true as const } : {}), file });
     }
     if (missed) nowhere.push(file);
   }

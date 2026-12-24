@@ -56,7 +56,7 @@ const W = {
   },
 };
 
-const longDate = (iso: string, tz: string, lang: Lang) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso));
+const longDate = (iso: string, tz: string, lang: Lang) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso)).replace(/^(\p{L}+), /u, lang === 'es' ? '$1 ' : '$1, ');
 
 /** One question the agency added, before the times or with the visitor's details. */
 function QuestionField({ q, label, needed, words }: { q: Question; label: string; needed: string; /** The choices in Spanish. The English one is what is sent. */ words?: Record<string, string> }) {

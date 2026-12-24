@@ -28,7 +28,7 @@ const es: typeof en = {
   passkey: 'Usar rostro o huella', usePasskey: 'Su agencia entra con llaves de acceso. Use la suya para continuar.', codeApp: 'De su aplicación de autenticación, o de su administrador.', codeAdmin: 'Su administrador le da este código.', passkeyFailed: 'Eso no funcionó. Use su correo y contraseña.',
   wrong: 'El correo o la contraseña no son correctos.', tooMany: 'Demasiados intentos. Espere unos minutos.', locked: 'Demasiados intentos. Espere unos minutos o cambie su contraseña.', offline: 'Sin conexión. Intente de nuevo.', failed: 'No se pudo entrar. Intente de nuevo.',
   kept: 'Lo que escribió está guardado.', idle: 'Se cerró su sesión tras 30 minutos sin uso. Entre de nuevo.', ended: 'Por su seguridad, cerramos su sesión. Entre de nuevo.',
-  twoStep: 'Verificación en dos pasos', appCode: 'Escriba el código de 6 dígitos de su aplicación de autenticación.', textCode: 'Le enviamos un código por texto. Sirve por 10 minutos.', backupOnce: 'Cada código de respaldo sirve una vez.',
+  twoStep: 'Verificación en dos pasos', appCode: 'Escriba el código de 6 dígitos de su aplicación de autenticación.', textCode: 'Le enviamos un código por mensaje de texto. Sirve por 10 minutos.', backupOnce: 'Cada código de respaldo sirve una vez.',
   code: 'Código', backupCode: 'Código de respaldo', codeNeeded: 'Escriba el código.', codeShort: 'Escriba los 6 dígitos.', codeWrong: 'Ese código no funcionó.', codeExpired: 'Pasó demasiado tiempo. Empiece de nuevo.',
   remember: (days: number) => `No preguntar en este dispositivo por ${days} días`, verify: 'Continuar',
   useBackup: 'Usar un código de respaldo', useApp: 'Usar el código de la aplicación', again: 'Enviar otro código', sent: 'Código enviado.', startAgain: 'Empezar de nuevo',

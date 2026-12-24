@@ -37,6 +37,8 @@ export function partOf(file: string, key: string): Part | null {
   return HOMES.find(([p]) => p.test(file))?.[1] ?? null;
 }
 /** Texts outside a critical part that a member signs or acts on legally, or needs in danger. */
+/** Words that make a text critical wherever it stands: emergency and crisis lines, the word that stops texts, the warning about unprotected messages (COMM-261). */
+export const CRITICAL_WORDS = /\b(911|988|STOP)\b|not encrypted/;
 export const CRITICAL_KEYS = /\.(terms\w*|agree\w*|stop\w*|closeAccount\w*|leave\w*|telehealth\w*|recording\w*|consent\w*|optOut\w*|emergency\w*|crisis\w*|notWatched|call988|call911|safety\w*|release\w*|signedOn|electronicOff\w*)(\.|$)/;
 
 /** Files with Spanish that no member reads as the product's own words, each with the reason. */

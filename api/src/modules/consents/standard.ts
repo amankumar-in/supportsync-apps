@@ -106,7 +106,7 @@ export const STARTER_FORMS: StarterForm[] = [
       title: 'Consentimiento para recibir servicios', summary: 'Usted acepta recibir administración de cuidados de nuestra agencia.', what_it_means: 'Participar es su decisión. Puede decir que no o dejar de participar en cualquier momento avisando a su equipo de cuidado.',
       check_question: '¿Puede dejar de participar más adelante?', check_option_0: 'Sí, en cualquier momento', check_option_1: 'No, nunca', check_option_2: 'Solo después de un año',
       body: [
-        'Acepto recibir [SERVICIO DE ADMINISTRACIÓN DE CUIDADOS MEJORADA O APOYOS COMUNITARIOS] de {{agency.name}}.', '', 'Entiendo que:',
+        'Acepto recibir [SERVICIO DE ADMINISTRACIÓN DE LA ATENCIÓN MEJORADA O APOYOS COMUNITARIOS] de {{agency.name}}.', '', 'Entiendo que:',
         '- Estos servicios son voluntarios. Puedo decir que no o dejar de participar en cualquier momento avisando a mi equipo de cuidado.', '- [QUÉ PASA CON OTROS SERVICIOS DE MEDI-CAL SI EL MIEMBRO DICE QUE NO]',
         '- Mi equipo de cuidado puede compartir información con mi plan de salud y mis proveedores como se describe en el Aviso de prácticas de privacidad. Lo que necesita mi permiso por separado se pide por separado.',
         '- Puedo hacer preguntas en cualquier momento: {{agency.phone | phone}}.',
