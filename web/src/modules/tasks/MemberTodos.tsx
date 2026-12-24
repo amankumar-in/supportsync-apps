@@ -35,7 +35,7 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
     const parsed = parseQuickAdd(text, today, meta.people.filter((p) => p.status === 'active').map((p) => ({ id: p.id, name: p.name })));
     if (!parsed.subject) return;
     try {
-      await api('/api/o/task', { json: { subject: parsed.subject, due_date: parsed.due, due_time: parsed.time, priority: parsed.priority ?? 'normal', assignee_id: parsed.assigneeId ?? meta.user.id, labels: parsed.labels.length ? parsed.labels : undefined, status: 'open', type: 'to_do', member_id: memberId } });
+      await api('/api/o/task', { json: { subject: parsed.subject, due_date: parsed.due, due_time: parsed.time, priority: parsed.priority, assignee_id: parsed.assigneeId ?? meta.user.id, labels: parsed.labels.length ? parsed.labels : undefined, status: 'open', type: 'to_do', member_id: memberId } });
       setText(''); actions.refresh();
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add.'); }
   };

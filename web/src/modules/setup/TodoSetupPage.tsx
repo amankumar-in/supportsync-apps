@@ -16,7 +16,7 @@ import '../../styles/tasks.css';
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
 interface Wait { backup?: number; supervisor?: number }
 type Priority = 'urgent' | 'high' | 'normal' | 'low';
-interface Setup { consentDays?: number; authDays?: number; statuses: Status[]; memberRequired: string[]; evidenceTypes: string[]; escalation: Record<string, Wait>; deleteOthers: boolean; dueDays: Record<Priority, number>; canEdit: boolean }
+interface Setup { consentDays?: number; authDays?: number; statuses: Status[]; memberRequired: string[]; evidenceTypes: string[]; escalation: Record<string, Wait>; deleteOthers: boolean; dueDays: Record<Priority, number>; priorities: Record<string, Priority>; canEdit: boolean }
 const COLORS = [{ value: 'default', label: 'Gray' }, { value: 'blue', label: 'Blue' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }, { value: 'gold', label: 'Gold' }, { value: 'orange', label: 'Orange' }, { value: 'red', label: 'Red' }, { value: 'magenta', label: 'Magenta' }, { value: 'purple', label: 'Purple' }];
 const CATEGORIES = [{ value: 'open', label: 'To do' }, { value: 'in_progress', label: 'In progress' }, { value: 'waiting', label: 'Waiting' }, { value: 'done', label: 'Done' }, { value: 'cancelled', label: 'Canceled' }];
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 's_$1').slice(0, 40);
@@ -98,7 +98,7 @@ function CategoriesTab() {
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired } }); await refetch(); void message.success('Saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
-  const save = async (patch: { evidenceTypes?: string[]; deleteOthers?: boolean }) => {
+  const save = async (patch: { evidenceTypes?: string[]; deleteOthers?: boolean; priorities?: Record<string, Priority> }) => {
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, ...patch } }); await refetch(); void message.success('Saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
@@ -110,6 +110,7 @@ function CategoriesTab() {
           { title: 'Category', key: 'l', render: (_, o) => <Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag> },
           { title: 'Color', key: 'c', width: 160, render: (_, o) => <Select size="small" value={o.color ?? 'default'} disabled={!data.canEdit} onChange={(v) => void recolor(o.value, v)} aria-label={`Color for ${o.label}`} className="tk-status-select"
             options={COLORS.map((c) => ({ value: c.value, label: <Tag color={c.value === 'default' ? undefined : c.value}>{c.label}</Tag> }))} /> },
+          { title: 'Default priority', key: 'p', width: 150, render: (_, o) => <Select size="small" value={data.priorities[o.value] ?? 'normal'} disabled={!data.canEdit} onChange={(v: Priority) => void save({ priorities: { ...data.priorities, [o.value]: v } })} aria-label={`Default priority for ${o.label}`} className="tk-status-select" options={(picklist('priority')?.options ?? []).map((x) => ({ value: x.value, label: x.label }))} /> },
           { title: 'Member required', key: 'm', render: (_, o) => <Checkbox checked={data.memberRequired.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void toggle(o.value, e.target.checked)} aria-label={`${o.label} must be linked to a member`} /> },
           { title: 'Evidence required', key: 'e', render: (_, o) => <Checkbox checked={data.evidenceTypes.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void save({ evidenceTypes: e.target.checked ? [...data.evidenceTypes, o.value] : data.evidenceTypes.filter((v) => v !== o.value) })} aria-label={`${o.label} needs evidence to complete`} /> },
         ]} />

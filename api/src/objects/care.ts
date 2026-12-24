@@ -972,7 +972,7 @@ defineObject({
   description: 'Tasks',
   nameField: 'subject',
   fields: [
-    text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
+    text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority'),
     date('due_date', 'Due date', { quickAdd: true }), text('due_date_basis', 'Due date basis', { readOnly: true }),
     text('deadline_label', 'Deadline rests on', { readOnly: true }), text('deadline_source', 'Deadline source', { readOnly: true }),
     // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
@@ -1009,7 +1009,9 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // Task settings: an agency status decides the fixed status it belongs to; some categories must be linked to a member.
       const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
-      const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[]; evidenceTypes?: string[] };
+      const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[]; evidenceTypes?: string[]; priorities?: Record<string, string> };
+      // Without a priority of its own a new task takes the usual one of its type (Admin, Task settings).
+      if (!existing && !next.priority) next.priority = todo.priorities?.[String(next.type ?? '')] ?? 'normal';
       if (typeof next.status_detail === 'string' && next.status_detail) {
         const detail = (todo.statuses ?? []).find((s) => s.key === next.status_detail);
         if (!detail) throw badRequest('That status is not in the agency’s list.');

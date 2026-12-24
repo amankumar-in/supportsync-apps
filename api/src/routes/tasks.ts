@@ -130,6 +130,7 @@ export async function taskRoutes(app: FastifyInstance) {
       authDays: z.number().int().min(1).max(365).optional(),
       evidenceTypes: z.array(z.string().max(60)).max(100).optional(),
       escalation: z.record(z.string().max(60), z.object({ backup: z.number().int().min(1).max(90).optional(), supervisor: z.number().int().min(1).max(180).optional() })).optional(),
+      priorities: z.record(z.string().max(60), z.enum(['urgent', 'high', 'normal', 'low'])).optional(),
       deleteOthers: z.boolean().optional(),
       dailyCapacity: z.number().int().min(1).max(50).optional(),
       dueDays: z.object({ urgent: z.number().int().min(0).max(60), high: z.number().int().min(0).max(60), normal: z.number().int().min(0).max(60), low: z.number().int().min(0).max(60) }).optional(),

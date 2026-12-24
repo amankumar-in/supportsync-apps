@@ -15,12 +15,12 @@ export interface FieldDef {
   /** For a person field: only these people are offered. */
   people?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
-  sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
+  sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; /** Read-only on the agency's page. */ locked?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
   visibleWhen?: { field: string; in: unknown[] }; underAge?: { field: string; years: number }; requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
   /** Settings of the agency's own fields (api/src/platform/types.ts says what each means). */
   decimals?: number; pattern?: string; dates?: 'not_future' | 'not_past'; after?: string; dependsOn?: { field: string; map: Record<string, string[]> }; display?: 'rating' | 'duration' | 'masked' | 'address' | 'file'; patternMessage?: string; kind?: string; formula?: string; rollup?: object; problem?: string;
 }
-export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }
+export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean; /** Fields a person must fill in, or only reads, on this page. */ required?: string[]; locked?: string[] }
 export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }
 export interface ObjectDef {
   outOfUse?: { field: string; values: string[] };

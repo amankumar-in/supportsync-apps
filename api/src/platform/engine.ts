@@ -101,7 +101,8 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     const config = overrides.find((o) => o.object === def.key)?.config ?? {};
     const hidden = new Set(config.hiddenFields ?? []);
     const off = new Set(config.hiddenFields ? [] : def.fields.filter((f) => f.offByDefault).map((f) => f.key));
-    const required = new Set(config.requiredFields ?? []);
+    const marked = (k: 'required' | 'locked') => new Set((config.sections ?? []).flatMap((s) => s[k] ?? [])); const locked = marked('locked');
+    const required = new Set([...(config.requiredFields ?? []), ...marked('required')]);
     // SupportSync's own sales workspace asks a lead nothing about a member (SCRM-220).
     const without = agencies[0]?.company && def.key === 'lead' ? MEMBER_FACTS : null;
     const fields: FieldDef[] = def.fields.filter((f) => !without?.has(f.key)).map((f) => ({
@@ -114,6 +115,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     }));
     const custom = customFields.filter((c) => c.object === def.key);
     for (const c of custom) fields.push(customField(c, required.has(c.key)));
+    for (const f of fields) if (locked.has(f.key) && !f.readOnly) f.locked = true;
     const visibleFields = fields.filter((f) => !hidden.has(f.key) || f.required);
     const known = new Set(visibleFields.map((f) => f.key));
     let sections = (config.sections ?? def.sections).map((s) => ({ ...s, ...(words && def.sections.some((x) => x.label === s.label) ? { label: own(s.label) } : {}), fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
@@ -170,6 +172,13 @@ export async function agencyObjects(agencyId: string) {
 /** The record types as this person's role has them (see `fieldsFor`): for screens, exports, reports and the assistant. */
 export const objectsFor = async (ctx: Ctx) => (await agencyObjects(ctx.agency.id)).map((o) => fieldsFor(ctx, o));
 export const objectFor = async (ctx: Ctx, key: string) => fieldsFor(ctx, await resolveObject(ctx.agency.id, key));
+
+/** What a person sends from a form for a field that the agency's page only shows. The steps of the product (`updateRecord` in code) still set such a field. */
+export async function refuseLocked(ctx: Ctx, key: string, sent: Record<string, unknown>, id?: string): Promise<void> {
+  const locked = (await resolveObject(ctx.agency.id, key)).fields.filter((f) => f.locked && sent[f.key] !== undefined); if (!locked.length) return;
+  const was = id ? await getRecord(ctx, key, id) : null; const none = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+  for (const f of locked) { const before = was ? was[f.key] : f.default; const now = sent[f.key]; if (!(none(before) && none(now)) && !sameValue(before instanceof Date ? before.toISOString() : before, now)) throw fieldError(f.key, `${f.label} is read-only on this page.`); }
+}
 
 /** Whether a value of a list can be chosen for a record of this day. */
 export const openOn = (o: PicklistOption, day: string) => (!o.start_date || day >= o.start_date) && (!o.end_date || day <= o.end_date);

@@ -23,7 +23,7 @@ import { changeLines, structureWords } from './readable.js';
 import { htmlWords } from '../lib/safe-html.js';
 import {
   readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
-  recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
+  recordHistory, resolveObject, restoreRecord, refuseLocked, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
@@ -202,7 +202,7 @@ export async function platformRoutes(app: FastifyInstance) {
     for (const id of body.ids) {
       try {
         if (body.action === 'delete') await deleteRecord(ctx, request.params.object, id);
-        else await updateRecord(ctx, request.params.object, id, body.patch ?? {});
+        else { await refuseLocked(ctx, request.params.object, body.patch ?? {}, id); await updateRecord(ctx, request.params.object, id, body.patch ?? {}); }
         results.push({ id, ok: true });
       } catch (error) {
         results.push({ id, ok: false, message: (error as Error).message });
@@ -215,7 +215,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string } }>('/api/o/:object', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
-    reply.code(201);
+    await refuseLocked(ctx, request.params.object, body); reply.code(201);
     return createRecord(ctx, request.params.object, body);
   });
 
@@ -238,6 +238,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.patch<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
     const { _version, _reason, ...patch } = z.record(z.string(), z.unknown()).parse(request.body ?? {});
+    await refuseLocked(ctx, request.params.object, patch, request.params.id);
     return updateRecord(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined });
   });
 

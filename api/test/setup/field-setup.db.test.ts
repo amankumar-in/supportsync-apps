@@ -74,4 +74,18 @@ describe.skipIf(!url)('setup of fields', () => {
     const b = await add('Later', 'text'); expect(await on(b)).toBe('Additional information'); expect(await on(a)).toBeUndefined(); await act('change_record_field', { key: a, label: 'Off page', settings: { required: true } }); expect(await on(a)).toBe('Additional information');
     expect(await words(act('change_record_layout', { sections: without }))).toBe('Off page is needed to save a record, so it must stand in a section.'); await act('change_record_field', { key: a, label: 'Off page', settings: {} }); await act('change_record_layout', { sections: null });
   });
+  it('marks a field required or read-only on the page, for people and not for the steps of the product', async () => {
+    const { refuseLocked } = s.engine; const now = async () => (await act('get_record_type', {})).now.sections as Array<{ key: string; label: string; fields: string[]; required?: string[]; locked?: string[] }>; const o = await org('Marked', { phone: '8055550100' });
+    // The mark goes with its field, also when it was dragged to another section.
+    const all = await now(); const marked = all.map((x, i) => ({ ...x, ...(i ? {} : { required: ['website'], locked: ['phone'] }) })); await act('change_record_layout', { sections: marked }); const live = await s.engine.resolveObject(s.agency.id, O);
+    expect(live.fieldMap.get('website')!.required).toBe(true); expect(live.fieldMap.get('phone')!.locked).toBe(true); expect((await now()).find((x) => x.fields.includes('phone'))!.locked).toEqual(['phone']); expect(await words(org('No site'))).toMatch(/is required/);
+    expect(await words(refuseLocked(admin, O, { phone: '8055550199' }, o.id))).toMatch(/is read-only on this page/); expect(await words(refuseLocked(admin, O, { phone: o.phone, website: 'https://a.example' }, o.id))).toBe('saved'); expect(await words(refuseLocked(admin, O, { phone: '' }))).toBe('saved'); expect(await words(refuseLocked(admin, O, { phone: '8055550199' }))).toMatch(/read-only/);
+    await s.engine.updateRecord(admin, O, o.id, { phone: '8055550123', website: 'https://a.example' }); expect((await read(o.id)).phone).toMatch(/0123$/);
+    expect(await words(act('change_record_layout', { sections: marked.map((x) => ({ ...x, locked: x.fields.includes('name') ? ['name'] : [], required: [] })) }))).toMatch(/cannot be read-only/);
+    const { entries } = await s.act(admin, 'list_setup_changes', { item: O, kind: 'record_layout' }); expect(JSON.stringify(entries[0])).toMatch(/is now required.*is now read-only/); await act('change_record_layout', { sections: null }); expect((await s.engine.resolveObject(s.agency.id, O)).fieldMap.get('phone')!.locked).toBeUndefined();
+  });
+  it('gives a new task the usual priority of its type', async () => {
+    const { saveTodoSettings } = await import('../../src/modules/tasks/my.js'); await saveTodoSettings(admin, { statuses: [], memberRequired: [], priorities: { call: 'high' } }); const make = (more: object) => s.engine.createRecord(admin, 'task', { subject: 'ZZTEST', status: 'open', ...more });
+    expect((await make({ type: 'call' })).priority).toBe('high'); expect((await make({ type: 'call', priority: 'low' })).priority).toBe('low'); expect((await make({ type: 'review' })).priority).toBe('normal');
+  });
 });

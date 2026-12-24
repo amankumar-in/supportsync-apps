@@ -63,6 +63,7 @@ async function layoutLines(ctx: Ctx, item: string, before: Bag | null, after: Ba
   for (const s of b) { const o = old.get(s.key); if (!o) { inside.push(`Added section ${s.label}`); continue; } if (o.label !== s.label) inside.push(`Renamed section ${o.label} to ${s.label}`); if ((o.columns ?? 2) !== (s.columns ?? 2)) inside.push(`${s.label}: ${count(o.columns ?? 2, 'column')} to ${s.columns ?? 2}`); if (Boolean(o.collapsed) !== Boolean(s.collapsed)) inside.push(`${s.label}: ${s.collapsed ? 'starts closed' : 'starts open'}`); }
   for (const s of a) if (!next.has(s.key)) inside.push(`Removed section ${s.label}`);
   for (const [f, s] of is) { const o = was.get(f); if (!o) inside.push(`Added ${name(f)} to ${s.label}`); else if (o.key !== s.key) inside.push(`Moved ${name(f)} from ${o.label} to ${s.label}`); } for (const f of was.keys()) if (!is.has(f)) inside.push(`Removed ${name(f)} from the page`);
+  for (const [k, on, off] of [['required', 'required', 'optional'], ['locked', 'read-only', 'open to changes']] as const) { const [x, y] = [a, b].map((l) => new Set(l.flatMap((s) => s[k] ?? []))) as [Set<string>, Set<string>]; for (const f of new Set([...x, ...y])) if (is.has(f) && x.has(f) !== y.has(f)) inside.push(`${name(f)} is now ${y.has(f) ? on : off}`); }
   if (!inside.length) inside.push('Order changed'); return [{ field: 'sections', label: 'Page', from: null, to: null, inside: inside.slice(0, 40) }];
 }
 async function typeLines(ctx: Ctx, item: string, before: Bag | null, after: Bag | null): Promise<ChangeLine[]> {
