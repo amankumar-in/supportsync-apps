@@ -60,7 +60,7 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
 
 /** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
  *  person may not see it or the agency does not use it. */
-async function home(view: portal.View) {
+async function home(view: portal.View, proven: boolean) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
   const [todos, toSign, forms, appointments, messages, results, balance, offerTexts, documents] = await Promise.all([
     quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [], reading: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
@@ -81,7 +81,7 @@ async function home(view: portal.View) {
     ...(documents.documents as Array<{ id: string; name: string; date: string; is_new: boolean }>).filter((d) => d.is_new).map((d) => ({ kind: 'document' as const, id: d.id, at: String(d.date), n: 1, name: d.name })),
     ...(results.at ? [{ kind: 'result' as const, id: 'results', at: results.at.toISOString(), n: results.n, name: '' }] : []),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, news, unread: messages.reduce((n, m) => n + m.n, 0), newResults: results.n, balance };
+  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: (proven ? appointments.upcoming : wired.withoutPlaces(appointments.upcoming))[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, news, unread: messages.reduce((n, m) => n + m.n, 0), newResults: results.n, balance };
 }
 
 /** Staff who may see the member may see their app status; changing it needs the right to change the member. */
@@ -124,7 +124,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/me', async (request) => portal.describeMe(request));
   app.post('/api/portal/contact-confirmed', async (request) => portal.confirmContact(await portal.requireView(request)));
   app.post('/api/portal/terms', async (request) => portal.acceptTerms(await portal.requireView(request)));
-  app.get('/api/portal/home', async (request) => home(await portal.requireView(request)));
+  app.get('/api/portal/home', async (request) => { const view = await portal.requireView(request); return home(view, await provenNow(request, view)); });
 
   app.get('/api/portal/todos', async (request) => portal.listTodos(await portal.requireView(request)));
   app.get<{ Params: { id: string } }>('/api/portal/todos/:id', async (request) => portal.getTodo(await portal.requireView(request), id.parse(request.params).id));
@@ -220,7 +220,13 @@ export async function portalRoutes(app: FastifyInstance) {
     const { front, back, fields } = await receiveCard(request, view.agency.id);
     return sendCard(view, { front, back }, z.string().trim().max(500).optional().parse(fields.note) || null);
   });
-  app.get('/api/portal/appointments', async (request) => { const view = await portal.requireView(request); const list = await wired.listAppointments(view); return { ...list, offers: list.available ? await openOffers(view) : [] }; });
+  app.get('/api/portal/appointments', async (request) => {
+    const view = await portal.requireView(request); const list = await wired.listAppointments(view);
+    const shown = await provenNow(request, view) ? list : { ...list, upcoming: wired.withoutPlaces(list.upcoming), past: wired.withoutPlaces(list.past) };
+    return { ...shown, offers: list.available ? await openOffers(view) : [] };
+  });
+  /** Asks who is there, so that the address and the video link of a visit can be shown. */
+  app.post('/api/portal/appointments/unlock', async (request) => { await requireProof(request, await portal.requireView(request)); return { ok: true }; });
   app.post<{ Params: { id: string } }>('/api/portal/appointments/offers/:id/accept', async (request) => takeOffer(await portal.requireView(request), z.string().uuid().parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/earlier', async (request) => earlierTime(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));

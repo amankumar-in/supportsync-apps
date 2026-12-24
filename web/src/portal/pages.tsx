@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { ReferCard } from './refer';
 import type { Strings } from './strings';
 import { CalendarOutlined, CarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, GlobalOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
@@ -79,6 +79,7 @@ function saveToCalendar(a: Appointment, title: string) {
 function VisitCard({ a, main, onDone, joinMinutes }: { a: Appointment; joinMinutes: number; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
+  const queries = useQueryClient();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
   const [note, setNote] = useState(''); useTyped('visit-note', note, setNote);
   const [busy, setBusy] = useState(false);
@@ -99,6 +100,7 @@ function VisitCard({ a, main, onDone, joinMinutes }: { a: Appointment; joinMinut
   return (
     <Card>
       <VisitLines a={a} />
+      {a.place_locked && <Button type="link" className="pt-link" icon={<EnvironmentOutlined />} onClick={() => void papi('/api/portal/appointments/unlock', { json: {} }).then(() => queries.invalidateQueries()).catch((e: unknown) => void message.error(say(e, t)))}>{t.showPlace}</Button>}
       {a.offered && <Tag color="blue" variant="filled">{t.offered}</Tag>}
       {a.waiting_for_approval && <Tag color="gold" variant="filled">{t.waitingApproval}</Tag>}
       {a.response === 'confirmed' && <p className="pt-ok"><CheckCircleFilled /> {t.confirmed}</p>}

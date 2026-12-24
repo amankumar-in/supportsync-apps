@@ -522,7 +522,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(booked.confirmation_message).toBe('Le esperamos.');
     expect((await booking.publicAppointmentView(booked.manage_token as string)).language).toBe('es');
     expect(booked).toMatchObject({ status: 'requested', appointment_type: 'Visita del plan de cuidado' });
-    expect(Object.keys(booked).sort()).toEqual(['appointment_type', 'confirmation_message', 'end', 'ics_url', 'intake_form', 'manage_token', 'manage_url', 'start', 'status', 'time_zone']);
+    expect(Object.keys(booked).sort()).toEqual(['appointment_type', 'confirmation_message', 'end', 'forms', 'ics_url', 'intake_form', 'manage_token', 'manage_url', 'start', 'status', 'time_zone']);
     await expect(booking.publicBook(agencySlug, 'intro-call', input, '203.0.113.10')).rejects.toThrow(/just taken/);
     const [event] = await db.query<any>(`select * from o_calendar_event where confirm_token = $1`, [booked.manage_token]);
     expect(event).toMatchObject({ status: 'requested', staff_id: ana.user.id, booked_online: true, title: 'Care plan visit: Zztest Caller' });
