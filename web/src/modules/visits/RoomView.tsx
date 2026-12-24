@@ -26,6 +26,7 @@ import { Whiteboard } from './Whiteboard';
 export interface SideTab { key: string; label: string; icon: IconName; badge?: number; content: ReactNode; /** Also gets a button in the control row. The rest are in "More". */ inBar?: boolean }
 export interface Trouble { title: string; text: ReactNode; actions: ReactNode }
 interface Props {
+  /** The agency's background pictures. */ backgrounds?: Array<{ url: string; name: string }>;
   room: Room; media: LocalMedia; t: VisitStrings; lang: Lang; features: Features; /** The seat's own pass, for sending files. */ ticket: string;
   staff?: boolean; visitId?: string; member?: { id: string; name: string } | null; tabs?: SideTab[]; header?: ReactNode; /** On a member's screen: gone from this page at once, also in the middle of a visit. */ quickly?: ReactNode; quickReplies?: string[];
   /** What to do when this device cannot reach another person's device at all. */ unreachable?: (peer: RoomPeer) => Trouble; dropped?: Trouble | null;
@@ -57,7 +58,7 @@ function Question({ icon, title, children, actions }: { icon: IconName; title: s
 }
 
 type Dialog = { kind: 'leave' | 'devices' | 'share' | 'react' | 'captions' | 'view' } | { kind: 'rename' | 'remove' | 'task'; peer: RoomPeer } | { kind: 'message' | 'refuse'; peer: WaitingPerson } | null;
-export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickly, quickReplies = [], unreachable, dropped, recorder, onLeave }: Props) {
+export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickly, quickReplies = [], unreachable, dropped, recorder, onLeave, backgrounds }: Props) {
   const { message } = App.useApp(); const { actions } = room; const size = useSize(); const small = size === 'phone'; const host = room.me.role === 'host'; const i = lang === 'es' ? 1 : 0;
   const [paper, setPaper] = useState<{ url: string; title: string } | null>(null);
   const [chosen, setView] = useState<'gallery' | 'speaker' | null>(null); // With one other person, that person is large and the own picture small.
@@ -195,7 +196,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
       {open && <aside className="vv-panel" aria-label={open.label}><header><h2>{open.label}</h2><Button type="text" icon={<Icon name="close" />} aria-label={t.close} onClick={() => setPanel(null)} /></header><div>{open.content}</div></aside>}
 
       {dialog?.kind === 'leave' && <Modal open title={t.leaveSure} onCancel={close} footer={<div className="vv-leave"><Button onClick={close}>{t.cancel}</Button><Button type={host ? 'default' : 'primary'} onClick={() => { close(); actions.leave(); onLeave(); }}>{t.leave}</Button>{host && <Button type="primary" danger onClick={() => { close(); actions.end(); onLeave(); }}>End for everyone</Button>}</div>}>{host ? <p>If you leave, the visit continues. If you end it, no one can rejoin.</p> : null}</Modal>}
-      {dialog?.kind === 'devices' && <Modal open title={staff ? 'Camera and audio' : t.effects} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><DeviceChooser media={media} t={t} /></Modal>}
+      {dialog?.kind === 'devices' && <Modal open title={staff ? 'Camera and audio' : t.effects} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><DeviceChooser media={media} t={t} backgrounds={backgrounds} /></Modal>}
       {dialog?.kind === 'react' && <Modal open title={t.react} width={480} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><div className="vv-picks">{REACTIONS.map((r) => <Button key={r.kind} icon={<Icon name={r.icon} />} onClick={() => { actions.react(r.kind); close(); }}>{r.label[i]}</Button>)}</div></Modal>}
       {dialog?.kind === 'captions' && <Modal open title={t.captions} width={480} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><Choose label={t.captions} options={[{ value: 'off', label: t.capOff }, { value: 'spoken', label: t.capSpoken }, { value: 'en', label: t.capEn, note: t.translated }, { value: 'es', label: t.capEs, note: t.translated }]} value={room.captions.mine ?? 'off'} onChange={(k: 'off' | CaptionLang) => { captions(k); close(); }} /></Modal>}
       {dialog?.kind === 'view' && <Modal open title={t.view} width={480} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><div className="vv-stack"><Choose label={t.view} options={[{ value: 'speaker', label: t.speakerView }, { value: 'gallery', label: t.gallery }]} value={view} onChange={(v: 'speaker' | 'gallery') => { setView(v); setPinned(null); }} /><label className="vv-line"><Switch checked={!hideSelf} onChange={(on) => setHideSelf(!on)} aria-label={t.showSelf} />{t.showSelf}</label><div className="vv-picks">{document.pictureInPictureEnabled && <Button icon={<Icon name="copy" />} onClick={() => { close(); void pip(); }}>{t.pip}</Button>}{document.fullscreenEnabled && <Button icon={<Icon name="full" />} onClick={() => { close(); fullScreen(); }}>{full ? t.exitFullScreen : t.fullScreen}</Button>}</div></div></Modal>}

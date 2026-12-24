@@ -256,13 +256,15 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
 }
 
 export async function listTenants() {
-  const rows = await query<{ id: string; name: string; slug: string; status: string; settings: Record<string, unknown>; created_at: Date; staff: number; members: number; last_seen: Date | null; cells: number; live: number }>(
+  const rows = await query<{ id: string; name: string; slug: string; status: string; settings: Record<string, unknown>; created_at: Date; staff: number; members: number; last_seen: Date | null; cells: number; live: number; seats: number; seat_limit: number | null; bytes: string; alerts: number }>(
     `select a.id, a.name, a.slug, a.status, a.settings, a.created_at,
+       (select count(*)::int from pc_seat s where s.agency_id = a.id and s.released_at is null) as seats, (select max::int from pc_limit l where l.agency_id = a.id and l.meter = 'seats' and l.dim = '') as seat_limit,
+       (select coalesce(sum(size), 0) from doc_blob d where d.agency_id = a.id) as bytes, (select count(*)::int from pc_alert x where x.agency_id = a.id and x.state <> 'closed') as alerts,
        (select count(*)::int from membership m where m.agency_id = a.id and m.status = 'active') as staff, (select count(*)::int from o_member m where m.agency_id = a.id and m.deleted_at is null) as members,
        (select max(l.at) from audit_log l where l.agency_id = a.id and l.user_id is not null) as last_seen,
        (select count(*)::int from pc_cell c where c.agency_id = a.id) as cells, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as live
       from agency a order by lower(a.name)`);
-  return rows.map(({ settings, ...a }) => { const info = platformInfo({ settings }); return { ...a, kind: info.kind, copy_of: info.copyOf ? rows.find((x) => x.id === info.copyOf)?.name ?? null : null, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
+  return rows.map(({ settings, bytes, ...a }) => { const info = platformInfo({ settings }); return { ...a, bytes: Number(bytes), kind: info.kind, copy_of: info.copyOf ? rows.find((x) => x.id === info.copyOf)?.name ?? null : null, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
 }
 
 export async function tenantDetail(agencyId: string) {

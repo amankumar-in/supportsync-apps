@@ -54,6 +54,9 @@ export async function stageSource(input: NewSource, file: { sha256: string; page
 export async function activateSource(id: string, by: string): Promise<Source> {
   return transaction(async (q) => {
     const [s] = await q<Source>(`select ${SHOWN} from guidance_source s where s.id = $1 for update`, [id]); if (!s) throw notFound('Source'); if (s.status === 'active') throw conflict('This edition is already in use.');
+    // A change to what is in use takes two people: whoever added the new edition cannot be the one who puts it in place of the old (CONS-236).
+    const [old] = await q<{ added: string }>(`select n.created_by as added from guidance_source n where n.id = $1 and exists (select 1 from guidance_source a where a.key = n.key and a.status = 'active')`, [id]);
+    if (old && old.added === by) throw conflict('You added this edition. Another Operator puts it in place of the one in use.');
     await q(`update guidance_source set status = 'retired', retired_at = $2 where key = $1 and status = 'active'`, [s.key, now()]); const [done] = await q<Source>(`update guidance_source s set status = 'active', approved_by = $2, approved_at = $3, retired_at = null where s.id = $1 returning ${SHOWN}`, [id, by, now()]); return done!;
   });
 }

@@ -1,4 +1,5 @@
 // The console's side of the guidance library: add an edition, read what changed, put it in use, record a check.
+import { markPlanForReview } from '../platform-console/readiness/review.js';
 import type { FastifyInstance } from 'fastify';
 import { readFile } from 'node:fs/promises';
 import { extractText, getDocumentProxy } from 'unpdf';
@@ -26,7 +27,7 @@ export async function guidanceConsoleRoutes(app: FastifyInstance) {
       const made = await stageSource(meta, { sha256: received.sha256, pages }, o.user.name); await consoleAudit(o, { action: 'guidance.add', area: 'guidance', summary: `Added ${meta.title}, ${meta.edition}, to the guidance library` }); return reply.code(201).send(made);
     } finally { await discard(received); }
   });
-  app.post('/api/console/guidance/:id/activate', async (request) => { const o = await requireOperator(request, 'readiness.manage'); const s = await activateSource(id.parse(request.params).id, o.user.name); await consoleAudit(o, { action: 'guidance.activate', area: 'guidance', summary: `Put ${s.title}, ${s.edition}, in use` }); return { source: s }; });
+  app.post('/api/console/guidance/:id/activate', async (request) => { const o = await requireOperator(request, 'readiness.manage'); const s = await activateSource(id.parse(request.params).id, o.user.name); const marked = s.plan ? await markPlanForReview(s.plan, `New edition in use: ${s.title}, ${s.edition}`) : []; await consoleAudit(o, { action: 'guidance.activate', area: 'guidance', summary: `Put ${s.title}, ${s.edition}, in use${marked.length ? `. Forms to review for ${marked.join(', ')}` : ''}` }); return { source: s, review: marked }; });
   app.post('/api/console/guidance/:id/retire', async (request) => { const o = await requireOperator(request, 'readiness.manage'); await retireSource(id.parse(request.params).id); await consoleAudit(o, { action: 'guidance.retire', area: 'guidance', summary: 'Took a document out of the guidance library' }); return { ok: true }; });
   app.post('/api/console/guidance/:id/checked', async (request) => { const o = await requireOperator(request, 'readiness.manage'); const b = z.object({ checked_on: day, check_due: day.nullish() }).parse(request.body); await markChecked(id.parse(request.params).id, b.checked_on, b.check_due ?? null); await consoleAudit(o, { action: 'guidance.checked', area: 'guidance', summary: `Checked a guidance document against its publisher on ${b.checked_on}` }); return { ok: true }; });
 }

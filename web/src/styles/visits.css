@@ -327,6 +327,7 @@ p.vv-late { margin: 0; }
 .vv-piles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); gap: var(--ss-24); margin-top: var(--ss-16); }
 .vv-list-checks.ant-checkbox-group { display: grid; gap: var(--ss-8); }
 .vv-media { display: grid; gap: var(--ss-8); }
+.vv-backdrop { width: var(--ss-side); max-width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--ss-radius); }
 .vv-media img, .vv-media video { max-width: 100%; max-height: var(--ss-side); border-radius: var(--ss-radius); }
 .pg-section > header + .cals-row, .pg-section > header + .cals-row-switch { border-top: 0; }
 .pg-section > header .pg-choose { display: flex; flex: none; white-space: nowrap; }

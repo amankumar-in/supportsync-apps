@@ -78,7 +78,7 @@ export function VisitJoinPage() {
       </Card>,
     );
   }
-  if (step === 'check') return shell(<section className="vv-card is-wide"><Precall media={media} t={t} lang={lang} iceServers={info.iceServers ?? []} action={<Button type="primary" size="large" block loading={busy} onClick={() => void join()}>{busy ? t.joining : t.join}</Button>}>{problem && <Alert type="error" showIcon title={problem} />}</Precall></section>, true);
+  if (step === 'check') return shell(<section className="vv-card is-wide"><Precall backgrounds={info.backgrounds} media={media} t={t} lang={lang} iceServers={info.iceServers ?? []} action={<Button type="primary" size="large" block loading={busy} onClick={() => void join()}>{busy ? t.joining : t.join}</Button>}>{problem && <Alert type="error" showIcon title={problem} />}</Precall></section>, true);
   return shell(seat && <JoinRoom key={seat.ticket} seat={seat} media={media} t={t} info={info} lang={lang} onRejoin={() => { setSeat(null); setStep('check'); }} onGone={() => keep(room, null)} />, true);
 }
 
@@ -96,7 +96,7 @@ function JoinRoom({ seat, media, t, info, lang, onRejoin, onGone }: { seat: Seat
       </section>
     );
   }
-  if (room.status === 'in') return <div className="vv-public-room"><RoomView room={room} media={media} t={t} lang={lang} quickly={<Quickly t={t} />} ticket={seat.ticket} features={info.features ?? { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, recording: false, captions: false, files: false, snapshots: false }} onLeave={() => media.stop()} /></div>;
+  if (room.status === 'in') return <div className="vv-public-room"><RoomView backgrounds={info.backgrounds} room={room} media={media} t={t} lang={lang} quickly={<Quickly t={t} />} ticket={seat.ticket} features={info.features ?? { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, recording: false, captions: false, files: false, snapshots: false }} onLeave={() => media.stop()} /></div>;
   const [title, words]: [string, string] = room.status === 'removed' ? [t.removed, t.removedHelp] : room.status === 'left' ? [t.left, ''] : room.status === 'invalid' ? [t.invalid, ''] : [t.ended, say(info.closingMessage, lang)];
   return <Card icon={room.status === 'removed' || room.status === 'invalid' ? 'info' : 'ok'} title={title} actions={room.status === 'left' ? <Button type="primary" size="large" onClick={onRejoin}>{t.rejoin}</Button> : undefined}>{words && <p>{words}</p>}{room.closing && <After closing={room.closing} t={t} lang={lang} />}<p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p></Card>;
 }

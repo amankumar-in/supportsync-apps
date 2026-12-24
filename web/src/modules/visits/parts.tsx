@@ -1,4 +1,5 @@
 // Small pieces shared by the visit screens: a video picture, the device check, and the device chooser.
+import { API_URL } from '../../config';
 import { Alert, Button, Checkbox, Select, Space, Spin } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../ui/Icon';
@@ -32,14 +33,16 @@ const Line = ({ state, label, text, children }: { state: Result; label: string; 
 );
 
 /** The device choosers, used before the visit and during it. */
-export function DeviceChooser({ media, t }: { media: LocalMedia; t: VisitStrings }) {
+export interface Backdrop { url: string; name: string }
+export function DeviceChooser({ media, t, backgrounds = [] }: { media: LocalMedia; t: VisitStrings; backgrounds?: Backdrop[] }) {
   return (
     <div className="vv-devices">
       {media.cams.length > 0 && <label className="vv-field"><span>{t.camera}</span><Select value={media.cams.some((d) => d.id === media.camId) ? media.camId! : undefined} placeholder={media.cams[0]?.label} onChange={(v) => void media.chooseCam(v)} options={media.cams.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
       {media.mics.length > 0 && <label className="vv-field"><span>{t.microphone}</span><Select value={media.mics.some((d) => d.id === media.micId) ? media.micId! : undefined} placeholder={media.mics[0]?.label} onChange={(v) => void media.chooseMic(v)} options={media.mics.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
       {media.canChooseSpeaker && media.speakers.length > 0 && <label className="vv-field"><span>{t.speaker}</span><Select value={media.speakerId ?? media.speakers[0]?.id} onChange={(v) => media.chooseSpeaker(v)} options={media.speakers.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
       {media.hasMic && <Checkbox checked={media.noise} onChange={(e) => void media.setNoise(e.target.checked)}>{t.noiseOff}</Checkbox>}
-      {media.hasCam && media.blurAvailable && <Checkbox checked={media.blur} disabled={media.blurStarting} onChange={(e) => void media.setBlur(e.target.checked)}>{media.blurStarting ? t.blurStarting : t.blur}</Checkbox>}
+      {media.hasCam && media.blurAvailable && <label className="vv-field"><span>{t.background}</span><Select value={media.background} disabled={media.blurStarting} loading={media.blurStarting} onChange={(v) => void media.setBackground(v)} options={[{ value: 'none', label: t.noBackground }, { value: 'blur', label: t.blur }, ...backgrounds.map((b) => ({ value: `${API_URL}${b.url}`, label: b.name }))]} popupMatchSelectWidth={false} /></label>}
+      {media.hasCam && media.blurAvailable && <Checkbox checked={media.lowLight} disabled={media.blurStarting} onChange={(e) => void media.setLowLight(e.target.checked)}>{t.lowLight}</Checkbox>}
       {media.blurProblem && <Alert type="warning" showIcon title={t.blurStopped} description={media.blurProblem} />}
     </div>
   );
@@ -47,7 +50,7 @@ export function DeviceChooser({ media, t }: { media: LocalMedia; t: VisitStrings
 
 /** Before joining: the person sees their own picture, checks camera, microphone, speaker and connection, each with a
  *  plain pass or fail, and chooses which device to use. What they switch off here stays off when they join. */
-export function Precall({ media, t, lang, iceServers, children, action, quiet }: { /** The page already has a heading for this. */ quiet?: boolean; media: LocalMedia; t: VisitStrings; lang: Lang; iceServers: IceServer[]; children?: ReactNode; action: ReactNode }) {
+export function Precall({ media, t, lang, iceServers, children, action, quiet, backgrounds }: { backgrounds?: Backdrop[]; /** The page already has a heading for this. */ quiet?: boolean; media: LocalMedia; t: VisitStrings; lang: Lang; iceServers: IceServer[]; children?: ReactNode; action: ReactNode }) {
   const [heard, setHeard] = useState<'unknown' | 'asking' | 'yes' | 'no'>('unknown');
   const [net, setNet] = useState<'checking' | 'direct' | 'local_only' | 'none'>('checking');
   const started = Boolean(media.stream) || Boolean(media.problem);
@@ -96,7 +99,7 @@ export function Precall({ media, t, lang, iceServers, children, action, quiet }:
             <Line state={connection[0]} label={t.connection} text={connection[1]} />
           </div>
         )}
-        {started && <DeviceChooser media={media} t={t} />}
+        {started && <DeviceChooser media={media} t={t} backgrounds={backgrounds} />}
         <div className="vv-precall-action">{action}</div>
       </div>
     </div>

@@ -21,7 +21,7 @@ export interface Cell {
   id: string; agencyId: string; agencyName: string; planName: string; program: string; programName: string; level: 0 | 1 | 2 | 3; levelName: string; steps: Array<{ level: number; name: string; met: boolean; missing: string[] }>; capped: string | null; facts: Record<FactKey, Fact>;
   goLive: { status: 'in_progress' | 'approved' | 'reopened'; statusLabel: string; production: 'hold' | 'on'; live: boolean; checked: number; total: number; approvals: { agency: { name: string; at: string } | null; supportsync: { name: string; at: string } | null } };
 }
-export interface CellDetail { cell: Cell; approver: string | null; intact: boolean; items: Array<{ id: string; area: string; item: string; owner: 'agency' | 'supportsync' | 'both'; evidence: string; check: { by: string; at: string; evidenceRef: string } | null }>; levels: Array<{ at: string; from_level: number; to_level: number; reason: string; by_name: string }> }
+export interface CellDetail { cell: Cell; approver: string | null; intact: boolean; formsReview?: string | null; items: Array<{ id: string; area: string; item: string; owner: 'agency' | 'supportsync' | 'both'; evidence: string; check: { by: string; at: string; evidenceRef: string } | null }>; levels: Array<{ at: string; from_level: number; to_level: number; reason: string; by_name: string }> }
 export interface CellRequest { id: string; agency_id: string; agency_name?: string; plan_id: string; program: string; note: string | null; requested_by_name: string | null; requested_at: string; status: string }
 
 export const STATUS_LABEL: Record<TaskStatus, string> = { not_started: 'Not started', in_progress: 'In progress', done: 'Done', not_needed: 'Not needed' };

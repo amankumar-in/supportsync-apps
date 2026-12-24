@@ -151,6 +151,7 @@ export async function visitRoutes(app: FastifyInstance) {
       identifiersByProgram: z.record(z.uuid(), z.number().int().min(0).max(20)), waiting: z.array(z.object({ for: z.enum(['agency', 'program', 'staff']), id: z.string().max(80).nullable(), en: z.string().max(1000), es: z.string().max(1000), mediaId: z.uuid().nullable(), alt: z.string().max(200) })).max(200),
       personalRooms: z.boolean(), saveChat: z.boolean(), showNext: z.boolean(), visitName: z.object({ en: z.string().trim().min(1, 'Name in English is required.').max(60), es: z.string().trim().min(1, 'Name in Spanish is required.').max(60) }),
       interpreter: z.object({ name: z.string().trim().min(1, 'Name of the service is required.').max(120), phone: z.string().max(40).nullable(), email: z.email('Enter an email address.').nullable(), instructions: z.string().max(500).nullable() }).nullable(),
+      backgrounds: z.array(z.object({ mediaId: z.uuid(), name: z.string().trim().min(1, 'Name is required.').max(60) })).max(8, 'At most 8 backgrounds.'),
       phoneLine: z.string().trim().max(40).refine((v) => !v || v.replace(/\D/g, '').length >= 10, 'Enter a number with its area code.').nullable(),
       group: z.object({ firstNames: z.boolean(), hideList: z.boolean() }),
       features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), files: z.boolean().optional(), snapshots: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator', 'self_hosted']).optional(), speechLanguage: z.enum(['auto', 'en', 'es']).optional(),
@@ -161,6 +162,7 @@ export async function visitRoutes(app: FastifyInstance) {
       if (w.mediaId && !w.alt.trim()) throw badRequest('Describe the picture or video for people who cannot see it.');
       if (w.mediaId && !(await query(`select 1 from visit_media where id = $1 and agency_id = $2`, [w.mediaId, ctx.agency.id])).length) throw badRequest('That picture or video is no longer there. Add it again.');
     }
+    for (const b of body.backgrounds ?? []) if (!(await query(`select 1 from visit_media where id = $1 and agency_id = $2 and mime like 'image/%'`, [b.mediaId, ctx.agency.id])).length) throw badRequest('A background is a picture. Upload it again.');
     const current = ((ctx.agency.settings.visits ?? {}) as Record<string, unknown>);
     // Recording has rules of its own (save_recording_rules), so this route never changes it.
     const next: Record<string, unknown> = { ...current, ...body, ...(body.features ? { features: { ...body.features, recording: visitSettings(ctx.agency).features.recording } } : {}) };

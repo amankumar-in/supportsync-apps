@@ -9,7 +9,7 @@ export interface Features { chat: boolean; screenShare: boolean; guests: boolean
 export interface PublicInfo {
   state: 'early' | 'open' | 'expired' | 'ended' | 'used' | 'personal'; agency: string; phone: string | null; logoUrl?: string | null; logoNamed?: boolean; withName?: string | null; opensAt?: string; start?: string; timeZone?: string;
   needsPasscode?: boolean; locked?: boolean; guestRole?: string | null; consent?: { text: TwoLang; kind: 'video' | 'audio' } | null; waitingMessage?: TwoLang; closingMessage?: TwoLang;
-  /** A picture or a video to look at while waiting. */ waitingMedia?: { url: string; kind: 'image' | 'video'; alt: TwoLang | string | null } | null; visitName?: TwoLang | null; saveChat?: boolean;
+  /** A picture or a video to look at while waiting. */ backgrounds?: Array<{ url: string; name: string }>; waitingMedia?: { url: string; kind: 'image' | 'video'; alt: TwoLang | string | null } | null; visitName?: TwoLang | null; saveChat?: boolean;
   features?: Features; iceServers?: IceServer[]; /** A staff member's own link: the visits that are open now. */ open?: Array<{ room: string; start: string }>;
 }
 export interface LogEntry { id: number | string; at: string; kind: string; label: string | null; role: string | null; user_id: string | null; how: string | null; device: string | null; detail: Record<string, unknown> | null; correction_of: number | string | null }
@@ -38,7 +38,7 @@ export interface VisitView {
   log: LogEntry[]; times: Array<{ seat: string; name: string; role: string | null; how: string | null; device: string | null; seconds: number; inside: boolean }>;
   observers: Array<{ user_id: string; name: string; purpose: string; agreed: unknown }>; private: boolean;
   media: { provider: string; label: string; topology: string; maxParticipants: number; relay: boolean; checkServers: IceServer[] };
-  settings: { quickReplies: string[]; features: Features; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number; saveChat: boolean; interpreter: { name: string; phone?: string | null; email?: string | null; instructions?: string | null } | null };
+  settings: { quickReplies: string[]; features: Features; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number; saveChat: boolean; interpreter: { name: string; phone?: string | null; email?: string | null; instructions?: string | null } | null; backgrounds: Array<{ url: string; name: string }> };
   can: { host: boolean; cosign: boolean };
 }
 export interface VisitNote { id: string; number: string; status: string; signedAt: string | null; author: string | null }

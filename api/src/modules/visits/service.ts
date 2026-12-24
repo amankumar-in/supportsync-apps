@@ -25,7 +25,7 @@ import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseU
 import { expandRows, loadEventRow, overrideKey, parseInstanceId, tzOf, type EventRow } from '../scheduling/events.js';
 import { CALL_FIELDS, numberToCall } from './call.js';
 import { mediaProvider } from './media.js';
-import { visitSettings, type VisitSettings, identifiersFor, waitingFor } from './settings.js';
+import { backgroundsOf, visitSettings, type VisitSettings, identifiersFor, waitingFor } from './settings.js';
 import './tables.js';
 import { membersOn } from './who.js';
 
@@ -242,7 +242,7 @@ export async function visitView(ctx: Ctx, id: string) {
     seats: seats.map(publicSeat), log,
     note: await (await import('./care.js')).noteOf(ctx, visit), staffNotes: { text: (visit as VisitRow & { staff_notes?: string | null }).staff_notes ?? '', at: (visit as VisitRow & { staff_notes_at?: Date | null }).staff_notes_at ?? null },
     media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured, checkServers: provider.clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential) },
-    settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: identifiersFor(settings, slot.row.program_id), saveChat: settings.saveChat, interpreter: settings.interpreter },
+    settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: identifiersFor(settings, slot.row.program_id), saveChat: settings.saveChat, interpreter: settings.interpreter, backgrounds: backgroundsOf(settings) },
     observers: (await query<{ user_id: string; name: string; purpose: string; agreed: unknown }>(`select i.user_id, u.name, i.purpose, i.agreed from visit_staff_invite i join "user" u on u.id = i.user_id where i.visit_id = $1 and i.purpose = 'observe'`, [visit.id])), private: visit.private, times: timesOf(log, visit.ended_at),
     can: { host: involved(slot.row, ctx.user.id) || canManageOthers(ctx), cosign: ctx.can('notes.cosign') },
   };
@@ -356,7 +356,7 @@ export async function publicInfo(room: string, guest?: string | null) {
     needsPasscode: Boolean(visit?.passcode_hash), locked: visit?.locked === true, guestRole,
     // The member is asked to accept consent here only when the agency's lawyer-approved wording is on record and no consent is on file.
     consent: !guest && !consent && consentReady ? { text: settings.consentText, kind: visit?.modality === 'audio_only' ? 'audio' : 'video' } : null,
-    ...((w) => ({ waitingMessage: w.message, waitingMedia: media ? { url: `/api/visits/media/${media.id}`, kind: media.mime.startsWith('video/') ? 'video' as const : 'image' as const, alt: w.alt } : null }))(waiting), closingMessage: settings.closingMessage, visitName: settings.visitName, saveChat: settings.saveChat, features: settings.features,
+    ...((w) => ({ waitingMessage: w.message, waitingMedia: media ? { url: `/api/visits/media/${media.id}`, kind: media.mime.startsWith('video/') ? 'video' as const : 'image' as const, alt: w.alt } : null }))(waiting), closingMessage: settings.closingMessage, visitName: settings.visitName, saveChat: settings.saveChat, features: settings.features, backgrounds: backgroundsOf(settings),
     // For the connection check before joining. A relay's sign-in is given only with a seat.
     iceServers: mediaProvider().clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential),
   };
