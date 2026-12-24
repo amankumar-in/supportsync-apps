@@ -4,7 +4,7 @@
 import { Icon } from '../../ui/Icon';
 import { ArrowUpOutlined, AudioOutlined, CheckOutlined, ClockCircleOutlined, CloseOutlined, EllipsisOutlined, LoadingOutlined, PaperClipOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Dropdown, Input, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
+import { App, Button, Checkbox, Dropdown, Input, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import '../../styles/assistant.css';
@@ -13,7 +13,9 @@ import { formatDate, fromNow } from '../../lib/format';
 import { uploadFile } from '../documents/api';
 import { startSpeechCapture, type SpeechCapture } from '../visits/speechCapture';
 import { DateInput } from '../../platform/FieldInput';
-import type { CardStep, Chat, Item, Question, StepItem } from './useChat';
+import { Choose } from '../../ui/Choose';
+import { complete, type Answer, type Ask as CardAsk, type Shown } from './browser';
+import type { CardHere, CardStep, Chat, Item, Question, StepItem } from './useChat';
 import { Words } from './Words';
 
 export interface Overview { problem: string | null; dictation: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
@@ -48,16 +50,68 @@ function Steps({ items, working, card }: { items: StepItem[]; working?: string |
   );
 }
 
-const ENDED: Partial<Record<CardStep['status'], ReactNode>> = { done: <Tag color="green">Done</Tag>, cancelled: <Tag>Canceled</Tag>, expired: <Tag>Expired</Tag>, failed: <Tag color="red">Not done</Tag>, running: <Tag color="blue">Working</Tag> };
+const ENDED: Partial<Record<CardStep['status'], ReactNode>> = { done: <Tag color="green">Done</Tag>, cancelled: <Tag>Canceled</Tag>, expired: <Tag>Expired</Tag>, failed: <Tag color="red">Not done</Tag>, running: <Tag color="blue">Working</Tag>, unknown: <Tag color="orange">Check this</Tag> };
+
+/** A link, a code or a short answer that came back to this browser. It is shown here and kept nowhere. */
+function Given({ items }: { items: Shown[] }) {
+  const { message } = App.useApp(); const copy = async (value: string) => { try { await navigator.clipboard.writeText(value); void message.success('Copied'); } catch { void message.error('Could not copy. Select the text and copy it.'); } };
+  return (
+    <div className="as-given">
+      {items.map((x, i) => (x.kind === 'text' ? <div key={i} className="as-fact"><span>{x.label}</span><span>{x.value}</span></div> : (
+        <div key={i}>
+          <span className="as-label">{x.label}</span>
+          <div className="as-secret"><Input readOnly value={x.value} aria-label={x.label} onFocus={(e) => e.target.select()} /><Button onClick={() => void copy(x.value)}>Copy</Button>{x.kind === 'link' && <Button href={x.value} target="_blank" rel="noopener noreferrer">Open</Button>}</div>
+        </div>
+      )))}
+      {items.some((x) => x.kind !== 'text') && <p className="as-label">Copy this now. You won’t see it again.</p>}
+    </div>
+  );
+}
+/** One thing the person gives on a card. What is typed here goes to the app alone, never to the assistant. */
+function CardField({ ask, value, onChange }: { ask: CardAsk; value: Answer; onChange: (v: Answer) => void }) {
+  const id = useId(); const chooser = useRef<HTMLInputElement>(null); const label = <label className="as-label" htmlFor={id}>{ask.label}{ask.optional && <small> (optional)</small>}</label>;
+  if (ask.kind === 'check') return <Checkbox checked={value === true} onChange={(e) => onChange(e.target.checked)}>{ask.label}</Checkbox>;
+  if (ask.kind === 'choice') { const options = (ask.options ?? []).map(([, l], i) => ({ value: i, label: l })); const picked = (ask.options ?? []).findIndex(([v]) => v === value); return <div><span className="as-label">{ask.label}{ask.optional && <small> (optional)</small>}</span><Choose label={ask.label} options={options} value={picked < 0 ? null : picked} onChange={(i) => onChange(ask.options![i]![0])} /></div>; }
+  if (ask.kind === 'file') {
+    const files = (value as File[] | undefined) ?? []; const take = (list: FileList | null) => { const got = Array.from(list ?? []); if (got.length) onChange(ask.many ? [...files, ...got] : [got[0]!]); };
+    return (
+      <div className="as-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); take(e.dataTransfer.files); }}>
+        {label}<input ref={chooser} id={id} type="file" hidden accept={ask.accept} multiple={ask.many} onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+        {files.map((f, i) => <Tag key={`${f.name}-${i}`} closable onClose={(e) => { e.preventDefault(); onChange(files.filter((x) => x !== f)); }} icon={<PaperClipOutlined />}>{f.name}</Tag>)}
+        <Button size="small" onClick={() => chooser.current?.click()}>{files.length ? (ask.many ? 'Add another file' : 'Choose another file') : 'Choose file'}</Button>
+      </div>
+    );
+  }
+  return (
+    <div>{label}
+      {ask.kind === 'secret' ? <Input.Password id={id} autoComplete="new-password" value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} maxLength={ask.max ?? 200} /> : ask.kind === 'date' ? <DateInput id={id} value={(value as string) || undefined} onChange={(v) => onChange(v ? String(v) : '')} />
+        : ask.kind === 'long' ? <Input.TextArea id={id} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={ask.max ?? 4000} /> : <Input id={id} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} maxLength={ask.max ?? 300} />}
+    </div>
+  );
+}
 /** A step that cannot be undone, or that reaches someone outside. Only this button runs it. */
-function Card({ step, busy, onDecide }: { step: CardStep; busy: boolean; onDecide: (yes: boolean) => void }) {
-  const waiting = step.status === 'waiting';
+function Card({ step, busy, here = {}, added, onDecide, onTake }: { step: CardStep; busy: boolean; here?: CardHere; added: File[]; onDecide: (yes: boolean) => void; onTake: (given: Record<string, Answer>, ended?: boolean) => void }) {
+  const waiting = step.status === 'waiting'; const card = step.card; const asks = card?.asks ?? []; const file = step.status === 'ready';
+  // What the assistant suggested stands in its field, and a file added in the chat in the field for a file. A choice is never made for the person.
+  const [given, setGiven] = useState<Record<string, Answer>>(() => Object.fromEntries(asks.flatMap((a): Array<[string, Answer]> => (a.value ? [[a.key, a.value]] : a.kind === 'file' && !a.optional && added.length ? [[a.key, a.many ? added : added.slice(-1)]] : []))));
+  // The step ran in a browser that was closed before it could say how it ended.
+  const lost = card && step.status === 'running' && !here.running && !busy; const open = Boolean(card) && (waiting || lost || file) && !here.running; const ready = complete(asks, given);
+  // A step that only now needs a signature goes on by itself after the person's click.
+  const asked = useRef(step.card); useEffect(() => { if (!asked.current && step.card && waiting && !busy) { asked.current = step.card; onTake({}); } });
   return (
     <section className="as-card" aria-label={step.title}>
-      <h4>{step.title}{waiting ? '?' : ''} {ENDED[step.status]}</h4>
-      {step.details.length > 0 && <dl>{step.details.map((d, i) => <div key={i}><dt>{d.label}</dt><dd>{d.path ? <Link to={d.path}>{d.value}</Link> : d.value}</dd></div>)}</dl>}
+      <h4>{step.title}{waiting && !asks.length ? '?' : ''} {here.running ? ENDED.running : lost ? <Tag color="orange">Check this</Tag> : ENDED[step.status]}</h4>
+      {step.details.length > 0 && <dl>{step.details.filter((d) => /* What stood there before the step is no longer so. */ d.label !== 'Status' || step.status !== 'done').map((d, i) => <div key={i}><dt>{d.label}</dt><dd>{d.path ? <Link to={d.path}>{d.value}</Link> : d.value}</dd></div>)}</dl>}
       {step.status === 'failed' && step.result && <p className="as-why">{step.result}</p>}
-      {waiting && <footer><Button onClick={() => onDecide(false)} disabled={busy}>Cancel</Button><Button type="primary" onClick={() => onDecide(true)} disabled={busy}>{step.button}</Button></footer>}
+      {card?.note && (waiting || lost || (step.status === 'done' && Boolean(here.shown?.length))) && <p className="as-note">{card.note}</p>}
+      {open && asks.length > 0 && <div className="as-fields">{asks.map((a) => <CardField key={a.key} ask={a} value={given[a.key]} onChange={(v) => setGiven((all) => ({ ...all, [a.key]: v }))} />)}</div>}
+      {lost && <p className="as-why">This may or may not have gone through. Check the record before you try again.</p>}
+      {here.problem && !here.running && <p className="as-why" role="alert">{here.problem}</p>}
+      {here.shown && here.shown.length > 0 && <Given items={here.shown} />}
+      {!here.got && step.status === 'done' && card?.show?.some((x) => x.kind !== 'text') && <p className="as-once">The link or code was shown once. Ask for a new one if you need it again.</p>}
+      {file && <footer><Button type="primary" loading={here.running} disabled={!ready} onClick={() => onTake(given)}>{here.got ? 'Download again' : step.button}</Button></footer>}
+      {card && lost && <footer><Button onClick={() => onDecide(false)}>Don’t try again</Button><Button onClick={() => onTake({}, true)}>It was done</Button><Button type="primary" disabled={!ready} onClick={() => onTake(given)}>Try again</Button></footer>}
+      {waiting && !here.running && <footer><Button onClick={() => onDecide(false)} disabled={busy}>Cancel</Button><Button type="primary" onClick={() => (card ? onTake(given) : onDecide(true))} disabled={busy || !ready}>{step.button}</Button></footer>}
     </section>
   );
 }
@@ -95,7 +149,7 @@ function History({ list, onOpen, onChanged }: { list: Overview['conversations'];
     let name = c.title;
     modal.confirm({ title: 'Rename conversation', icon: null, okText: 'Save', content: <Input defaultValue={c.title} maxLength={120} aria-label="Name" onChange={(e) => { name = e.target.value; }} />, onOk: async () => { try { await api(`/api/assistant/conversations/${c.id}`, { method: 'PATCH', json: { title: name } }); onChanged(); } catch (e) { void message.error(said(e)); throw e; } } });
   };
-  const remove = (c: { id: string; title: string }) => modal.confirm({ title: 'Delete this conversation?', content: 'The conversation will be removed from your list. Changes made in the app and their history are kept.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/assistant/conversations/${c.id}`, { method: 'DELETE' }); onChanged(c.id); } catch (e) { void message.error(said(e)); } } });
+  const remove = (c: { id: string; title: string }) => modal.confirm({ title: 'Delete this conversation?', content: 'Changes made in this conversation stay in the app. The activity log is kept.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/assistant/conversations/${c.id}`, { method: 'DELETE' }); onChanged(c.id); } catch (e) { void message.error(said(e)); } } });
   if (!list.length) return <p className="as-none">No conversations</p>;
   return (
     <ul className="as-history">{list.map((c) => (
@@ -110,13 +164,13 @@ function History({ list, onOpen, onChanged }: { list: Overview['conversations'];
 /** What people ask most on the kind of page that is open. */
 function ideasFor(path: string): string[] {
   if (/^\/o\/member\//.test(path)) return ['Summarize this member’s last three notes', 'What is due for this member?', 'Start a care plan from the notes'];
-  if (path.startsWith('/billing') || path.startsWith('/eligibility')) return ['Which charges are on hold, and why?', 'Which claims are ready to send?', 'Which members have not been verified this month?'];
+  if (path.startsWith('/billing') || path.startsWith('/eligibility')) return ['Which charges are on hold, and why?', 'Which claims are ready to send?', 'Whose coverage hasn’t been checked this month?'];
   if (path.startsWith('/calendar')) return ['What is on my calendar tomorrow?', 'Find a free hour this week', 'Who did not show up this week?'];
-  if (path.startsWith('/plan-forms') || path.startsWith('/forms')) return ['Fill in this form from the record', 'What is missing on this form?'];
+  if (/^\/(plan-forms|forms)\/[0-9a-f-]{36}/.test(path)) return ['Fill in this form from the record', 'What is missing on this form?'];
   return ['What is due today?', 'Which of my members have no contact this month?', 'Start a note for a member'];
 }
 
-function Composer({ chat, dictation, asking }: { chat: Chat; dictation: boolean; asking: boolean }) {
+function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation: boolean; asking: boolean; dropped: { files: FileList } | null }) {
   const { message } = App.useApp(); const [text, setText] = useState(''); const [files, setFiles] = useState<Array<{ key: number; name: string; id: string | null }>>([]); const [listening, setListening] = useState(false);
   const box = useRef<InputRef>(null); const chooser = useRef<HTMLInputElement>(null); const capture = useRef<{ stream: MediaStream; stop: SpeechCapture } | null>(null); const counter = useRef(0);
   const uploading = files.some((f) => !f.id); const ready = !chat.busy && !uploading && (text.trim() !== '' || files.length > 0);
@@ -126,19 +180,20 @@ function Composer({ chat, dictation, asking }: { chat: Chat; dictation: boolean;
   const send = () => { if (!ready) return; hush(); const words = text.trim() || 'Read the attached file.'; const sent = files.map((f) => ({ id: f.id!, name: f.name })); setText(''); setFiles([]); void chat.say(words, sent); };
   const add = (list: FileList | null) => {
     for (const file of Array.from(list ?? []).slice(0, 5)) {
-      const key = (counter.current += 1); setFiles((all) => [...all, { key, name: file.name, id: null }]);
+      const key = (counter.current += 1); chat.attach(file); setFiles((all) => [...all, { key, name: file.name, id: null }]);
       uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', description: 'Added in the assistant' }, () => undefined).done
         .then((r) => { const id = (r.results?.[0] as { document?: { id: string } } | undefined)?.document?.id; if (!id) throw new Error('no document'); setFiles((all) => all.map((f) => (f.key === key ? { ...f, id } : f))); })
-        .catch((e: unknown) => { setFiles((all) => all.filter((f) => f.key !== key)); void message.error(e instanceof ApiError ? e.message : `${file.name} was not uploaded.`); });
+        .catch((e: unknown) => { setFiles((all) => all.filter((f) => f.key !== key)); void message.error(e instanceof ApiError ? e.message : `${file.name} didn’t upload. Try again.`); });
     }
   };
+  const took = useRef<object | null>(null); useEffect(() => { if (dropped && took.current !== dropped) { took.current = dropped; add(dropped.files); } });
   const listen = async () => {
     if (listening) { hush(); return; }
     let stream: MediaStream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { void message.error('The microphone is off for this site. Allow it in your browser, and then try again.'); return; }
     const stop = await startSpeechCapture(stream, (pcm) => {
       void api<{ text: string }>('/api/assistant/dictation', { method: 'POST', body: pcm, headers: { 'Content-Type': 'audio/l16' } }).then((r) => { if (r.text) setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${r.text}`); }).catch((e: unknown) => { void message.error(said(e)); hush(); });
     });
-    if (!stop) { stream.getTracks().forEach((t) => t.stop()); void message.error('This browser cannot record speech here.'); return; }
+    if (!stop) { stream.getTracks().forEach((t) => t.stop()); void message.error('Voice typing doesn’t work in this browser. Type your message.'); return; }
     capture.current = { stream, stop }; setListening(true); box.current?.focus();
   };
   return (
@@ -166,8 +221,9 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
   // Stays at the newest line unless the person scrolled up to read.
   useEffect(() => { if (follow.current) end.current?.scrollIntoView({ block: 'end' }); }, [chat.items, chat.live, chat.working, chat.busy, chat.steps]);
   const refreshList = () => void client.invalidateQueries({ queryKey: ['assistant'] });
+  const [dropped, setDropped] = useState<{ files: FileList } | null>(null);
   return (
-    <aside className="as-panel" aria-label="Assistant" onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}>
+    <aside className="as-panel" aria-label="Assistant" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); setDropped({ files: e.dataTransfer.files }); } }} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}>
       <header className="as-head">
         <span className="as-spark"><Spark /></span><h2>Assistant</h2><span className="ss-toolbar-spacer" />
         <Tooltip title="New conversation"><Button type="text" icon={<PlusOutlined />} aria-label="New conversation" onClick={() => { chat.open(null); setPast(false); follow.current = true; }} /></Tooltip>
@@ -187,17 +243,18 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
                   if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="as-file"><PaperClipOutlined /> {f}</div>)}</div>;
                   if (x.kind === 'text') return <Words key={b.key} text={x.text} />;
                   if (x.kind === 'open') return <p key={b.key} className="as-opened"><CheckOutlined /> Opened <Link to={x.path}>{x.title}</Link></p>;
-                  if (x.kind === 'confirm') { const s = chat.steps[x.step_id]; return s ? <Card key={b.key} step={s} busy={chat.busy} onDecide={(yes) => void chat.decide(s.id, yes)} /> : null; }
+                  if (x.kind === 'confirm') { const s = chat.steps[x.step_id]; return s ? <Card key={b.key} step={s} busy={chat.busy} here={chat.cards[s.id]} added={chat.added} onDecide={(yes) => void chat.decide(s.id, yes)} onTake={(given, ended) => void chat.take(s, given, ended)} /> : null; }
                   if (x.kind === 'ask') return <Ask key={b.key} questions={x.questions} open={x === last && !chat.busy} onAnswer={(t) => void chat.say(t)} />;
                   return <p key={b.key} className="as-error"><WarningOutlined /> {x.text}</p>;
                 })}
+                {chat.links.length > 0 && <section className="as-card" aria-label="Private links"><h4>Private link</h4><Given items={chat.links} /></section>}
                 {chat.live && <Words text={chat.live} />}
                 {chat.busy && !chat.live && !(chat.working && blocks.length && 'steps' in blocks.at(-1)!) && <Steps items={[]} working={chat.working ?? 'Working'} />}
               </div>
             )}
             <div ref={end} />
           </div>
-          <Composer chat={chat} dictation={overview.data?.dictation === true} asking={asking} />
+          <Composer chat={chat} dictation={overview.data?.dictation === true} asking={asking} dropped={dropped} />
         </>
       )}
     </aside>

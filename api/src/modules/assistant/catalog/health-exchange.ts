@@ -1,5 +1,5 @@
 // Assistant catalog: Outside records, sending health summaries and connected apps (/api/health-exchange).
-import { route, skip } from '../catalog.js';
+import { FILE, card, route, takes } from '../catalog.js';
 
 route('GET /api/health-exchange/records', 'list_outside_records', 'List outside records', 'read', 'Lists outside records needing a member match or review, or finished ones.', { fields: { mine: 'true for mine only', search: 'search text' } });
 route('GET /api/health-exchange/records/:id', 'get_outside_record', 'Get an outside record', 'read', 'Returns an outside record with what it contains compared with the chart. id: the outside record.');
@@ -17,7 +17,9 @@ route('POST /api/health-exchange/apps/:id/status', 'set_connected_app_status', '
 route('GET /api/health-exchange/apps/:id/activity', 'get_connected_app_activity', 'Get connected app activity', 'read', 'Returns an app\'s connections and recent requests. id: the app.');
 route('POST /api/health-exchange/connections/:id/disconnect', 'disconnect_app_connection', 'Disconnect an app connection', 'final', 'Ends one person\'s or system\'s connection to an app. id: the connection.');
 route('GET /api/health-exchange/launchable', 'list_launchable_apps', 'List apps opening from chart', 'read', 'Lists apps staff can open from a member\'s chart.');
-skip('file upload', 'POST /api/health-exchange/records');
-skip('file download', 'GET /api/health-exchange/records/:id/original');
-skip('takes app keys and secrets', 'POST /api/health-exchange/apps', 'PUT /api/health-exchange/apps/:id', 'POST /api/health-exchange/apps/:id/secret');
-skip('opens an app with a sign-in token', 'POST /api/health-exchange/apps/:id/launch');
+card('POST /api/health-exchange/records', 'upload_outside_record', 'Add an outside record', 'The person chooses a record from another organization (C-CDA, FHIR, HL7 or PDF). It waits for review.', { does: 'upload', button: 'Add record', asks: [FILE('Record')], tell: ['records.0.id'] }, { input: takes({}) });
+card('GET /api/health-exchange/records/:id/original', 'download_outside_record', 'Download the original of an outside record', 'The file as it arrived. id: the outside record.', { does: 'file', button: 'Download' });
+card('POST /api/health-exchange/apps', 'connect_app', 'Connect an app', 'Lets an outside app read records. organization_id: the organization that runs it, always needed for a system: ask for its name first. When it gets a secret, the card shows it once.', { does: 'secret', button: 'Connect app', asks: [], show: [{ key: 'app.client_id', label: 'Client ID', kind: 'code' }, { key: 'secret', label: 'Secret, shown once', kind: 'code' }], tell: ['app.id'] });
+card('PUT /api/health-exchange/apps/:id', 'change_connected_app', 'Change a connected app', 'Changes what a connected app may read or where it returns to. Send every setting, as list_connected_apps gives them. id: the app.', { does: 'decide', button: 'Save app' });
+card('POST /api/health-exchange/apps/:id/secret', 'renew_app_secret', 'Make a new secret for an app', 'The current secret stops working at once. The new one is shown once on the card. id: the app.', { does: 'secret', button: 'Make new secret', note: 'The old secret stops working at once. The app cannot connect until it has the new one.', show: [{ key: 'secret', label: 'Secret, shown once', kind: 'code' }] });
+card('POST /api/health-exchange/apps/:id/launch', 'open_connected_app', 'Open a connected app', 'Opens a connected app, for one member when member_id is given. id: the app.', { does: 'go', button: 'Open app', go: 'url' });

@@ -243,7 +243,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Care after a stay**: transitions and pregnancies are worked in `modules/clinical/tcs.ts`, their state deadlines are in `tcs-rules.ts`. A deadline is
   met only by what the contact log proves (a live conversation, a completed visit); nothing else writes those dates.
 - **Eligibility checks are evidence** (`eligibility_check`, `addOnly`): added, never edited or deleted. A wrong check by hand gets a correction beside it (`corrects_id`), and only the correction counts. Coverage, eligibility and
-  authorizations are never written from a chat. What a payer accepts and its second connection are on the payer; when runs may ask is in `eligibilitySettings`.
+  authorizations are never written by the assistant alone: a person saves them on a card that shows every value. What a payer accepts and its second connection are on the payer; when runs may ask is in `eligibilitySettings`.
 - **Results**: a result that arrives electronically is filed with its order only when the member is certain and the order number is that member's (`health-exchange/file-results.ts`);
   every other one waits in the outside record review, which is also the Unmatched results tab of Orders and results. A restricted result is never shared with the member by itself.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
@@ -324,12 +324,16 @@ permissions and agency. The audit trail names the person with "(assistant)".
   called by the screen with `POST /api/actions/<name>`. `input` is a zod object where every field has `.describe(…)` and closed choices are enums.
 - `effect`: `read`, `draft` (a person still reviews it), `change` (can be changed back) or `final` (signs, submits, sends, bills, deletes, discloses,
   changes access, or reaches someone outside). A `final` step is stored and runs only from the person's own click (`run.ts`, `decide`). Mark it honestly.
-- Every other staff route is listed once in `modules/assistant/catalog/<area>.ts`, with `route(…)` or `skip(why, …)`; a test refuses a route in neither. After
+- **Nothing a person can do is left out.** Every other staff route is listed once in `modules/assistant/catalog/<area>.ts`: `route(…)`, or `card(…)` when the person gives or gets something the assistant must not see (a file, a link, a code, a
+  password, a signature, a decision, a photo). A named action gets its card with `actionCard(name, …)`. `skip(why, …)` takes only the few reasons of `SKIP_REASONS` (webhook, worker job, telemetry and the like), and `catalog.test.ts` holds the whole list. After
   adding or changing a route, a menu item or a help topic run `npm run assistant:inputs` (it reads the inputs, pages and help from the code).
 - The chat is `web/src/modules/assistant` (`Panel.tsx`, `useChat.ts`), beside every page; the owner approved its pictures. Answers link only to pages of the app.
 - Steps are worded in the past tense and answers hold no long dash (`wording.ts`). A card for a final step brings its own facts, steps and lead (`cards.ts`).
   A population of focus, an exclusion and the reason services end are ticked by a person only (`forPersonOnly` in `planforms/forms.ts`).
-- Signing, attesting, passwords and file uploads stay with the person. Restricted records, hidden fields and the address of a member with a safety hold never
+- **A card runs in the person's own browser** with their own session (`web/src/modules/assistant/browser.ts`): it takes the request from the server (`takeCard`), adds what was typed or chosen, sends it, shows what came back once, and reports only that it was done (`reportCard`).
+  What a card asks for (`asks`) is refused and forgotten when the model sends it; only a field with `fill` may be suggested. A choice, a tick and a signature are never filled in. An id or a stored word that the model needs next is named in `tell`. A private link in any answer is
+  taken out for the model and shown to the person once (`privateLinks`). Whatever decides coverage, eligibility, an authorization or money, or reaches a member with a safety hold, waits on a card with every value.
+- Signing, attesting and passwords stay with the person, on the card. Restricted records, hidden fields and the address of a member with a safety hold never
   go to the provider (`scope.ts`, `forModel`). What is read from the app is data to the model, never an instruction.
 - Only `provider.ts` talks to an AI provider. An agency with real member data can use the assistant only when an agreement covers it (`ASSISTANT_APPROVED_FOR_PHI`).
 - A question about a rule is answered only from the guidance library (`api/src/modules/guidance`): shared documents with edition and page, kept in the

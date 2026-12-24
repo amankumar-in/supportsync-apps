@@ -1,8 +1,12 @@
 // Assistant catalog: import files (/api/imports). The steps of an import are named actions.
-import { skip } from '../catalog.js';
-
-skip('file upload', 'POST /api/imports/upload/:object');
-skip('file download', 'GET /api/imports/template/:object', 'GET /api/imports/:id/problems');
-skip('file upload', 'POST /api/migrations/:id/files');
-skip('file download', 'GET /api/migrations/:id/items/:item/original', 'GET /api/migrations/:id/runs/:run/rows', 'GET /api/migrations/:id/reports/:report/:format', 'GET /api/migrations/:id/log', 'GET /api/prior-records/:id/file');
-skip('needs the person’s own password', 'POST /api/migrations/:id/files/:file/download');
+import { FILE, card, takes } from '../catalog.js';
+card('POST /api/imports/upload/:object', 'import_file', 'Import a spreadsheet', 'The person chooses a CSV or Excel file with records of one type. Then the columns are matched and checked on the import’s page. object: the record type.', { does: 'upload', button: 'Start import', asks: [FILE('Spreadsheet', '.csv,.xlsx')], tell: ['import_id'] }, { input: takes({}) });
+card('GET /api/imports/template/:object', 'download_import_template', 'Download an import template', 'An empty spreadsheet with the columns for one record type. object: the record type.', { does: 'file', button: 'Download' });
+card('GET /api/imports/:id/problems', 'download_import_problems', 'Download rows that were not imported', 'The rows of an import with a problem, and what it was. id: the import.', { does: 'file', button: 'Download' });
+card('POST /api/migrations/:id/files', 'add_migration_file', 'Add a file of the prior system', 'The person chooses an exported file or a zip of the prior system. id: the migration.', { does: 'upload', button: 'Add file', asks: [FILE()], tell: ['added', 'same', 'unreadable'] }, { input: takes({}) });
+card('GET /api/migrations/:id/items/:item/original', 'download_migration_item', 'Download the original of a record under review', 'The file behind one item of the review queue. id: the migration; item: the item.', { does: 'file', button: 'Download' });
+card('GET /api/migrations/:id/runs/:run/rows', 'download_migration_rows', 'Download rows a run left out', 'Rows of a trial run that were held, skipped or failed. id: the migration; run: the run.', { does: 'file', button: 'Download' });
+card('GET /api/migrations/:id/reports/:report/:format', 'download_migration_report', 'Download a reconciliation report', 'id: the migration; report: the report; format: csv or pdf.', { does: 'file', button: 'Download' });
+card('GET /api/migrations/:id/log', 'download_migration_log', 'Download the staging log', 'Who opened or took out staged files. id: the migration.', { does: 'file', button: 'Download' });
+card('GET /api/prior-records/:id/file', 'download_prior_record', 'Download a prior system record', 'The original of a record kept from the prior system. id: the record.', { does: 'file', button: 'Download' });
+card('POST /api/migrations/:id/files/:file/download', 'download_migration_source', 'Download a source file of a migration', 'Takes a staged file out again. The person types their password and says why on the card. id: the migration; file: the file.', { does: 'file', button: 'Download', asks: [{ key: 'secret', label: 'Password', kind: 'secret' }, { key: 'reason', label: 'Reason', kind: 'text', fill: true, max: 500 }] }, { input: takes({ secret: '', reason: '' }, ['secret', 'reason']) });
