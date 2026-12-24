@@ -84,12 +84,14 @@ const SAME: Array<[RegExp, string]> = [
   [/presumptive authorization/i, 'streamlined authorization'], [/streamlined authorization/i, 'presumptive authorization'], [/\becm\b/i, 'enhanced care management'], [/enhanced care management/i, 'ecm'], [/\bchw\b/i, 'community health worker'], [/community health worker/i, 'chw'], [/\bpofs?\b/i, 'population of focus'], [/populations? of focus/i, 'pof'],
   [/community supports?/i, 'in lieu of services'], [/lead care manager/i, 'lcm'], [/\bji\b|justice.involved/i, 'justice involved reentry'], [/\bphm\b/i, 'population health management'], [/\bmcp\b/i, 'managed care plan'], [/care plan/i, 'care management plan'],
 ];
+/** Said with the answer when the question uses a name that was changed, or means a term by another one (TELE-155). */
+const RENAMED: Array<[RegExp, string]> = [[/presumptive authorization|streamlined authorization/i, 'The September 2026 ECM Policy Guide renamed “presumptive authorization” to “streamlined authorization”. Say so in the answer.']];
 export function searchWords(question: string): string { const extra = SAME.filter(([re]) => re.test(question)).map(([, more]) => more); const words = [...new Set(`${question} ${extra.join(' ')}`.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter((w) => w.length > 1).slice(0, 40); return words.join(' or '); }
 export interface Hit { source_id: string; title: string; issuer: string; label: string; edition: string; page: number | null; text: string; url: string | null; checked_on: string | null; caution: string | null; link: string }
 const caution = (s: { label?: Label; check_due: string | null; newer: boolean }, today: string): string | null =>
   [s.label === 'law' ? 'Counsel has not reviewed this.' : null, s.newer ? 'A newer edition is under review.' : s.check_due && s.check_due < today ? 'The check of this source is overdue.' : null].filter(Boolean).join(' ') || null;
 
-export async function searchGuidance(ctx: Ctx, input: { question: string; plan?: string | null; program?: string | null; limit?: number }): Promise<{ hits: Hit[]; plans: string[]; ask_plan?: string }> {
+export async function searchGuidance(ctx: Ctx, input: { question: string; plan?: string | null; program?: string | null; limit?: number }): Promise<{ hits: Hit[]; plans: string[]; ask_plan?: string; renamed?: string; not_researched?: string }> {
   const words = searchWords(input.question); const limit = input.limit ?? 8; if (!words) return { hits: [], plans: [] }; await startDue();
   const rows = await query<Source & { page: number; content: string; rank: number; newer: boolean }>(
     `select ${SHOWN}, p.page, p.content, ts_rank_cd(p.tsv, w, 33) * (case s.label when 'reference' then 0.8 else 1 end) as rank, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer
@@ -105,7 +107,11 @@ export async function searchGuidance(ctx: Ctx, input: { question: string; plan?:
   // With no plan named, only statewide sources answer, and the person is asked which plan is meant (TELE-159). Two plans are never put into one answer.
   const others = input.plan ? [] : (await query<{ plan: string }>(`select distinct s.plan from guidance_passage p join guidance_source s on s.id = p.source_id, websearch_to_tsquery('english', $1) w where s.status = 'active' and s.plan is not null and p.tsv @@ w order by s.plan`, [words])).map((r) => r.plan);
   const ask = others.length ? { ask_plan: `These health plans have their own documents on this: ${others.join(', ')}. Ask the person which plan they mean, then search again with it.` } : {};
-  return { hits: [...shared, ...own.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))], ...ask };
+  // A plan with none of its own documents in the library is said to be not yet researched, whatever statewide pages were found (TELE-156, 165).
+  const [held] = input.plan ? await query<{ n: number }>(`select count(*)::int as n from guidance_source where status = 'active' and plan = $1`, [input.plan]) : [];
+  const gap = held && !held.n ? { not_researched: `The library holds no documents of ${input.plan}. Say “Not yet researched” for this plan, that its work is done by hand, and how. Say nothing about this plan from memory.` } : {};
+  const renamed = RENAMED.find(([re]) => re.test(input.question))?.[1];
+  return { hits: [...shared, ...own.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))], ...ask, ...gap, ...(renamed ? { renamed } : {}) };
 }
 export async function sourcePages(id: string, page: number, count: number, today: string): Promise<{ source: Source & { caution: string | null }; pages: Array<{ page: number; text: string }> }> {
   const [s] = await query<Source & { newer: boolean }>(`select ${SHOWN}, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer from guidance_source s where s.id = $1 and s.status <> 'staged'`, [id]); if (!s) throw notFound('Source');

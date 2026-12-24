@@ -10,7 +10,7 @@ import { query, transaction } from '../../db/client.js';
 import { across, enterWay } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { requirePlatformAdmin, type SessionUser } from '../../lib/context.js';
-import { forbidden } from '../../lib/errors.js';
+import { forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 
@@ -50,6 +50,12 @@ export interface Operator { user: SessionUser; role: string; title: string | nul
 
 /** Signed-in SupportSync staff. Pass a key to require it; the refusal names the missing key in plain words. */
 export async function requireOperator(request: FastifyRequest, key?: string, options: { beforeTwoStep?: boolean } = {}): Promise<Operator> {
+  // With CONSOLE_HOST set, the console answers only the pages of its own address, never those of the agency app (CONS-001).
+  const own = process.env.CONSOLE_HOST?.trim().toLowerCase();
+  if (own) {
+    const from = String(request.headers.origin ?? request.headers.referer ?? ''); const host = URL.canParse(from) ? new URL(from).host.toLowerCase() : '';
+    if (host !== own) throw notFound('Page');
+  }
   const operator = await across('sign-in', () => operatorOf(request, key));
   enterWay('console');
   // Only the page that sets the second step up is answered without it.

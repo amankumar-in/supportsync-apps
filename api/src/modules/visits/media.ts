@@ -16,6 +16,8 @@ export interface MediaProvider {
   /** True when a company's servers carry the sound and picture, even encrypted. */
   carriesMedia: boolean;
   clientConfig(seatId: string, atMs: number): { iceServers: IceServer[]; relayConfigured: boolean };
+  /** Set by a service that can bring a telephone call into a visit: the call instructions that put the caller in the visit's sound, and into its list as “Phone”. */
+  phoneBridge?(visit: { id: string }): string;
 }
 
 const urls = (value: string | undefined) => (value ?? '').split(',').map((s) => s.trim()).filter((s) => /^(stun|turns?):/.test(s));

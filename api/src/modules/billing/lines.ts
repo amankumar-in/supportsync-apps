@@ -28,7 +28,7 @@ import { fieldError } from '../../platform/actions.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { isEcmType } from '../casework/program-rules.js';
-import { checkLine, codeProgramOf, codeStatus, CUSTODY_TYPES, csOptionsClash, csServiceOf, selectCode, selectRate, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
+import { checkLine, codeProgramOf, codeStatus, CUSTODY_TYPES, csOptionsClash, csServiceOf, selectCode, selectRate, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode, telehealthRuleMissing } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { applyVisit, evidenceMissing } from './visit-link.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
@@ -537,7 +537,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   }
   const extra = await agencyFindings(ctx, { ...line, ...patch }, { note, payerName: (payer?.name as string) ?? null, diagnoses });
   const others = await paidElsewhere(ctx, line);
-  const facts: LineFacts = { cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
+  const noTelehealthRule = telehealthRuleMissing({ telehealth: Boolean(line.telehealth), payerType: payer ? String(payer.type ?? '') : null, medicare: Boolean(medicare), ecm: isEcmType(program?.type), byHand: overrides.includes('manual_coding'),
+    method: String(line.contact_method ?? ''), ruleKinds: payerRules.map((r) => String(r.kind)), telehealthRate: Boolean(rate?.telehealth || codeRow?.telehealth) });
+  const facts: LineFacts = { noTelehealthRule, cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
     custody: CUSTODY_TYPES.includes(String(program?.type ?? '')), notEnrolled: isEcmType(program?.type) && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),

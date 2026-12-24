@@ -354,6 +354,7 @@ export async function publicInfo(room: string, guest?: string | null) {
     state: slot.row.deleted_at || CALLED_OFF.includes(slot.row.status) ? 'expired' as const : visit?.status === 'ended' ? 'ended' as const : window.state,
     agency: agency.name, phone: agency.phone, logoUrl: agency.branding?.logoUrl ?? null, logoNamed: agency.branding?.logoNamed === true, withName: staff?.name ?? null, opensAt: window.opensAt, start: slot.start, timeZone: slot.row.time_zone || agency.timezone,
     needsPasscode: Boolean(visit?.passcode_hash), locked: visit?.locked === true, guestRole,
+    dialIn: visit ? await (await import('./dial-in.js')).dialInFor(agency, visit) : null,
     // The member is asked to accept consent here only when the agency's lawyer-approved wording is on record and no consent is on file.
     consent: !guest && !consent && consentReady ? { text: settings.consentText, kind: visit?.modality === 'audio_only' ? 'audio' : 'video' } : null,
     ...((w) => ({ waitingMessage: w.message, waitingMedia: media ? { url: `/api/visits/media/${media.id}`, kind: media.mime.startsWith('video/') ? 'video' as const : 'image' as const, alt: w.alt } : null }))(waiting), closingMessage: settings.closingMessage, visitName: settings.visitName, saveChat: settings.saveChat, features: settings.features, backgrounds: backgroundsOf(settings),

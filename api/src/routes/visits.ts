@@ -1,4 +1,5 @@
 // Video visits: the staff screens, the public join page and the live room connection.
+import { answerCall, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
 import { validTwilioSignature } from '../modules/messaging/adapters.js';
 import { publicApiUrl } from '../modules/messaging/service.js';
 import { callClosed, callDone, connectCall } from '../modules/visits/phone-line.js';
@@ -38,6 +39,15 @@ function limit(request: FastifyRequest, bucket: string, max: number, windowMs: n
 async function callHooks(app: FastifyInstance) {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, body));
+  // A call to the agency's number, to join a video visit by phone (TELE-012).
+  for (const step of ['answer', 'pin', 'agree/:id'] as const) {
+    app.post<{ Params: { id?: string } }>(`/api/public/visit-dial/${step}`, async (request, reply) => {
+      const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
+      if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+      const answer = step === 'answer' ? answerCall() : step === 'pin' ? await pinEntered(params.To ?? '', params.Digits ?? '') : await phoneAgreed(request.params.id ?? '', params.Digits ?? '');
+      return reply.header('content-type', 'text/xml').send(answer);
+    });
+  }
   for (const step of ['connect', 'done', 'status'] as const) {
     app.post<{ Params: { id: string } }>(`/api/public/visit-call/:id/${step}`, async (request, reply) => {
       const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));

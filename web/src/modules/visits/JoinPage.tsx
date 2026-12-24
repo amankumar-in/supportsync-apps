@@ -74,7 +74,7 @@ export function VisitJoinPage() {
           <Form.Item name="name" label={t.yourName} extra={t.yourNameHelp} rules={[{ required: true, whitespace: true, message: t.nameNeeded }]}><Input maxLength={80} autoComplete="name" /></Form.Item>{info.needsPasscode && <Form.Item name="passcode" label={t.passcode} extra={t.passcodeHelp} rules={[{ required: true, message: t.passcodeNeeded }]}><Input maxLength={12} autoComplete="off" /></Form.Item>}
           {info.consent && <section aria-label={t.consentTitle}><h2>{t.consentTitle}</h2><div className="vv-consent" tabIndex={0}>{say(info.consent.text, lang).split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div><Form.Item name="consent" rules={[{ required: true, message: t.consentNeeded }]}><Choose label={t.consentTitle} options={[{ value: 'accept', label: t.consentAccept }, { value: 'ask', label: t.consentAsk }]} /></Form.Item></section>}
           <Button type="primary" htmlType="submit" block disabled={info.locked}>{t.next}</Button>
-        </Form><p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p>
+        </Form>{info.dialIn && <p>{t.byPhone(info.dialIn.number, info.dialIn.pin)}</p>}<p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p>
       </Card>,
     );
   }

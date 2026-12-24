@@ -31,7 +31,7 @@ interface Detail {
   info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
-  counts: { staff: number; members: number; claims: number };
+  counts: { staff: number; members: number; claims: number; message_templates: number; document_templates: number };
 }
 
 export function AgencyPage() {
@@ -103,7 +103,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             ]} />
           </Section>
         </Col>
-        <Col xs={24} lg={10}><Section title="Use"><Descriptions size="small" column={1} items={[{ key: 's', label: 'Active staff', children: d.counts.staff }, { key: 'm', label: 'Members', children: d.counts.members }, { key: 'c', label: 'Claims', children: d.counts.claims }]} /></Section></Col>
+        <Col xs={24} lg={10}><Section title="Use"><Descriptions size="small" column={1} items={[{ key: 's', label: 'Active staff', children: d.counts.staff }, { key: 'mt', label: 'Message templates', children: d.counts.message_templates }, { key: 'dt', label: 'Document and letter templates', children: d.counts.document_templates }, { key: 'm', label: 'Members', children: d.counts.members }, { key: 'c', label: 'Claims', children: d.counts.claims }]} /></Section></Col>
         <Col span={24}>
           <Section title="Agreements" extra={manage && <Button size="small" onClick={() => open('agreements')}>Edit agreements</Button>}>
             <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
