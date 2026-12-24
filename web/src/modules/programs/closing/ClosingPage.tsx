@@ -101,7 +101,7 @@ export function ClosingPage() {
             {d.checklist.length > 0 && <Block part="checklist" title="Closing checklist"><ul className="pr-checks">{d.checklist.map((s) => <li key={s.step}><Checkbox checked={Boolean(s.done)} disabled={locked || busy === s.step} onChange={(e) => void run(s.step, () => act('confirm_closing_step', { closing_id: steps.id, step: s.step, done: e.target.checked }), e.target.checked ? 'Step confirmed' : 'Step cleared')}>{s.step}{s.done && <small className="pr-sub">{s.done.by}, {formatDateTime(s.done.at)}</small>}</Checkbox></li>)}</ul></Block>}
             <Block part="approval" title="Approval">
               {steps.review_status === 'approved' ? <Facts items={[['Approved by', steps.reviewed_by_name], ['Date', formatDateTime(steps.reviewed_at)], steps.review_comment && ['Comment', steps.review_comment]]} />
-                : steps.review_status === 'returned' && steps.status === 'in_progress' ? <Facts items={[['Status', <Status key="s" tone="warn">Returned</Status>], ['By', steps.reviewed_by_name], ['What has to change', steps.review_comment]]} />
+                : steps.review_status === 'returned' && steps.status === 'in_progress' ? <Facts items={[['Status', <Status key="s" tone="warn">Returned</Status>], ['By', steps.reviewed_by_name], ['Requested changes', steps.review_comment]]} />
                 : none(steps.review_status === 'pending' ? 'Waiting for the reviewer.' : 'A second person approves the closure.')}
             </Block>
             {d.form.notNeeded && <Section title={`Discontinuation request to ${d.form.plan ?? 'the plan'}`}>{none(`Not needed. ${d.form.notNeeded}`)}</Section>}

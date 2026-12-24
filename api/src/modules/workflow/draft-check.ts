@@ -225,7 +225,7 @@ export async function decideDraft(ctx: Ctx, definitionId: string, approve: boole
   if (!asked || asked.status !== 'waiting') throw badRequest('No one is currently asked to approve this draft.');
   if (asked.approver_id !== ctx.user.id) throw forbidden(`${asked.approver_name} was asked to approve this workflow.`);
   if (asked.asked_by === ctx.user.id) throw forbidden('You can’t approve your own workflow.');
-  if (!approve && !comment) throw fieldError('comment', 'What has to change is required.');
+  if (!approve && !comment) throw fieldError('comment', 'Describe what needs to change.');
   if (approve) {
     if (asked.body_hash !== hash) throw conflict('The draft changed after you were asked. The author must test it and ask again.');
     await mustBeReady(definition, draft, hash);

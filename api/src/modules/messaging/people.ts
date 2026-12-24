@@ -83,7 +83,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       object: 'lead', id, kind: 'lead', name: `${l.first_name ?? ''} ${l.last_name ?? ''}`.trim(), firstName: String(l.first_name ?? ''), lastName: String(l.last_name ?? ''), preferredName: null,
       phone: (l.phone as string | null) ?? null, email: (l.email as string | null) ?? null, language: (l.language as string | null) ?? null, okText: l.sms_ok === true, okEmail: l.consent_to_contact === true,
       quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, discreet: l.part2 === true, safetyHold: false, deceased: false, careManagerId: (l.owner_id as string | null) ?? null, helper: null, doNotContact: l.do_not_contact === true,
-      noBulk: l.other_ecm === 'reported' ? 'This person may already have another ECM provider. A supervisor reviews that first.' : null,
+      noBulk: l.other_ecm === 'reported' ? 'This person may already have another ECM provider. A supervisor must review this first.' : null,
     };
   }
   return null;

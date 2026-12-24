@@ -13,7 +13,7 @@ import type { SettingsData } from './data';
 
 interface Blocked { channel: 'sms' | 'email'; address: string; created_at: string; blocked_by: string | null }
 const shown = (channel: string, address: string) => (channel === 'sms' ? formatPhone(address) : address);
-const how = (o: SettingsData['optOuts'][number]) => (o.source === 'staff' ? `${OPT_OUT_METHODS[o.method ?? ''] ?? 'Told staff'}${o.by_name ? `, recorded by ${o.by_name}` : ''}` : o.source === 'link' ? 'Link in an email' : `Replied ${o.keyword ?? 'STOP'}`);
+const how = (o: SettingsData['optOuts'][number]) => (o.source === 'staff' ? `${OPT_OUT_METHODS[o.method ?? ''] ?? 'Told staff verbally'}${o.by_name ? `, recorded by ${o.by_name}` : ''}` : o.source === 'link' ? 'Link in an email' : `Replied ${o.keyword ?? 'STOP'}`);
 
 function BlockDialog({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<unknown> }) {
   const [form] = Form.useForm<{ channel: 'sms' | 'email'; address: string }>(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const channel = Form.useWatch('channel', form) ?? 'sms'; const label = channel === 'sms' ? 'Phone number' : 'Email address';
@@ -21,7 +21,7 @@ function BlockDialog({ onClose, onDone }: { onClose: () => void; onDone: () => P
   return (
     <Modal open title="Block a sender" okText="Block sender" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} width={480} destroyOnHidden>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Form form={form} layout="vertical" initialValues={{ channel: 'sms' }} onFinish={(v) => void save(v)}><Form.Item name="channel" label="Sends by" required><Choose options={[{ value: 'sms', label: 'Text message' }, { value: 'email', label: 'Email' }]} /></Form.Item><Form.Item name="address" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]}><Input maxLength={160} inputMode={channel === 'sms' ? 'tel' : 'email'} autoComplete="off" /></Form.Item></Form>
+      <Form form={form} layout="vertical" initialValues={{ channel: 'sms' }} onFinish={(v) => void save(v)}><Form.Item name="channel" label="Channel" required><Choose options={[{ value: 'sms', label: 'Text message' }, { value: 'email', label: 'Email' }]} /></Form.Item><Form.Item name="address" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]}><Input maxLength={160} inputMode={channel === 'sms' ? 'tel' : 'email'} autoComplete="off" /></Form.Item></Form>
     </Modal>
   );
 }

@@ -34,9 +34,9 @@ function DecideDialog({ template: t, decision, versions, language, onClose, onDo
         {decision === 'approve' && <>
           {versions.offers.length > 0 && <Form.Item name="offers_checked" valuePropName="checked" extra={`Offers something of value: “${versions.offers.join('”, “')}”.`} rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the offer was checked.'))) }]}><Checkbox>Checked against the rules on gifts to Medi-Cal members</Checkbox></Form.Item>}
           {translated && <><Form.Item name="translator_name" label={`Translator (${language})`} rules={[{ required: true, whitespace: true, message: 'Translator is required.' }]}><Input maxLength={160} autoComplete="off" /></Form.Item><Form.Item name="translator_qualification" label="Qualification" rules={[{ required: true, whitespace: true, message: 'Qualification is required.' }]}><Input maxLength={200} placeholder="ATA certified" /></Form.Item></>}
-          {t.used_for === 'text_warning' && <Form.Item name="counsel_name" label="Reviewed by counsel" rules={[{ required: true, whitespace: true, message: 'Reviewed by counsel is required.' }]}><Input maxLength={160} placeholder="Name and firm" autoComplete="off" /></Form.Item>}
+          {t.used_for === 'text_warning' && <Form.Item name="counsel_name" label="Reviewed by counsel" rules={[{ required: true, whitespace: true, message: 'Counsel reviewer is required.' }]}><Input maxLength={160} placeholder="Name and firm" autoComplete="off" /></Form.Item>}
         </>}
-        <Form.Item name="note" label={decision === 'return' ? 'What has to change' : decision === 'withdraw' ? 'Reason' : 'Note'} rules={decision === 'return' ? [{ required: true, whitespace: true, message: 'What has to change is required.' }] : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+        <Form.Item name="note" label={decision === 'return' ? 'Requested changes' : decision === 'withdraw' ? 'Reason' : 'Note'} rules={decision === 'return' ? [{ required: true, whitespace: true, message: 'Describe what needs to change.' }] : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -93,7 +93,7 @@ export function TemplatePage() {
     <Page>
       <Head back={back} tab="Message template" title={root.name} status={<Status tone={place.tone}>{place.label}</Status>} about={[CHANNEL_NAME[root.channel], root.used_for ? `Sent for: ${option('template_use', root.used_for)?.label ?? ''}` : root.channel === 'todo' ? option('todo_kind', root.todo_kind ?? '')?.label : PURPOSE_LABELS[root.purpose]].filter(Boolean).join(' · ')} actions={<>
         <MoreActions items={[
-          ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Take out of use', onClick: () => void change({ active: false }, 'Template taken out of use') }] : []),
+          ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Take out of use', onClick: () => void change({ active: false }, 'Template retired') }] : []),
           ...(mayDecide && t.approved && !waiting ? [{ key: 'withdraw', label: 'Withdraw approval', onClick: () => setDeciding('withdraw') }] : []),
           ...(can('message_template.delete') ? [...(t !== root ? [{ key: 'language', label: `Delete ${language(t)}`, danger: true, onClick: () => erase(t) }] : []), { key: 'delete', label: 'Delete template', danger: true, onClick: () => erase(root) }] : []),
         ]}>{edit && <Button onClick={() => setForm({ record: t })}>Edit</Button>}</MoreActions>
@@ -101,7 +101,7 @@ export function TemplatePage() {
       </>} />
       {(all.length > 1 || missingLanguage) && <Tabs activeKey={t.id} onChange={(key) => setParams(key === root.id && id === root.id ? {} : { version: key }, { replace: true })} tabBarExtraContent={missingLanguage} items={all.map((x) => ({ key: x.id, label: language(x) }))} />}
       <Notice of={[
-        off && { tone: 'info', title: root.used_for ? 'Not in use: the standard wording is sent' : 'Not in use: nobody can choose it' },
+        off && { tone: 'info', title: root.used_for ? 'Not in use: the standard wording is sent' : 'Inactive: can’t be selected' },
         !off && last?.state === 'returned' && { tone: 'bad', title: `Returned${last.decided_by_name ? ` by ${last.decided_by_name}` : ''}`, why: last.note },
         !off && wait && { tone: 'warn', title: 'Pending approval', why: [wait.written_by_name && `Written by ${wait.written_by_name}, ${formatDateTime(wait.written_at!)}.`, v?.written_by_me ? 'Another person has to approve your wording.' : '', inUse || t.approved ? 'The approved wording stays in use until then.' : root.used_for && root.used_for !== 'text_warning' ? 'The standard wording is sent until then.' : ''].filter(Boolean).join(' ') },
         !off && wait && Boolean(v?.offers.length) && { tone: 'warn', title: `Offers something of value: “${v!.offers.join('”, “')}”`, why: 'Federal rules limit gifts and rewards to Medi-Cal members.' },

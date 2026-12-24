@@ -77,7 +77,7 @@ export function ContactPermissions({ object, id, canEdit, onChanged }: { object:
       {r && <Section title="Contact rules">
         <Facts items={[
           ['Safe phone number', r.safe_phone ? shownAddress('sms', r.safe_phone) : 'None on file'],
-          ['Voicemail', r.ok_voicemail ? 'OK to leave one' : 'Do not leave voicemail'],
+          ['Voicemail', r.ok_voicemail ? 'Voicemail allowed' : 'Do not leave voicemail'],
           r.quiet_start && r.quiet_end && ['No texts or email', `${clock(r.quiet_start)} to ${clock(r.quiet_end)}`],
           r.unsafe_to_text && ['Safety', <Status key="u" tone="bad">Unsafe to text</Status>],
           r.discreet_notices && ['Notices', 'Discreet: they say nothing about care'],
@@ -101,7 +101,7 @@ export function ContactPermissions({ object, id, canEdit, onChanged }: { object:
           </Section>
         );
       })}
-      {o?.what === 'confirm' && <Ask title={`Confirm this ${number}`} ok="Confirm" done="Confirmed" onClose={close} onDone={done} run={(v) => api('/api/messaging/verify', { json: { object, id, channel: o.channel, verified: true, how: v.how || null } })} words={<p>Confirm only after the person has told you that this {number} is theirs and safe to use.</p>}><Form.Item name="how" label="How it was confirmed"><Input maxLength={200} /></Form.Item></Ask>}
+      {o?.what === 'confirm' && <Ask title={`Confirm this ${number}`} ok="Confirm" done="Confirmed" onClose={close} onDone={done} run={(v) => api('/api/messaging/verify', { json: { object, id, channel: o.channel, verified: true, how: v.how || null } })} words={<p>Confirm only after the person has told you that this {number} is theirs and safe to use.</p>}><Form.Item name="how" label="Confirmation method"><Input maxLength={200} /></Form.Item></Ask>}
       {o?.what === 'stop' && <Ask title={`Record opt-out from ${things}`} ok="Record opt-out" danger done="Opt-out recorded" onClose={close} onDone={done} run={(v) => api('/api/messaging/opt-out', { json: { channel: o.channel, address: o.address, optedOut: true, method: v.method } })} words={<p>No more {things} go to {shownAddress(o.channel, o.address)}, from now on.</p>}><Form.Item name="method" label="How the person said it" rules={[{ required: true, message: 'Choose how the person said it.' }]}><Choose options={Object.entries(OPT_OUT_METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item></Ask>}
       {o?.what === 'restart' && <Ask title={`Record opt-in to ${things}`} ok="Record opt-in" done="Opt-in recorded" onClose={close} onDone={done} run={() => api('/api/messaging/opt-out', { json: { channel: o.channel, address: o.address, optedOut: false } })}><p>Only when the person asked for {things} again.</p></Ask>}
     </>

@@ -26,7 +26,7 @@ export async function saveDraft(ctx: Ctx, input: DraftInput): Promise<Pick<Draft
     // Two people in a shared draft: the later one sees that it changed instead of writing over it.
     const [saved] = await query<DraftRow>(`update msg_draft set content = $2, preview = $3, version = version + 1, updated_by = $4, updated_at = $5, shared = $6 where id = $1 and ($7::int is null or version = $7) returning *`,
       [row.id, content, preview, ctx.user.id, at, row.user_id === ctx.user.id ? input.shared ?? row.shared : row.shared, input.version ?? null]);
-    if (!saved) throw new HttpError(409, 'draft_changed', 'This draft was changed in another window. Open it again to see the newest words.');
+    if (!saved) throw new HttpError(409, 'draft_changed', 'This draft changed in another window. Reopen it to see the latest text.');
     if (saved.shared && !row.shared && row.thread_id) await tellTeam(ctx, row.thread_id);
     return saved;
   }

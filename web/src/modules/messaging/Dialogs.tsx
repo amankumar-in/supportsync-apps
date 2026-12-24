@@ -129,10 +129,10 @@ export function MemberTodoDialog({ open, onClose, threadId, onDone }: { open: bo
   return (
     <Modal title="Ask the member to do something" open={open} onCancel={onClose} okText="Add to their to-dos" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
-        <Form.Item name="kind" label="What they do" rules={[{ required: true }]}><Select options={ASKS} /></Form.Item>
+        <Form.Item name="kind" label="Action" rules={[{ required: true }]}><Select options={ASKS} /></Form.Item>
         <Form.Item name="title" label="Title the member sees" rules={[{ required: true, message: 'Title the member sees is required.' }]}><Input maxLength={160} /></Form.Item>
         {kind === 'answer' || kind === 'confirm' ? <Form.Item name="question" label="Question" rules={[{ required: true, message: 'Question is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item> : null}
-        {kind === 'review' ? <Form.Item name="detail" label="What they read" rules={[{ required: true, message: 'What they read is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3 }} /></Form.Item> : null}
+        {kind === 'review' ? <Form.Item name="detail" label="Document to read" rules={[{ required: true, message: 'What they read is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3 }} /></Form.Item> : null}
         <Form.Item name="due_on" label="Due"><DateInput /></Form.Item>
       </Form>
     </Modal>
@@ -159,7 +159,7 @@ export function DiscussDialog({ open, onClose, member, onDone }: { open: boolean
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
         <Form.Item name="memberId" label="About the member">{member ? <Select disabled options={[{ value: member.id, label: member.name }]} /> : <RecordSelect object="member" label="Member" placeholder="Search members" />}</Form.Item>
         <Form.Item name="topic" label="Topic" rules={[{ required: true, message: 'Topic is required.' }]}><Input maxLength={200} /></Form.Item>
-        <Form.Item name="with" label="With" rules={[{ required: true, type: 'array', min: 1, message: 'With is required.' }]}><UserInput multiple /></Form.Item>
+        <Form.Item name="with" label="With" rules={[{ required: true, type: 'array', min: 1, message: 'Colleague is required.' }]}><UserInput multiple /></Form.Item>
         <Form.Item name="note" label="Note" rules={[{ required: true, whitespace: true, message: 'Note is required.' }]}><Input.TextArea maxLength={10000} autoSize={{ minRows: 3, maxRows: 10 }} /></Form.Item>
       </Form>
     </Modal>

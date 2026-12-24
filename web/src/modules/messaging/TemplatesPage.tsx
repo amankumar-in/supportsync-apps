@@ -33,7 +33,7 @@ export function TemplatesPage() {
   })));
   const language = (v: string | null) => option('language', v ?? 'english')?.label ?? 'English';
   const openAutomatic = (a: Automatic) => { if (a.own) navigate(`/messages/templates/${a.own.id}`); else if (a.words) setStandard(a); else if (can('message_template.create')) setForm({ values: { name: a.label, channel: a.channel, purpose: 'operational', used_for: a.used_for } }); };
-  const setActive = async (t: TemplateRow, active: boolean) => { try { await save.mutateAsync({ id: t.id, values: { active } }); message.success(active ? 'Template in use' : 'Template taken out of use'); await list.refetch(); void refresh(); } catch (e) { message.error(errorText(e)); } };
+  const setActive = async (t: TemplateRow, active: boolean) => { try { await save.mutateAsync({ id: t.id, values: { active } }); message.success(active ? 'Template in use' : 'Template retired'); await list.refetch(); void refresh(); } catch (e) { message.error(errorText(e)); } };
   const rows = tab === 'appointments' ? [] : inTab[tab].filter((t) => !word || versions(t).some((v) => `${v.name} ${v.subject ?? ''} ${v.body} ${v.shortcut ?? ''}`.toLowerCase().includes(word)));
   const status = (t: TemplateRow) => { const s = standing(t, overview.data); return <Status tone={s.tone}>{s.label}</Status>; };
   // One status for all languages: the one that needs the most attention.
@@ -53,7 +53,7 @@ export function TemplatesPage() {
       ) : (
         <>
           <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} className="ss-list-search" /></div>
-          <DataTable<TemplateRow> opens={{ to: (t) => `/messages/templates/${t.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Channel', 'Message', 'Languages']} locale={{ emptyText: tab === 'waiting' ? 'No wording waits for approval' : 'No templates' }} columns={[
+          <DataTable<TemplateRow> opens={{ to: (t) => `/messages/templates/${t.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Channel', 'Message', 'Languages']} locale={{ emptyText: tab === 'waiting' ? 'No templates pending approval' : 'No templates' }} columns={[
             { title: 'Name', dataIndex: 'name', render: (name: string, t) => <><strong>{name}</strong>{t.shortcut && <div className="msg-quiet">/{t.shortcut}</div>}</> },
             ...(tab === 'todo' ? [{ title: 'Type', dataIndex: 'todo_kind', render: (v: string | null) => option('todo_kind', v ?? '')?.label ?? 'Not set' }] : ['all', 'waiting'].includes(tab) ? [{ title: 'Channel', dataIndex: 'channel', render: (v: string) => CHANNEL_NAME[v] }] : []),
             { title: 'Message', dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{plainWords(v, fields)}</span> },

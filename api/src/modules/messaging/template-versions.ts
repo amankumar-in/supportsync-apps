@@ -70,7 +70,7 @@ export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true 
     await query(`update o_message_template set approved = false, approved_by = null, updated_at = $2 where id = $1`, [t.id, at]); await log('Withdrew approval of the template'); return { ok: true };
   }
   if (i.decision === 'return') {
-    if (!waiting) throw conflict('No wording waits for approval.'); if (!note) throw fieldError('note', 'Say what has to change.');
+    if (!waiting) throw conflict('No wording is pending approval.'); if (!note) throw fieldError('note', 'Comments on what to change are required.');
     await query(`update msg_template_version set state = 'returned', decided_by = $2, decided_at = $3, note = $4 where id = $1`, [waiting.id, ctx.user.id, at, note]); await log('Returned the wording of a template');
     if (waiting.written_by && waiting.written_by !== ctx.user.id) await notify(ctx.agency.id, waiting.written_by, { event: 'template.decided', title: `Your wording for “${t.name}” was returned`, body: note, link: `/messages/templates?t=${t.id}`, kind: 'message' });
     return { ok: true };
@@ -84,7 +84,7 @@ export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true 
   const money = String(t.used_for ?? '').startsWith('appointment') ? moneyIn(`${words.subject ?? ''}\n${words.body}`) : null; if (money) throw fieldError('body', `Messages about appointments may not be about bills or payments (“${money}”). Take it out.`);
   const translator = i.translator_name?.trim() || null; const qualification = i.translator_qualification?.trim() || null;
   if (language !== 'english') { if (!translator) throw fieldError('translator_name', 'Translator is required.'); if (!qualification) throw fieldError('translator_qualification', 'Qualification is required.'); }
-  const counsel = i.counsel_name?.trim() || null; if (t.used_for === 'text_warning' && !counsel) throw fieldError('counsel_name', 'Reviewed by counsel is required.');
+  const counsel = i.counsel_name?.trim() || null; if (t.used_for === 'text_warning' && !counsel) throw fieldError('counsel_name', 'Counsel reviewer is required.');
   const longest = ['sms', 'any'].includes(String(t.channel)) ? longestText(words.body, words.purpose, { name: settings.displayName, phone: settings.helpPhone, link: settings.secureLink }, lang).length : null;
   const long = longest !== null && t.channel === 'sms' ? lengthProblem(longest, settings.maxSmsLength) : null; if (long) throw fieldError('body', long);
   if (!waiting) await propose(query, ctx.agency.id, t.id, { subject: words.subject, body: words.body, purpose: words.purpose }, words.written_by);
@@ -100,7 +100,7 @@ export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true 
 export async function askApprovals(): Promise<void> {
   const waiting = await query<{ id: string; agency_id: string; template_id: string; written_by: string | null; name: string }>(
     `update msg_template_version v set told_at = $1 from o_message_template t where t.id = v.template_id and v.state = 'waiting' and v.told_at is null and v.written_at < $2 and t.deleted_at is null and coalesce(t.active, true) and coalesce(t.scope, 'team') = 'team' returning v.id, v.agency_id, v.template_id, v.written_by, t.name`, [now(), new Date(now().getTime() - 5 * 60_000)]);
-  for (const v of waiting) if (v.written_by) for (const p of await others(v.agency_id, v.written_by)) await notify(v.agency_id, p.user_id, { event: 'template.waiting', title: `Wording waits for approval: ${v.name}`, link: `/messages/templates?t=${v.template_id}`, kind: 'approval' });
+  for (const v of waiting) if (v.written_by) for (const p of await others(v.agency_id, v.written_by)) await notify(v.agency_id, p.user_id, { event: 'template.waiting', title: `Wording awaiting approval: ${v.name}`, link: `/messages/templates?t=${v.template_id}`, kind: 'approval' });
 }
 
 const template_id = z.uuid().describe('The message template.');
@@ -113,7 +113,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'get_template_overview', title: 'Message templates and what waits', effect: 'read', permission: ['message_template.view'], description: 'Which message templates have wording that waits for approval or was returned, and the words SupportSync uses for appointment messages without a template of the agency.', input: z.object({}),
+  name: 'get_template_overview', title: 'Message templates and pending approvals', effect: 'read', permission: ['message_template.view'], description: 'Which message templates have wording that waits for approval or was returned, and the words SupportSync uses for appointment messages without a template of the agency.', input: z.object({}),
   run: async (ctx) => {
     const last = await query<{ template_id: string; state: VersionState; written_by_name: string | null; written_at: string; note: string | null }>(`select distinct on (v.template_id) v.template_id, v.state, w.name as written_by_name, v.written_at, v.note from msg_template_version v left join "user" w on w.id = v.written_by where v.agency_id = $1 order by v.template_id, v.number desc`, [ctx.agency.id]);
     return { last: last.filter((v) => v.state === 'waiting' || v.state === 'returned'), may_approve: mayApprove(ctx), standard: Object.entries(APPOINTMENT_WORDS).map(([use, words]) => ({ used_for: USE_KEY[use as AppointmentUse], ...words })) };
