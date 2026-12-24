@@ -32,8 +32,14 @@ export function DisclosuresPage() {
 
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 export function DisclosureActions({ record: r }: { record: RecordRow }) {
-  const { can } = useMeta(); const { message } = App.useApp(); const reload = useReload(); const navigate = useNavigate(); const [dialog, setDialog] = useState<Dialog | null>(null); const newer = useNewer(r);
-  if (!can('compliance.manage') || r.voided || newer.data) return null;
+  const { can, meta } = useMeta(); const { message } = App.useApp(); const reload = useReload(); const navigate = useNavigate(); const [dialog, setDialog] = useState<Dialog | null>(null); const newer = useNewer(r);
+  const manages = can('compliance.manage'); if (r.voided || newer.data) return null;
+  const delivery: Ask[] = [
+    { key: 'outcome', label: 'Delivery', type: 'text', required: true, initial: r.delivery === 'failed' ? 'failed' : 'received', options: [{ value: 'received', label: 'Received' }, { value: 'failed', label: 'Failed' }] }, { key: 'on', label: 'Date', type: 'date', required: true, initial: agencyToday() }, { key: 'note', label: 'Comments', type: 'textarea', required: true, help: 'Who confirmed it, or why it failed.' },
+  ];
+  const mayDeliver = Boolean(r.delivery) && r.delivery !== 'received' && can('disclosure.create') && (manages || r.disclosed_by === meta.user.id);
+  const deliver = mayDeliver && <Button onClick={() => setDialog({ label: 'Record delivery', asks: delivery, run: async (v) => { await act('record_disclosure_delivery', { disclosure_id: r.id, ...v }); await reload(); void message.success('Delivery recorded'); } })}>Record delivery</Button>;
+  if (!manages) return deliver ? <>{deliver}{dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}</> : null;
   const correct: Ask[] = [
     { key: 'kind', label: 'Correction', type: 'text', required: true, initial: 'details', options: [{ value: 'details', label: 'Change details' }, { value: 'error', label: 'Entered in error' }] }, { key: 'reason', label: 'Reason', type: 'textarea', required: true },
     ...([
@@ -49,6 +55,7 @@ export function DisclosureActions({ record: r }: { record: RecordRow }) {
   const changed = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([k, x]) => k !== 'kind' && (k === 'reason' || JSON.stringify(x ?? null) !== JSON.stringify(r[k] ?? null))));
   return (
     <>
+      {deliver}
       {r.legal_basis === 'required_by_law' && (day(r.suspended_until) ?? '') < agencyToday() && <Button onClick={() => setDialog({ label: 'Leave out of accounting', asks: suspend, warning: 'Only when a law enforcement or oversight agency says that telling the member would impede its work (45 CFR 164.528).', run: async (v) => { await act('suspend_disclosure_accounting', { id: r.id, ...v }); await reload(); void message.success('Left out of the member’s accounting'); } })}>Leave out of accounting</Button>}
       <Button onClick={() => setDialog({ label: 'Correct entry', asks: correct, warning: 'This entry stays in the log. The correction is a new entry.', run: async (v) => { const made = await act<{ id: string }>('correct_disclosure', { id: r.id, ...(v.kind === 'error' ? { reason: v.reason, entered_in_error: true } : changed(v)) }); await reload(); void message.success('Entry corrected'); void navigate(`/o/disclosure/${made.id}`); } })}>Correct entry</Button>
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}

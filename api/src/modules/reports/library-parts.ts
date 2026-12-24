@@ -50,8 +50,8 @@ export const RECEIVED = f('direction', 'ne', 'out');
 /** A referral's way to enrollment, worked out like the referral volume on the organization's page. */
 export const REFERRAL_WAY = {
   related: [{ id: 'enrolled', label: 'Enrollment date', object: 'episode', via: 'referral_id', fn: 'min', field: 'enrolled_on' }] as RelatedSpec[],
-  calcs: [{ id: 'days_to_enrollment', label: 'Days to enrollment', formula: 'DATEDIFF([rel:enrolled], [received_at])', format: 'days' }] as CalcSpec[],
-  measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Accepted rate', 'accepted', 'total'), count('Enrolled', [f('rel:enrolled', 'is_not_empty')], 'enrolled'),
+  calcs: [{ id: 'days_to_enrollment', label: 'Days to enrollment', formula: 'DATEDIFF([rel:enrolled], [received_at])', format: 'days' }, { id: 'days_to_decision', label: 'Days to acceptance', formula: 'IF([status] = "converted", DATEDIFF([decided_at], [received_at]), NULL)', format: 'days' }] as CalcSpec[],
+  measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Accepted rate', 'accepted', 'total'), { id: 'decision_days', fn: 'median', field: 'calc:days_to_decision', label: 'Median days to acceptance', format: 'days', decimals: 0 }, count('Enrolled', [f('rel:enrolled', 'is_not_empty')], 'enrolled'), rate('enrolled_rate', 'Enrolled, share', 'enrolled', 'total'),
     { id: 'enrollment_days', fn: 'avg', field: 'calc:days_to_enrollment', label: 'Average days to enrollment', format: 'days', decimals: 0 }, { id: 'last', fn: 'max', field: 'received_at', label: 'Last referral', format: 'date' }] as MeasureSpec[],
 };
 

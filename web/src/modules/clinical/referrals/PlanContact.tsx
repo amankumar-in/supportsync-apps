@@ -27,7 +27,7 @@ export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'He
       {duties.length > 0 && <ul className="cr-lines">{duties.map((d) => <li key={d.key}><div><b>{d.label}</b><small>{d.note}</small></div><span className="cr-when">{d.due && d.state !== 'done' && `Expected from the plan by ${formatDate(d.due)}`}</span><Status tone={DUTY[d.state][0]}>{DUTY[d.state][1]}</Status></li>)}</ul>}
       {lines.length > 0 && <ul className="cr-lines">{lines.map((l) => (
         <li key={l.id}>
-          <div><b>{l.kind === 'authorization' ? label('plan_auth_status', l.status) : l.kind === 'inquiry' ? 'Status inquiry' : l.notice_kind === 'closure' ? 'Closure notice' : 'Authorization notice'}</b>
+          <div><b>{l.kind === 'authorization' ? label('plan_auth_status', l.status) : l.kind === 'inquiry' ? 'Status inquiry' : l.notice_kind === 'closure' ? 'Closure notice' : l.notice_kind === 'member_decision' ? 'Member told of the decision' : 'Authorization notice'}</b>
             <small>{[l.closure_reason && label('referral_loop_closure', l.closure_reason), l.source, methodOf(l.method), l.note, l.kind === 'authorization' && l.received_on && l.received_on !== l.on_date && `received ${formatDate(l.received_on)}`, l.kind === 'authorization' && `recorded by ${l.by_name}`].filter(Boolean).join(', ')}</small>
             {l.answer && <small>Answer {formatDate(l.answered_on)}: {l.answer}</small>}</div>
           <span className="cr-when">{formatDate(l.on_date)}</span>
@@ -54,7 +54,7 @@ export function PlanDialog({ ask, object, id, onClose, onSaved }: { ask: PlanAsk
   );
   if (ask === 'notice') return (
     <FormDialog<Record<string, unknown>> title="Record notice" ok="Save notice" initial={{ on: today }} onClose={onClose} onSave={({ file: f, ...v }) => save('record_plan_notice', { ...v, document_id: (f as ProofFile | undefined)?.id ?? null })}>
-      <Form.Item name="notice" label="Notice about" rules={[required('Notice')]}><Choose options={[{ value: 'authorization', label: 'Authorization decision' }, { value: 'closure', label: 'Closure' }]} /></Form.Item>
+      <Form.Item name="notice" label="Notice about" rules={[required('Notice')]}><Choose options={[{ value: 'authorization', label: 'Authorization decision' }, { value: 'member_decision', label: 'Decision told to the member' }, { value: 'closure', label: 'Closure' }]} /></Form.Item>
       <Form.Item noStyle dependencies={['notice']}>{(f) => (f.getFieldValue('notice') === 'closure' ? <Form.Item name="closure_reason" label="Reason the plan gave"><Choose options={(picklist('referral_loop_closure')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item> : null)}</Form.Item>
       <Form.Item name="on" label="Date received" rules={[required('Date received')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="method" label="Method" rules={[required('Method')]}><Choose options={METHODS} /></Form.Item>{file}<Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
     </FormDialog>

@@ -1,4 +1,4 @@
-import { cinNote } from '../lib/cin';
+import { cinNote, mbiNote } from '../lib/cin';
 import { agencyToday, formatPhone } from '../lib/format';
 import { Button, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
 import { Stars } from './Stars';
@@ -8,7 +8,7 @@ import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
 import { lazy, Suspense, useState } from 'react';
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
-import { useMeta } from '../lib/meta';
+import { useAgencyZone, useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
@@ -22,8 +22,7 @@ interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => v
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
 export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
-  const { meta } = useMeta();
-  const tz = meta.agency.timezone;
+  const tz = useAgencyZone();
   // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
   const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
   const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);
@@ -79,11 +78,11 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative }: InputProps<string | string[]> & { /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers }: InputProps<string | string[]> & { /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
-  const people = meta.people.filter((p) => (p.status === 'active' && fits(p)) || p.id === value || (Array.isArray(value) && value.includes(p.id)));
+  const people = meta.people.filter((p) => (p.status === 'active' && fits(p) && (!reviewers || (p.cosigns && p.id !== meta.user.id))) || p.id === value || (Array.isArray(value) && value.includes(p.id)));
   return (
     <Select
       id={id}
@@ -95,7 +94,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
       placeholder={placeholder ?? "Select user"}
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
-      options={[...(relative ? [{ value: 'me', label: 'Me' }, ...(meta.membership.team_id || (Array.isArray(value) && value.includes('my_team')) ? [{ value: 'my_team', label: 'My team' }] : [])] : []), ...people.map((p) => ({ value: p.id, label: p.id === meta.user.id && !relative ? `${p.name} (me)` : p.name }))]}
+      options={[...(relative ? [{ value: 'me', label: 'Me' }, ...(meta.membership.team_id || (Array.isArray(value) && value.includes('my_team')) ? [{ value: 'my_team', label: 'My team' }] : [])] : []), ...people.map((p) => ({ value: p.id, label: `${p.id === meta.user.id && !relative ? `${p.name} (me)` : p.name}${members && p.not_cleared ? ' (not cleared)' : ''}`, disabled: members && p.not_cleared && p.id !== value }))]}
     />
   );
 }
@@ -155,6 +154,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, .
   const ends = field.dates && ((day: Dayjs) => { const key = day.format('YYYY-MM-DD'); return field.dates === 'not_future' ? key > agencyToday() : key < agencyToday(); });
   if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   if (field.format === 'cin') return <><Input {...(p as object)} maxLength={20} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{cinNote(props.value) ? <div className="ss-field-note" role="status">{cinNote(props.value)}</div> : null}</>;
+  if (field.format === 'mbi') return <><Input {...(p as object)} maxLength={14} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{mbiNote(props.value) ? <div className="ss-field-note" role="status">{mbiNote(props.value)}</div> : null}</>;
   switch (field.type) {
     case 'richtext':
       if (field.custom) return <Suspense fallback={<Input.TextArea disabled autoSize={{ minRows: 4 }} />}><RichText id={props.id} ariaLabel={field.label} disabled={props.disabled} value={(props.value as string) ?? ''} onChange={(html: string) => props.onChange?.(html || null)} /></Suspense>;
@@ -182,7 +182,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, .
     case 'lookup':
       if (field.display === 'file') return <FileInput {...(props as InputProps<string>)} initialLabel={initialLabel} />;
       return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} initialLabel={initialLabel} />;
-    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
+    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} members={['care_manager_id', 'backup_care_manager_id'].includes(field.key)} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     // A stored number (+18055550100) reads as people write it.
     case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;

@@ -10,6 +10,8 @@ export interface BusinessCalendar {
   holidays: Set<string>;
 }
 
+/** What a task says when its date was counted without a holiday list. */
+export const WEEKENDS_ONLY = 'Only weekends were skipped: no holiday list';
 export const DEFAULT_WORKWEEK = [1, 2, 3, 4, 5];
 export const weekendsOnly = (): BusinessCalendar => ({ workweek: DEFAULT_WORKWEEK, holidays: new Set() });
 

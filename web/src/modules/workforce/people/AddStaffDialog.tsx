@@ -64,7 +64,7 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
         </div>
         <Typography.Title level={5}>Access</Typography.Title>
         <div className="wf-form-grid">
-          <Form.Item name="roleId" label="Role" rules={[{ required: true, message: 'Role is required.' }]}><Select loading={roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
+          <Form.Item name="roleId" label="Role" rules={[{ required: true, message: 'Role is required.' }]}><Select loading={roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.in_use !== false).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
           <Form.Item name="teamId" label="Team"><Select allowClear options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} notFoundContent="No teams" /></Form.Item>
           <Form.Item name="site_id" label="Site"><LookupInput object="site" /></Form.Item>
           <Form.Item name="programIds" label="Programs"><ListInput listOf="program" placeholder="None" /></Form.Item>

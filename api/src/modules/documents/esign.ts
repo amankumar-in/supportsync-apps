@@ -256,7 +256,7 @@ export interface RequestText {
 }
 export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: RequestText; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; /** Several files, joined into one for signing. */ documentIds?: string[]; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
 
-async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
+export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
   if (doc.mime === 'application/pdf') return doc;
   if (doc.mime === 'image/png' || doc.mime === 'image/jpeg') {
     // A photo or scan becomes a PDF copy for signing; the picture itself stays as it was uploaded.
@@ -714,7 +714,7 @@ export async function staffExplained(ctx: Ctx, id: string, signerId: string, not
   await record(ctx.agency.id, id, signerId, 'staff_explained', { by: ctx.user.id, by_name: ctx.user.name, way, how: `${way === 'phone' ? 'By phone' : 'In person'}: ${note.trim()}` });
 }
 
-export interface VerbalInput { witness?: string | null; recording_reference?: string | null; answer?: string | null; script_read: boolean; note?: string | null; /** The boxes the person answered by voice. */ ticked?: string[] }
+export interface VerbalInput { witness?: string | null; recording_reference?: string | null; recording_agreed?: boolean; answer?: string | null; script_read: boolean; note?: string | null; /** The boxes the person answered by voice. */ ticked?: string[] }
 
 /** Verbal consent given on a call, recorded by the staff member who heard it. Recorded as verbal consent, never as a signature. */
 export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input: VerbalInput) {
@@ -725,11 +725,11 @@ export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input
   if (!request.verbal_allowed) throw badRequest('This document does not allow verbal consent. Use a signature or sign on paper.');
   if (signer.kind === 'staff') throw badRequest('Staff sign for themselves.');
   if (!input.script_read) throw badRequest('Confirm that you read the script to the person before recording their answer.');
-  const witness = await staffWitness(ctx.agency.id, input.witness, input.recording_reference, ctx.user.name);
+  const witness = await staffWitness(ctx.agency.id, input.witness, input.recording_reference, ctx.user.name, input.recording_agreed);
   const boxes = (await loadFields(ctx.agency.id, id)).filter((f) => f.signer_id === signerId && f.type === 'checkbox'); const ticked = new Set(input.ticked ?? []);
   for (const choice of new Set(boxes.flatMap((f) => (f.choice ? [f.choice] : [])))) if (boxes.filter((f) => f.choice === choice && ticked.has(f.id)).length !== 1) throw badRequest(`Record the answer given for “${choice}”.`);
   const at = now();
-  const verbal = { by: ctx.user.id, by_name: ctx.user.name, witness: witness ?? '', recording_reference: input.recording_reference?.trim() || null, note: input.note?.trim() || null };
+  const verbal = { by: ctx.user.id, by_name: ctx.user.name, witness: witness ?? '', recording_reference: input.recording_reference?.trim() || null, recording_agreed: Boolean(input.recording_reference?.trim()), note: input.note?.trim() || null };
   const basis = await basisFor(ctx.agency, request.member_id, signer, todayIn(ctx.agency.timezone), await loadSigners(ctx.agency.id, id));
   await transaction(async (q) => {
     await q(`update sig_signer set status = 'signed', signed_at = $2, method = 'verbal', verbal = $3, ip = $4, token_hash = null, basis = $5 where id = $1`, [signerId, at, JSON.stringify(verbal), ctx.ip, basis && JSON.stringify(basis)]);

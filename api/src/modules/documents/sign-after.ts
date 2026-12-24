@@ -16,7 +16,8 @@ import {
   canPassOn, checkFields, createRequest, DEFAULT_SETTINGS, documentSettings, getRequest, issueToken, loadFields, loadSigners, notifySigner, PAPER_ONLY, paperOnly, pngFrom, presetFields, publicContext, record, sendRequest, signs,
   suggestSigners, systemCtx, tellSender, turns, type DocumentSettings, type FieldInput, type RequestRow,
 } from './esign.js';
-import { createDocumentFromBuffer, todayIn } from './files.js';
+import { createDocumentFromBuffer, getDocument, todayIn } from './files.js';
+import { signablePdf } from './esign.js';
 import { internal } from './internal.js';
 import { pageSizes } from './pdf.js';
 import { activeSigners } from './signing.js';
@@ -89,6 +90,34 @@ export async function correctFields(ctx: Ctx, id: string, fields: FieldInput[]):
     [ctx.agency.id, id, String(f.signer), f.type, f.page, f.x, f.y, f.w, f.h, f.required !== false, f.label?.trim() || null, f.choice?.trim() || null, f.name?.trim() || null, f.props && Object.keys(f.props).length ? JSON.stringify(f.props) : null]);
   await presetFields(ctx, request, (await loadFields(ctx.agency.id, id)).filter((f) => open.has(f.signer_id)));
   await record(ctx.agency.id, id, null, 'corrected', { ...by(ctx), changed: ['fields'] });
+}
+
+/**
+ * Puts another file in place of the one that is out for signature, while nobody has signed. The people, their links and the boxes stay;
+ * a box on a page the new file does not have moves to its last page. Not for text the product wrote (a template or a consent): that wording is approved as it stands.
+ */
+export async function replaceDocument(ctx: Ctx, id: string, documentId: string): Promise<{ moved: number }> {
+  manage(ctx);
+  const request = await getRequest(ctx, id);
+  if (!OPEN.includes(request.status)) throw badRequest('Only a request that is waiting for signatures can be corrected.');
+  if (request.template_id || (request.payload as { kind?: string } | null)?.kind || (request.explanation as { words?: unknown } | null)?.words) throw badRequest('This document was written by SupportSync. To change its words, void this request and send a new one.');
+  const signers = await loadSigners(ctx.agency.id, id);
+  if (signers.some((s) => s.status === 'signed')) throw badRequest('Somebody has signed this file. Void this request and send a new one.');
+  const original = await getDocument(ctx, documentId);
+  if (original.kind === 'form_draft') throw badRequest('This is a draft nobody has checked yet. Finish the form before sending it for signature.');
+  if (original.kind === 'signed') throw badRequest('This is already a signed copy.');
+  if (request.member_id && original.member_id && original.member_id !== request.member_id) throw fieldError('document_id', 'This file belongs to another member.');
+  const document = await signablePdf(ctx, original);
+  if (document.id === request.document_id && document.sha256 === request.source_sha256) throw fieldError('document_id', 'This is the file that is already out.');
+  const pages = (await pageSizes(await readBlob(ctx.agency.id, document.sha256))).length;
+  const moved = await query(`update sig_field set page = $3 where agency_id = $1 and request_id = $2 and page > $3 returning id`, [ctx.agency.id, id, pages]);
+  await query(`update o_document set signature_status = null where id = $1 and agency_id = $2 and signature_status in ('out', 'draft')`, [request.document_id, ctx.agency.id]);
+  await query(`update o_document set signature_status = 'out' where id = $1 and agency_id = $2`, [document.id, ctx.agency.id]);
+  await updateRecord(ctx, 'signature_request', id, internal({ document_id: document.id, source_sha256: document.sha256, parts: null, explanation: null, status: 'sent' }), { system: true });
+  // What was read before is not what is there now: everybody reads it again.
+  await query(`update sig_signer set status = 'waiting', viewed_at = null where agency_id = $1 and request_id = $2 and status = 'viewed'`, [ctx.agency.id, id]);
+  await record(ctx.agency.id, id, null, 'corrected', { ...by(ctx), changed: ['document'], document_sha256: document.sha256, replaced_sha256: request.source_sha256 });
+  return { moved: moved.length };
 }
 
 /** Another staff member takes over: they get the notices and reminders from now on. */

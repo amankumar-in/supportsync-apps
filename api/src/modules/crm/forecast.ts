@@ -1,5 +1,6 @@
 // The sales forecast: what is won, committed, likely and open per person in a month or quarter, next to the quota. A manager can put a figure of
 // their own over a colleague's forecast; every quota and every such figure stays on file with who set it and why (precedent: Salesforce, HubSpot).
+import { reachOf } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -61,7 +62,7 @@ defineAction({
     const period = i.period ?? quarterOf(agencyToday(ctx)); const quarter = period.includes('Q'); const [deals, people, entries] = await Promise.all([dealsIn(ctx, period), staff(ctx), quarter ? entriesOf(ctx, period) : []]);
     const latest = (id: string, kind: Entry['kind']) => entries.find((e) => e.user_id === id && e.kind === kind);
     // Someone sees the figures of colleagues whose opportunities they may open, or whom they lead.
-    const all = ctx.role.record_access === 'all'; const shown = new Set(deals.map((d) => d.owner_id ?? ''));
+    const all = reachOf(ctx, 'opportunity') === 'all'; const shown = new Set(deals.map((d) => d.owner_id ?? ''));
     for (const p of people) if (p.id === ctx.user.id ? latest(p.id, 'quota') : (all || manages(ctx, p)) && latest(p.id, 'quota')?.amount != null) shown.add(p.id);
     const rows = [...shown].map((id) => {
       const who = people.find((p) => p.id === id); const own = deals.filter((d) => (d.owner_id ?? '') === id); const adjusted = latest(id, 'adjustment');
@@ -85,7 +86,7 @@ defineAction({
   run: async (ctx, i) => {
     salesOnly(ctx);
     const who = (await staff(ctx)).find((p) => p.id === i.user_id); const deals = await dealsIn(ctx, i.period, i.user_id);
-    const may = i.user_id === ctx.user.id || ctx.role.record_access === 'all' || Boolean(who && manages(ctx, who)); if (!may && !deals.length) throw forbidden();
+    const may = i.user_id === ctx.user.id || reachOf(ctx, 'opportunity') === 'all' || Boolean(who && manages(ctx, who)); if (!may && !deals.length) throw forbidden();
     return { opportunities: deals, entries: may ? await entriesOf(ctx, i.period, i.user_id) : [] };
   },
 });

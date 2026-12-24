@@ -382,6 +382,8 @@ async function findPayer(ctx: Ctx, remit: Remit835, fallback?: string | null): P
   const ids = [remit.payer.id, remit.payer.ein].filter(Boolean);
   const byId = ids.length ? await rows(ctx, 'payer', 't.payer_id = any($2::text[]) or t.edi_receiver_id = any($2::text[])', [ids], 'limit 1') : [];
   if (byId[0]) return byId[0];
+  // A Medicare contractor pays under its own ID.
+  const [mac] = ids.length ? await rows(ctx, 'medicare_mac', 't.payer_identifier = any($2::text[]) or t.receiver_id = any($2::text[])', [ids], 'limit 1') : []; if (mac) return find(ctx, 'payer', mac.payer_id as string);
   const byName = remit.payer.name ? await rows(ctx, 'payer', 'lower(t.name) = lower($2) or lower(t.short_name) = lower($2)', [remit.payer.name], 'limit 1') : [];
   return byName[0] ?? null;
 }

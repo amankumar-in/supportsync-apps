@@ -41,7 +41,13 @@ export interface ClinicalSettings {
   /** What the agency calls the levels of a care plan, and which of them it uses. */
   carePlanLevels: Record<PlanLevel, { label: string; shown: boolean }>;
   /** Who reviews what: the first line that fits the type and the program counts, else the author's supervisor. */
-  reviewers: Array<{ type: string; program_id?: string | null; user_id: string }>;
+  reviewers: Array<{ type: string; program_id?: string | null; user_id?: string | null; role_id?: string | null }>;
+  /** What a reviewer ticks before approving, by kind of review. */
+  reviewChecklists: Record<string, string[]>;
+  /** The Trainee role can be given to staff. Null: nobody decided; then it can where somebody already has it. */
+  traineesOn: boolean | null;
+  /** What staff in the Trainee role tell a member about their status, in the words of the agency's lawyer. Never written by the product. */
+  traineeDisclosure: string;
   /** A care plan needs a signed assessment first (scope CM-070). */
   carePlanRequiresAssessment: boolean;
   consentReminderDays: number;
@@ -68,6 +74,10 @@ export interface ClinicalSettings {
   reassessmentMonths: number | null;
   /** Consents and notices the agency collects from every member (besides the ASCMI form). */
   consentChecklist: string[];
+  /** What members of one program, health plan or county are asked for besides. */
+  consentRules: Array<{ types: string[]; program_id?: string | null; payer_id?: string | null; county?: string | null }>;
+  /** Counties whose rule for housing information somebody checked, with where they read it. */
+  housingCounties: Array<{ county: string; required: boolean; source: string }>;
 }
 
 export type PlanLevel = 'need' | 'goal' | 'objective' | 'action';
@@ -75,10 +85,10 @@ export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   healthSections: {}, vitalRanges: null, noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
-  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
+  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [], reviewChecklists: {}, traineesOn: null, traineeDisclosure: '',
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
-  consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
+  consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'], consentRules: [], housingCounties: [],
 };
 
 /** Where each default comes from. "confirmed: false" means the agency must set it; it is not a rule from a source. */
@@ -104,6 +114,9 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   carePlanReminderDays: { label: 'Days before a care plan review on which staff are reminded', confirmed: false, source: 'Agency policy.' },
   carePlanLevels: { label: 'Names of the levels of a care plan', confirmed: true, source: 'The agency’s own words. A goal and its actions are always used.' },
   reviewers: { label: 'Who reviews what', confirmed: false, source: 'Agency policy. Without a line of its own, the author’s supervisor reviews.' },
+  reviewChecklists: { label: 'What a reviewer checks before approving', confirmed: false, source: 'Agency policy.' },
+  traineesOn: { label: 'The Trainee role is in use', confirmed: false, source: 'Agency choice. Off until an administrator turns it on.' },
+  traineeDisclosure: { label: 'What members are told about a trainee', confirmed: false, source: 'The agency’s lawyer. SupportSync ships no wording.' },
   carePlanRequiresAssessment: { label: 'A care plan needs a signed assessment before approval', confirmed: true, source: 'Product scope CM-070.' },
   consentReminderDays: { label: 'Days before a consent ends to remind staff', confirmed: true, source: 'Product scope CM-053: 30 days before the one-year expiry or the 18th birthday.' },
   housingConsentRequired: { label: 'Housing information needs the member’s permission', confirmed: false, source: 'Depends on the local Continuum of Care privacy notice (scope CM-R45). On until verified.' },
@@ -119,6 +132,8 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   assessmentFormDeciderId: { label: 'Who decides the assessment form when a member turns 21', confirmed: false, source: 'Agency choice. Without one, the supervisor is asked.' },
   riskFormula: { label: 'The formula for the risk level', confirmed: false, source: 'The agency’s own. SupportSync ships none and computes nothing until one is written.' },
   consentChecklist: { label: 'Consents and notices collected from every member', confirmed: false, source: 'Agency policy (scope CM-054). A declined optional item is recorded and blocks nothing.' },
+  consentRules: { label: 'Consents asked for by program, health plan or county', confirmed: false, source: 'Agency policy and the plan’s contract. Without a line, every member gets the same list.' },
+  housingCounties: { label: 'Housing information, county by county', confirmed: false, source: 'The local Continuum of Care privacy notice. A county without a line needs the member’s permission, unless the general answer says otherwise.' },
   reassessmentMonths: { label: 'Months until a reassessment reminder (empty for none)', confirmed: false, source: 'No annual reassessment is required for ECM (scope CM-R50). Reminders are the agency’s choice.' },
 };
 
@@ -244,7 +259,8 @@ export function noteContentHash(note: Record<string, unknown>): string {
 export interface CosignDecision { required: boolean; reason: string | null }
 /** Whether a note must wait for a supervisor's co-signature. */
 export function cosignRequirement(input: { roleKey: string; noteType: string | null; personFlag?: boolean; requested?: boolean }, settings: Pick<ClinicalSettings, 'cosignRoles' | 'cosignNoteTypes'>): CosignDecision {
-  if (settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
+  // A trainee's note always waits, whatever the agency set for other roles.
+  if (input.roleKey === 'trainee' || settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
   if (input.personFlag) return { required: true, reason: 'This person’s notes need a supervisor’s co-signature.' };
   if (input.noteType && settings.cosignNoteTypes.includes(input.noteType)) return { required: true, reason: 'This type of note needs a co-signature.' };
   if (input.requested) return { required: true, reason: 'The author asked for a co-signature.' };
@@ -253,6 +269,10 @@ export function cosignRequirement(input: { roleKey: string; noteType: string | n
 
 export const noteIsLocked = (status: unknown) => ['pending_cosign', 'signed', 'amended'].includes(String(status));
 
+/** Three asterisks in a text phrase are a place the writer still has to fill in. */
+export const BLANK = '***';
+const blanksIn = (texts: unknown[]): boolean => texts.some((t) => typeof t === 'string' && t.includes(BLANK));
+
 /** What must be true before a note can be signed. Returns plain-language problems; empty means ready. */
 export function signingProblems(note: Record<string, unknown>, options: { requireNarrative?: boolean; billableAttempt?: boolean } = {}): string[] {
   const problems: string[] = [];
@@ -260,6 +280,8 @@ export function signingProblems(note: Record<string, unknown>, options: { requir
   if (!note.member_id) problems.push('Choose the member.');
   if (!note.type) problems.push('Choose the type of note.');
   if (!toDay(note.service_date)) problems.push('Enter the date of service.');
+  if (!note.contact_method) problems.push('Contact method is required.');
+  if (blanksIn([note.narrative, note.member_response, note.plan, note.shared_section, ...Object.values((note.content ?? {}) as object)])) problems.push('Fill in or delete every *** in the text.');
   const hasText = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim() !== '') || (note.content && typeof note.content === 'object' && Object.values(note.content as object).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)));
   if (options.requireNarrative !== false && !hasText) problems.push('Write what happened before signing.');
   // Place of service 02 and 10 mean telehealth (outside or in the member's home); they cannot describe an in-person contact.

@@ -27,14 +27,14 @@ const failed = (retry: () => void) => <Nothing title="Could not load" action={<B
 
 function General({ values, form, onSaved }: { values: Values; form: ReturnType<typeof Form.useForm<Values>>[0]; onSaved: () => void }) {
   const { picklist } = useMeta(); const { message } = App.useApp(); const logs = Form.useWatch('logNoteTimes', form) ?? values.logNoteTimes;
-  const roles = (useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ key: string; name: string }> }>('/api/setup/roles') }).data?.roles ?? []).map((r) => ({ value: r.key, label: r.name }));
+  const roles = (useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ key: string; name: string }> }>('/api/setup/roles') }).data?.roles ?? []).filter((r) => r.key !== 'trainee').map((r) => ({ value: r.key, label: r.name }));
   const save = async (v: Values) => {
-    try { await cPatch('/settings', { ...v, cosignDays: v.cosignDays ?? null, noteFreezeDays: v.noteFreezeDays ?? null, riskTaskLevel: v.riskTaskLevel || null }); void message.success('Settings saved'); onSaved(); } catch (e) { void message.error(errorText(e)); }
+    try { await cPatch('/settings', { ...v, cosignRoles: ['trainee', ...v.cosignRoles], cosignDays: v.cosignDays ?? null, noteFreezeDays: v.noteFreezeDays ?? null, riskTaskLevel: v.riskTaskLevel || null }); void message.success('Settings saved'); onSaved(); } catch (e) { void message.error(errorText(e)); }
   };
   const types = (picklist('note_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const onOff = (name: keyof Values, label: string, extra?: string) => <Form.Item name={name} label={label} valuePropName="checked" required extra={extra}><Switch aria-label={label} /></Form.Item>;
   return (
-    <Form form={form} layout="vertical" className="nt-form" initialValues={{ ...values, riskTaskLevel: values.riskTaskLevel ?? '' }} onFinish={(v) => void save(v)} scrollToFirstError>
+    <Form form={form} layout="vertical" className="nt-form" initialValues={{ ...values, cosignRoles: values.cosignRoles.filter((r) => r !== 'trainee'), riskTaskLevel: values.riskTaskLevel ?? '' }} onFinish={(v) => void save(v)} scrollToFirstError>
       <h2 className="nt-h">Signing</h2>
       <div className="nt-pair">
         <Form.Item name="noteSignDueHours" label="Sign notes within" rules={[{ required: true, message: 'Sign notes within is required.' }]}><InputNumber min={1} max={2160} precision={0} suffix="hours" className="ss-full" /></Form.Item>
@@ -50,7 +50,7 @@ function General({ values, form, onSaved }: { values: Values; form: ReturnType<t
       <h2 className="nt-h">Risk</h2>
       <Form.Item name="riskTaskLevel" label="Risk level that opens an urgent task" extra="Not confirmed."><Select options={[{ value: '', label: 'Not set' }, { value: 'low', label: 'Low' }, { value: 'moderate', label: 'Moderate' }, { value: 'high', label: 'High' }, { value: 'imminent', label: 'Imminent' }]} /></Form.Item>
       <h2 className="nt-h">Co-signature</h2>
-      <Form.Item name="cosignRoles" label="Roles that need a co-signature"><Select mode="multiple" showSearch={searchBox(roles.length)} options={roles} /></Form.Item>
+      <Form.Item name="cosignRoles" label="Roles that need a co-signature" extra="Trainees always need one."><Select mode="multiple" showSearch={searchBox(roles.length)} options={roles} /></Form.Item>
       <Form.Item name="cosignNoteTypes" label="Note types that need a co-signature"><Select mode="multiple" showSearch={searchBox(types.length)} options={types} /></Form.Item>
       <Form.Item name="cosignDays" label="Remind the co-signer after" extra="An administrator is told after twice as long. Empty means no reminders."><InputNumber min={1} max={90} precision={0} suffix="days" className="ss-full" /></Form.Item>
     </Form>

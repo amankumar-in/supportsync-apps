@@ -26,10 +26,10 @@ import { TriggerForm } from './Trigger';
 interface Draft { name: string; description: string; object: string; category: Rule['category']; body: RuleBody }
 interface Entries { total: number; more: boolean; records: Array<{ id: string; name: string }>; hidden: number; moment: 'next_check' | 'event' }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const clean = (d: Draft): RuleBody => ({ trigger: d.body.trigger.type === 'button' ? { type: 'button', label: d.body.trigger.label.trim() } : d.body.trigger, conditions: cleanConditions(d.body.conditions), actions: cleanActions(d.body.actions), settings: d.body.settings });
+const clean = (d: Draft): RuleBody => ({ trigger: d.body.trigger.type === 'button' ? { type: 'button', label: d.body.trigger.label.trim() } : d.body.trigger, ...(d.body.more?.length && CHANGES.includes(d.body.trigger.type) ? { more: d.body.more } : {}), conditions: cleanConditions(d.body.conditions), actions: cleanActions(d.body.actions), ...(d.body.otherwise?.length && cleanConditions(d.body.conditions) && d.body.trigger.type !== 'conditions_met' ? { otherwise: cleanActions(d.body.otherwise) } : {}), settings: d.body.settings });
 
 function Limits({ draft, onChange, disabled }: { draft: Draft; onChange: (s: RuleSettings) => void; disabled: boolean }) {
-  const s = draft.body.settings ?? {}; const accesses = useAccesses().data ?? []; const set = (patch: RuleSettings) => onChange({ ...s, ...patch }); const person = byPerson(draft.body.trigger); const calls = draft.body.actions.some((a) => a.type === 'webhook'); const sends = draft.body.actions.some((a) => a.type === 'queue_message');
+  const s = draft.body.settings ?? {}; const accesses = useAccesses().data ?? []; const set = (patch: RuleSettings) => onChange({ ...s, ...patch }); const person = byPerson(draft.body.trigger); const calls = [...draft.body.actions, ...(draft.body.otherwise ?? [])].some((a) => a.type === 'webhook'); const sends = [...draft.body.actions, ...(draft.body.otherwise ?? [])].some((a) => a.type === 'queue_message');
   const as = s.runAs?.type === 'access' ? s.runAs.id : s.runAs?.type === 'person' ? 'person' : 'all'; const choices = [{ value: 'all', label: 'Every record type and field' }, ...(person || as === 'person' ? [{ value: 'person', label: 'Only what the person who sets it off may change' }] : []), ...accesses.map((a) => ({ value: a.id, label: a.name })), ...(as !== 'all' && as !== 'person' && !accesses.some((a) => a.id === as) ? [{ value: as, label: 'An access that no longer exists' }] : [])];
   return (
     <Form layout="vertical" component="div" disabled={disabled}>
@@ -99,13 +99,16 @@ function Versions({ rule, versions }: { rule: Rule; versions: RuleVersion[] }) {
         { title: 'Version', key: 'version', width: 110, render: (_, v) => <b>Version {v.version}</b> }, { title: 'State', key: 'state', render: (_, v) => stateOf(v) }, { title: 'Note', key: 'note', width: '36%', render: (_, v) => v.note }, { title: 'Saved by', key: 'by', render: (_, v) => v.created_by ?? 'SupportSync' }, { title: 'Saved', key: 'at', render: (_, v) => formatDateTime(v.created_at) },
       ]} />
       {open && <Drawer open size={640} title={`Version ${open.version}`} onClose={() => setOpen(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setOpen(null)}>Close</Button>{open.version !== rule.version && open.version !== rule.next_version && <Button type="primary" onClick={() => again(open)}>Use this version</Button>}</div>}>
-        <Facts items={[['Name', open.name], open.note && ['Note', open.note], ['Starts', words.trigger(rule.object, open.body.trigger)], ['Only if', words.conditions(rule.object, open.body.conditions) || 'Always'], ['Saved', `${formatDateTime(open.created_at)}${open.created_by ? ` by ${open.created_by}` : ''}`]]} />
+        <Facts items={[['Name', open.name], open.note && ['Note', open.note], ['Starts', [open.body.trigger, ...(open.body.more ?? [])].map((t) => words.trigger(rule.object, t)).join(', or ')], ['Only if', words.conditions(rule.object, open.body.conditions) || 'Always'], ['Saved', `${formatDateTime(open.created_at)}${open.created_by ? ` by ${open.created_by}` : ''}`]]} />
         <Section title="Actions" className="au-gap"><ol className="au-steps">{open.body.actions.map((a, i) => <li key={i}><i aria-hidden>{i + 1}</i><div><b>{words.action(rule.object, a)}</b></div></li>)}</ol></Section>
+        {Boolean(open.body.otherwise?.length) && <Section title="Otherwise" className="au-gap"><ol className="au-steps">{open.body.otherwise!.map((a, i) => <li key={i}><i aria-hidden>{i + 1}</i><div><b>{words.action(rule.object, a)}</b></div></li>)}</ol></Section>}
       </Drawer>}
     </>
   );
 }
 
+/** Starts that can stand beside each other in one rule. */
+const CHANGES = ['record_created', 'record_updated', 'field_changed', 'stage_changed'];
 const EMPTY: Draft = { name: '', description: '', object: '', category: 'automation', body: { trigger: { type: 'record_created' }, actions: [] } };
 export function RulePage() {
   const { id } = useParams(); const { data, isLoading, error, refetch } = useRule(id);
@@ -121,7 +124,7 @@ function Editor({ rule, versions }: { rule?: Rule; versions: RuleVersion[] }) {
   const next = versions.find((v) => v.version === rule?.next_version); const start = useMemo<Draft>(() => (rule ? { name: next?.name ?? rule.name, description: rule.description ?? '', object: rule.object, category: rule.category, body: next?.body ?? rule.body } : EMPTY), [rule, next]);
   const [draft, setDraft] = useState<Draft>(start); const [check, setCheck] = useState(false); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState<'save' | 'plan' | null>(null); const dirty = !same(draft, start); const mayTurnOn = can('automation.activate'); const def = typeOf(draft.object); const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch })); const put = (patch: Partial<RuleBody>) => setDraft((d) => ({ ...d, body: { ...d.body, ...patch } }));
   useEffect(() => { if (!dirty) return; const stay = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay); }, [dirty]);
-  const problem = (): string | null => (!draft.object ? 'Record type is required.' : triggerProblem(draft.body.trigger, def, Boolean(cleanConditions(draft.body.conditions))) ?? conditionProblem(draft.body.conditions) ?? actionsProblem(draft.body.actions));
+  const problem = (): string | null => (!draft.object ? 'Record type is required.' : triggerProblem(draft.body.trigger, def, Boolean(cleanConditions(draft.body.conditions))) ?? (clean(draft).more ?? []).map((t) => triggerProblem(t, def, false)).find(Boolean) ?? conditionProblem(draft.body.conditions) ?? actionsProblem(draft.body.actions) ?? (clean(draft).otherwise ? actionsProblem(draft.body.otherwise) : null));
   const send = async (more: { note?: string | null; activateAt?: string | null }) => { const json = { name: draft.name.trim(), description: draft.description.trim() || null, object: draft.object, category: draft.category, body: clean(draft), ...more }; return api<{ rule: Rule }>(rule ? `/api/automation/rules/${rule.id}` : '/api/automation/rules', { method: rule ? 'PUT' : 'POST', json }); };
   const save = async () => {
     setCheck(true); const p = draft.name.trim().length < 2 ? 'Name is required.' : problem(); if (p) { setParams({}, { replace: true }); message.error(p); return; } if (rule?.enabled) { setAsk('save'); return; }
@@ -140,10 +143,16 @@ function Editor({ rule, versions }: { rule?: Rule; versions: RuleVersion[] }) {
         {!rule && <Form.Item label="Record type" required validateStatus={check && !draft.object ? 'error' : undefined} help={check && !draft.object ? 'Record type is required.' : undefined}><Select aria-label="Record type" placeholder="Record type" value={draft.object || undefined} options={objects} showSearch={{ optionFilterProp: 'label' }} onChange={(object: string) => set({ object, body: { trigger: { type: 'record_created' }, actions: [] } })} /></Form.Item>}
       </Form>
       {def && options.data && <>
-        <Section title="When"><TriggerForm def={def} value={draft.body.trigger} options={options.data} check={check} conditions={Boolean(cleanConditions(draft.body.conditions))} onChange={(trigger) => put({ trigger })} /></Section>
+        <Section title="When"><TriggerForm def={def} value={draft.body.trigger} options={options.data} check={check} conditions={Boolean(cleanConditions(draft.body.conditions))} onChange={(trigger) => put({ trigger })} />
+          {CHANGES.includes(draft.body.trigger.type) && <>
+            {(draft.body.more ?? []).map((t, i) => <div key={i} className="au-gap"><TriggerForm def={def} value={t} only={CHANGES} options={options.data!} check={check} conditions={false} onChange={(one) => put({ more: draft.body.more!.map((x, j) => (j === i ? one : x)) })} /><Button type="link" onClick={() => put({ more: draft.body.more!.filter((_, j) => j !== i) })}>Remove start</Button></div>)}
+            {(draft.body.more?.length ?? 0) < 4 && <Button className="ss-gap-top" onClick={() => put({ more: [...(draft.body.more ?? []), { type: 'record_updated' }] })}>Add another start</Button>}
+          </>}
+        </Section>
         {rule && !dirty && <CallAddress rule={rule} />}
         <Section title="Only if" className="au-gap"><ConditionEditor object={draft.object} value={draft.body.conditions} check={check} allowChanged={!['date_reached', 'schedule', 'inactivity', 'conditions_met', 'button', 'incoming_call'].includes(draft.body.trigger.type)} onChange={(conditions) => put({ conditions })} /></Section>
         <Section title="Do" className="au-gap"><ActionsEditor object={draft.object} value={draft.body.actions} context="rule" ruleId={rule?.id} gone={gone} check={check} onChange={(actions) => put({ actions })} /></Section>
+        {Boolean(cleanConditions(draft.body.conditions)) && draft.body.trigger.type !== 'conditions_met' && <Section title="Otherwise" className="au-gap"><ActionsEditor object={draft.object} value={draft.body.otherwise ?? []} context="rule" ruleId={rule?.id} gone={gone} check={check && Boolean(draft.body.otherwise?.length)} onChange={(otherwise) => put({ otherwise })} /></Section>}
         <div className="au-gap"><Folds>
           <Fold title="Limits and access" summary={changedLimits}><Limits draft={draft} disabled={false} onChange={(settings) => put({ settings })} /></Fold>
           <Fold title="Description" summary={draft.description || 'None'}><Form layout="vertical" component="div"><Form.Item label="What it is for"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} value={draft.description} onChange={(e) => set({ description: e.target.value })} /></Form.Item><Form.Item label="Kind"><Choose label="Kind" value={draft.category} options={CATEGORIES} onChange={(c) => set({ category: c as Rule['category'] })} /></Form.Item></Form></Fold>

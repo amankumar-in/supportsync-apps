@@ -10,6 +10,9 @@ export type Door = 'text' | 'email' | 'call' | 'fax' | 'plan_files' | 'claims' |
 
 /** Read from the database each time: a caller may hold a row from before the agency changed. A question that fails is passed on, and nothing leaves. */
 export async function reachesOutside(agencyId: string, door: Door): Promise<boolean> {
+  // A development or staging server reaches nobody, whatever its agencies are marked (CONS-253). Set ENVIRONMENT on such a server.
+  // This only ever holds back: the list of approved test addresses (MAIL_TEST_RECIPIENTS) is decided in messaging/sender.ts, after this.
+  if (process.env.ENVIRONMENT && process.env.ENVIRONMENT !== 'production') return false;
   const [agency] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]); if (!agency) return false;
   if (!isFictionalOnly(agency)) return true;
   // SupportSync's own workspace holds no members. It writes to the people who ask about the product.
@@ -22,10 +25,4 @@ export async function beforeLeaving(agencyId: string, door: Door, vendor?: { ser
 }
 export async function vendorProblem(agencyId: string, service: Service, provider: string): Promise<string | null> {
   const [agency] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]); return agency ? processorProblem(agency, service, provider.trim().toLowerCase()) : 'The agency was not found.';
-}
-
-/** The only emails a demo or practice agency really sends: its own staff's way in. Never to a member or helper. */
-export async function isStaffSignIn(row: { kind: string | null; user_id: string | null; agency_id: string }): Promise<boolean> {
-  if (row.kind === 'staff_invitation' || row.kind === 'invitation') return true;
-  return row.kind === 'password_reset' && Boolean(row.user_id) && (await query(`select 1 from membership where user_id = $1 and agency_id = $2`, [row.user_id, row.agency_id])).length > 0;
 }

@@ -143,8 +143,8 @@ describe.skipIf(!url)('workforce: people', () => {
     if (row.status === 'pending_verification') await people.verifyCompletion(admin, row.id, { accept: true });
     expect((await people.trainingMatrix(admin)).rows.find((r) => r.name === 'Cara Manager')!.cells[String(course.id)]!.status).toBe('complete');
     const report = await people.complianceReport(admin);
-    expect(report[0]).toEqual(['Staff member', 'Role', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until']);
-    expect(report.some((l) => l[0] === 'Cara Manager' && l[2] === 'ZZTEST Privacy basics')).toBe(true);
+    expect(report[0]).toEqual(['Staff member', 'Role', 'Site', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until', 'Proof', 'Required by']);
+    expect(report.some((l) => l[0] === 'Cara Manager' && l[3] === 'ZZTEST Privacy basics')).toBe(true);
     expect(people.toCsv(report)).toContain('ZZTEST Privacy basics');
     expect((await checks.trainingGate(admin.agency.id, cara.user.id)).allowed).toBe(true);
     expect((await people.installPack(admin, 'cencal_ecm'))).toBeTruthy();

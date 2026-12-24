@@ -35,6 +35,7 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
       {d && cell && (
         <>
           {!d.intact && <Alert type="error" showIcon className="ss-gap-bottom" title="The approval record was changed outside the product" />}
+          {d.formsReview && <Alert type="warning" showIcon className="ss-gap-bottom" title="Check the plan’s forms again" description={d.formsReview} />}
           {cell.capped && <Alert type="info" showIcon className="ss-gap-bottom" title={cell.capped} />}
           <Steps size="small" className="ss-gap-bottom" current={cell.level} items={[{ title: 'By hand' }, ...cell.steps.map((s) => ({ title: s.name }))]} />
           {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Section key={s.level}  title={`To reach ${s.name}`} ><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Section>)}

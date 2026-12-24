@@ -131,6 +131,9 @@ describe.skipIf(!url)('programs and health plans', () => {
     const f = await caseIn('ecm'); const inside = await make('transition_event', { member_id: f.member_id, type: 'incarceration', admit_date: addDays(today, -5), source: 'staff', facility: 'ZZTEST Prison' }); const id2 = (await read('transition_event', inside.id)).custody_stay_id; expect(await read('custody_stay', id2)).toMatchObject({ status: 'in_custody', facility_name: 'ZZTEST Prison', facility_type: 'unknown' });
     const out = await make('transition_event', { member_id: f.member_id, type: 'custody_release', admit_date: today, source: 'staff' }); expect((await read('transition_event', out.id)).custody_stay_id).toBe(id2); expect((await read('custody_stay', id2)).status).toBe('released'); expect(await events(id2)).toHaveLength(2); expect(await tasks(`custody:${id2}:first`)).toHaveLength(1);
     await engine.updateRecord(ctx, 'transition_event', out.id, { follow_up_done_on: today }, { system: true }); await expect.poll(async () => (await tasks(`custody:${id2}:first`))[0]!.status).toBe('done');
+    // A requested change of ECM provider has the plan's 30 days on its own task, with where that comes from (TASK-161).
+    const other = await caseIn('ecm'); const change = await make('transition_event', { member_id: other.member_id, type: 'provider_change', admit_date: today, source: 'staff' });
+    await expect.poll(async () => (await db.query<{ deadline_label: string; due: string }>(`select deadline_label, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and member_id = $2 and deadline_label is not null`, [ctx.agency.id, other.member_id]))[0]).toEqual({ deadline_label: 'Plan’s deadline: change of ECM provider', due: addDays(today, 30) });
   });
 
   it('counts outreach once per attempt, as corrected, and never a contact made without consent', async () => {

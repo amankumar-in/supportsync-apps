@@ -231,10 +231,12 @@ export async function workflowRoutes(app: FastifyInstance) {
     return publishAlone(ctx, request.params.id, body.notes);
   });
 
-  app.post<{ Params: { id: string } }>('/api/workflow/definitions/:id/apply', async (request) => {
+  app.post<{ Params: { id: string } }>('/api/workflow/definitions/:id/apply', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({ toVersion: z.number().int().positive().optional(), instanceIds: z.array(id).max(5000).optional(), dryRun: z.boolean().optional() }).parse(request.body ?? {});
+    // A dry run only says what would move: the open screen must not reload for it.
+    if (body.dryRun) reply.header('x-unchanged', '1');
     return applyVersion(ctx.agency.id, request.params.id, actorOf(ctx), body);
   });
 

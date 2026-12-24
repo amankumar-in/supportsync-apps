@@ -702,7 +702,11 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       // The plan's denial closes the referral with that reason, set by the plan.
       const { runAction } = await import('../../src/platform/actions.js'); await runAction(manager, 'record_plan_authorization_status', { object: 'referral_out', referral_id: referral.id, status: 'denied', received_on: daysAgo(1), decision_on: daysAgo(2), source: 'ZZTEST letter', denial_reason: 'Not eligible' });
       expect(await engine.getRecord(manager, 'referral_out', referral.id)).toMatchObject({ loop_status: 'loop_closed', closure_reason: '7', closed_on: daysAgo(2) });
-      guide = await referrals.referralGuide(manager, referral.id); expect(guide).toMatchObject({ suggestion: null, unknown: [] }); expect(guide.planDuties.map((d) => d.state)).toEqual(['done', 'done']);
+      guide = await referrals.referralGuide(manager, referral.id); expect(guide).toMatchObject({ suggestion: null, unknown: [] }); expect(guide.planDuties.filter((d) => ['decision', 'closure'].includes(d.key)).map((d) => d.state)).toEqual(['done', 'done']);
+      // The decision has its own two dates from the plan: the referring party within 24 hours, the member within 2 business days.
+      expect(guide.planDuties.map((d) => d.key)).toEqual(expect.arrayContaining(['referrer_told', 'member_told']));
+      await runAction(manager, 'record_plan_notice', { object: 'referral_out', referral_id: referral.id, notice: 'member_decision', on: daysAgo(1), method: 'phone' });
+      expect((await referrals.referralGuide(manager, referral.id)).planDuties.find((d) => d.key === 'member_told')).toMatchObject({ state: 'done' });
       // Nobody is told of a closure when the family referred the member (EXCH-172).
       const { referral: family } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, referrer_kind: 'family' }); expect((await referrals.referralGuide(manager, family.id)).planDuties.map((d) => d.key)).toEqual(['decision']);
       // A referral the plan does not track has no plan duties.

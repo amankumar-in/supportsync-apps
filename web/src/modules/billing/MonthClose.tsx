@@ -1,5 +1,6 @@
 // Month close: what is still open for a month, worked in its list or accepted with a note, then Close. The figures, the unbilled services and every packet of the
 // month stand beside it. Precedent: the close checklist of the leading practice systems and the "close the books" step of accounting packages.
+import { AiText } from '../ai/AiText';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
@@ -31,7 +32,7 @@ const monthName = (p: string) => new Intl.DateTimeFormat('en-US', { month: 'long
 /** Where each open item is worked. */
 const WHERE: Record<string, string> = {
   unsigned_notes: '/notes?tab=all', notes_without_charge: '/billing/charges?tab=missing', charges_to_approve: '/billing/charges?tab=approve', held_charges: '/billing/charges?tab=held', ready_charges: '/billing/charges?tab=ready', open_funding_flags: '/funding/flags',
-  draft_claims: '/billing/claims?tab=draft', approved_not_sent: '/billing/claims?tab=approved', no_acknowledgment: '/billing/claims?tab=submitted', rejected_claims: '/billing/claims?tab=rejected', no_response: '/billing/claims?tab=no_response', return_files: '/exchange?tab=send',
+  draft_claims: '/billing/claims?tab=draft', approved_not_sent: '/billing/claims?tab=approved', no_acknowledgment: '/billing/claims?tab=submitted', rejected_claims: '/billing/claims?tab=rejected', no_response: '/billing/claims?tab=no_response', return_files: '/exchange?tab=files&direction=outbound',
   unposted_remittance_lines: '/billing/remittances?tab=post', unreconciled_remittances: '/billing/remittances?tab=deposit', open_payment_batches: '/billing/payment-batches', unapplied_credits: '/billing/unapplied', pending_write_offs: '/billing/balances?tab=approve', open_follow_up: '/billing/follow-up', open_overpayments: '/billing/overpayments',
 };
 const GROUPS = ['Services and charges', 'Claims', 'Payments', 'Follow-up'];
@@ -82,7 +83,7 @@ export function MonthClosePage() {
       {asking?.kind === 'accept' && <ReasonModal onClose={() => setAsking(null)} request={{ title: 'Accept open item', okText: 'Accept', label: 'Note', about: `${asking.item.label}: ${asking.item.count}. If more is added, the item opens again.`, onSubmit: async (note) => { await act('accept_month_item', { period, item: asking.item.key, note }); done('Item accepted'); } }} />}
       {asking?.kind === 'reopen' && <ReasonModal onClose={() => setAsking(null)} request={{ title: `Reopen ${name}`, okText: 'Reopen month', about: 'Entries can then be dated in this month again. The packet it was closed with is kept.', onSubmit: async (reason) => { await act('reopen_billing_month', { period, reason }); done('Month reopened'); } }} />}
       {asking?.kind === 'close' && <FormDialog<{ comment?: string }> title={`Close ${name}`} ok="Close month" about={older ? 'Every month before it closes with it. Nothing can be posted with a date in these months after that.' : 'Nothing can be posted with a date in this month after it is closed.'} onClose={() => setAsking(null)} onSave={async (v) => { await act('close_billing_month', { period, ...(v.comment?.trim() ? { comment: v.comment.trim() } : {}) }); done('Month closed'); }}>
-        <Form.Item name="comment" label="Comment for the packet"><Input.TextArea maxLength={2000} autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item></FormDialog>}
+        <AiText place="month" name="comment" label="Comment for the packet" max={2000} canStartEmpty around={() => ({ period: period ?? '' })} /></FormDialog>}
       {asking?.kind === 'year' && <FormDialog<{ first_month: number; late_entries: 'refuse' | 'move' }> title="Financial year" ok="Save" initial={{ first_month: months.data?.financial_year_start ?? 1, late_entries: months.data?.late_entries ?? 'refuse' }} onClose={() => setAsking(null)} onSave={async (v) => { await act('save_financial_year', v); done('Financial year saved'); }}>
         <Form.Item name="first_month" label="First month" extra="Each month is one period." rules={[required('First month')]}><Select options={Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: monthName(`2026-${String(i + 1).padStart(2, '0')}`).split(' ')[0] }))} /></Form.Item>
         <Form.Item name="late_entries" label="Entries dated in a closed month"><Choose options={[{ value: 'refuse', label: 'Refuse' }, { value: 'move', label: 'Move to the open month' }]} /></Form.Item></FormDialog>}

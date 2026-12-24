@@ -121,6 +121,18 @@ describe.skipIf(!url)('member app journey', () => {
     await call('POST', '/api/portal/messages/read', member);
     expect((await call('GET', '/api/portal/home', member)).json().unread).toBe(0);
 
+    // A sensitive conversation stays closed, and unread, once the sign-in is old: the member shows who they are first (COMM-097).
+    await db.query(`update o_conversation set sensitive = true where member_id = $1`, [memberId]);
+    await db.query(`update session set created_at = created_at - interval '2 hours' where id in (select s.id from session s join portal_account a on a.user_id = s.user_id where a.member_id = $1)`, [memberId]);
+    const closed = (await call('GET', '/api/portal/messages', member)).json();
+    expect(JSON.stringify(closed)).not.toMatch(/Casey|appointment/); expect(closed.threads[0]).toMatchObject({ locked: true, preview: '', topic: null });
+    expect((await call('POST', '/api/portal/messages/unlock', member, {})).json().code).toBe('prove_again');
+    expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    expect(JSON.stringify((await call('GET', '/api/portal/messages', member)).json())).toContain('Casey will call you');
+    await db.query(`update o_conversation set sensitive = false where member_id = $1`, [memberId]);
+    await db.query(`update session set created_at = created_at + interval '2 hours' where id in (select s.id from session s join portal_account a on a.user_id = s.user_id where a.member_id = $1)`, [memberId]);
+    await db.query(`delete from portal_step_up`);
+
     // The member's own choices reach the member record staff see.
     expect((await call('PUT', '/api/portal/prefs', member, { texts: true, calls_voicemail: false })).statusCode).toBe(200);
     const [row] = await db.query<{ ok_text: boolean; ok_voicemail: boolean }>(`select ok_text, ok_voicemail from o_member where id = $1`, [memberId]);
@@ -656,12 +668,34 @@ describe.skipIf(!url)('member app journey', () => {
     }
   });
 
+  it('lets staff finish a to-do with the member, saying how and who was there (TASK-214)', async () => {
+    const id = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'ZZTEST best time', question: 'When can we call?' })).json().id as string;
+    const answer = (body: Record<string, unknown>) => call('POST', `/api/members/${memberId}/portal/todos/${id}/answer`, staff, body);
+    expect((await answer({ text: 'Mornings' })).statusCode).toBe(400);
+    expect((await answer({ text: 'Mornings', method: 'phone' })).statusCode).toBe(400);
+    const done = await answer({ text: 'Mornings', method: 'phone', present: 'The member and a sister' }); expect(done.statusCode, done.body).toBe(200);
+    const [row] = await db.query<{ status: string; responded_as: string; response: { method: string; present: string } }>(`select status, responded_as, response from portal_todo where id = $1`, [id]);
+    expect(row).toMatchObject({ status: 'reported', responded_as: 'staff', response: { method: 'phone', present: 'The member and a sister' } });
+  });
+
+  it('links a to-do to the staff task it was made from, and brings the answer and its file back to it (TASK-205, TASK-220)', async () => {
+    const task = (await call('POST', '/api/o/task', staff, { subject: 'ZZTEST get the lease', member_id: memberId, due_date: '2030-01-05' })).json().id as string;
+    const made = await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'ZZTEST your lease', question: 'Where is it?', task_id: task }); expect(made.statusCode, made.body).toBe(201);
+    const id = made.json().id as string;
+    expect((await call('POST', `/api/portal/todos/${id}/respond`, member, { text: 'In the blue folder.' })).statusCode).toBe(200);
+    const lines = await db.query<{ subject: string; body: string | null }>(`select subject, body from activity where object = 'task' and record_id = $1 order by created_at`, [task]);
+    expect(lines.map((l) => l.subject)).toEqual(expect.arrayContaining(['Asked the member: “ZZTEST your lease”', 'Member reported, not verified: “ZZTEST your lease”']));
+    expect(lines.some((l) => l.body === 'In the blue folder.')).toBe(true);
+    const otherMember = (await call('POST', '/api/o/member', staff, { first_name: 'ZZTEST', last_name: 'Another', date_of_birth: '1980-01-01' })).json().id as string;
+    expect((await call('POST', `/api/members/${otherMember}/portal/todos`, staff, { kind: 'review', title: 'ZZTEST x', detail: 'y', task_id: task })).statusCode).toBe(400);
+  });
+
   it('tells the member about a new to-do in neutral words, and keeps why when it cannot', async () => {
     const make = () => call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Secret words that must not leave.' });
     await db.query(`update o_member set ok_text = true, ok_email = true where id = $1`, [memberId]);
     const made = (await make()).json() as { id: string; notice: { sent: boolean; channel: string; reasons: string[] } };
     const queued = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where kind = 'member_notice' and meta ->> 'key' = $1`, [`todo:${made.id}:new`]);
-    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 item to review/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
+    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 thing to do/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
     else { expect(queued).toHaveLength(0); expect(made.notice.reasons.length).toBeGreaterThan(0); }
     await db.query(`update o_member set ok_text = false, ok_email = false where id = $1`, [memberId]);
     const refused = (await make()).json() as { id: string; notice: { sent: boolean; reasons: string[] } };

@@ -1,5 +1,8 @@
 // The onboarding questionnaire of one agency: the questions (editable data), the answers with their full history,
 // the secure link an agency contact uses before anyone is invited, and what the answers switch on.
+import type { AgencyRow } from '../../../lib/context.js';
+import { part2Arrived } from '../../security/part2-mode.js';
+import { systemCtxFor } from '../../workflow/store.js';
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
@@ -156,6 +159,11 @@ export async function saveAnswer(agencyId: string, questionId: string, value: un
   // The audit entry never carries the answer itself: answers can name staff.
   await recordChange(who.actor, { action: 'questionnaire.answer', area: 'readiness', agencyId, target: questionId, summary: `Onboarding answer ${questionId} ${before ? 'changed' : 'given'} by ${who.name.trim()}${who.via === 'link' ? ' through the secure link' : ''}.`, agencySummary: `Onboarding answer ${questionId} ${before ? 'changed' : 'recorded'}${who.via === 'operator' ? ' by SupportSync' : ` by ${who.name.trim()}`}.` }, who.via === 'agency');
   await applyAnswers(agencyId, who);
+  // A program under 42 CFR Part 2 is the agency's own call, with its counsel: its privacy officer gets the task (CONS-062).
+  if (questionId === 'Q04' && (value === 'yes' || value === 'unsure')) {
+    const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [agencyId]);
+    if (agency) await part2Arrived(await systemCtxFor(agency));
+  }
 }
 
 export async function setSelectedPlans(agencyId: string, plans: string[], who: Respondent): Promise<void> {
@@ -177,6 +185,12 @@ export async function assignQuestion(agencyId: string, questionId: string, assig
   const assignments = { ...(meta.assignments ?? {}) };
   if (assignee?.name.trim()) assignments[questionId] = { name: assignee.name.trim(), email: assignee.email?.trim() || null }; else delete assignments[questionId];
   await query(`update pc_questionnaire set assignments = $2, updated_at = $3 where agency_id = $1`, [agencyId, JSON.stringify(assignments), now()]);
+  // The colleague is sent the questionnaire's secure link, once for each address a question is given to (CONS-056). The email names no answer and no member.
+  const to = assignee?.name.trim() ? assignee.email?.trim().toLowerCase() : null;
+  if (to && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) && meta.token && meta.assignments?.[questionId]?.email?.toLowerCase() !== to) {
+    const { queueOutbox } = await import('../../scheduling/tables.js'); const { publicBaseUrl } = await import('../../scheduling/access.js');
+    await queueOutbox({ agencyId, channel: 'email', to, kind: 'onboarding', meta: { staff: true }, at: now(), subject: 'A question for you in your SupportSync setup questionnaire', body: `${who.name} gave you a question in the setup questionnaire.\n\nOpen it: ${publicBaseUrl()}/questionnaire/${meta.token}` });
+  }
   await recordChange(who.actor, { action: 'questionnaire.assign', area: 'readiness', agencyId, target: questionId, summary: `Onboarding question ${questionId} ${assignee?.name.trim() ? 'assigned to a colleague' : 'unassigned'} by ${who.name}.` }, who.via === 'agency');
 }
 

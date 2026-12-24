@@ -10,9 +10,11 @@ import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import type { HookContext } from '../platform/types.js';
+import { authorityFor, helperProblem, type HelperFacts, type MemberFacts } from '../modules/documents/who-signs.js';
+import { rules as minorRules } from '../modules/documents/minor-rules.js';
 import { checkDefinition, type FormDefinition } from '../modules/clinical/forms-eval.js';
 import {
-  addDays, ascmiForms, ascmiProblems, bmi, consentExpiry, consentStatus, dayIn, isAscmi, isDay, resolveClinicalSettings, revocationEffective, saysNoNeed, toDay,
+  addDays, ageOn, ascmiForms, ascmiProblems, bmi, consentExpiry, consentStatus, dayIn, isAscmi, isDay, resolveClinicalSettings, revocationEffective, saysNoNeed, toDay,
   type ClinicalSettings, type ConsentFacts,
 } from '../modules/clinical/rules.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
@@ -82,7 +84,7 @@ list('health_history_kind', 'History type', [c('procedure', 'Surgery or procedur
 list('family_relationship', 'Relative', ['Mother', 'Father', 'Sister', 'Brother', 'Daughter', 'Son', 'Maternal grandmother', 'Maternal grandfather', 'Paternal grandmother', 'Paternal grandfather', 'Maternal aunt', 'Maternal uncle', 'Paternal aunt', 'Paternal uncle', 'Other relative', 'Unknown (adopted)']);
 list('social_history_topic', 'Social history topic', ['Tobacco use', 'Vaping', 'Alcohol use', 'Drug use', 'Employment', 'Education', 'Living situation', 'Relationships and support', 'Diet and exercise', 'Military service', 'Religion or culture', 'Other']);
 list('social_history_status', 'Status', [c('current', 'Current'), c('former', 'Former'), c('never', 'Never'), c('unknown', 'Unknown')], true);
-list('sticky_note_category', 'Member note category', [c('contact', 'Contact'), c('access', 'Access and visits'), c('billing', 'Billing'), c('benefits', 'Benefits'), c('other', 'Other')]);
+list('sticky_note_category', 'Member note category', [c('contact', 'Contact'), c('access', 'Access and visits'), c('billing', 'Billing'), c('benefits', 'Benefits'), c('safety', 'Safety'), c('legal', 'Legal'), c('communication', 'Communication need'), c('other', 'Other')]);
 list('sticky_note_visibility', 'Shown to', [c('staff', 'All staff'), c('me', 'Only the writer')], true);
 list('diagnosis_kind', 'Type', [c('diagnosis', 'Diagnosis'), c('problem', 'Problem'), c('social_need', 'Social need (Z code)')]);
 list('diagnosis_status', 'Status', [c('active', 'Active', 'blue'), c('resolved', 'Resolved', 'green', true), c('ruled_out', 'Ruled out', 'default', true), c('entered_in_error', 'Entered in error', 'red', true)], true);
@@ -134,7 +136,7 @@ list('disclosure_category', 'Information category', [
 ], true);
 list('disclosure_purpose', 'Purpose', [c('care_coordination', 'Care coordination'), c('treatment', 'Treatment'), c('payment', 'Payment'), c('operations', 'Health care operations'), c('member_request', 'Member asked'), c('legal', 'Required by law'), c('mistake', 'Sent by mistake'), c('other', 'Other')]);
 list('disclosure_basis', 'Legal basis', [c('ascmi_permission', 'ASCMI permission'), c('ab133', 'AB 133 (no extra consent needed)'), c('treatment_payment_operations', 'Treatment, payment, operations'), c('release_of_information', 'Signed release'), c('required_by_law', 'Required by law'), c('member_request', 'Member’s own request'), c('none', 'None')], true);
-list('share_route', 'Submission method', ['Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Member website', 'Other']);
+list('share_route', 'Submission method', ['Secure link', 'Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Member website', 'Other']);
 
 list('referral_out_service', 'Service', ['Housing navigation', 'Housing deposits', 'Tenancy services', 'Recuperative care', 'Medically tailored meals', 'Food assistance', 'Transportation', 'Primary care', 'Mental health services', 'Substance use treatment', 'Dental', 'Vision', 'Benefits enrollment', 'Legal aid', 'In-home supportive services', 'Personal care', 'Respite', 'Employment', 'Education', 'Child care', 'Domestic violence services', 'Sobering center', 'Case management', 'Other']);
 /** A referral, or a way the member is handed over to another service while the case here goes on (PROG-233). */
@@ -347,7 +349,7 @@ defineObject({
     user('author_id', 'Author', { default: '$me', readOnly: true }), datetime('submitted_at', 'Submitted for approval', { readOnly: true }), user('submitted_by', 'Submitted by', { readOnly: true }), user('reviewer_id', 'Approver'),
     datetime('approved_at', 'Approval date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), text('approver_name', 'Approver name', { readOnly: true }), text('approver_credentials', 'Approver credentials', { readOnly: true }),
     area('approval_comment', 'Approver comment', { readOnly: true }), area('return_comment', 'Return comments', { readOnly: true }), datetime('returned_at', 'Returned date', { readOnly: true }),
-    text('started_from', 'Started from', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), text('content_hash', 'Approval hash', { readOnly: true }), date('superseded_on', 'Superseded date', { readOnly: true }),
+    text('started_from', 'Started from', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), json('returned_snapshot', 'Version returned', { readOnly: true }), text('content_hash', 'Approval hash', { readOnly: true }), date('superseded_on', 'Superseded date', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Care plan', columns: 3, fields: ['number', 'member_id', 'episode_id', 'version', 'status', 'prior_version_id', 'change_reason', 'assessment_id', 'start_date', 'review_cycle_months', 'review_due', 'last_reviewed_on'] },
@@ -387,11 +389,11 @@ defineObject({
     pick('priority', 'Priority', 'priority', { default: 'normal' }), area('strengths', 'Strengths'), area('barriers', 'Barriers'),
     json('objectives', 'Objectives', { }), multi('core_services', 'ECM core services', 'ecm_core_service'),
     ref('diagnosis_id', 'Related diagnosis', 'diagnosis'), date('met_on', 'Date met'), json('progress_log', 'Progress log', { readOnly: true }), num('position', 'Order'),
-    area('steps_for', 'Goal the steps were made for', { readOnly: true }), user('owner_id', 'Responsible for the goal'), pick('need_status', 'Need status', 'need_status', { default: 'open' }),
+    area('steps_for', 'Goal the steps were made for', { readOnly: true }), text('came_from', 'From outside record', { readOnly: true }), user('owner_id', 'Responsible for the goal'), pick('need_status', 'Need status', 'need_status', { default: 'open' }),
     json('barrier_plans', 'Barriers and what is done about them', { }), json('found_in', 'Assessment findings', { }), bool('withheld', 'Left out of the member’s copy', { default: false }),
   ],
   sections: [
-    { key: 'main', label: 'Goal', columns: 2, fields: ['care_plan_id', 'member_id', 'domain', 'priority', 'problem', 'need_status', 'owner_id', 'goal', 'member_words', 'status', 'progress_pct', 'start_date', 'target_date', 'met_on', 'diagnosis_id', 'core_services'] },
+    { key: 'main', label: 'Goal', columns: 2, fields: ['care_plan_id', 'member_id', 'domain', 'priority', 'problem', 'need_status', 'owner_id', 'goal', 'came_from', 'member_words', 'status', 'progress_pct', 'start_date', 'target_date', 'met_on', 'diagnosis_id', 'core_services'] },
     { key: 'smart', label: 'SMART goal', columns: 1, fields: ['specific', 'measurable', 'achievable', 'relevant', 'time_bound'] },
     { key: 'context', label: 'Strengths and barriers', columns: 2, fields: ['strengths', 'barriers'] },
   ],
@@ -847,6 +849,16 @@ defineObject({
  * scanned copy is kept. Typing a name is not a signature.
  */
 /** The agreement to electronic records is given on the signing page itself, before anything is signed: its event in the signing trail is the proof. */
+/** The representative who signs for an adult: one of the member's own contacts, whose authority was checked and was in force that day. */
+async function signsForAdult(ctx: HookContext, memberId: string, contactId: string | null | undefined, on: string): Promise<{ name: string; relationship: string | null }> {
+  if (!contactId) throw fieldError('signer_contact_id', 'Choose who signed for the member. Their authority must be on file and checked.');
+  const [contact] = await ctx.query<HelperFacts & { name: string; relationship: string | null }>(`select concat_ws(' ', first_name, last_name) as name, relationship, may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text, outside_safety_hold from o_member_contact where id = $1 and member_id = $2 and agency_id = $3 and deleted_at is null`, [contactId, memberId, ctx.agencyId]);
+  if (!contact) throw fieldError('signer_contact_id', 'This person is not among the member’s family and helpers.');
+  const [member] = await ctx.query<MemberFacts>(`select date_of_birth::text as date_of_birth, is_minor_consent, safety_hold from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agencyId]);
+  const problem = helperProblem(contact, on, authorityFor(member!, on)); if (problem) throw fieldError('signer_contact_id', `${contact.name} cannot sign for the member. ${problem}`);
+  return { name: contact.name, relationship: contact.relationship };
+}
+
 async function signatureProof(ctx: HookContext, method: string, requestId: string | null | undefined, documentId: string | null | undefined, memberId: string | null | undefined): Promise<string[]> {
   if (method === 'electronic') {
     if (!requestId) return ['An electronic signature is collected in the signer’s own session: send the form for signature (Documents › Signature requests), then pick the completed request here.'];
@@ -884,16 +896,16 @@ defineObject({
     date('guardianship_changed_on', 'Guardianship change date'),
     date('revocation_signed_on', 'Revocation signed date'), date('revocation_received_on', 'Revocation received date'), date('revocation_effective_on', 'Revocation effective date', { readOnly: true }), pick('revocation_method', 'Revocation method', 'consent_method'), text('revocation_form', 'Revocation form', { readOnly: true }),
     date('superseded_on', 'Superseded date', { readOnly: true }), ref('superseded_by_id', 'Superseded by', 'consent', { readOnly: true }), date('ended_on', 'End date'), text('ended_reason', 'End reason'),
-    ref('signature_request_id', 'Signature request', 'signature_request'), ref('document_id', 'Signed copy', 'document'), text('document_ref', 'Signed copy', { }), text('document_sha256', 'Signed copy hash', { maxLength: 64 }), text('recording_ref', 'Recording reference'), text('witness', 'Witness'),
+    ref('signature_request_id', 'Signature request', 'signature_request'), ref('document_id', 'Signed copy', 'document'), text('document_ref', 'Signed copy', { }), text('document_sha256', 'Signed copy hash', { maxLength: 64 }), text('recording_ref', 'Recording reference'), bool('recording_agreed', 'Everyone on the call agreed to the recording'), text('witness', 'Witness'),
     bool('child_treatment', 'Child gets substance use treatment', { sensitive: true, help: 'Asked only for a young child. It decides whether the child signs beside the parent.' }),
     text('consent_basis', 'Consent basis', { readOnly: true, maxLength: 400, help: 'Worked out from the records when it was signed. It is never changed.' }),
     pick('language', 'Language', 'language', { readOnly: true }), ref('template_id', 'Consent form', 'document_template', { readOnly: true }), num('template_version', 'Form version', { readOnly: true }),
-    ref('form_response_id', 'Form response', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
+    ref('signer_contact_id', 'Signed for the member by', 'member_contact', { help: 'The person whose authority to sign was checked.' }), ref('form_response_id', 'Form response', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Consent', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'title', 'form_number', 'form_edition', 'language', 'template_id', 'template_version', 'status', 'declined', 'declined_on'] },
     { key: 'scope', label: 'Scope', columns: 2, fields: ['contact_choice', 'contact_phone', 'categories', 'recipient_name', 'recipient_organization_id', 'purpose'] },
-    { key: 'sign', label: 'Signature', columns: 3, fields: ['signers', 'signer_name', 'signer_relationship', 'legal_rep_authority', 'determined_by', 'method', 'signed_on', 'received_on', 'expires_on', 'expiry_event', 'guardianship_changed_on', 'collected_by', 'document_ref', 'document_sha256', 'recording_ref', 'witness', 'form_response_id'] },
+    { key: 'sign', label: 'Signature', columns: 3, fields: ['signers', 'signer_name', 'signer_relationship', 'legal_rep_authority', 'determined_by', 'method', 'signed_on', 'received_on', 'expires_on', 'expiry_event', 'guardianship_changed_on', 'collected_by', 'document_ref', 'document_sha256', 'recording_agreed', 'recording_ref', 'witness', 'form_response_id'] },
     { key: 'end', label: 'Revocation', columns: 3, fields: ['revocation_signed_on', 'revocation_received_on', 'revocation_effective_on', 'revocation_method', 'superseded_on', 'superseded_by_id', 'ended_on', 'ended_reason', 'reminder_on', 'notes'] },
   ],
   listColumns: ['number', 'member_id', 'type', 'status', 'signed_on', 'expires_on', 'method', 'collected_by'],
@@ -913,18 +925,24 @@ defineObject({
       if (spoken) {
         if (!plan.ok) throw badRequest(plan.why!);
         if (value('template_id') && (await ctx.query<{ verbal_allowed: boolean | null }>(`select verbal_allowed from o_document_template where id = $1 and agency_id = $2`, [value('template_id'), ctx.agencyId]))[0]?.verbal_allowed === false) throw badRequest('This form does not allow a verbal consent.');
-        await staffWitness(ctx.agencyId, value<string>('witness'), value<string>('recording_ref'), ctx.userName);
+        await staffWitness(ctx.agencyId, value<string>('witness'), value<string>('recording_ref'), ctx.userName, value<boolean>('recording_agreed'));
       }
       const declined = value<boolean>('declined') === true;
       if (signedOn && signedOn > today) throw badRequest('The date signed cannot be in the future.');
       if (existing?.signed_on && !isSystemWrite(next)) {
         // What the member signed is never edited afterwards. A change of choices is a new form.
-        const frozen = ['type', 'child_treatment', 'consent_basis', 'choices', 'signed_on', 'signers', 'method', 'contact_choice', 'criteria', 'categories', 'recipient_name', 'recipient_organization_id'];
+        const frozen = ['type', 'signer_contact_id', 'child_treatment', 'consent_basis', 'choices', 'signed_on', 'signers', 'method', 'contact_choice', 'criteria', 'categories', 'recipient_name', 'recipient_organization_id'];
         const touched = frozen.filter((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null) && !(k === 'signed_on' && toDay(next[k]) === toDay(existing[k])));
         if (touched.length) throw badRequest('A signed consent cannot be changed. To change the choices, record a new form; to end it, record a revocation.');
       }
       const members = memberId ? await ctx.query<{ date_of_birth: string | null; is_minor_consent?: boolean | null }>(`select date_of_birth, is_minor_consent from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agencyId]) : [];
       const dob = toDay(members[0]?.date_of_birth);
+      // Somebody signs for an adult only with an authority on file that was checked. What staff tick proves nothing (CLIN-181).
+      const signs = (value('signers') ?? []) as string[];
+      if (signedOn && !existing?.signed_on && !declined && !isSystemWrite(next) && memberId && dob && ageOn(dob, signedOn) >= minorRules.adultAge && signs.includes('representative') && !signs.includes('member')) {
+        const person = await signsForAdult(ctx, memberId, value<string>('signer_contact_id'), signedOn);
+        next.signer_name = person.name; next.signer_relationship = person.relationship; next.legal_rep_authority = true;
+      }
       if (isAscmi(type)) {
         next.form_number = ascmiForms[type].number;
         if (!value('form_edition')) next.form_edition = ascmiForms[type].edition;
@@ -935,6 +953,7 @@ defineObject({
             sud_treatment: value<boolean | null>('child_treatment') ?? null, minor_consent: members[0]?.is_minor_consent === true,
             legal_rep_authority: value<boolean>('legal_rep_authority') === true, criteria: (value('criteria') ?? undefined) as { managed_care?: unknown } | undefined,
           }, { verbalConsentAccepted: plan.ok || isSystemWrite(next) });
+          if (!isSystemWrite(next)) { const edition = value('form_edition') === ascmiForms[type].edition ? await (await import('../modules/consents/forms.js')).editionProblem(ctx.agencyId, type) : null; if (edition) problems.push(edition); }
           if (!value('criteria')) problems.push('Answer the three AB 133 questions so the right form is used.');
           problems.push(...await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId));
           if (problems.length) throw badRequest(problems.join(' '));
@@ -1006,6 +1025,7 @@ defineObject({
   },
 });
 
+list('disclosure_delivery', 'Delivery', [c('waiting', 'Not confirmed', 'gold'), c('received', 'Received', 'green'), c('failed', 'Failed', 'red')], true);
 defineObject({
   key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
   description: 'Disclosures of member information',
@@ -1017,12 +1037,12 @@ defineObject({
     area('description', 'Description', { required: true }), pick('route', 'Submission method', 'share_route'), pick('legal_basis', 'Legal basis', 'disclosure_basis', { required: true }),
     ref('consent_id', 'Consent', 'consent'), area('basis_detail', 'Basis detail', { readOnly: true }), json('check_result', 'Sharing check result', { readOnly: true }),
     datetime('disclosed_at', 'Date and time', { required: true, default: '$now' }), user('disclosed_by', 'Disclosed by', { default: '$me', readOnly: true }),
-    ref('referral_out_id', 'Referral', 'referral_out'), text('document_ref', 'Document'), json('files', 'Files sent', { readOnly: true }), bool('part2_notice', 'Part 2 notice sent with it', { readOnly: true }),
+    ref('referral_out_id', 'Referral', 'referral_out'), text('document_ref', 'Document'), json('files', 'Files sent', { readOnly: true }), ref('route_id', 'Confirmed address or number', 'partner_route', { readOnly: true }), pick('delivery', 'Delivery', 'disclosure_delivery', { readOnly: true }), date('delivery_on', 'Delivery date', { readOnly: true }), user('delivery_by', 'Delivery recorded by', { readOnly: true }), area('delivery_note', 'Delivery comments', { readOnly: true }), bool('part2_notice', 'Part 2 notice sent with it', { readOnly: true }),
     ref('corrects_id', 'Corrects', 'disclosure', { readOnly: true }), area('correction', 'Correction', { readOnly: true }), bool('voided', 'Entered in error', { readOnly: true }),
     date('suspended_until', 'Not shown to the member until', { readOnly: true }), text('suspended_for', 'Requested by agency', { readOnly: true }), pick('suspended_form', 'Request', 'delay_form', { readOnly: true }), date('suspended_stated_on', 'Request date', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Disclosure', columns: 2, fields: ['number', 'member_id', 'episode_id', 'recipient_name', 'recipient_organization_id', 'recipient_state', 'recipient_address', 'care_team_member_id', 'purpose', 'purpose_detail', 'categories', 'description', 'route', 'disclosed_at', 'disclosed_by', 'document_ref', 'files', 'referral_out_id'] },
+    { key: 'main', label: 'Disclosure', columns: 2, fields: ['number', 'member_id', 'episode_id', 'recipient_name', 'recipient_organization_id', 'recipient_state', 'recipient_address', 'care_team_member_id', 'purpose', 'purpose_detail', 'categories', 'description', 'route', 'route_id', 'disclosed_at', 'disclosed_by', 'delivery', 'delivery_on', 'delivery_by', 'delivery_note', 'document_ref', 'files', 'referral_out_id'] },
     { key: 'basis', label: 'Legal basis', columns: 2, fields: ['legal_basis', 'consent_id', 'basis_detail', 'part2_notice'] },
   ],
   listColumns: ['disclosed_at', 'member_id', 'recipient_name', 'purpose', 'categories', 'legal_basis', 'disclosed_by'],
@@ -1051,7 +1071,8 @@ defineObject({
     pick('consent_basis', 'Sharing basis', 'sharing_basis', { required: true, default: 'none' }), ref('consent_id', 'Consent', 'consent'), ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
     bool('plan_tracked', 'Tracked by the health plan'), ref('payer_id', 'Health plan', 'payer', { requiredWhen: [{ field: 'plan_tracked', in: [true] }] }), pick('referral_type', 'Referral type', 'referral_type', { visibleWhen: { field: 'plan_tracked', in: [true] } }), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind', { visibleWhen: { field: 'plan_tracked', in: [true] } }),
     pick('authorization_status', 'Authorization status', 'plan_auth_status', { readOnly: true }), date('authorization_decision_on', 'Authorization decision date', { readOnly: true }), bool('plan_denied', 'Authorization denied', { readOnly: true }),
-    pick('status', 'Status', 'referral_out_status', { readOnly: true }), text('decline_reason', 'Reason declined', { maxLength: 500, readOnly: true }), pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
+    pick('status', 'Status', 'referral_out_status', { readOnly: true }), text('decline_reason', 'Reason declined', { maxLength: 500, readOnly: true }), pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), date('accepted_on', 'Acceptance date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
+    /** The receiver sent it back and named somebody else. Nothing goes there before staff check the consent for that organization (EXCH-198). */ json('forwarded', 'Suggested organization', { readOnly: true }),
     pick('closure_reason', 'Loop closure reason', 'referral_loop_closure', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }),
     pick('outcome', 'Outcome', 'referral_out_outcome'), date('outcome_date', 'Outcome date'), area('outcome_notes', 'Outcome notes'), pick('outcome_source', 'Outcome recorded by', 'answer_source', { readOnly: true }), text('outcome_by', 'Outcome recorded by (name)', { readOnly: true }), date('first_service_on', 'First service date'),
     ref('screening_response_id', 'Screening', 'form_response', { readOnly: true }), area('screening_summary', 'Screening result', { readOnly: true }),
@@ -1061,7 +1082,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'handover', 'taken_over_by', 'taken_over_at', 'service', 'service_detail', 'case_management_team', 'need_id', 'resource_id', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'referral_id', 'prior_referral_id', 'screening_response_id', 'screening_summary'] },
     { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'shared_kinds', 'route', 'route_id', 'external_network', 'external_reference', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
-    { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['status', 'decline_reason', 'plan_tracked', 'payer_id', 'referral_type', 'referrer_kind', 'authorization_status', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'outcome_source', 'outcome_by', 'first_service_on', 'outcome_notes'] },
+    { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['status', 'decline_reason', 'plan_tracked', 'payer_id', 'referral_type', 'referrer_kind', 'authorization_status', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'accepted_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'outcome_source', 'outcome_by', 'first_service_on', 'outcome_notes'] },
     { key: 'follow', label: 'Follow-up', columns: 3, fields: ['follow_up_date', 'follow_up_owner_id', 'follow_up_task_id', 'follow_up_count'] },
   ],
   listColumns: ['number', 'member_id', 'service', 'organization_name', 'sent_on', 'status', 'loop_status', 'follow_up_date', 'follow_up_owner_id'],
@@ -1107,7 +1128,7 @@ defineObject({
   fields: [
     pick('type', 'Review type', 'review_item_type', { required: true }), text('object', 'Record type', { readOnly: true }), text('record_id', 'Record', { readOnly: true }), text('summary', 'Summary', { searchable: true }),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), user('requested_by', 'Requested by', { default: '$me', readOnly: true }), datetime('requested_at', 'Request date', { default: '$now', readOnly: true }),
-    user('reviewer_id', 'Reviewer'), date('due_date', 'Due date'), pick('status', 'Status', 'review_item_status', { default: 'pending', readOnly: true }),
+    user('reviewer_id', 'Reviewer'), text('reviewer_role_id', 'Reviewer role', { readOnly: true }), date('due_date', 'Due date'), pick('status', 'Status', 'review_item_status', { default: 'pending', readOnly: true }),
     datetime('decided_at', 'Decision date', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }), area('comment', 'Reviewer comments', { readOnly: true }),
     json('checklist', 'Evidence checklist'), json('history', 'History', { readOnly: true }), num('round', 'Round', { readOnly: true, default: 1 }),
   ],

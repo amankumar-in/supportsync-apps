@@ -13,6 +13,7 @@ import { auth } from '../../auth/auth.js';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
+import { assertRoleInUse } from '../clinical/trainees.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -32,7 +33,7 @@ const SYS = { system: true } as const;
  */
 export async function assertMayGrantRole(ctx: Ctx, roleId: string): Promise<{ id: string; name: string; key: string; based_on: string | null }> {
   const [role] = await query<{ id: string; name: string; key: string; based_on: string | null; permissions: string[] }>(`select id, name, key, based_on, permissions from role where id = $1 and agency_id = $2 and retired_at is null`, [roleId, ctx.agency.id]);
-  if (!role) throw badRequest('Select a role.');
+  if (!role) throw badRequest('Select a role.'); await assertRoleInUse(ctx, roleId);
   if (!ctx.can('setup.roles') && role.permissions.some((p) => !ctx.can(p))) throw forbidden(`The ${role.name} role has permissions you do not have. Someone who can manage roles must assign it.`);
   return role;
 }
@@ -45,7 +46,7 @@ async function newInvitation(ctx: Ctx, email: string, name: string, roleId: stri
     [ctx.agency.id, email, name, roleId, randomBytes(32).toString('base64url'), ctx.user.id, new Date(at.getTime() + INVITATION_DAYS * 86400_000), at]);
   const [person] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
   // The email names no role and no work of the agency, and says that the code comes another way.
-  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true }, at, subject: 'Your SupportSync account',
+  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true, product: true }, at, subject: 'Your SupportSync account',
     body: [`Hello ${name},`, '', `${ctx.agency.name} made an account for you. Open this link to set it up:`, '', `${publicBaseUrl()}/invite/${row!.token}`, '', `You also need a code, which your administrator gives you in person or by phone. The link works for ${INVITATION_DAYS} days.`].join('\n') });
   return { ...row!, code: person ? await joinCode(ctx, person.id) : null };
 }

@@ -2,7 +2,7 @@
 // and archive, and their choices of how to hear about each kind of event.
 import { BellOutlined, CheckOutlined, ClockCircleOutlined, InboxOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, Input, List, Pagination, Result, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, Input, List, Pagination, Popover, Result, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -15,13 +15,13 @@ import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
-interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean }
+interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean; severity: string | null; rule: { id: string; label: string } }
 interface Prefs {
-  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
+  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
   push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string };
 }
-type Filter = 'all' | 'unread' | 'assigned' | 'mentions' | 'approvals' | 'system' | 'bookmarked' | 'snoozed' | 'archived';
-const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
+type Filter = 'all' | 'priority' | 'unread' | 'assigned' | 'mentions' | 'approvals' | 'system' | 'bookmarked' | 'snoozed' | 'archived';
+const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
 
 function Centre() {
   const { message, modal } = App.useApp();
@@ -60,7 +60,7 @@ function Centre() {
   return (
     <Card>
       <div className="ss-list-toolbar">
-        <Segmented className="notice-filters" value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'assigned', label: 'Assigned to me' }, { value: 'mentions', label: 'Mentions' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }, { value: 'bookmarked', label: 'Bookmarked' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
+        <Segmented className="notice-filters" value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'priority', label: 'By priority' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'assigned', label: 'Assigned to me' }, { value: 'mentions', label: 'Mentions' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }, { value: 'bookmarked', label: 'Bookmarked' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
         {((data?.people.length ?? 0) > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch optionFilterProp="label" value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={(data?.people ?? []).map((p) => ({ value: p.id, label: p.name }))} />}
         <span className="ss-toolbar-spacer" />
         {selected.length > 0 ? (
@@ -88,6 +88,8 @@ function Centre() {
             <Tooltip key="b" title={n.bookmarked_at ? 'Remove bookmark' : 'Bookmark'}><Button size="small" type="text" icon={n.bookmarked_at ? <StarFilled /> : <StarOutlined />} onClick={() => void update({ ids: [n.id], bookmarked: !n.bookmarked_at })} aria-label={n.bookmarked_at ? 'Remove bookmark' : 'Bookmark'} /></Tooltip>,
             <Tooltip key="r" title={n.read_at ? 'Mark as unread' : 'Mark as read'}><Button size="small" type="text" icon={<CheckOutlined />} onClick={() => void update({ ids: [n.id], read: !n.read_at })} aria-label={n.read_at ? 'Mark as unread' : 'Mark as read'} /></Tooltip>,
             <Tooltip key="s" title={n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? 'End snooze' : 'Snooze'}><Button size="small" type="text" icon={<ClockCircleOutlined />} onClick={() => (n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? void update({ ids: [n.id], snoozedUntil: null }) : setSnoozing([n.id]))} aria-label="Snooze" /></Tooltip>,
+            <Popover key="why" trigger="click" title="Why you got this" content={<div className="notice-why"><p>{n.rule.label}</p><p className="msg-quiet">Rule {n.rule.id} · {n.severity === 'urgent' ? 'Urgent' : 'Normal'}</p></div>}><Button size="small" type="text">Why?</Button></Popover>,
+            ...(n.archived_at ? [] : [<Button key="nu" size="small" type="text" onClick={() => void update({ ids: [n.id], notUseful: true }, 'Removed. The task or deadline behind it stays.')}>Not useful</Button>]),
             <Tooltip key="a" title={n.archived_at ? 'Unarchive' : 'Archive'}><Button size="small" type="text" icon={<InboxOutlined />} onClick={() => void update({ ids: [n.id], archived: !n.archived_at })} aria-label={n.archived_at ? 'Unarchive' : 'Archive'} /></Tooltip>,
           ]}>
           <Checkbox className="notice-check" checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
@@ -102,7 +104,7 @@ function Centre() {
           )}
         </List.Item>
       )} />
-      {(data?.total ?? 0) > 50 && <Pagination className="ss-gap-top" size="small" current={page} pageSize={50} total={data?.total ?? 0} onChange={setPage} showSizeChanger={false} />}
+      {filter !== 'priority' && (data?.total ?? 0) > 50 && <Pagination className="ss-gap-top" size="small" current={page} pageSize={50} total={data?.total ?? 0} onChange={setPage} showSizeChanger={false} />}
       <SnoozeDialog open={Boolean(snoozing)} onClose={() => setSnoozing(null)} title="Snooze" onPick={(iso) => update({ ids: snoozing ?? [], snoozedUntil: iso }, 'Snoozed')} />
     </Card>
   );

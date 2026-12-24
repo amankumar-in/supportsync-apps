@@ -37,3 +37,4 @@ h3.ai-title { font-size: 16px; font-weight: 600; }
 .ai-steps li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .ai-steps li > div { flex: 1; min-width: 0; }
 .ai-steps p { margin: 0 0 2px; }
+.ai-label { font-weight: 600; color: var(--ant-color-text); }

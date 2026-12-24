@@ -86,7 +86,7 @@ export type Trigger =
   | { type: 'record_deleted' } | { type: 'conditions_met' } | { type: 'platform_event'; event: string; form?: string } | { type: 'comment_added' } | { type: 'button'; label: string } | { type: 'incoming_call' };
 export interface RuleSettings { entry?: 'every' | 'once' | 'not_waiting'; runAs?: { type: 'person' } | { type: 'access'; id: string }; tries?: number; runsPerHour?: number; messagesPerDay?: number; alertUserId?: string }
 export interface OnFail { do: 'continue' | 'stop' | 'actions'; actions?: Action[] }
-export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[]; settings?: RuleSettings }
+export interface RuleBody { trigger: Trigger; more?: Trigger[]; conditions?: ConditionGroup; actions: Action[]; otherwise?: Action[]; settings?: RuleSettings }
 export interface Rule { id: string; name: string; description: string | null; object: string; category: 'automation' | 'assignment' | 'escalation'; enabled: boolean; version: number; body: RuleBody; run_count: number; last_run_at: string | null; last_status: string | null; triggerSummary: string; objectLabel: string; seed_key?: string | null; updated_at?: string; /** Runs that wait. */ waiting: number; next_version: number | null; activate_at: string | null; hasCallKey: boolean; callAddress: string | null }
 export interface ActionResult { index: number; type: string; status: 'would_do' | 'done' | 'skipped' | 'failed' | string; detail: string; data?: unknown; /** Ran after a failure. */ after?: boolean }
 export interface TestResult { /** Fields the tester may not read, so the real result can differ. */ unseen?: string[]; status: 'dry_run' | 'conditions_not_met'; conditionsMet: boolean; conditions: Array<{ field: string; op: string; expected: unknown; actual: unknown; passed: boolean }>; results: ActionResult[]; triggerNote: string | null }
@@ -94,7 +94,7 @@ export interface RuleRun { id: string; rule_id: string; rule_name: string; rule_
 export interface MessageTemplate { id: string; name: string; channel: 'email' | 'sms' | 'any'; subject?: string | null; body: string; approved: boolean | null }
 
 export type Approver = { type: 'agency_role'; roleKey: string } | { type: 'user'; userId: string } | { type: 'supervisor_of_submitter' } | { type: 'supervisor_of_owner' } | { type: 'record_field'; field: string } | { type: 'team_lead' };
-export interface ProcessBody { entry?: ConditionGroup; steps: Array<{ label: string; approver: Approver; require?: 'any' | 'all' }>; lockFields: string[]; onSubmit?: Action[]; onApprove?: Action[]; onReject?: Action[]; noSelfApproval?: boolean; gate?: { field: string; values: string[] } }
+export interface ProcessBody { entry?: ConditionGroup; steps: Array<{ label: string; approver: Approver; require?: 'any' | 'all' }>; lockFields: string[]; onSubmit?: Action[]; onApprove?: Action[]; onReject?: Action[]; gate?: { field: string; values: string[] } }
 export interface ApprovalProcess { id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body?: ProcessBody; updated_at?: string; /** The fields a request locks, for everybody who may ask. */ locks?: string[]; /** Who decides is a fixed rule of the product. */ fixed?: boolean }
 export interface ApprovalRequest {
   id: string; process_id: string; object: string; record_id: string; record_label: string; status: 'pending' | 'approved' | 'rejected' | 'recalled'; current_step: number;

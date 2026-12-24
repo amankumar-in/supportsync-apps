@@ -10,7 +10,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
+import { HttpError, badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
@@ -204,6 +204,7 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
   const [rows, count] = await Promise.all([
     query<DocumentRow & { member_name: string | null; snippet: string | null; link_count: number }>(
       `select d.*, ${memberName} as member_name, ${snippet} as snippet, (select count(*)::int from doc_link l where l.document_id = d.id) as link_count,
+          ${ctx.can('plan_form.view') ? `(select nullif(p.form_number, '') from o_plan_form p where p.agency_id = d.agency_id and p.final_document_id = d.id and p.deleted_at is null limit 1)` : 'null::text'} as edition,
           (select string_agg(s.name, ', ' order by s.position) from o_signature_request r join sig_signer s on s.request_id = r.id and s.signed_at is not null where r.agency_id = d.agency_id and r.signed_document_id = d.id) as signers,
           (select k.user_id from doc_lock k where k.document_id = d.id and (k.until is null or k.until > ${params.p(now())})) as locked_by,
           (select b.mismatch_at is not null from doc_blob b where b.agency_id = d.agency_id and b.sha256 = d.sha256) as mismatch ${from} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params.values),
@@ -242,6 +243,15 @@ export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boo
 // ---------- Access log ----------
 
 export type AccessAction = 'view' | 'download' | 'print' | 'upload' | 'new_version' | 'restore_version' | 'move' | 'link' | 'unlink' | 'trash' | 'restore' | 'share' | 'sign_request' | 'send';
+
+/** The words read from a file, for searching a scan: the file itself holds none. Only for someone who may open it, under the same rule, and it counts as opening it. */
+export async function searchableText(ctx: Ctx, id: string, reason?: string): Promise<string> {
+  const doc = await getDocument(ctx, id, { deleted: true });
+  if (doc.sensitive && !reason?.trim()) throw new HttpError(428, 'reason_required', 'Say why you are opening this sensitive document. Your reason is recorded.');
+  const [row] = await query<{ content: string }>(`select left(content, 500000) as content from doc_text where document_id = $1 and agency_id = $2`, [doc.id, ctx.agency.id]);
+  await logAccess(ctx, doc, 'view', 'Searched the text of the document', reason?.trim());
+  return row?.content ?? '';
+}
 
 /** Every look at a file is written to the audit trail: who, when, from where, and what they did. Never the content. */
 export async function logAccess(ctx: Ctx, doc: Pick<DocumentRow, 'id' | 'name'> & { sensitive?: boolean | null }, action: AccessAction, summary?: string, reason?: string): Promise<void> {

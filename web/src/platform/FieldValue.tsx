@@ -16,7 +16,7 @@ const RichText = lazy(() => import('../lib/richtext').then((m) => ({ default: m.
 /** The words of a formatted text, for a line of a list. */
 const plainOf = (html: string): string => new DOMParser().parseFromString(html.replace(/<(\/(p|li|h\d|div)|br\s*\/?)>/gi, '$& '), 'text/html').body.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 
-export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
+export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : object === 'resource' ? `/directory/${id}` : object === 'resource_share' ? `/directory/shared/${id}` : `/o/${object}/${id}`);
 
 const STANDS = /status|stage|state$|outcome|decision|result/;
 

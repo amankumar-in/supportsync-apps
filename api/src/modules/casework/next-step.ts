@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
 import { finalPlanAssessment, assessmentSource } from '../planforms/assessment.js';
-import { memberContactSql } from './standing.js';
+import { lastContactSql } from './standing.js';
 import { enrollmentNeeds, type GapKey } from './gates.js';
 import { capacityWarnings } from '../programs/capacity.js';
 import { rulesFor } from './program-rules.js';
@@ -38,12 +38,9 @@ export async function planWork(ctx: Ctx, episode: RecordRow): Promise<Work> {
   const open = plans[0]; if (!open) return { state: 'none', on: null, link: null };
   return { state: open.status === 'in_review' ? 'review' : open.status === 'returned' ? 'returned' : 'draft', on: null, link: `/care-plans/${open.id}` };
 }
-/** The last day a person spoke with or saw the member: a contact that reached them, or a signed note of a service they were part of. */
+/** The case page's “Last contact”, from the one place every list asks. */
 export async function lastContact(ctx: Ctx, episode: RecordRow): Promise<string | null> {
-  const [row] = await query<{ on: string | null }>(
-    `select to_char(greatest($4::date, (select max(service_date) from o_note where agency_id = $1 and episode_id = $2 and ${memberContactSql('o_note')}),
-       (select max((attempted_at at time zone $3)::date) from o_outreach_attempt a where agency_id = $1 and episode_id = $2 and deleted_at is null and outcome in ('reached', 'reached_helper', 'booked') and not exists (select 1 from o_outreach_attempt c where c.corrects_id = a.id and c.deleted_at is null))), 'YYYY-MM-DD') as on`,
-    [ctx.agency.id, episode.id, ctx.agency.timezone, day(episode.last_contact_on)]);
+  const [row] = await query<{ on: string | null }>(`select to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as on from o_episode e where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, episode.id]);
   return row?.on ?? null;
 }
 

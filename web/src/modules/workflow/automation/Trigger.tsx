@@ -14,10 +14,10 @@ const FIRST: Record<string, Trigger> = {
 };
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((label, value) => ({ value, label }));
 
-export function TriggerForm({ def, value, onChange, options, check, conditions, disabled }: { def: ObjectDef; value: Trigger; onChange: (t: Trigger) => void; options: BuilderOptions; check?: boolean; conditions: boolean; disabled?: boolean }) {
+export function TriggerForm({ def, value, onChange, options, check, conditions, disabled, only }: { /** Only these starts, for a rule with several. */ only?: string[]; def: ObjectDef; value: Trigger; onChange: (t: Trigger) => void; options: BuilderOptions; check?: boolean; conditions: boolean; disabled?: boolean }) {
   const { picklist } = useMeta(); const own = def.fields.filter((f) => f.type !== 'json' && !f.sensitive); const fields = [...own.filter((f) => f.key !== 'owner_id'), OWNER]; const dates = [...own.filter((f) => ['date', 'datetime'].includes(f.type)), ...MADE];
   const stage = def.fields.find((f) => f.key === def.stageField); const stages = (picklist(stage?.picklist)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const events = options.events.filter((e) => e.object === def.key);
-  const kinds = options.triggerTypes.filter((k) => (k.key !== 'stage_changed' || stage) && (k.key !== 'platform_event' || events.length) && (k.key !== 'comment_added' || def.key === 'task')).map((k) => ({ value: k.key, label: k.label }));
+  const kinds = options.triggerTypes.filter((k) => (!only || only.includes(k.key)) && (k.key !== 'stage_changed' || stage) && (k.key !== 'platform_event' || events.length) && (k.key !== 'comment_added' || def.key === 'task')).map((k) => ({ value: k.key, label: k.label }));
   const problem = check ? triggerProblem(value, def, conditions) : null; const wrong = { validateStatus: problem ? 'error' as const : undefined, help: problem ?? undefined }; const watched = value.type === 'field_changed' ? fields.find((f) => f.key === value.field) : undefined; const one = watched && { ...watched, type: watched.type === 'multipicklist' ? 'picklist' as const : watched.type };
   const known = kinds.some((k) => k.value === value.type);
   return (

@@ -786,7 +786,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = ediBody.parse(request.body);
     try {
       const kind = detectKind(body.content);
-      return { kind, parsed: kind === '999' ? parse999(body.content).map((a) => ({ ...a, sets: a.sets.map((s) => ({ ...s, message: [...s.reasons, ...s.errors.map(describe999Error)].join(' ') })) })) : kind === '277ca' ? parse277CA(body.content) : kind === 'ta1' ? parseTa1(body.content) : parse835(body.content) };
+      return { kind, parsed: kind === '999' ? parse999(body.content).map((a) => ({ ...a, sets: a.sets.map((s) => ({ ...s, message: [...s.reasons, ...s.errors.map(describe999Error)].join(' ') })) })) : kind === '277ca' || kind === '277' ? parse277CA(body.content) : kind === 'ta1' ? parseTa1(body.content) : parse835(body.content) };
     } catch (error) { throw badRequest((error as Error).message); }
   });
 

@@ -37,7 +37,7 @@ describe.skipIf(!url)('support access', () => {
   it('asks for training, agreements and a place in the United States first', async () => {
     const path = `/api/console/agencies/${agencyId}/support-access`; expect((await olga.send('POST', path, ask())).b.code).toBe('papers_missing');
     const papers = { trained_on: '2020-01-01', confidentiality_on: '2026-01-05', contractor: true, subcontractor_on: null }; expect((await olga.send('PUT', `/api/console/operators/${ids.olga}/papers`, papers)).s).toBe(403);
-    const otto = new Browser(US); await otto.password('otto'); await otto.send('PUT', `/api/console/operators/${ids.olga}/papers`, papers); const lacks = (await olga.send('POST', path, ask())).b.message; expect(lacks).toMatch(/last 12 months/); expect(lacks).toMatch(/subcontractor/);
+    const otto = new Browser(US); await otto.password('otto'); await otto.add(new SoftPasskey(new URL(env.WEB_ORIGINS[0]!).hostname, env.WEB_ORIGINS[0]!)); await otto.send('PUT', `/api/console/operators/${ids.olga}/papers`, papers); const lacks = (await olga.send('POST', path, ask())).b.message; expect(lacks).toMatch(/last 12 months/); expect(lacks).toMatch(/subcontractor/);
     const today = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10); expect((await otto.send('PUT', `/api/console/operators/${ids.olga}/papers`, { ...papers, trained_on: today, subcontractor_on: today })).s).toBe(200);
     expect((await olga.send('POST', path, ask(), { 'cf-ipcountry': 'FR' })).b.message).toMatch(/United States/); expect((await olga.send('POST', path, ask({ minutes: 300 }))).s).toBe(400);
   });

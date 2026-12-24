@@ -4,6 +4,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { across } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assertCan, requireMember } from '../lib/context.js';
 import { HttpError, ifMissing } from '../lib/errors.js';
@@ -33,8 +34,8 @@ function limit(request: FastifyRequest, max: number, windowMs: number): void {
   if (hits.size > 5000) hits.clear();
 }
 
-/** Only the path of a screen: an address's query string can carry a name or a search. */
-const pathOnly = (value: string | undefined): string | null => (value ? value.split(/[?#]/)[0]!.slice(0, 300) : null);
+/** Only the path of a screen: an address's query string can carry a name or a search, and the last part of a public link opens something. */
+const pathOnly = (value: string | undefined): string | null => (value ? value.split(/[?#]/)[0]!.replace(/\/(?![0-9a-f]{8}-[0-9a-f]{4}-)[\w-]{20,}/gi, '/:link').slice(0, 300) : null);
 
 export async function saveClientError(input: z.infer<typeof body>, who: { agencyId: string | null; userId: string | null }, userAgent: string | null): Promise<void> {
   await query(
@@ -56,7 +57,8 @@ export async function clientErrorRoutes(app: FastifyInstance) {
     limit(request, 20, 60_000);
     const input = body.parse(request.body);
     const ctx = await requireMember(request).catch(ifMissing(null));
-    await saveClientError(input, { agencyId: ctx?.agency.id ?? null, userId: ctx?.user.id ?? null }, String(request.headers['user-agent'] ?? '') || null);
+    const save = () => saveClientError(input, { agencyId: ctx?.agency.id ?? null, userId: ctx?.user.id ?? null }, String(request.headers['user-agent'] ?? '') || null);
+    await (ctx ? save() : across('public', save)); // A page without a sign-in belongs to no agency yet.
     request.log.warn({ clientError: { kind: input.kind, message: input.message, path: pathOnly(input.path), release: input.release } }, 'browser error');
     return reply.code(204).send();
   });

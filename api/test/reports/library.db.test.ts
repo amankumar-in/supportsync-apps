@@ -63,6 +63,7 @@ describe.skipIf(!url)('figures of the ready-made reports', () => {
   it('the audit trail opens to people who may see it, and to nobody else', async () => {
     const m = await make('member', { first_name: 'ZZTEST', last_name: 'Opened', status: 'active' }); const { audit } = await import('../../src/platform/audit.js');
     for (const reason of [null, 'Called by the hospital']) await audit({ agencyId: admin.agency.id, userId: manager.user.id, userName: manager.user.name, action: reason ? 'emergency_access' : 'view', object: 'member', recordId: m.id, recordLabel: 'ZZTEST Opened', summary: 'Opened the record', reason: reason ?? undefined });
+    await expect(read('record_access_by_user')).rejects.toThrow(/reason/); const { runAction } = await import('../../src/platform/actions.js'); await runAction(admin, 'open_audit_log', { reason: 'ZZTEST monthly check' });
     const seen = await read('record_access_by_user'); expect(seen.rows.find((x) => x[0] === 'Casey Manager')).toEqual(['Casey Manager', 1, 1]); expect((await read('emergency_access_uses')).names[0]!.join(' ')).toContain('Called by the hospital');
     await expect(read('record_access_by_user', manager)).rejects.toThrow(/does not allow you to see audit trail/); expect((await read('record_access_by_user', privacy)).rows.length).toBeGreaterThan(0);
     const { totalsProblem } = await import('../../src/modules/reports/audience.js'); const objects = await run.loadObjects(admin); expect(totalsProblem(library.LIBRARY_REPORTS.find((r) => r.key === 'exports_log')!.definition, objects)).toMatch(/can’t be in a report of agency totals/);
@@ -84,7 +85,7 @@ describe.skipIf(!url)('figures of the ready-made reports', () => {
     await act('reset_library_report', admin, { id }); expect((await store.getReport(admin, id)).definition.rows).toEqual(library.libraryReport('referrals_by_source')!.definition.rows);
     await db.query(`insert into report_schedule (agency_id, name, target_kind, target_id, spec, timezone, owner_id) values ($1, 'ZZTEST weekly', 'report', $2, '{"frequency":"weekly","time":"07:00"}', 'America/Los_Angeles', $3)`, [admin.agency.id, id, admin.user.id]);
     expect((await act('archive_report', admin, { kind: 'report', id, archived: true })).paused).toBe(1); expect((await find()).archived_at).toBeTruthy(); await act('archive_report', admin, { kind: 'report', id, archived: false }); expect((await find()).archived_at).toBeNull();
-    await expect(act('archive_report', manager, { kind: 'report', id, archived: true })).rejects.toThrow(/permission/); const home = (await store.homeDashboard(manager))!; expect(home.default_roles.length).toBeGreaterThan(0);
+    await expect(act('archive_report', manager, { kind: 'report', id, archived: true })).rejects.toThrow(/role does not allow/); const home = (await store.homeDashboard(manager))!; expect(home.default_roles.length).toBeGreaterThan(0);
     await expect(act('archive_report', admin, { kind: 'dashboard', id: home.id, archived: true })).rejects.toThrow(/home page of a role/); expect((await store.homeDashboard(manager))!.id).toBe(home.id);
   });
 });

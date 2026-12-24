@@ -9,6 +9,7 @@ import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, 
 import { refuseOthersPen } from './pen.js';
 import { composeMentalStatus, cosignFor, freezeIfDue, isOffered, planCheck, refuseFrozen, riskTask, ruleFor, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
+import { assertDisclosed } from '../workforce/disclosure.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -21,7 +22,7 @@ import { createRecord, getRecord, openSql, updateRecord } from '../../platform/e
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { listForms, publishedForm } from './forms.js';
-import { assertMaySee, closeReview, createTask, logEvent, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
+import { assertChecked, assertMaySee, closeReview, createTask, logEvent, namedReviewer, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
 import { buildAmendment, clampPercent, copyForward, cosignRequirement, noteAging, noteContentHash, signedNoteFields, signingProblems, timesOverlap, toDay, type Amendment } from './rules.js';
 
 // ----- Templates -----
@@ -145,7 +146,7 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
 }
 
 export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
-  if (input.member_id) await assertTraineeSupervised(ctx);
+  if (input.member_id) { await assertTraineeSupervised(ctx); await assertDisclosed(ctx, String(input.member_id)); }
   assertCan(ctx, 'note.create');
   if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Say why this note is restricted.');
   const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
@@ -153,7 +154,7 @@ export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
   // A template that is not approved or not assigned to this kind of note does not open with it; the note starts blank.
   const templateSkipped = started.template_form_id ? await templateRefusal(ctx, String(started.template_form_id), { noteType: started.type as string, programId: (started.program_id as string | undefined) ?? undefined }) : null;
   if (templateSkipped) delete started.template_form_id;
-  const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}), ...(input.next_steps ? { next_steps: await checkSteps(ctx, input.next_steps, input.sensitive === true) } : {}), ...(input.attached ? { attached: await checkAttached(ctx, input.member_id, input.attached, input.sensitive === true) } : {}) }, null);
+  const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}), ...(input.next_steps ? { next_steps: await checkSteps(ctx, input.next_steps, input.sensitive === true, input.member_id) } : {}), ...(input.attached ? { attached: await checkAttached(ctx, input.member_id, input.attached, input.sensitive === true) } : {}) }, null);
   const { template_version, ...rest } = patch;
   let note = await createRecord(ctx, 'note', rest);
   if (template_version) note = await sysUpdate(ctx, 'note', note.id, { template_version });
@@ -175,7 +176,7 @@ export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unkn
   if (existing.status !== 'draft') throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
   refuseFrozen(await freezeIfDue(ctx, existing));
   const patch = wordsToFields(existing, given, options.parts ?? []); const restricted = (patch.sensitive ?? existing.sensitive) === true;
-  if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted);
+  if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted, existing.member_id);
   if (patch.attached !== undefined || (patch.sensitive === true && existing.attached)) patch.attached = await checkAttached(ctx, existing.member_id, patch.attached ?? existing.attached, restricted);
   const moved = await intoTemplate(ctx, existing, patch); if (moved) patch.content = moved.content;
   const links = await checkGoalLinks(ctx, existing.member_id, patch.goal_links);
@@ -300,7 +301,8 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   }
   let cosigner: { id: string; name: string } | null = null;
   if (decision.required) {
-    const wanted = input.cosignerId ?? (note.cosigner_id as string | null) ?? cosignFor(ctx)?.cosignerId ?? (await supervisorOf(ctx, ctx.user.id, note.episode_id as string | null));
+    const named = await namedReviewer(ctx, { type: 'cosign', episode_id: note.episode_id as string | null });
+    const wanted = input.cosignerId ?? (note.cosigner_id as string | null) ?? cosignFor(ctx)?.cosignerId ?? named?.user ?? (named?.role ? null : await supervisorOf(ctx, ctx.user.id, note.episode_id as string | null));
     if (wanted === ctx.user.id) throw badRequest('You cannot co-sign your own note. Choose another co-signer.');
     cosigner = await cosignPerson(ctx, wanted);
     if (wanted && !cosigner) throw badRequest('The person chosen cannot co-sign notes. Choose a supervisor.');
@@ -328,7 +330,7 @@ export async function cosignNote(ctx: Ctx, id: string, input: { comment?: string
   assertMaySee(ctx, note, 'note');
   if (note.status !== 'pending_cosign') throw badRequest('This note is not waiting for a co-signature.');
   if (note.author_id === ctx.user.id || note.signed_by === ctx.user.id) throw forbidden('You cannot co-sign your own note.');
-  await (await import('../workforce/supervision.js')).assertSupervises(ctx, note.author_id as string | null);
+  await (await import('../workforce/supervision.js')).assertSupervises(ctx, note.author_id as string | null); await assertChecked(ctx, 'note', id, 'cosign');
   if (!(await unchanged(ctx, note))) throw badRequest('This note changed after it was signed. Return it to the author.');
   const signer = signerOf(ctx);
   // The co-signature records its own time; the author's signature time is not touched.
@@ -419,11 +421,15 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
     if (row.returned_at && row.status === 'draft') counts.returned = (counts.returned ?? 0) + 1;
     return { ...row, aging: row.status === 'draft' ? aging : null, days_waiting_for_cosign: row.status === 'pending_cosign' && row.signed_at ? Math.floor((at.getTime() - new Date(row.signed_at as string).getTime()) / 86_400_000) : null };
   });
-  const byAuthor = new Map<string, { author_id: string; author_name: string; drafts: number; overdue: number; pending_cosign: number }>();
+  // From the day of the service to the author's signature, over the last 90 days. Whoever signs everything still has a line here (CLIN-272).
+  const p: unknown[] = [ctx.agency.id, at, ctx.agency.timezone];
+  const whose = scope === 'mine' ? `and n.author_id = $${p.push(ctx.user.id)}` : options.userId ? `and n.author_id = $${p.push(options.userId)}` : scope === 'team' || reachOf(ctx, 'note') !== 'all' ? `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${p.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${p.push(ctx.membership.team_id)}` : ''}))` : '';
+  const speed = await query<{ author_id: string; author_name: string | null; average_days: number; signed: number }>(`select n.author_id, max(u.name) as author_name, round(avg(greatest(0, (n.signed_at at time zone $3)::date - n.service_date)), 1)::float as average_days, count(*)::int as signed from o_note n left join "user" u on u.id = n.author_id where n.agency_id = $1 and n.deleted_at is null and n.signed_at > $2::timestamptz - interval '90 days' and n.service_date is not null ${whose} group by n.author_id`, p);
+  const byAuthor = new Map<string, { author_id: string; author_name: string; drafts: number; overdue: number; pending_cosign: number; oldest_cosign_days: number | null; average_days: number | null; signed: number }>(speed.map((s) => [s.author_id, { author_id: s.author_id, author_name: s.author_name ?? '', drafts: 0, overdue: 0, pending_cosign: 0, oldest_cosign_days: null, average_days: s.average_days, signed: s.signed }]));
   for (const n of notes) {
     const key = String(n.author_id);
-    const entry = byAuthor.get(key) ?? { author_id: key, author_name: String(n.author_name ?? ''), drafts: 0, overdue: 0, pending_cosign: 0 };
-    if (n.status === 'draft') { entry.drafts++; if (n.aging && n.aging.bucket.startsWith('overdue')) entry.overdue++; } else entry.pending_cosign++;
+    const entry = byAuthor.get(key) ?? { author_id: key, author_name: String(n.author_name ?? ''), drafts: 0, overdue: 0, pending_cosign: 0, oldest_cosign_days: null, average_days: null, signed: 0 };
+    if (n.status === 'draft') { entry.drafts++; if (n.aging && n.aging.bucket.startsWith('overdue')) entry.overdue++; } else { entry.pending_cosign++; entry.oldest_cosign_days = Math.max(entry.oldest_cosign_days ?? 0, Number(n.days_waiting_for_cosign ?? 0)); }
     byAuthor.set(key, entry);
   }
   return { scope, signDueHours: settingsOf(ctx).noteSignDueHours, counts, byAuthor: [...byAuthor.values()], notes };

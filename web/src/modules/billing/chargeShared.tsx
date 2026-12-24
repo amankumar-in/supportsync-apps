@@ -1,5 +1,6 @@
 // What every charge screen shares: the words, what stands in the way of a charge and where it is fixed, and the dialogs that act on one charge or many.
 // Follows the charge review queues of the leading practice systems: the reason stands beside the charge and leads to its place.
+import { WhyHeld } from './WhyHeld';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, InputNumber } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -32,7 +33,7 @@ export function findingSituation(charge: Charge, f: Finding, o: { canCorrect: bo
   const fix = fixFor(f, charge, { canCorrect: o.canCorrect });
   return {
     tone: f.level === 'refuse' ? 'bad' : f.level === 'hold' ? 'warn' : 'info', title: f.message, why: [f.level === 'hold' && f.reason && o.tells?.(f.reason), f.owner && `To fix: ${f.owner}`].filter(Boolean).join(' ') || undefined,
-    action: <>{o.other}{fix?.field && <Button size="small" onClick={() => o.onCorrect(fix.field!)}>{fix.label}</Button>}{fix?.to && <Link className="ant-btn ant-btn-default ant-btn-sm" to={fix.to}>{fix.label}</Link>}{o.onAccept && f.overridable && f.level !== 'warning' && <Button size="small" onClick={() => o.onAccept!(f)}>{UNITS.includes(f.code) ? 'Confirm units' : 'Accept'}</Button>}</>,
+    action: <>{f.level !== 'warning' && <WhyHeld charge={charge} finding={f} next={fix?.label ?? null} />}{o.other}{fix?.field && <Button size="small" onClick={() => o.onCorrect(fix.field!)}>{fix.label}</Button>}{fix?.to && <Link className="ant-btn ant-btn-default ant-btn-sm" to={fix.to}>{fix.label}</Link>}{o.onAccept && f.overridable && f.level !== 'warning' && <Button size="small" onClick={() => o.onAccept!(f)}>{UNITS.includes(f.code) ? 'Confirm units' : 'Accept'}</Button>}</>,
   };
 }
 export type { Fix };

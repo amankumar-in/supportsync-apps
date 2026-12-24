@@ -85,6 +85,9 @@ export interface ClaimExtra {
 export const isLabCode = (code: string): boolean => /^8[0-9]{4}$/.test(code) || /^G(0306|0307|0328|0480|0481|0482|0483|0659)$/.test(code);
 export const cliaOf = (doc: Pick<ClaimDoc, 'billingProvider' | 'lines'>): string | null => (doc.billingProvider.clia && doc.lines.some((l) => isLabCode(l.code)) ? doc.billingProvider.clia : null);
 export interface ClaimDoc {
+  /** Medicare Part B: the contractor of the place of service; null when none was found. Absent for every other payer. */
+  mac?: { id: string; name: string; payerId: string; receiverId: string } | null;
+  macProblem?: { message: string; place: string | null; id: string | null };
   claimId?: string;
   claimNumber: string;
   frequency: '1' | '7' | '8';
@@ -168,7 +171,7 @@ export const placed = (doc: ClaimDoc, where: InterchangeOptions['taxonomy']): Cl
   return { ...doc, billingProvider: { ...doc.billingProvider, taxonomy: where === 'billing' ? doc.billingProvider.taxonomy : null }, rendering: bare(doc.rendering), lines: doc.lines.map((l) => ({ ...l, rendering: bare(l.rendering) })) };
 };
 /** Writes the file with the payer's separators. A separator inside a value would break the file, so it becomes a space there. */
-function separated(text: string, d: Delimiters | undefined): string {
+export function separated(text: string, d: Delimiters | undefined): string {
   if (!d) return text; const from = defaultDelimiters; const map = new Map([[from.element, d.element], [from.component, d.component], [from.segment, d.segment], [from.repetition, d.repetition]]); const taken = new Set([...map.values()].filter((c) => !map.has(c)));
   return [...text].map((c) => map.get(c) ?? (taken.has(c) ? ' ' : c)).join('');
 }

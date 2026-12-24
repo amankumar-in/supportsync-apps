@@ -42,7 +42,7 @@ async function relationships(ctx: Ctx, memberId: string) {
   return {
     hold: member.safety_hold === true,
     people,
-    outside: team.map((t) => ({ id: String(t.id), name: String(t.name), role: word(roles, t.role), organization: t.organization_name ? String(t.organization_name) : null, phone: t.phone ? String(t.phone) : null })),
+    outside: team.map((t) => ({ id: String(t.id), name: String(t.name), role: word(roles, t.role), organization: t.organization_name ? String(t.organization_name) : null, organization_id: (t.organization_id as string | null) ?? null, phone: t.phone ? String(t.phone) : null })),
     helperFor: theirs.filter((c) => names.has(String(c.member_id))).map((c) => ({ id: String(c.id), memberId: String(c.member_id), name: names.get(String(c.member_id))!, relationship: label(c.relationship) })),
   };
 }

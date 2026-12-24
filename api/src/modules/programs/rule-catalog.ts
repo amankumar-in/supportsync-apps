@@ -24,6 +24,8 @@ const CS_OUTREACH = 'Research on Community Supports outreach: three calls are on
 const CMS = 'CMS booklet on chronic care management, MLN909188';
 
 export const RULES: RuleEntry[] = [
+  // Only a loaded set can be chosen (intake/criteria.ts). The September 2026 Policy Guide set joins the choices once its wording is loaded and checked (MEMB-122).
+  { key: 'criteria_set', label: 'Population of Focus criteria', type: 'choice', choices: [{ value: 'aug_2024', label: 'Referral Standards, August 2024' }], programs: ['ecm'], group: 'Eligibility', start: 'aug_2024', startLabel: 'LAW', startSource: 'DHCS ECM Referral Standards, August 2024. The September 2026 Policy Guide criteria are not loaded' },
   { key: 'outreach_attempts', general: true, label: 'Outreach attempts before unable to reach', type: 'number', unit: 'attempts', programs: ['ecm', 'cs', 'ccm'], group: 'Outreach', start: '4', startLabel: 'TV', startSource: 'Research default: at least four varied attempts', startFor: ['ecm'], starts: [{ programs: ['ecm'], plan: 'P06', value: '3', source: FAQ }, { programs: ['cs'], value: '3', source: CS_OUTREACH }], min: 1, max: 20 },
   { key: 'outreach_attempts_hard', label: 'Attempts for hard-to-reach members', type: 'number', unit: 'attempts', programs: ['ecm'], group: 'Outreach', start: '4', startLabel: 'TV', startSource: FAQ, min: 1, max: 20 },
   { key: 'outreach_in_person', general: true, label: 'Of these, in person', type: 'number', unit: 'attempts', programs: ['ecm', 'cs', 'ccm'], group: 'Outreach', start: '1', startLabel: 'TV', startSource: FAQ, startFor: ['ecm'], min: 0, max: 20 },

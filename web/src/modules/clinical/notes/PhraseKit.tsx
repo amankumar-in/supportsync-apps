@@ -6,6 +6,7 @@ import type { Editor as Core } from '@tiptap/react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../../cards/data';
+import { BLANK } from './expand';
 import { fromPlain } from './note-doc';
 import { phrasesKey, type PhraseList, type TextPhrase } from './phrases';
 
@@ -16,7 +17,12 @@ function put(view: EditorView, at: Typing, words: string, after = ''): void {
   const { state } = view; const [first = [], ...rest] = fromPlain(words).map((b) => b.content ?? []); const text = (c: typeof first) => c.map((t) => t.text ?? '').join(''); const line = state.doc.resolve(at.from).node(1); const one = Boolean(line.attrs.line);
   let tr = state.tr; if (!rest.length || one) tr = tr.insertText(`${words.replace(/\s*\n\s*/g, one ? ' ' : '\n')}${after}`, at.from, at.to);
   else { tr = tr.insertText(text(first), at.from, at.to); let pos = at.from + text(first).length; for (const r of rest) { tr = tr.split(pos); pos += 2; if (r.length) { tr = tr.insertText(text(r), pos); pos += text(r).length; } } tr = tr.setSelection(TextSelection.create(tr.doc, pos)); }
-  view.dispatch(tr.scrollIntoView());
+  view.dispatch(tr.scrollIntoView()); if (words.includes(BLANK)) toBlank(view, at.from);
+}
+/** Selects the next place to fill in, from a position on, and starts again at the top. False when there is none. */
+function toBlank(view: EditorView, from: number): boolean {
+  const spots: number[] = []; view.state.doc.descendants((n, pos) => { if (n.isText) for (let i = n.text!.indexOf(BLANK); i >= 0; i = n.text!.indexOf(BLANK, i + BLANK.length)) spots.push(pos + i); });
+  const spot = spots.find((p) => p >= from) ?? spots[0]; if (spot === undefined) return false; view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, spot, spot + BLANK.length)).scrollIntoView()); return true;
 }
 const kit = (hooks: { current: Hooks }) => Extension.create({
   name: 'phrases', priority: 1200,
@@ -25,7 +31,10 @@ const kit = (hooks: { current: Hooks }) => Extension.create({
       key: new PluginKey('phrases'), view: () => ({ update: (view) => hooks.current.show(view.editable && view.hasFocus() ? typing(view) : null) }),
       props: {
         handleTextInput: (view, _from, _to, text) => { if (text !== ' ') return false; const at = typing(view); const p = at && hooks.current.list().find((x) => x.shortcut === at.name); if (!p) return false; put(view, at, p.text, ' '); return true; },
-        handleKeyDown: (_view, e) => (['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key) && !e.isComposing && hooks.current.key(e.key) ? (e.preventDefault(), true) : false),
+        handleKeyDown: (view, e) => {
+          if (!['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key) || e.isComposing) return false;
+          if (hooks.current.key(e.key) || (e.key === 'Tab' && !e.shiftKey && view.editable && toBlank(view, view.state.selection.to))) { e.preventDefault(); return true; } return false;
+        },
       },
     })];
   },

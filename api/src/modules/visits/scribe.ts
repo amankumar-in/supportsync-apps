@@ -22,6 +22,8 @@ import { publishedForm } from '../clinical/forms.js';
 import { createNote, noteTemplatesFor, saveDraft } from '../clinical/notes.js';
 import { askerOf, byHand, capturesOf, openJson, sealJson, sessionGate, sessionOf, type Stop } from './capture.js';
 import { startVisitNote, visitFacts } from './care.js';
+import { billingOutlook } from '../clinical/note-document.js';
+import type { RecordRow } from '../../platform/types.js';
 import { linesOf, wordsOf } from './recordings.js';
 import { editClass, habitWords, learn, passagesFrom, render, SCRIBE_VERSION, sectionsOf, SPOKEN_FIELDS, writeDraft, type Ask, type Content, type Habits, type Look, type Passage, type Section, type SpokenField } from './scribe-write.js';
 import { agencyOf, hostVisit, markSession, refreshVisit, staffVisit, writeLog, type VisitRow } from './service.js';
@@ -191,13 +193,20 @@ const banner = (d: DraftRow, c: Content | null) => (d.status !== 'ready' ? null 
 /** Text of the simulator is for practice agencies only. What is left of it once an agency has real members is no draft. */
 const TEST_TEXT = 'This draft came from test text, not from a session. Write the note yourself.';
 const leftover = (ctx: Ctx, simulated: boolean | undefined) => simulated === true && !isFictionalOnly(ctx.agency);
+/** The service code and units shown with a draft: the billing rules work them out from recorded facts, the same way as for the note. The model has no part in it. */
+async function codeFor(ctx: Ctx, d: DraftRow) {
+  if (!d.visit_id || !d.member_id || d.kind !== 'note' || !['ready', 'approved'].includes(d.status)) return null;
+  const visit = await refreshVisit(d.visit_id); if (!visit) return null; const facts = await visitFacts(ctx, visit);
+  const [e] = visit.episode_id ? await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2`, [visit.episode_id, ctx.agency.id]) : [];
+  return billingOutlook(ctx, { status: 'draft', billable: true, member_id: d.member_id, author_id: d.owner_id, service_date: facts.service_date, encounter_status: 'completed', episode_id: visit.episode_id, program_id: e?.program_id ?? null, duration_minutes: facts.minutes, contact_method: facts.place === 'video' && visit.modality !== 'audio_only' ? 'video' : facts.place === 'in_person' ? 'in_person' : 'phone', place_of_service: facts.place === 'in_person' ? null : '02' } as unknown as RecordRow);
+}
 export async function shownDraft(ctx: Ctx, row: DraftRow) {
   const kept = await contentOf(row); const gone = leftover(ctx, kept?.simulated) && row.status === 'ready'; const c = gone ? null : kept; const d = gone ? { ...row, status: 'failed' as DraftRow['status'], problem: TEST_TEXT } : row; const all = c ? [...c.sections, ...c.people.flatMap((p) => p.sections)] : []; const [t] = d.template_form_id ? await query<{ name: string }>(`select name from o_form_definition where id = $1 and agency_id = $2`, [d.template_form_id, ctx.agency.id]) : [];
   return {
     id: d.id, kind: d.kind, status: d.status, stage: d.stage, problem: d.problem, started_at: d.created_at, made_at: d.made_at, expires_at: d.status === 'ready' ? d.expires_at : null, member_id: d.member_id, template: d.template_form_id ? { id: d.template_form_id, name: t?.name ?? 'Note template' } : null, look: lookFor(ctx, d.options), banner: banner(d, c), content: c,
     /** Read first: what the AI was not sure of. */ check: all.flatMap((s) => s.items.filter((i) => i.flag && s.text.includes(i.text)).map((i) => ({ section: s.key, label: s.label, text: i.text, why: i.flag, from: i.from }))),
     notice: c?.ignored.length ? `${c.ignored.length === 1 ? 'Something that sounded' : 'Things that sounded'} like an instruction to the software ${c.ignored.length === 1 ? 'was' : 'were'} said in the session. ${c.ignored.length === 1 ? 'It was' : 'They were'} ignored.` : null,
-    safety: c?.risks.length ? 'Follow your agency’s safety procedure. The AI does not rate risk.' : null, edit_class: d.edit_class, decided_by: d.decided_by_name, decided_at: d.decided_at, rating: d.rating, note_id: d.note_id, sent_at: d.sent_at,
+    safety: c?.risks.length ? 'Follow your agency’s safety procedure. The AI does not rate risk.' : null, edit_class: d.edit_class, decided_by: d.decided_by_name, decided_at: d.decided_at, rating: d.rating, note_id: d.note_id, sent_at: d.sent_at, billing: await codeFor(ctx, d),
   };
 }
 /** The session's draft for the person who may write its note, what stops one, and the choices there are. */

@@ -7,6 +7,7 @@
 //
 // Team queues follow Salesforce queues: the queue holds a task until a member takes it. Task settings follows the
 // benchmark EHR's To Do Configuration (statuses mapped to fixed categories, colored categories, templates, subjects).
+import { taskSeenSql } from './sensitive.js';
 import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -68,10 +69,11 @@ export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed
   const byKey = new Map(sections.filter((s) => s.builtin).map((s) => [s.builtin!, s]));
   const today = dayIn(now(), ctx.agency.timezone);
   const statusSql = input.show === 'incomplete' ? `and t.status in ('open','in_progress','waiting')` : input.show === 'completed' ? `and t.status = 'done' and t.completed_at >= now() - interval '30 days'` : `and (t.status in ('open','in_progress','waiting') or (t.status = 'done' and t.completed_at >= now() - interval '30 days'))`;
+  const boardParams: unknown[] = [ctx.agency.id, ctx.user.id, ctx.agency.timezone]; const boardParam = (value: unknown) => `$${boardParams.push(value)}`;
   const rows = await query<{ id: string; due: string | null; start: string | null; section_id: string | null; position: number | null; placed_on: string | null }>(
     `select t.id, to_char(t.due_date, 'YYYY-MM-DD') as due, to_char(t.start_date, 'YYYY-MM-DD') as start, p.section_id, p.position, to_char(p.placed_at at time zone $3, 'YYYY-MM-DD') as placed_on
        from o_task t left join task_placement p on p.agency_id = t.agency_id and p.user_id = $2 and p.task_id = t.id
-      where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 ${statusSql}`, [ctx.agency.id, ctx.user.id, ctx.agency.timezone]);
+      where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 ${statusSql} and ${taskSeenSql(ctx, 't', boardParam)}`, boardParams);
   const placements = rows.map((r) => {
     const placed = sections.find((s) => s.id === r.section_id) ?? null;
     let section = placed ?? byKey.get(byDate(r.due, r.start, today) ?? 'later')!;
@@ -159,13 +161,14 @@ export const supervises = (ctx: Ctx) => ctx.can('setup.users') || ctx.can('setup
 
 /** The queues I belong to (all of them for supervisors and admins), each with its open count, plus Unassigned. */
 export async function queuesFor(ctx: Ctx) {
+  const args: unknown[] = [ctx.agency.id]; const seen = taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`);
   const queues = await query<{ id: string; name: string; description: string | null; color: string | null; member_ids: unknown; open: number }>(
     `select q.id, q.name, q.description, q.color, q.member_ids,
-            (select count(*)::int from o_task t where t.agency_id = q.agency_id and t.queue_id = q.id and t.assignee_id is null and t.deleted_at is null and t.status in ('open','in_progress','waiting')) as open
-       from o_task_queue q where q.agency_id = $1 and q.deleted_at is null and coalesce(q.active, true) order by q.name`, [ctx.agency.id]);
+            (select count(*)::int from o_task t where t.agency_id = q.agency_id and t.queue_id = q.id and t.assignee_id is null and t.deleted_at is null and t.status in ('open','in_progress','waiting') and ${seen}) as open
+       from o_task_queue q where q.agency_id = $1 and q.deleted_at is null and coalesce(q.active, true) order by q.name`, args);
   const all = supervises(ctx);
   const visible = queues.filter((q) => all || memberOf(q.member_ids, ctx.user.id)).map((q) => ({ id: q.id, name: q.name, description: q.description, color: q.color, open: q.open, member: memberOf(q.member_ids, ctx.user.id), memberCount: Array.isArray(q.member_ids) ? q.member_ids.length : 0 }));
-  const [unassigned] = all ? await query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and deleted_at is null and assignee_id is null and queue_id is null and status in ('open','in_progress','waiting')`, [ctx.agency.id]) : [];
+  const [unassigned] = all ? await query<{ n: number }>(`select count(*)::int as n from o_task t where agency_id = $1 and deleted_at is null and assignee_id is null and queue_id is null and status in ('open','in_progress','waiting') and ${seen}`, args) : [];
   return { queues: visible, unassigned: all ? unassigned?.n ?? 0 : null, canRoute: all };
 }
 

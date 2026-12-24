@@ -2,7 +2,7 @@
 // filters stand in the address, so a filtered inbox can be linked and comes back after opening a referral.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Grid, Select } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -26,7 +26,7 @@ export function useInboxFilters(): { filters: Filters; set: (next: Filters) => v
 export const filterRows = (rows: InboxRow[], f: Filters) => rows.filter((r) => (!f.program_id || r.program_id === f.program_id) && (!f.status || r.status === f.status)
   && (!f.urgency || r.urgency === f.urgency) && (!f.origin || r.origin === f.origin) && (!f.source_name || r.source_name === f.source_name) && (!f.owner_id || r.owner_id === f.owner_id) && (!f.age || r.age_hours >= Number(f.age)));
 
-export function InboxFilters({ rows, programs, filters, set }: { rows: InboxRow[]; programs: Array<{ id: string; name: string }>; filters: Filters; set: (next: Filters) => void }) {
+export function InboxFilters({ rows, programs, filters, set, end }: { /** A phone keeps these on the filter button's line. */ end?: ReactNode; rows: InboxRow[]; programs: Array<{ id: string; name: string }>; filters: Filters; set: (next: Filters) => void }) {
   const { option, picklist, personName } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient();
   const phone = !Grid.useBreakpoint().md; const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false); const [chosen, setChosen] = useState<string>();
@@ -49,10 +49,11 @@ export function InboxFilters({ rows, programs, filters, set }: { rows: InboxRow[
   } });
   const some = Object.keys(filters).length > 0;
   const count = Object.keys(filters).length;
-  if (phone && !open) return <div className="ri-filters"><Button aria-expanded={false} onClick={() => setOpen(true)}>Filter{count ? ` (${count})` : ''}</Button></div>;
+  if (phone && !open) return <div className="ri-filters ri-filters-closed"><Button aria-expanded={false} onClick={() => setOpen(true)}>Filter{count ? ` (${count})` : ''}</Button>{end}</div>;
   return (
     <div className="ri-filters">
       {phone && <Button aria-expanded onClick={() => setOpen(false)}>Hide filters</Button>}
+      {phone && end}
       {pick('program_id', 'Program', programs.map((p) => ({ value: p.id, label: p.name })))}
       {pick('status', 'Status', listed('referral_status'))}
       {pick('urgency', 'Urgency', listed('referral_urgency'))}

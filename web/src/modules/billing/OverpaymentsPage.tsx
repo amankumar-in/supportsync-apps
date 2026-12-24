@@ -1,5 +1,6 @@
 // Payer money that has to go back: the list by return-by date, and one case worked in order. The notice is written, a second person approves the
 // notice and the return, and the return is recorded with its proof. The agency sends the notice and the money itself.
+import { AiText } from '../ai/AiText';
 import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -111,7 +112,7 @@ function Case({ c }: { c: RecordRow }) {
         <Section title="Documents"><RecordFiles object="overpayment_case" id={c.id} label={String(c.number)} emptyText="No documents" /></Section>
       </Columns>
       {ask === 'notice' && <FormDialog<{ reason: string; checked?: string[] }> wide title="Notice to the payer" ok="Save notice" about={c.notice_approved_by ? 'A changed notice has to be approved again.' : 'Your agency writes and sends the notice. Record here what it says and contains.'} initial={{ reason: String(c.reason_sent ?? ''), checked }} onClose={() => setAsk(null)} onSave={saveNotice}>
-        <Form.Item name="reason" label="Reason given to the payer" rules={[required('Reason given to the payer')]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
+        <AiText place="billing" field="payer_reason" name="reason" label="Reason given to the payer" rules={[required('Reason given to the payer')]} />
         <Form.Item name="checked" label="The notice contains"><Checkbox.Group className="bl-stack-tight" options={items.map((i) => ({ value: i.key, label: i.label }))} /></Form.Item>
       </FormDialog>}
       {ask === 'return' && <FormDialog<{ method: string; on: string; proof: string }> title="Record return" ok="Record return" about={`${money(size(c))} went back to ${label(c, 'payer_id', 'the payer')}. This is posted to the ledger and closes the case.`} initial={{ on: agencyToday() }} onClose={() => setAsk(null)} onSave={async (v) => { await billingPost(`/overpayments/${c.id}/return`, { method: v.method, on: v.on, proof: v.proof.trim() }); refresh(); message.success('Return recorded'); }}>

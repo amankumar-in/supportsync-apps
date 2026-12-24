@@ -110,7 +110,8 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
             <section aria-label="Transcript">
               <div className="wf-filters wf-between">
                 <Typography.Title level={5}>Transcript</Typography.Title>
-                <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
+                <span className="wf-filters"><Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
+                <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=pdf`)}>Download PDF</Button></span>
               </div>
               <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }} />
             </section>
@@ -221,10 +222,12 @@ function TeamTab({ manage }: { manage: boolean }) {
   const refresh = useWorkforceRefresh();
   const [role, setRole] = useState<string>();
   const [programId, setProgramId] = useState<string>();
+  const [siteId, setSiteId] = useState<string>();
+  const sites = useRecords('site', { pageSize: 100 });
   const [q, setQ] = useState('');
   const [syncing, setSyncing] = useState(false);
   const programs = useRecords('program', { pageSize: 100 });
-  const qs = new URLSearchParams({ ...(role ? { role } : {}), ...(programId ? { programId } : {}) }).toString();
+  const qs = new URLSearchParams({ ...(role ? { role } : {}), ...(programId ? { programId } : {}), ...(siteId ? { siteId } : {}) }).toString();
   const data = useWorkforce<Matrix>(`training/matrix${qs ? `?${qs}` : ''}`);
   const roleOptions = useMemo(() => [...new Map((data.data?.rows ?? []).map((r) => [r.role_key, r.role])).entries()].map(([value, label]) => ({ value, label })), [data.data]);
   return (
@@ -253,6 +256,7 @@ function TeamTab({ manage }: { manage: boolean }) {
               <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
               <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roleOptions} />
               <Select allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgramId} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name ?? '') }))} />
+              {(sites.data?.records.length ?? 0) > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={siteId} onChange={setSiteId} options={(sites.data?.records ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name ?? '') }))} />}
               {(manage || can('workforce.manage')) && <Button icon={<Icon name="download" />} onClick={() => void act.download('/api/workforce/training/compliance.csv')}>Export CSV</Button>}
               {can('training.manage') && <Button icon={<SyncOutlined />} loading={syncing} onClick={() => { setSyncing(true); void act.save(() => api<{ created: number; closed: number; updated: number }>('/api/workforce/training/sync', { json: {} }), (r: { created: number; closed: number; updated: number }) => `Assignments synced: ${r.created} added, ${r.updated} updated, ${r.closed} closed`).then(() => { refresh(); setSyncing(false); }); }}>Sync assignments</Button>}
             </div>

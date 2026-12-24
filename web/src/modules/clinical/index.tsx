@@ -1,5 +1,6 @@
 // Clinical documentation: the member chart, notes, forms and screening tools, the form builder, care plans,
 // consents and disclosures, referrals out, supervision. Prescribing is in modules/rx.
+import { TraineeHoldAccess } from './supervision/TraineeAccess';
 import { lazy, type ComponentType } from 'react';
 import { Link, Navigate } from 'react-router';
 import { Button } from 'antd';
@@ -18,6 +19,7 @@ const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, n
 
 // The member record becomes a chart: one tab per part of the record. Its head is in modules/members/Head.tsx.
 registerRecordExtras('member', (record) => ({
+  actions: <TraineeHoldAccess member={record} />,
   tabs: [
     { key: 'chart-summary', label: 'Summary', children: <SummaryTab member={record} /> },
     { key: 'chart-notes', label: 'Notes', children: <MemberNotesTab member={record} /> },
@@ -56,6 +58,7 @@ registerModule({
     { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },
     { path: '/setup/forms/:id', element: page(() => import('./builder/FormBuilderPage'), 'FormBuilderPage') },
     { path: '/setup/health-record', element: page(() => import('./chart/HealthSetupPage'), 'HealthSetupPage') },
+    { path: '/setup/review', element: page(() => import('./supervision/ReviewSetupPage'), 'ReviewSetupPage') },
     { path: '/setup/screening', element: page(() => import('./screening/ScreeningSetupPage'), 'ScreeningSetupPage') },
     { path: '/care-plans/library', element: page(() => import('./careplan/GoalLibraryPage'), 'GoalLibraryPage') },
     { path: '/care-plans/start', element: page(() => import('./careplan/StartPlanPage'), 'StartPlanPage') },

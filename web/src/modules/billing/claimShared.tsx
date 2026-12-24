@@ -10,6 +10,7 @@ import type { Situation } from '../../ui/Page';
 import { Stages, Status } from '../../ui/Page';
 import { billingPost, useBillingRefresh, useSettings } from './data';
 import { count, errorText, FormDialog, paths, PickTag, usePickLabel } from './shared';
+import { correctionFor } from './corrections';
 import type { Claim, ClaimFinding, ScrubIssue, Submission, RejectionReason } from './types';
 
 export const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
@@ -31,19 +32,22 @@ export function ScrubTag({ claim }: { claim: Pick<Claim, 'scrub_passed' | 'scrub
 }
 
 // ----- Findings and their places -----
-const PLACE: Record<string, string> = { member: 'Member', coverage: 'Coverage', payer: 'Health plan', payer_contract: 'Contract', billing_provider: 'Billing provider', authorization: 'Authorization', county_authorization: 'County referral', staff_profile: 'Staff member', note: 'Note', contact: 'Referring provider', rate: 'Rate', service_line: 'Charge', claim: 'Claim' };
+const PLACE: Record<string, string> = { member: 'Member', coverage: 'Coverage', payer: 'Health plan', payer_contract: 'Contract', billing_provider: 'Billing provider', authorization: 'Authorization', county_authorization: 'County referral', staff_profile: 'Staff member', note: 'Note', contact: 'Referring provider', rate: 'Rate', service_line: 'Charge', site: 'Site', claim: 'Claim' };
 export const placeName = (object: string) => PLACE[object] ?? 'Record';
 /** The page of a record that a claim takes values from. */
 export const placeOf = (object: string, id: string, field?: string | null) => (object === 'payer_contract' ? paths.setupAt('contracts', id) : object === 'note' ? `/notes/${id}` : object === 'service_line' ? `${paths.charges}?tab=all&charge=${id}` : `${paths.record(object, id)}${field ? `?edit=1&field=${field}` : ''}`);
 
 /** One finding as a line of the notice, with the button that goes to the field. `onCharge` and `onClaim` open what can be changed on the claim page itself. */
-export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharge?: (id: string, field: string | null) => void; onClaim?: (field: string | null) => void; claimId: string }): Situation {
+export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharge?: (id: string, field: string | null) => void; onClaim?: (field: string | null, at?: string) => void; claimId: string }): Situation {
   const fix = f.fix; let action: Situation['action'];
   if (f.staff_user_id) action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/workforce/staff/${f.staff_user_id}?tab=credentials`}>Staff member</Link>;
   else if (fix?.object === 'service_line' && o.onCharge) action = <Button size="small" onClick={() => o.onCharge!(fix.id, fix.field)}>Correct charge</Button>;
-  else if (fix?.object === 'claim' && fix.id === o.claimId) action = o.onClaim ? <Button size="small" onClick={() => o.onClaim!(fix.field)}>Correct claim</Button> : undefined;
+  else if (fix?.object === 'claim' && fix.id === o.claimId) action = o.onClaim ? <Button size="small" onClick={() => o.onClaim!(fix.field, fix.at)}>Correct claim</Button> : undefined;
+  else if (fix?.field === 'medicare_mac') action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('medicare')}>Medicare setup</Link>;
   else if (fix) action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={placeOf(fix.object, fix.id, fix.field)}>{placeName(fix.object)}</Link>;
-  return { tone, title: f.message, why: f.line && !f.message.startsWith(`Line ${f.line}`) ? `Service line ${f.line}` : undefined, action };
+  // With each failed check: what to correct and where the check comes from (TELE-190). The person makes the change.
+  const line = f.line && !f.message.startsWith(`Line ${f.line}`) ? `Service line ${f.line}. ` : ''; const c = f.code === 'rejection' ? null : correctionFor(f.code);
+  return { tone, title: f.message, why: c ? `${line}Suggested: ${c.correction} Source: ${c.source}.` : line || undefined, action };
 }
 /** The findings as notices. What is missing from the institutional details is filled in at one place, so it is said once. */
 export function claimFindings(all: ClaimFinding[], tone: 'bad' | 'warn', o: Parameters<typeof claimFinding>[2]): Situation[] {

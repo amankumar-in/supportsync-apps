@@ -108,6 +108,25 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     const yes = await call('ana', 'POST', '/api/o/note', mine, h); expect(yes.s, yes.text.slice(0, 300)).toBe(201); expect((await db.query<any>(`select sensitive_tags from o_note where id = $1`, [yes.b.id]))[0].sensitive_tags).toEqual(['part2']);
     const added = await note({ narrative: `${MARK} later` }); expect((await db.query<any>(`select sensitive_tags, narrative from o_note where id = $1`, [added]))[0]).toEqual({ sensitive_tags: ['part2'], narrative: `${MARK} later` });
   });
+  it('shows work on a tagged case only to who is approved for the tag, and gives it only to them (TASK-116, TASK-232)', async () => {
+    // Ana's role is approved for the tag, Nell was refused it by name. Both may open every record otherwise.
+    const words = { filters: [{ field: 'subject', op: 'contains', value: 'tagged case follow' }] };
+    const task = (await engine.createRecord(sys, 'task', { subject: 'ZZTEST tagged case follow up', member_id: member, episode_id: episode, assignee_id: people.ana!.id, due_date: '2026-01-05', status: 'open' }, { system: true })).id;
+    const seen = async (who: string) => ({
+      list: (await call(who, 'POST', '/api/o/task/query', words)).b.total,
+      search: (await call(who, 'GET', '/api/search?q=tagged%20case%20follow')).text.includes(task),
+      page: (await call(who, 'GET', `/api/o/task/${task}`)).s === 200,
+    });
+    expect(await seen('nell')).toEqual({ list: 0, search: false, page: false });
+    expect(await seen('ana')).toMatchObject({ list: 1, page: true });
+    for (const path of ['/api/home/my-work', '/api/my-day', '/api/tasks/my']) expect((await call('ana', 'GET', path)).text, path).toContain(task);
+    // A person cannot hand it to somebody who is not approved, and the product's own work goes to somebody who is.
+    const no = await call('ana', 'PATCH', `/api/o/task/${task}`, { assignee_id: people.nell!.id }); expect(no.s, no.text.slice(0, 200)).toBe(400); expect(no.text).toContain('not approved');
+    const made = await engine.createRecord(sys, 'task', { subject: 'ZZTEST made by the product', member_id: member, episode_id: episode, assignee_id: people.nell!.id, due_date: '2026-01-05' }, { system: true });
+    expect(made.assignee_id).toBe(people.ana!.id);
+    // The task keeps what its case is tagged with.
+    expect((await db.query<any>(`select episode_tags from o_task where id = $1`, [task]))[0].episode_tags).toEqual(['part2']);
+  });
 
   it('lets staff ask for a tag they are not approved for, and the privacy officer decide without opening the record', async () => {
     const id = await note({ member_id: other, episode_id: null, narrative: `${MARK} asked` }); const mine = await act('ana', 'get_tag_choices', {}); expect(mine.b.tags.filter((t: any) => t.approved).map((t: any) => t.key)).toEqual(['part2']);
@@ -180,8 +199,10 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     // The agency gets real records: not before the clause is on file, and the clause stays while the mode is on.
     const { changeTenant } = await import('../../src/modules/platform-console/tenants/provision.js'); const op: any = { user: { id: 'zz-operator', name: 'ZZTEST Operator', email: 'zz@example.test' }, ip: '', scopeAgencyId: null, can: () => true, keys: new Set() }; const real = { baaReference: 'ZZ-1' }; await (await import('../../src/modules/platform-console/tenant-info.js')).patchPlatformInfo(agencyId, { kind: 'production' });
     await expect(changeTenant(agencyId, real, op)).rejects.toThrow('service organization clause'); await expect(changeTenant(agencyId, { agreements: { part2Reference: 'ZZ-2' } }, op)).rejects.toThrow('Date signed is required'); await expect(changeTenant(agencyId, { agreements: { part2Reference: 'ZZ-2', part2SignedOn: '2999-01-01' } }, op)).rejects.toThrow('future');
-    await changeTenant(agencyId, { ...real, agreements: { part2Reference: 'ZZ-2', part2SignedOn: '2026-01-05' } }, op); expect((await call('officer', 'GET', '/api/compliance/settings')).b.part2_clause).toEqual({ reference: 'ZZ-2', signed_on: '2026-01-05', needed: true });
-    await expect(changeTenant(agencyId, { agreements: { part2Reference: null, part2SignedOn: null } }, op)).rejects.toThrow('Reason'); await expect(changeTenant(agencyId, { agreements: { part2Reference: null, part2SignedOn: null }, reason: 'ZZTEST' }, op)).rejects.toThrow('Part 2 mode');
+    await changeTenant(agencyId, { ...real, agreements: { part2Reference: 'ZZ-2', part2SignedOn: '2026-01-05' } }, op);
+    // Staff of a real agency sign in with a passkey, which these people have not: they read the page before the agency is marked as real.
+    const kind = async (k: string | null) => db.query(k ? `update agency set settings = jsonb_set(settings, '{platform,kind}', to_jsonb($2::text)) where id = $1` : `update agency set settings = settings #- '{platform,kind}' where id = $1`, k ? [agencyId, k] : [agencyId]); await kind(null); expect((await call('officer', 'GET', '/api/compliance/settings')).b.part2_clause).toMatchObject({ reference: 'ZZ-2', signed_on: '2026-01-05' }); await kind('production');
+    await expect(changeTenant(agencyId, { agreements: { part2Reference: null, part2SignedOn: null } }, op)).rejects.toThrow('Reason'); await expect(changeTenant(agencyId, { agreements: { part2Reference: null, part2SignedOn: null }, reason: 'ZZTEST' }, op)).rejects.toThrow('Part 2 mode'); await kind(null);
   });
 
   it('seals a conversation with its messages, formatted words, files and what waits to go out, and still takes what arrives for it', async () => {
@@ -208,5 +229,16 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     expect((await db.query<any>(`select summary from audit_log where agency_id = $1 and summary like 'Access to the tag HIV%' order by at desc limit 1`, [agencyId]))[0].summary).toContain('nobody else could decide');
     await db.query(`update role set permissions = array_append(permissions, 'privacy.grant_sensitive') where id = $1`, [roles.clinician]); const r = await act('officer', 'decide_tag_approval', own); expect(r.s).toBe(403); expect(r.text).toContain('your own role');
     expect((await act('officer', 'decide_tag_approval', { ...own, approved: null })).s).toBe(200);
+  });
+  it('moves open work on a tagged case when the approval of its person ends, and asks for an approval when nobody is left (TASK-116)', async () => {
+    const decide = async (who: string, approved: boolean) => { const r = await act('officer', 'decide_tag_approval', { tag: 'mental_health', user_id: people[who]!.id, approved }); expect(r.s, r.text.slice(0, 300)).toBe(200); };
+    await decide('ana', true); await decide('clin', false); await decide('nell', false);
+    const program = await make('program', { name: 'ZZTEST Handover', type: 'ecm', record_tag: 'mental_health' }); const e = await make('episode', { member_id: other, program_id: program, stage: 'enrolled', care_manager_id: people.ana!.id, supervisor_id: people.clin!.id });
+    const task = (await engine.createRecord(sys, 'task', { subject: 'ZZTEST handover', member_id: other, episode_id: e, assignee_id: people.ana!.id, due_date: '2026-01-05', status: 'open' }, { system: true })).id;
+    const now = async () => { const [t] = await db.query<any>(`select assignee_id, to_char(due_date, 'YYYY-MM-DD') as due from o_task where id = $1`, [task]); const asks = await db.query<any>(`select subject, member_id, status from o_task where agency_id = $1 and source_key = $2`, [agencyId, `episode:${e}:approve`]); return { to: Object.keys(people).find((k) => people[k]!.id === t.assignee_id), due: t.due, asks: asks.map((a: any) => a.status) , text: JSON.stringify(asks) }; };
+    // Nobody is approved any more: the work stays where it is and the privacy officer is asked once, without a name.
+    await decide('ana', false); await decide('ana', false); const left = await now(); expect(left).toMatchObject({ to: 'ana', due: '2026-01-05', asks: ['open'] }); expect(left.text).not.toMatch(/Zztest Second|Handover/); expect(left.text).toContain('"member_id":null');
+    // The supervisor of the case is approved: the work moves to them with its date, and the question is closed.
+    await decide('clin', true); expect(await now()).toMatchObject({ to: 'clin', due: '2026-01-05', asks: ['done'] });
   });
 });

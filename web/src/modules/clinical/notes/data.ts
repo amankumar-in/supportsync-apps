@@ -9,7 +9,7 @@ import type { Answers, FormDefinition } from '../forms-eval';
 
 export interface GoalLink { goal_id: string; intervention_ids?: string[]; progress_pct?: number | null; status?: string | null; progress_note?: string | null }
 /** A step that becomes work when the note is signed: a task for staff, a to-do on the member website for the member. */
-export interface NextStep { id: string; text: string; kind: 'staff' | 'member'; assignee_id?: string | null; backup_id?: string | null; due_date?: string | null }
+export interface NextStep { id: string; text: string; kind: 'staff' | 'member' | 'contact'; contact_id?: string | null; contact_name?: string | null; assignee_id?: string | null; backup_id?: string | null; due_date?: string | null }
 export interface Attached { object: 'document' | 'form_response'; id: string; label: string }
 export interface AiOrigin { approved_by?: string | null; approved_at?: string | null; edits?: unknown; simulated?: boolean }
 /** What the page holds beyond the plain words: their form by part, and the talk about them. */

@@ -1,14 +1,17 @@
 // Member incident reports: reporter, supervisor, compliance, after RLDatix. Privacy incidents are in privacy.ts.
+import { randomUUID } from 'node:crypto';
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest } from '../../lib/errors.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
-import { area, date, datetime, pick, text, user } from '../../objects/helpers.js';
+import { area, datetime, multi, pick, ref, text } from '../../objects/helpers.js';
+import { getRecord } from '../../platform/engine.js';
 import { supervisorOf, sysCreate } from '../clinical/common.js';
 import { endAllTasks, endTask, giveTask, manages, openActions, tell, type Ask, type Step } from './flow.js';
 import { protectedInfoIn } from './rules.js';
 import { officerFor } from './settings.js';
+import { incidentType, MANDATED, missingFacts, openReports, plannedReports, reportFields, reportsOf, type OutsideReport } from './incident-types.js';
 import { addAffected } from './affected.js';
 
 const IR = 'incident_report'; const PI = 'privacy_incident';
@@ -30,19 +33,41 @@ const toPrivacy = (object: 'incident_report' | 'grievance'): Step => ({
   },
 });
 
+/** The task for the outside reports still to make, due with the first of them. */
+async function askForReports(ctx: Ctx, r: RecordRow, list: OutsideReport[], who: string | null): Promise<void> {
+  const open = openReports({ ...r, outside_reports: list }); if (!open.length) { await endTask(ctx, IR, r.id, 'outside'); return; }
+  await giveTask(ctx, IR, r, 'outside', open.length > 1 ? 'Make the outside reports for' : 'Make the outside report for', who, open[0]!.due ? dayIn(ctx.agency.timezone, new Date(open[0]!.due)) : null, 'urgent');
+}
+const nameOf = (x: OutsideReport) => x.to ?? 'Mandated report';
+
 export const incidentSteps: Step[] = [
   {
     key: 'submit', label: 'Submit', primary: true, open: (r, ctx) => ['draft', 'returned'].includes(String(r.status)) && (r.created_by === ctx.user.id || manages(ctx)), warning: 'You cannot change the report after you submit it. You can add an addendum.',
-    run: async (ctx, r) => {
-      const supervisor = await supervisorOf(ctx, String(r.created_by), r.episode_id as string | null);
+    intro: async (r, ctx) => { const t = await incidentType(ctx.agency.id, r.type); return t.mandated ? t.guidance ?? 'Your agency has no written guidance on mandated reports here yet. Ask your supervisor or the privacy officer if you are not sure.' : null; },
+    asks: async (r, ctx) => {
+      const t = await incidentType(ctx.agency.id, r.type); if (!t.mandated) return []; const made = { visibleWhen: { field: 'mandated_answer', in: ['made'] }, required: true };
+      return [
+        ...(t.checklist.length ? [{ ...multi('mandated_checked', 'Before you answer', 'mandated_answer'), options: t.checklist.map((x) => ({ value: x, label: x })), ticks: true, initial: r.mandated_checked ?? [] } as Ask] : []),
+        { ...pick('mandated_answer', 'Did you make a mandated report?', 'mandated_answer', { required: true }), initial: r.mandated_answer },
+        text('mandated_to', 'Reported to', made), datetime('mandated_at', 'Date and time', { ...made, ...past }), text('mandated_reference', 'Reference number', { visibleWhen: made.visibleWhen }),
+      ];
+    },
+    run: async (ctx, r, v) => {
+      const t = await incidentType(ctx.agency.id, r.type); const missing = await missingFacts(ctx, r, t); if (missing.length) throw badRequest(`This type of report also needs: ${missing.join(', ')}. Edit the report first.`);
+      const had = (r.outside_reports as OutsideReport[] | null) ?? []; const at = now(); const planned = await plannedReports(ctx, t, new Date(String(r.occurred_at)), at);
+      const list = [...planned.map((x) => had.find((h) => h.key === x.key) ?? x), ...had.filter((h) => h.made_at && !planned.some((x) => x.key === h.key) && h.key !== MANDATED)];
+      const mandated = v.mandated_answer === 'made' ? { key: MANDATED, to: String(v.mandated_to), contact: null, due: null, basis: null, confirmed: true, needed: true, made_at: String(v.mandated_at), reference: (v.mandated_reference as string) ?? null, by_name: ctx.user.name } : had.find((h) => h.key === MANDATED); if (mandated) list.push(mandated);
+      const supervisor = t.supervisor ? await supervisorOf(ctx, String(r.created_by), r.episode_id as string | null) : null;
       const officer = await officerFor(ctx.agency.id, [r.subject_user_id as string]);
       const direct = !supervisor || supervisor === r.subject_user_id || supervisor === r.created_by;
-      const who = direct ? officer : supervisor;
+      const who = direct ? officer : supervisor; const outside = openReports({ ...r, outside_reports: list }).length > 0;
       await endAllTasks(ctx, IR, r.id);
       await giveTask(ctx, IR, r, 'review', 'Review incident report', who, agencyToday(ctx), serious(r) ? 'urgent' : 'high');
       await tell(ctx, who, IR, r.id);
-      if (serious(r) && officer !== who) await tell(ctx, officer, IR, r.id);
-      return { patch: { status: direct ? 'compliance_review' : 'submitted', submitted_at: now().toISOString(), supervisor_id: direct ? null : supervisor, assigned_to: direct || serious(r) ? officer : null, owner_id: who ?? r.owner_id, return_reason: null } };
+      // Whoever makes the outside reports hears of them at once: their clocks do not wait for the review.
+      if (outside) await askForReports(ctx, r, list, officer);
+      if ((serious(r) || outside) && officer !== who) await tell(ctx, officer, IR, r.id);
+      return { patch: { status: direct ? 'compliance_review' : 'submitted', submitted_at: at.toISOString(), supervisor_id: direct ? null : supervisor, assigned_to: direct || serious(r) || outside ? officer : null, owner_id: who ?? r.owner_id, return_reason: null, ...reportFields(list), ...(t.mandated ? { mandated_answer: v.mandated_answer, mandated_checked: v.mandated_checked ?? [] } : {}) } };
     },
   },
   {
@@ -58,21 +83,45 @@ export const incidentSteps: Step[] = [
   },
   {
     key: 'outside', label: 'Decide outside reports', primary: true, open: (r, ctx) => r.status === 'compliance_review' && compliance(r, ctx) && (r.outside_report === 'undecided' || r.mandated_report === 'undecided'),
-    asks: (r) => [yes('mandated_report', 'Mandated report required (child, elder or dependent adult abuse)', r), yes('outside_report', 'Outside report required (health plan, county, licensing)', r), text('outside_agency', 'Report to', { visibleWhen: { field: 'outside_report', in: ['yes'] }, required: true }), datetime('outside_due', 'Report due', { visibleWhen: { field: 'outside_report', in: ['yes'] } }), text('outside_due_basis', 'Deadline source', { visibleWhen: { field: 'outside_report', in: ['yes'] }, placeholder: 'Contract section or law' })],
+    asks: (r) => {
+      const made = reportsOf(r).some((x) => x.key === MANDATED && x.made_at); const planned = reportsOf(r).filter((x) => x.key !== MANDATED); const needed = { field: 'outside_report', in: ['yes'] };
+      return [
+        { ...yes('mandated_report', 'Mandated report required (child, elder or dependent adult abuse)', r), choices: ['yes', 'no'], ...(made ? { initial: 'yes' } : {}) }, { ...yes('outside_report', 'Outside report required (health plan, county, licensing)', r), choices: ['yes', 'no'], ...(planned.length ? { initial: 'yes' } : {}) },
+        ...(planned.length ? [{ ...multi('reports_needed', 'Report to', 'mandated_answer', { visibleWhen: needed }), options: planned.map((x) => ({ value: x.key, label: nameOf(x) })), initial: planned.map((x) => x.key) } as Ask, area('outside_no_reason', 'Why no outside report is needed', { visibleWhen: { field: 'outside_report', in: ['no'] }, required: true })] : []),
+        text('outside_agency', planned.length ? 'Someone else to report to' : 'Report to', { visibleWhen: needed, required: !planned.length }), datetime('outside_due', planned.length ? 'Due, for someone else' : 'Report due', { visibleWhen: needed }), text('outside_due_basis', 'Deadline source', { visibleWhen: needed, placeholder: 'Contract section or law' }),
+      ];
+    },
     run: async (ctx, r, v) => {
-      if (v.outside_report === 'undecided' || v.mandated_report === 'undecided') throw badRequest('Choose yes or no.');
-      if (v.outside_due && !v.outside_due_basis) throw badRequest('Deadline source is required with a due date.');
-      if (v.outside_report === 'yes' || v.mandated_report === 'yes') await giveTask(ctx, IR, r, 'outside', 'Make the outside report for', (r.assigned_to as string) ?? ctx.user.id, v.outside_due ? dayIn(ctx.agency.timezone, new Date(String(v.outside_due))) : null, 'urgent');
-      return { patch: v };
+      if (v.outside_due && !v.outside_due_basis) throw badRequest('Deadline source is required with a due date.'); if (v.outside_due && !v.outside_agency) throw badRequest('Name who the report with this due date goes to.');
+      const wanted = (v.reports_needed as string[] | null) ?? []; const had = reportsOf(r); const planned = had.filter((x) => x.key !== MANDATED);
+      const list: OutsideReport[] = planned.map((x) => ({ ...x, needed: Boolean(x.made_at) || (v.outside_report === 'yes' && wanted.includes(x.key)) }));
+      if (v.outside_agency) list.push({ key: randomUUID(), to: String(v.outside_agency), contact: null, due: (v.outside_due as string) ?? null, basis: (v.outside_due_basis as string) ?? null, confirmed: Boolean(v.outside_due_basis), needed: true });
+      if (v.outside_report === 'yes' && !list.some((x) => x.needed)) throw badRequest('Choose who must get the report.');
+      const mandated = had.find((x) => x.key === MANDATED); if (mandated?.made_at || v.mandated_report === 'yes') list.push(mandated ?? { key: MANDATED, to: null, contact: null, due: null, basis: null, confirmed: true, needed: true });
+      await askForReports(ctx, r, list, (r.assigned_to as string) ?? ctx.user.id);
+      return { patch: { mandated_report: v.mandated_report, outside_report: v.outside_report, outside_no_reason: v.outside_no_reason ?? null, ...reportFields(list) } };
     },
   },
   {
-    key: 'outside_done', label: 'Record outside report', primary: true, open: (r, ctx) => r.status === 'compliance_review' && compliance(r, ctx) && (r.outside_report === 'yes' || r.mandated_report === 'yes') && !r.outside_reported_at,
-    asks: (r) => [{ ...text('outside_agency', 'Reported to', { required: true }), initial: r.outside_agency }, datetime('outside_reported_at', 'Date and time', { required: true, ...past }), text('outside_reference', 'Reference number')],
-    run: async (ctx, r, v) => { await endTask(ctx, IR, r.id, 'outside'); return { patch: v }; },
+    key: 'outside_done', label: 'Record outside report', primary: true, open: (r, ctx) => ['submitted', 'compliance_review'].includes(String(r.status)) && compliance(r, ctx) && openReports(r).length > 0, warning: 'Records that you made it. SupportSync does not send it.',
+    asks: (r) => {
+      const open = openReports(r); const many = open.length > 1; const nameless = open.filter((x) => !x.to);
+      return [
+        ...(many ? [{ ...text('report', 'Report', { required: true }), options: open.map((x) => ({ value: x.key, label: nameOf(x) })), initial: open[0]!.key } as Ask] : []),
+        ...(nameless.length ? [text('outside_agency', 'Reported to', { required: true, ...(many ? { visibleWhen: { field: 'report', in: nameless.map((x) => x.key) } } : {}) })] : []),
+        datetime('outside_reported_at', 'Date and time', { required: true, ...past }), pick('method', 'Method', 'outside_method', { required: true }), text('person', 'Person you spoke to'),
+        { ...text('outside_reference', 'Reference or confirmation number'), either: 'proof' }, { ...text('proof', 'File, such as the receipt'), file: true, either: 'outside_reference' },
+      ];
+    },
+    run: async (ctx, r, v) => {
+      const open = openReports(r); const line = open.length > 1 ? open.find((x) => x.key === v.report) : open[0]; if (!line) throw badRequest('Choose the report you made.');
+      const list = reportsOf(r).map((x) => (x.key === line.key ? { ...x, to: x.to ?? String(v.outside_agency), made_at: String(v.outside_reported_at), method: v.method as string, person: (v.person as string) ?? null, reference: (v.outside_reference as string) ?? null, proof_id: (v.proof as string) ?? null, by_name: ctx.user.name } : x));
+      await endTask(ctx, IR, r.id, 'outside'); await askForReports(ctx, r, list, (r.assigned_to as string) ?? ctx.user.id);
+      return { patch: reportFields(list), note: nameOf(list.find((x) => x.key === line.key)!) };
+    },
   },
   {
-    key: 'close', label: 'Close', primary: true, open: (r, ctx) => r.status === 'compliance_review' && r.created_by !== ctx.user.id && compliance(r, ctx) && r.outside_report !== 'undecided' && r.mandated_report !== 'undecided' && (Boolean(r.outside_reported_at) || (r.outside_report === 'no' && r.mandated_report === 'no')),
+    key: 'close', label: 'Close', primary: true, open: (r, ctx) => r.status === 'compliance_review' && r.created_by !== ctx.user.id && compliance(r, ctx) && r.outside_report !== 'undecided' && r.mandated_report !== 'undecided' && !openReports(r).length,
     asks: () => [{ ...area('compliance_note', 'Compliance review', { required: true }), rows: 5 }],
     run: async (ctx, r, v) => {
       if (r.created_by === ctx.user.id) throw badRequest('You cannot close your own report.');
@@ -90,6 +139,10 @@ export const incidentSteps: Step[] = [
     run: async (ctx, r, v) => ({ patch: { addenda: [...((r.addenda as unknown[]) ?? []), { at: now().toISOString(), by_name: ctx.user.name, text: v.text }] } }),
   },
   toPrivacy(IR),
+  {
+    key: 'link_privacy', label: 'Link privacy incident', open: (r, ctx) => manages(ctx) && !r.privacy_incident_id && r.status !== 'draft', asks: () => [ref('privacy_incident_id', 'Privacy incident', PI, { required: true })],
+    run: async (ctx, r, v) => { const found = await getRecord(ctx, PI, String(v.privacy_incident_id)); if (r.member_id) await addAffected(ctx, found.id, [String(r.member_id)], 'reported'); return { patch: v, note: String(found.number) }; },
+  },
 ];
 
 export async function onIncident(ctx: Ctx, r: RecordRow): Promise<void> {

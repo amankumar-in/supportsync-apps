@@ -15,7 +15,13 @@ export function useEditorFields() {
   const shown = new Set(def?.sections.flatMap((s) => s.fields) ?? []);
   const billing = BILLING_FIELDS.map((k) => def?.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && shown.has(f!.key) && (bills || !['self_pay', 'copay'].includes(f!.key)));
   const custom = (def?.fields ?? []).filter((f) => f.custom && !f.readOnly && f.type !== 'autonumber');
-  return { billing, custom };
+  // Fields the editor draws in their own places still take the agency's label, "required" and "hidden".
+  const field = (key: string) => def?.fields.find((f) => f.key === key);
+  const hidden = (key: string) => shown.size > 0 && !shown.has(key);
+  const named = (key: string, standard: string) => field(key)?.label ?? standard;
+  const needed = (key: string) => Boolean(field(key)?.required) && !hidden(key);
+  const names = ['authorization_id', 'description', 'appointment_type_id', 'location_type'].map(field).filter((f): f is FieldDef => Boolean(f) && !hidden(f!.key));
+  return { billing, custom, named, hidden, needed, required: names };
 }
 
 export const missingField = (fields: FieldDef[], values: Record<string, unknown>) => fields.find((f) => f.required && f.type !== 'boolean' && (values[f.key] === undefined || values[f.key] === null || values[f.key] === '' || (Array.isArray(values[f.key]) && !(values[f.key] as unknown[]).length)));

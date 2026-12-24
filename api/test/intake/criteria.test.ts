@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checklistOf, outcomeOf } from '../../src/modules/intake/criteria.js';
+import { checklistOf, CRITERIA_SETS, outcomeOf } from '../../src/modules/intake/criteria.js';
 import type { Ctx } from '../../src/lib/context.js';
 
 const ctx = { agency: { timezone: 'America/Los_Angeles' }, role: { key: 'care_manager' }, can: () => true } as unknown as Ctx;
@@ -23,5 +23,11 @@ describe('the eligibility checklist', () => {
     expect(outcomeOf('3C', { '3C.A2': 1, '3C.B': 1, '3C.C34': 1 })).toBe('meets');
     expect(outcomeOf('3D', { '3D.A': 1, '3D.B6': 1 })).toBe('meets');
     expect(outcomeOf('4A', { '4A.B': 1 })).toBe('meets');
+  });
+
+  it('keeps each version of the criteria with its source, and offers none that is not loaded (MEMB-122)', () => {
+    expect(CRITERIA_SETS.map((x) => [x.key, x.loaded])).toEqual([['aug_2024', true], ['sep_2026', false]]);
+    for (const set of CRITERIA_SETS) expect(set.source).toBeTruthy();
+    expect(checklistOf(ctx, { id: 'r', person_dob: '1970-01-01', referral_date: '2026-12-01', received_at: '2026-12-01T20:00:00Z' } as never)).toMatchObject({ version: CRITERIA_SETS[0]!.version, notLoaded: [CRITERIA_SETS[1]!.version] });
   });
 });

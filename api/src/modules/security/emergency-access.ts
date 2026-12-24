@@ -1,6 +1,7 @@
 // Emergency access: a staff member opens the record of one member outside their caseload for 24 hours, with a reason.
 // Their supervisor and the privacy officer are told at once, and a supervisor reviews each use within one business day.
 // Precedent: Epic Break-the-Glass. Rule: 45 CFR 164.312(a)(2)(ii). It never opens restricted records the role may not see.
+import { reachOf } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -25,8 +26,8 @@ interface Row { id: string; member_id: string; user_id: string; reason: string; 
 /** Audit entries on the member's record. */
 const OPENED = `a.object = 'member' and a.record_id = e.member_id::text and a.action <> 'emergency_access'`;
 /** People who see every member review the uses. */
-const reviews = (ctx: Ctx) => ctx.can('phi.break_glass') && ctx.role.record_access === 'all';
-const mayStart = (ctx: Ctx) => { if (ctx.role.record_access === 'all') throw conflict('Your role already opens every member.'); };
+const reviews = (ctx: Ctx) => ctx.can('phi.break_glass') && reachOf(ctx, 'member') === 'all';
+const mayStart = (ctx: Ctx) => { if (reachOf(ctx, 'member') === 'all') throw conflict('Your role already opens every member.'); };
 const log = (ctx: Ctx, memberId: string, action: string, summary: string, reason?: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object: 'member', recordId: memberId, summary, reason, ip: ctx.ip, userAgent: ctx.userAgent });
 
 defineAction({

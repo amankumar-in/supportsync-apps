@@ -4,7 +4,7 @@ import { fieldError } from '../../lib/errors.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { refuseOutsider } from './access.js';
 
-const LINK_FIELDS = ['member_id', 'episode_id', 'referral_id', 'lead_id', 'contact_id', 'opportunity_id'];
+const LINK_FIELDS = ['member_id', 'episode_id', 'referral_id', 'authorization_id', 'claim_id', 'lead_id', 'contact_id', 'opportunity_id'];
 const day = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 10) : v instanceof Date ? v.toISOString().slice(0, 10) : null);
 
 export async function checkTaskLinks(ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null): Promise<void> {

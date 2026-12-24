@@ -114,6 +114,7 @@ function Item({ item }: { item: WorkItem }) {
     ['Follow-up reason', inPlace ? <PicklistInput picklist="follow_up_reason" value={(item.follow_up_reason as string | null) ?? undefined} onChange={(v) => void save({ follow_up_reason: v ?? null })} /> : pick('follow_up_reason', item.follow_up_reason as string | null) || 'None'],
     ['Deadline', inPlace ? <DateInput aria-label="Deadline" value={item.deadline ?? undefined} onChange={(v) => void save({ deadline: v ?? null })} /> : formatDate(item.deadline) || 'None'],
     ['Root cause', item.close_cause ? pick('denial_close_cause', item.close_cause) : inPlace ? <PicklistInput picklist="denial_root_cause" value={item.root_cause ?? undefined} onChange={(v) => void save({ root_cause: v ?? null })} /> : pick('denial_root_cause', item.root_cause) || 'None'],
+    ['eligibility', 'coordination_of_benefits'].includes(item.root_cause ?? '') && !!item.member_id && can('eligibility_check.view') && ['Eligibility', <Link key="el" to={`${paths.record('member', item.member_id)}?tab=eligibility`}>History for this member</Link>],
   ];
   return (
     <Page>

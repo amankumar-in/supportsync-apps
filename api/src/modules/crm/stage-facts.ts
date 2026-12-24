@@ -1,5 +1,6 @@
 // How long a record has stood in its stage, every stage it went through, and what a board card says: the last contact, what is planned
 // next, and whether nothing has happened for longer than the stage allows.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday, dayOfValue } from '../../lib/agency-date.js';
@@ -37,8 +38,9 @@ export async function boardFacts(ctx: Ctx, object: string, asked: string[]): Pro
     `select t.id, t."${base.stageField}" as stage, t.created_at, (select max(s.at) from stage_move s where s.agency_id = t.agency_id and s.object = $3 and s.record_id = t.id) as moved, max(a.occurred_at) filter (where a.type <> 'stage_change' and a.occurred_at <= $4) as last
        from ${tableOf(base)} t left join activity a on a.agency_id = t.agency_id and a.object = $3 and a.record_id = t.id and a.deleted_at is null where t.agency_id = $1 and t.id = any($2::uuid[]) group by t.id`, [ctx.agency.id, ids, object, now()]);
   const late = object === 'lead' ? new Set((await query<{ id: string }>(`select id from o_lead where agency_id = $1 and id = any($2::uuid[]) and status = 'new' and first_response_at is null and response_due_at < $3`, [ctx.agency.id, ids, now()])).map((l) => l.id)) : null;
+  const taskArgs: unknown[] = [ctx.agency.id, ids];
   const next = link && ctx.can('task.view') ? await query<{ record: string; subject: string; due: string | null }>(
-    `select distinct on (k."${link}") k."${link}" as record, k.subject, to_char(k.due_date, 'YYYY-MM-DD') as due from o_task k where k.agency_id = $1 and k."${link}" = any($2::uuid[]) and k.deleted_at is null and k.status not in ('done', 'cancelled') order by k."${link}", k.due_date nulls last`, [ctx.agency.id, ids]) : [];
+    `select distinct on (k."${link}") k."${link}" as record, k.subject, to_char(k.due_date, 'YYYY-MM-DD') as due from o_task k where k.agency_id = $1 and k."${link}" = any($2::uuid[]) and k.deleted_at is null and k.status not in ('done', 'cancelled') and ${taskSeenSql(ctx, 'k', (v) => `$${taskArgs.push(v)}`)} order by k."${link}", k.due_date nulls last`, taskArgs) : [];
   return Object.fromEntries(rows.map((r) => {
     const stage = stages.find((s) => s.value === r.stage); const since = r.moved ?? r.created_at; const touched = [r.last, since].filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0]!;
     const quiet = days(touched, now()); const n = next.find((x) => x.record === r.id);

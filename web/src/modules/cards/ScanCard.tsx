@@ -89,7 +89,7 @@ export function ScanCard({ onClose, onSaved, kind: firstKind, memberId, coverage
 
   return (
     <>
-      <Modal open={!creating} title={scan ? (scan.kind === 'insurance' ? 'Review insurance card' : 'Review ID card') : 'Scan card'} width={scan ? 980 : 760} onCancel={close} footer={footer} mask={{ closable: false }} className="cs-modal">
+      <Modal open={!creating} title={scan ? (scan.kind === 'insurance' ? 'Review insurance card' : 'Review ID card') : 'Scan insurance or ID card'} width={scan ? 980 : 760} onCancel={close} footer={footer} mask={{ closable: false }} className="cs-modal">
         {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
         {!scan && busy !== 'reading' && !scanId && (
           <>
