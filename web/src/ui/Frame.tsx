@@ -55,20 +55,32 @@ export function Back({ to, label, onBack }: { to?: string; label: string; onBack
 
 const shown = (area: MenuArea) => area.pages.filter((p) => !p.own);
 
+/** Whether the menu stands as a rail of icons here (chosen, or on a tablet held upright): its pages then open beside it. The styles say so (`--fr-fly` in frame.css), so one rule decides both. */
+const flies = (el: HTMLElement) => getComputedStyle(el).getPropertyValue('--fr-fly').trim() === '1';
+/** The pages of one area beside the rail. */
+function Fly({ area, page, open, onOpen, onGo, children }: { area: MenuArea; page?: string; open: boolean; onOpen: (open: boolean) => void; onGo?: () => void; children: ReactNode }) {
+  return <Dropdown open={open} onOpenChange={(o) => { if (!o) onOpen(false); }} trigger={['click']} placement="bottomLeft" menu={{ selectedKeys: page ? [page] : [], onClick: () => { onOpen(false); onGo?.(); }, items: shown(area).map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}>{children}</Dropdown>;
+}
+
+/** An area with pages below it shows an arrow, before it is opened too. The arrow opens and closes the list and leaves the page where it is; the name goes to the area. */
 function AreaItem({ area, here, page, onGo }: { area: MenuArea; here: boolean; page?: string; onGo?: () => void }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(here); const [more, setMore] = useState(false); const [fly, setFly] = useState(false);
+  useEffect(() => { if (here) setOpen(true); }, [here]);
   const pages = shown(area); const daily = pages.filter((p) => !p.more); const rest = pages.filter((p) => p.more);
   // The page you are on always shows, also when it lives under More.
-  const current = rest.find((p) => p.key === page); const listed = open ? pages : [...daily, ...(current ? [current] : [])];
+  const current = rest.find((p) => p.key === page); const listed = more ? pages : [...daily, ...(current ? [current] : [])];
   return (
     <li>
-      <Link to={area.path} title={area.label} className={`fr-area${here ? ' is-here' : ''}`} aria-current={here && !pages.some((p) => p.key === page) ? 'page' : undefined} onClick={onGo}>
-        <Icon name={area.icon} size={20} on={here} /><span>{area.label}</span>{area.fresh ? <em aria-label={`${area.fresh} new`}>{area.fresh}</em> : null}
-      </Link>
-      {here && pages.length > 0 && (
+      <div className="fr-row">
+        <Link to={area.path} title={area.label} className={`fr-area${here ? ' is-here' : ''}`} aria-current={here && !pages.some((p) => p.key === page) ? 'page' : undefined} onClick={onGo}>
+          <Icon name={area.icon} size={20} on={here} /><span>{area.label}</span>{area.fresh ? <em aria-label={`${area.fresh} new`}>{area.fresh}</em> : null}
+        </Link>
+        {pages.length > 0 && <Fly area={area} page={page} open={fly} onOpen={setFly} onGo={onGo}><button type="button" className="fr-open" aria-expanded={open || fly} aria-label={`${area.label}, pages`} onClick={(e) => { if (flies(e.currentTarget)) setFly(!fly); else setOpen(!open); }}><Icon name={open ? 'up' : 'down'} size={12} /></button></Fly>}
+      </div>
+      {open && pages.length > 0 && (
         <ul className="fr-pages">
           {listed.map((p) => <li key={p.key}><Link to={p.path} aria-current={p.key === page ? 'page' : undefined} onClick={onGo}>{p.label}</Link></li>)}
-          {rest.length > 0 && !(rest.length === 1 && current) && <li><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Less' : 'More'}<Icon name={open ? 'up' : 'down'} size={12} /></button></li>}
+          {rest.length > 0 && !(rest.length === 1 && current) && <li><button type="button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}<Icon name={more ? 'up' : 'down'} size={12} /></button></li>}
         </ul>
       )}
     </li>
@@ -76,12 +88,12 @@ function AreaItem({ area, here, page, onGo }: { area: MenuArea; here: boolean; p
 }
 
 function GroupItem({ area, here, page, all, onGo }: { area: MenuArea; here: boolean; page?: string; all: boolean; onGo?: () => void }) {
-  const [open, setOpen] = useState(here);
+  const [open, setOpen] = useState(here); const [fly, setFly] = useState(false);
   useEffect(() => { if (here) setOpen(true); }, [here]);
   const showing = open || all;
   return (
     <li>
-      <button type="button" className={`fr-area fr-group${here ? ' is-here' : ''}`} title={area.label} aria-expanded={showing} onClick={() => setOpen(!open)}><Icon name={area.icon} size={20} on={here} /><span>{area.label}</span><Icon name={showing ? 'up' : 'down'} size={12} className="fr-caret" /></button>
+      <Fly area={area} page={page} open={fly} onOpen={setFly} onGo={onGo}><button type="button" className={`fr-area fr-group${here ? ' is-here' : ''}`} title={area.label} aria-expanded={showing || fly} onClick={(e) => { if (flies(e.currentTarget)) setFly(!fly); else setOpen(!open); }}><Icon name={area.icon} size={20} on={here} /><span>{area.label}</span><Icon name={showing ? 'up' : 'down'} size={12} className="fr-caret" /></button></Fly>
       {showing && <ul className="fr-pages">{area.pages.map((p) => <li key={p.key}><Link to={p.path} aria-current={p.key === page ? 'page' : undefined} onClick={onGo}>{p.label}</Link></li>)}</ul>}
     </li>
   );

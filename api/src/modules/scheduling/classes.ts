@@ -24,6 +24,7 @@ import { TABLE, type EventRow } from './events.js';
 import { formatWhen, messageLanguage } from './message-language.js';
 import { callUsWords, loadMemberContact, mostSensitive, quietUntil } from './notify.js';
 import { queueOutbox } from './tables.js';
+import { sendingStop } from './notify.js';
 import { titleOutside } from './access.js';
 import { authorizedFor, groupLimit, safeContactProblem, safeContacts } from '../programs/groups.js';
 import { isDvService, planService } from '../programs/services-list.js';
@@ -193,6 +194,8 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     if (mostSensitive(member)) { const w = callUsWords(ctx.agency.name, lang, channel); out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: w.subject, text: w.body, call_us: true, ...held }); continue; }
     out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? 'Recordatorio de su clase' : 'Reminder of your class') : null, text, ...(mail ? { mail } : {}), ...held });
   }
+  // The same sending rules as every other text and email, asked before the list is shown and not only as the message leaves.
+  for (const r of out) if (r.channel && r.text) { const stop = await sendingStop(ctx.agency, r.member_id, r.channel, 'reminder', r.text, r.subject, Boolean('call_us' in r && r.call_us), r.sendAfter ?? now()); if (stop) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: stop, mail: undefined, call_us: undefined }); }
   // A member with discreet notifications gets the link and nothing else.
   for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet !== undefined) delete r.mail; if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? NO_NAME : 'The member has discreet notifications. Tell them in person or by phone.' }); }
   return out;

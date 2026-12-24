@@ -71,6 +71,7 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
     work && f.kind === 'MIF' && ['received', 'checked'].includes(f.status) && !s.applied && { key: 'scope', label: 'Change included members', onClick: () => setAsk('scope') },
     work && { key: 'corrected', label: 'Select original file', onClick: () => setAsk('corrected') },
     send && OPEN_OUT.includes(f.status) && { key: 'cancel', label: 'Cancel file', danger: true, onClick: () => setAsk('cancel') },
+    work && !out && ['received', 'checked', 'blocked'].includes(f.status) && !s.applied && { key: 'cancel', label: 'Cancel file', danger: true, onClick: () => setAsk('cancel') },
   ].filter(Boolean) as Array<{ key: string; label: string; onClick: () => void }>;
 
   const at = out ? { draft: 0, awaiting_approval: 1, approved: 2, generated: 3, sent: 4, recorded: 4, acknowledged: 5, accepted: 5, rejected: 5 }[f.status] : { received: 1, blocked: 1, checked: 2, applied: 3 }[f.status];
@@ -153,7 +154,7 @@ function Dialogs({ ask, view, options, onClose, modal }: { ask: Ask; view: FileV
         <Form.Item noStyle shouldUpdate={(a, b) => a.answer !== b.answer}>{() => { const bad = ['correction', 'rejected'].includes(form.getFieldValue('answer') as string); return <>{bad && <Form.Item name="due_on" label="Correction due" rules={[required('Correction due')]}><DateInput /></Form.Item>}<Form.Item name="note" label={bad ? 'What the plan wants changed' : 'Note'} rules={bad ? [required('What the plan wants changed')] : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item></>; }}</Form.Item>
         <Form.Item name="proof" label="Plan’s report"><FileField accept={PROOF_KINDS} /></Form.Item></>}
     </FormDialog>;
-    case 'cancel': return <FormDialog<{ reason: string }> title="Cancel this file?" ok="Cancel file" danger onClose={onClose} onSave={async (v) => { await step(f.id, 'cancel', { reason: v.reason }); done('File canceled'); }}><ReasonField /></FormDialog>;
+    case 'cancel': return <FormDialog<{ reason: string }> title="Cancel this file?" ok="Cancel file" danger onClose={onClose} onSave={async (v) => { await step(f.id, out ? 'cancel' : 'cancel-received', { reason: v.reason }); done('File canceled'); }}><ReasonField /></FormDialog>;
     case 'apply': { const s = view.summary; return <FormDialog<Record<string, never>> title={f.practice ? 'Apply rows from a practice file?' : 'Apply rows'} ok="Apply" onClose={onClose} onSave={async () => { const v = await step(f.id, 'apply', { acknowledgeNotConfirmed: Boolean(f.practice) }); done(v.nothingToDo ? 'Nothing left to apply' : `${count(v.appliedNow ?? 0, 'row')} applied`); }}>
       {f.practice && <Notice of={[{ tone: 'warn', title: 'The plan has not confirmed this file layout' }]} />}<Facts items={[['New members', s.new ?? 0], ['Existing members', s.matched ?? 0], ['Waiting for review', (s.review ?? 0) + (s.invalid ?? 0)]]} />
     </FormDialog>; }

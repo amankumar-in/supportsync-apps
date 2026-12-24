@@ -31,7 +31,7 @@ export type ReminderAnswer = 'confirmed' | 'cancelled' | 'cannot_come' | 'waitin
 export interface ReminderLine {
   instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_id: string | null; staff_name: string | null; appointment_type: string | null;
   /** Ready to send, or why not. */
-  state: 'ready' | 'already_reminded' | 'started' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'exempt' | 'member_not_found' | 'template_incomplete' | 'text_details' | 'read_only' | /** Chosen like the others: the care manager gets a task to tell the member. */ 'staff_assisted' | 'own_choice' | 'safe_contact' | 'call_only';
+  state: 'ready' | 'already_reminded' | 'started' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'exempt' | 'member_not_found' | 'template_incomplete' | 'text_details' | 'read_only' | /** Chosen like the others: the care manager gets a task to tell the member. */ 'staff_assisted' | 'own_choice' | 'safe_contact' | 'call_only' | 'sending_rules'; /** The sentence of the sending rule that stops it. */ why?: string;
   channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es' | null; text: string | null; send_after: string | null;
   last_reminded_at: string | null; last_channel: string | null; delivery: string | null; answer: ReminderAnswer; answered_at: string | null;
 }
@@ -108,7 +108,7 @@ async function build(ctx: Ctx, input: Criteria): Promise<Array<{ line: ReminderL
     else {
       const made = await composeMemberMessage(ctx.agency, row, row.member_id!, 'reminder', options);
       if (made.ok) Object.assign(line, { channel: made.channel, to: mask(made.to), language: made.language, text: made.body, send_after: made.send_after?.toISOString() ?? null });
-      else line.state = made.reason as ReminderLine['state'];
+      else { line.state = made.reason as ReminderLine['state']; if (made.why) line.why = made.why; }
     }
     out.push({ line, instance, options });
   }

@@ -17,7 +17,7 @@ import { CalPage, DayPicker, StaffSelect, StatusTag } from './shared';
 import { addDays, clock, dayOf, isDay, longDate, minuteOf, shortDate, today as todayIn } from './time';
 
 interface Line {
-  instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_name: string | null; appointment_type: string | null; state: string; channel: 'sms' | 'email' | null; to: string | null;
+  instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_name: string | null; appointment_type: string | null; state: string; why?: string; channel: 'sms' | 'email' | null; to: string | null;
   text: string | null; send_after: string | null; last_reminded_at: string | null; last_channel: string | null; delivery: string | null; answer: 'confirmed' | 'cancelled' | 'cannot_come' | 'waiting' | null; answered_at: string | null;
 }
 const ANSWER: Record<string, [string, string | undefined]> = { confirmed: ['Confirmed', 'green'], cancelled: ['Canceled', 'red'], cannot_come: ['Can’t come', 'red'], waiting: ['No answer yet', undefined] };
@@ -77,7 +77,7 @@ function ReminderRun() {
     { title: 'Status', key: 'status', width: 115, render: (_: unknown, l: Line) => <StatusTag status={l.status} /> },
     { title: 'Send to', key: 'to', width: 165, render: (_: unknown, l: Line) => (l.state === 'ready'
       ? <span className="calf-time"><span>{channelName(l.channel)} · {l.to}</span>{l.send_after && <span className="calf-time-date">Sends after quiet hours, {clock(minuteOf(l.send_after, tz), format)}</span>}</span>
-      : l.state === 'already_reminded' ? <Typography.Text type="secondary">Already reminded</Typography.Text> : <Typography.Text type="secondary">{notSentText(l.state)}</Typography.Text>) },
+      : l.state === 'already_reminded' ? <Typography.Text type="secondary">Already reminded</Typography.Text> : <Typography.Text type="secondary">{notSentText(l.state, l.why)}</Typography.Text>) },
     { title: 'Message', key: 'text', width: 150, render: (_: unknown, l: Line) => (l.text ? <Popover trigger="click" content={<div className="cal-run-text">{l.text}</div>}><button type="button" className="calf-linklike cal-run-peek">{l.text}</button></Popover> : null) },
     { title: 'Last reminder', key: 'last', width: 140, render: (_: unknown, l: Line) => (l.last_reminded_at ? <span className="calf-time"><span>{shortDate(dayOf(l.last_reminded_at, tz))}, {clock(minuteOf(l.last_reminded_at, tz), format)}</span><span className="calf-time-date">{[channelName(l.last_channel), l.delivery ? DELIVERY[l.delivery] ?? l.delivery : null].filter(Boolean).join(' · ')}</span></span> : null) },
     { title: 'Answer', key: 'answer', width: 110, render: (_: unknown, l: Line) => (l.answer ? <Tag color={ANSWER[l.answer]![1]}>{ANSWER[l.answer]![0]}</Tag> : null) },
