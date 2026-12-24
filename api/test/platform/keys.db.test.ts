@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const url = process.env.TEST_DATABASE_URL; const FIRST = 'zztest-server-key-one-0123456789-0123456789'; const SECOND = 'zztest-server-key-two-0123456789-0123456789';
+const url = process.env.TEST_DATABASE_URL; /** What a test database is used with otherwise (keyring.ts). */
+const DEFAULT = 'only for development and tests, never for real records'; const FIRST = 'zztest-server-key-one-0123456789-0123456789'; const SECOND = 'zztest-server-key-two-0123456789-0123456789';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('keys', () => {
   let db: typeof import('../../src/db/client.js'); let ring: typeof import('../../src/db/keyring.js'); let tags: typeof import('../../src/db/tags.js'); let scope: typeof import('../../src/db/scope.js'); let engine: typeof import('../../src/platform/engine.js'); let keys: typeof import('../../src/platform/keys.js'); let store: typeof import('../../src/modules/documents/storage.js'); let owner: typeof import('../../src/db/owner.js');
@@ -14,12 +15,12 @@ describe.skipIf(!url)('keys', () => {
   const raw = async (sql: string, params: unknown[]) => (await owner.ownerPool.query(sql, params)).rows[0] as Record<string, any>;
   const inA = <T>(run: () => Promise<T>) => scope.inAgency(ids[0]!, run);
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, SENSITIVE_RECORDS_KEY: FIRST, UPLOAD_DIR: uploads, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' }); delete process.env.SENSITIVE_RECORDS_KEY_OLD;
+    Object.assign(process.env, { DATABASE_URL: url, SENSITIVE_RECORDS_KEY: FIRST, UPLOAD_DIR: uploads, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' }); process.env.SENSITIVE_RECORDS_KEY_OLD = DEFAULT;
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); ring = await import('../../src/db/keyring.js'); tags = await import('../../src/db/tags.js'); scope = await import('../../src/db/scope.js'); engine = await import('../../src/platform/engine.js'); keys = await import('../../src/platform/keys.js'); store = await import('../../src/modules/documents/storage.js'); owner = await import('../../src/db/owner.js');
-    await import('../../src/modules/migration/agency-key.js'); await import('../../src/modules/exchange/store.js'); await (await import('../../src/platform/ddl.js')).syncObjectTables(); await owner.ownerPool.query(`delete from data_key`);
+    await import('../../src/modules/migration/agency-key.js'); await import('../../src/modules/exchange/store.js'); await (await import('../../src/platform/ddl.js')).syncObjectTables(); await keys.prepareKeys(); delete process.env.SENSITIVE_RECORDS_KEY_OLD;
     for (const k of ['a', 'b']) { const a = await (await import('../../src/lib/agencies.js')).createAgency({ name: `ZZTEST Keys ${k}`, slug: `zztest-keys-${k}-${Date.now()}`, timezone: 'America/Los_Angeles' }); ids.push(a.id); sys[a.id] = await (await import('../../src/modules/workflow/store.js')).systemCtx(a.id); }
   }, 120_000);
-  afterAll(async () => { if (url) await owner.ownerPool.query(`delete from data_key`); await db?.pool.end().catch(() => undefined); });
+  afterAll(async () => { if (owner) { Object.assign(process.env, { SENSITIVE_RECORDS_KEY: DEFAULT, SENSITIVE_RECORDS_KEY_OLD: FIRST }); await keys.prepareKeys(); delete process.env.SENSITIVE_RECORDS_KEY_OLD; } await db?.pool.end().catch(() => undefined); });
   const member = (id: string, ssn: string) => scope.inAgency(id, () => engine.createRecord(sys[id], 'member', { first_name: 'ZZTEST', last_name: 'Keys', date_of_birth: '1980-01-01', ssn }, { system: true }));
 
   it('gives every agency a key of its own, kept only in wrapped form', async () => {
@@ -73,10 +74,10 @@ describe.skipIf(!url)('keys', () => {
     expect(await raw(`select encode(wrapped, 'hex') as w from data_key where agency_id = $1`, [ids[1]])).toEqual(other); expect((await raw(`select count(*)::int as n from pg_trigger where not tgisinternal and tgenabled = 'D'`, [])).n).toBe(0);
   }, 60_000);
   it('does not take a wrong key for an agency whose records were sealed before keys were kept', async () => {
-    const m = await member(ids[1]!, '987654321'); await owner.ownerPool.query(`delete from data_key where agency_id = $1`, [ids[1]]); process.env.SENSITIVE_RECORDS_KEY = SECOND;
+    const m = await member(ids[1]!, '234567890'); await owner.ownerPool.query(`delete from data_key where agency_id = $1`, [ids[1]]); process.env.SENSITIVE_RECORDS_KEY = SECOND;
     const others = (await owner.ownerPool.query(`delete from data_key returning *`)).rows; await expect(keys.prepareKeys()).rejects.toThrow('not the one that sealed the records'); expect((await raw(`select count(*)::int as n from data_key where agency_id = $1`, [ids[1]])).n).toBe(0);
     process.env.SENSITIVE_RECORDS_KEY = FIRST; await owner.ownerPool.query(`delete from data_key`); for (const o of others) await owner.ownerPool.query(`insert into data_key (agency_id, version, wrapped, wrapped_with, active_from, created_at, reason) values ($1,$2,$3,$4,$5,$6,$7)`, [o.agency_id, o.version, o.wrapped, o.wrapped_with, o.active_from, o.created_at, o.reason]);
-    await keys.prepareKeys(); expect((await scope.inAgency(ids[1]!, () => db.query<{ ssn: string }>(`select ssn from o_member where id = $1`, [m.id])))[0]!.ssn).toBe('987654321');
+    await keys.prepareKeys(); expect((await scope.inAgency(ids[1]!, () => db.query<{ ssn: string }>(`select ssn from o_member where id = $1`, [m.id])))[0]!.ssn).toBe('234567890');
   });
   it('keeps authenticator secrets encrypted, and moves them when the sign-in secret is replaced', async () => {
     const { symmetricEncrypt, symmetricDecrypt } = await import('better-auth/crypto'); const { env } = await import('../../src/env.js'); const { moveSignInSecrets } = await import('../../src/auth/secret-change.js'); const user = `zztest-keys-${Date.now()}`; const [was, next] = [env.BETTER_AUTH_SECRET, 'zztest-next-secret-0123456789-0123456789'];

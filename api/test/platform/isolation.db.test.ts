@@ -18,12 +18,12 @@ describe('the ways around the agency rule, in the code', () => {
   });
   it('takes a connection of its own only for a lock', () => {
     // A question on a bare connection names no agency, so it would find nothing and say nothing.
-    expect(uses(/\bpool\.(query|connect)\b/)).toEqual(['db/client.ts', 'workflow/jobs.ts'].map((p) => (p.startsWith('workflow') ? `modules/${p}` : p)));
+    expect(uses(/\bpool\.(query|connect)\b/)).toEqual([]);
     expect(sources.filter((f) => /new pg\.(Pool|Client)/.test(f.text)).map((f) => f.path).sort()).toEqual(['db/client.ts', 'db/isolation.ts', 'db/owner.ts']);
   });
   it('writes the number of a job’s lock in one place, once', async () => {
     const { LOCKS } = await import('../../src/db/locks.js'); expect(new Set(Object.values(LOCKS)).size).toBe(Object.keys(LOCKS).length);
-    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/platform-console/tenants/deletion.ts', 'modules/workflow/jobs.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1|\$\{LOCKS\[)/)).toEqual([]);
+    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/platform-console/tenants/deletion.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1|\$\{LOCKS\[)/)).toEqual([]);
   });
   it('reads what belongs to a person or to SupportSync only by a named way, or in the console', async () => {
     const { SHARED } = await import('../../src/db/shared-tables.js'); const closed = Object.entries(SHARED).filter(([, s]) => s[0] === 'ways').map(([name]) => name);

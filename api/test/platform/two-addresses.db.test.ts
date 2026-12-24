@@ -27,7 +27,7 @@ describe.skipIf(!url)('pages and server on two addresses', () => {
     expect((await app.inject({ method: 'GET', url: '/api/meta', headers: { origin: PAGES } })).statusCode).toBe(401);
   });
   it('allows every header that our pages send', async () => {
-    const sent = new Set(files('../web/src').flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/['"](x-[a-z-]+)['"]/g)].map((m) => m[1]!))); for (const answered of ['x-unchanged']) sent.delete(answered);
+    const sent = new Set(files('../web/src').flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/['"](x-[a-z-]+)['"]/g)].map((m) => m[1]!))); for (const answered of ['x-unchanged', 'x-document-access']) sent.delete(answered);
     expect(sent.size).toBeGreaterThan(10); const allowed = String((await ask('/api/meta', 'GET')).headers['access-control-allow-headers']).toLowerCase().split(/,\s*/);
     expect([...sent].filter((h) => !allowed.includes(h))).toEqual([]);
   });
