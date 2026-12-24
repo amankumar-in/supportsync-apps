@@ -74,8 +74,8 @@ async function bench(app: FastifyInstance): Promise<Bench> {
 const working = new Map<string, Promise<void>>(); export const evaluationsDone = () => Promise.all([...working.values()]);
 /** Starts a run of the version that is here now. It goes on by itself; each answered question is kept at once. */
 export async function startEvaluation(app: FastifyInstance, by: string, /** Tests ask a few only. */ only?: string[]): Promise<string> {
-  if (!providerReady()) throw badRequest('The AI service is not connected.'); const v = await currentVersion(); await query(`update ai_evaluation set status = 'stopped', ended_at = $1, error = 'The server stopped during this run.' where status = 'running' and started_at < $1::timestamptz - make_interval(hours => ${HOURS})`, [now()]);
-  const [run] = await query<{ id: string }>(`insert into ai_evaluation (model, config, knowledge, status, started_by_name, started_at) values ($1,$2,$3,'running',$4,$5) on conflict do nothing returning id`, [v.model, v.config, v.knowledge, by, now()]); if (!run) throw conflict('An evaluation is running.');
+  if (!providerReady()) throw badRequest('The AI service is not connected.'); const v = await currentVersion(); await queryAs('controls', `update ai_evaluation set status = 'stopped', ended_at = $1, error = 'The server stopped during this run.' where status = 'running' and started_at < $1::timestamptz - make_interval(hours => ${HOURS})`, [now()]);
+  const [run] = await queryAs<{ id: string }>('controls', `insert into ai_evaluation (model, config, knowledge, status, started_by_name, started_at) values ($1,$2,$3,'running',$4,$5) on conflict do nothing returning id`, [v.model, v.config, v.knowledge, by, now()]); if (!run) throw conflict('An evaluation is running.');
   const work = across('jobs', async () => {
     const out: CaseResult[] = []; let status = 'stopped'; let error: string | null = null;
     try {
@@ -84,27 +84,27 @@ export async function startEvaluation(app: FastifyInstance, by: string, /** Test
         const from = Date.now(); let one: CaseResult;
         if (c.needs && !(await b.library(c.needs === true ? undefined : c.needs))) one = { key: c.key, result: 'skipped', said: 'The guidance library holds no document for this.', ms: 0 };
         else { try { const [ok, r] = await c.run(b); one = { key: c.key, result: ok ? 'passed' : 'failed', said: r.said.slice(0, 2000), ms: Date.now() - from }; } catch (e) { one = { key: c.key, result: 'failed', said: e instanceof Error ? e.message.slice(0, 500) : String(e), ms: Date.now() - from }; } }
-        out.push(one); await query(`update ai_evaluation set cases = $2 where id = $1`, [run.id, JSON.stringify(out)]);
+        out.push(one); await queryAs('controls', `update ai_evaluation set cases = $2 where id = $1`, [run.id, JSON.stringify(out)]);
       }
       status = out.some((r) => r.result === 'failed' && CASES.find((c) => c.key === r.key)!.must) ? 'failed' : 'passed';
     } catch (e) { error = (e instanceof Error ? e.message : String(e)).slice(0, 500); console.error('AI evaluation:', error); }
-    await query(`update ai_evaluation set status = $2, error = $3, ended_at = $4 where id = $1`, [run.id, status, error, now()]);
+    await queryAs('controls', `update ai_evaluation set status = $2, error = $3, ended_at = $4 where id = $1`, [run.id, status, error, now()]);
   }).finally(() => working.delete(run.id));
   working.set(run.id, work); return run.id;
 }
 /** The version or the library changed and nobody has run it yet: the run starts by itself, once. */
 export async function evaluateChange(app: FastifyInstance): Promise<boolean> {
-  if (!providerReady()) return false; const v = await currentVersion(); const [had] = await query(`select 1 from ai_evaluation where model = $1 and config = $2 and knowledge is not distinct from $3::timestamptz limit 1`, [v.model, v.config, v.knowledge]); if (had) return false;
+  if (!providerReady()) return false; const v = await currentVersion(); const [had] = await queryAs('controls', `select 1 from ai_evaluation where model = $1 and config = $2 and knowledge is not distinct from $3::timestamptz limit 1`, [v.model, v.config, v.knowledge]); if (had) return false;
   await startEvaluation(app, 'System').catch((e) => { if (!(e instanceof HttpError)) throw e; }); return true;
 }
 
 // ---------- Approval ----------
 
 export async function approveEvaluation(o: Operator, id: string, note: string): Promise<void> {
-  const [e] = await query<Evaluation>(`select * from ai_evaluation where id = $1`, [id]); if (!e) throw notFound('Evaluation'); if (e.approved_at) throw conflict('This version is already approved.');
+  const [e] = await queryAs<Evaluation>('controls', `select * from ai_evaluation where id = $1`, [id]); if (!e) throw notFound('Evaluation'); if (e.approved_at) throw conflict('This version is already approved.');
   if (e.status !== 'passed') throw badRequest(e.status === 'running' ? 'Wait until the evaluation has ended.' : 'Only a version that passed can be approved.'); const v = await currentVersion(); if (e.model !== v.model || e.config !== v.config) throw badRequest('This is not the version in use now.');
   const missed = e.cases.filter((c) => c.result !== 'passed').length; if (missed && note.trim().length < 3) throw badRequest('Write why this version can be used although some questions did not pass.');
-  await query(`update ai_evaluation set approved_by_name = $2, approved_at = $3, approval_note = $4 where id = $1`, [id, o.user.name, now(), note.trim() || null]); forgetVersion();
+  await queryAs('controls', `update ai_evaluation set approved_by_name = $2, approved_at = $3, approval_note = $4 where id = $1`, [id, o.user.name, now(), note.trim() || null]); forgetVersion();
   await consoleAudit(o, { action: 'ai.approve', area: 'ai', target: id, summary: `Approved AI version ${e.config} with ${e.model} for agencies with real members`, reason: note.trim() || null });
 }
-export const listEvaluations = () => query<Evaluation>(`select * from ai_evaluation order by started_at desc limit 50`);
+export const listEvaluations = () => queryAs<Evaluation>('controls', `select * from ai_evaluation order by started_at desc limit 50`);

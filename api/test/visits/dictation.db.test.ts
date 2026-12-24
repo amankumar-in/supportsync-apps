@@ -22,7 +22,7 @@ describe.skipIf(!here)('dictation', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-voice-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Voice Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id; const email = `ana@${slug}.test`; await addUserToAgency({ agencyId, roleId: agency.roles.care_manager!, name: 'ZZTEST Ana', email, password: 'violet-Harbor-lamp-42' });
     const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password: 'violet-Harbor-lamp-42' } }); cookie = [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ');
   }, 120_000);
-  afterAll(async () => { await app?.close(); speech?.close(); await db?.closePool?.(); });
+  afterAll(async () => { await app?.close(); speech?.close(); });
 
   it('turns speech into words and keeps neither', async () => {
     expect(await ask('GET')).toEqual({ s: 200, b: { problem: null } }); expect(await ask('POST', sound)).toEqual({ s: 200, b: { text: SAID } }); expect(heard.at(-1)).toBe(sound.toString()); expect((await ask('POST', sound, '')).s).toBe(401);
