@@ -8,7 +8,6 @@ import { Live, type LiveStatus, type Msg } from './live';
 import { Mesh, type IceServer, type PeerMedia, type Quality, type Transport } from './mesh';
 import type { Sfu } from './sfu';
 
-export const LEAVE_NOW = 'visit-leave-now';
 export type Role = 'host' | 'staff' | 'member' | 'guest';
 export interface RoomPeer { id: string; name: string; role: Role; guestRole: string | null; /** On the phone: sound only, no screen. */ phone: boolean; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null; media: PeerMedia | null }
 export interface WaitingPerson { id: string; name: string; role: string; since: string; consent: { accepted?: boolean; askedForStaff?: boolean } | null }
@@ -188,9 +187,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     // Closing the tab is not leaving: the seat can come back for a while.
     const unload = () => l.stop();
     window.addEventListener('pagehide', unload);
-    // "Leave quickly": the others see that this person left, not that the connection broke, so nobody calls them back.
-    const quick = () => l.leave(); window.addEventListener(LEAVE_NOW, quick);
-    return () => { window.removeEventListener('pagehide', unload); window.removeEventListener(LEAVE_NOW, quick); if (statusRef.current === 'in' || statusRef.current === 'waiting') l.leave(); else l.stop(); over = true; m.close(); };
+    return () => { window.removeEventListener('pagehide', unload); if (statusRef.current === 'in' || statusRef.current === 'waiting') l.leave(); else l.stop(); over = true; m.close(); };
     // The seat does not change for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticket, seatId]);

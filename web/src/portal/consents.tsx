@@ -7,14 +7,15 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { FormText } from '../platform/FormText';
 import { ReadAloud } from '../platform/ReadAloud';
-import { papi, portalDownload, type MyConsent, type MyConsents } from './api';
+import { papi, type MyConsent, type MyConsents } from './api';
 import { longDate, usePortal } from './context';
 import { Loading, Trouble } from './pages';
 import { BackLink, Card } from './parts';
 import { say } from './say';
+import { useSaveCopy } from './file-view';
 
 function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () => void }) {
-  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const [busy, setBusy] = useState<'copy' | 'stop' | null>(null);
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const save = useSaveCopy(); const [busy, setBusy] = useState<'copy' | 'stop' | null>(null);
   const active = c.status === 'active';
   const stop = async () => {
     setBusy('stop');
@@ -24,7 +25,7 @@ function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () =>
       void message.success(t.stopped); onDone();
     } catch (e) { void message.error(say(e, t)); } finally { setBusy(null); }
   };
-  const copy = async () => { setBusy('copy'); try { await portalDownload(`/api/portal/documents/${c.copy_id}/download`); } catch (e) { void message.error(say(e, t)); } finally { setBusy(null); } };
+  const copy = () => save(`/api/portal/documents/${c.copy_id}/download`);
   const ask = () => modal.confirm({ title: t.stopConsentSure(c.name), content: c.can_stop === 'sign' ? t.stopConsentSign : t.stopConsentNow, okText: c.can_stop === 'sign' ? t.readForm : t.stopConsent, okButtonProps: { danger: c.can_stop === 'now' }, cancelText: t.cancel, onOk: stop });
   return (
     <Card title={c.name}>

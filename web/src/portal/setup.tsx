@@ -6,7 +6,7 @@ import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typogra
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useBrand } from '../lib/brand';
-import { agencyHint, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
+import { agencyHint, papi, PortalError, type Choice, type Face } from './api';
 import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
 import { addPasskey } from './security';
 import { BirthDate } from '../platform/BirthDate';
@@ -19,7 +19,7 @@ import { hasTyped } from '../lib/typed';
 import { usePortal } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
 
-/** Every page before sign-in says whose website it is and has Leave quickly, like the pages after it. The layout is the one of all sign-in pages (AuthShell). */
+/** Every page before sign-in says whose website it is, like the pages after it. The layout is the one of all sign-in pages (AuthShell). */
 export function Frame({ title, intro, children, agency }: { title: string; intro?: string; children: React.ReactNode; agency?: Face | null }) {
   const { lang, setLang, t } = usePortal(); const hint = agencyHint.get();
   const asked = useQuery({ queryKey: ['portal-face', hint], queryFn: () => papi<{ agency: Face | null }>(`/api/portal/face${hint ? `?agency=${encodeURIComponent(hint)}` : ''}`), enabled: !agency, staleTime: Infinity }); const face = agency ?? asked.data?.agency; useBrand(face ? face.color : asked.data ? null : undefined);
@@ -27,7 +27,7 @@ export function Frame({ title, intro, children, agency }: { title: string; intro
   return (
     <AuthShell
       brand={<div className="ss-auth-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div>}
-      tools={<><AuthLanguage lang={lang} label={t.language} onChange={(value: Lang) => setLang(value)} /><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></>}
+      tools={<><AuthLanguage lang={lang} label={t.language} onChange={(value: Lang) => setLang(value)} /></>}
       picture={null}
       footer={<>
         {face?.phone ? <a href={`tel:${face.phone}`}>{t.callUs(formatPhone(face.phone))}</a> : <span />}

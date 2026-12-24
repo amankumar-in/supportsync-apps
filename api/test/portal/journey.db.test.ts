@@ -819,7 +819,7 @@ describe.skipIf(!url)('member app journey', () => {
   });
 
   it('takes a message with a topic and a photo to the Inbox, once however often the phone sends it, and says who is away', async () => {
-    expect((await act('save_portal_settings', { message_topics: true, hidden: [], refills: true, response_time_text: '', response_time_text_es: '', quick_exit_url: 'https://www.weather.gov/', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1' })).statusCode).toBe(200);
+    expect((await act('save_portal_settings', { message_topics: true, hidden: [], refills: true, response_time_text: '', response_time_text_es: '', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1' })).statusCode).toBe(200);
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWYSlwAAAABJRU5ErkJggg==', 'base64');
     const start = (await call('POST', '/api/portal/messages/uploads', member, { name: 'image.png', size: png.length, sha256: createHash('sha256').update(png).digest('hex') })).json() as { upload: string };
     const put = await app.inject({ method: 'PUT', url: `/api/portal/uploads/${start.upload}?at=0`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: png });
@@ -1115,7 +1115,7 @@ describe.skipIf(!url)('member app journey', () => {
   });
 
   it('hides the parts the agency turned off at once, and never the member’s own rights', async () => {
-    const save = (v: Record<string, unknown>) => call('POST', '/api/actions/save_portal_settings', staff, { hidden: ['health', 'messages'], refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://www.weather.gov/', invite_hours: 48, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1', ...v });
+    const save = (v: Record<string, unknown>) => call('POST', '/api/actions/save_portal_settings', staff, { hidden: ['health', 'messages'], refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', invite_hours: 48, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1', ...v });
     expect((await save({ hidden: ['appointments'] })).statusCode).toBe(400); expect((await save({ min_member_age: 10 })).statusCode).toBe(400); expect((await save({})).statusCode).toBe(200);
     const me = (await call('GET', '/api/portal/me', member)).json(); expect(me.acting.scopes).toEqual(['appointments', 'todos', 'documents', 'care_plan', 'billing', 'coverage', 'notes']); expect(me.refills).toBe(false); for (const u of ['/api/portal/health', '/api/portal/messages']) expect((await call('GET', u, member)).statusCode).toBe(403); for (const u of ['/api/portal/appointments', '/api/portal/records-requests', '/api/portal/grievances', '/api/portal/home']) expect((await call('GET', u, member)).statusCode).toBe(200);
     expect((await save({ hidden: [] })).statusCode).toBe(200); expect((await call('GET', '/api/portal/messages', member)).json().response_time_text).toBe('Two business days.'); const inSpanish = async () => (await call('GET', '/api/portal/messages', { ...member, 'x-language': 'es' })).json().response_time_text;
@@ -1138,7 +1138,7 @@ describe.skipIf(!url)('member app journey', () => {
   });
 
   it('turns booking online off for members, and refuses a spoken consent the plan has not accepted', async () => {
-    const save = (hidden: string[]) => call('POST', '/api/actions/save_portal_settings', staff, { hidden, refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://weather.gov', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: '2027-01' });
+    const save = (hidden: string[]) => call('POST', '/api/actions/save_portal_settings', staff, { hidden, refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: '2027-01' });
     expect((await save(['booking'])).statusCode).toBe(200);
     expect((await call('GET', '/api/portal/booking', member)).json()).toMatchObject({ on: false, pages: [] });
     expect((await save([])).statusCode).toBe(200);

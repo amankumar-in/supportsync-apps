@@ -3,7 +3,7 @@
 import { API_URL } from '../config';
 import { activityHeader } from '../lib/activity';
 import { noteClosed } from '../lib/closed';
-import { dropTyped, keepTyped } from '../lib/typed';
+import { keepTyped } from '../lib/typed';
 import { once } from '../lib/once';
 import { hearSpanish } from '../lib/spanish';
 
@@ -77,13 +77,12 @@ export async function portalFile(path: string): Promise<{ url: string; type: str
 }
 
 /** Whose website this is before anyone signs in. The address of a link names the agency; this device remembers it for the next visit. */
-export interface Face { slug: string; name: string | null; phone: string | null; logo: string | null; logo_named?: boolean; color: string | null; quick_exit_url: string }
+export interface Face { slug: string; name: string | null; phone: string | null; logo: string | null; logo_named?: boolean; color: string | null }
 const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(window.location.search).get('agency');
 // Remembered while the page stays open: signing in moves to an address that no longer names the agency. Kept on the device only once the agency is known.
 let named = ofAddress();
 export const agencyHint = { get: () => { named = ofAddress() ?? named; return named ?? localStorage.getItem(FACE); }, set: (slug: string | undefined) => { if (slug) localStorage.setItem(FACE, slug); } };
 /** Leaving quickly replaces this page in the history, so the Back button does not return to it. */
-export const leaveQuickly = (to?: string | null) => { dropTyped(); void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(to || 'https://www.google.com/search?q=weather'); };
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
@@ -96,7 +95,7 @@ export interface Me {
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { slug?: string; timezone?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null; icon?: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
-  rights_spanish?: boolean; quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
+  rights_spanish?: boolean; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { shows?: 'address' | 'phone' | 'email' | 'privacy_notice' | null; id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
 export type UploadCategory = 'id' | 'insurance' | 'income' | 'directive' | 'other';

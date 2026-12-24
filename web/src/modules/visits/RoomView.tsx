@@ -29,7 +29,7 @@ export interface Trouble { title: string; text: ReactNode; actions: ReactNode }
 interface Props {
   /** The agency's background pictures. */ backgrounds?: Array<{ url: string; name: string }>;
   room: Room; media: LocalMedia; t: VisitStrings; lang: Lang; features: Features; /** The seat's own pass, for sending files. */ ticket: string;
-  staff?: boolean; visitId?: string; member?: { id: string; name: string } | null; tabs?: SideTab[]; header?: ReactNode; /** On a member's screen: gone from this page at once, also in the middle of a visit. */ quickly?: ReactNode; quickReplies?: string[];
+  staff?: boolean; visitId?: string; member?: { id: string; name: string } | null; tabs?: SideTab[]; header?: ReactNode; quickReplies?: string[];
   /** What to do when this device cannot reach another person's device at all. */ unreachable?: (peer: RoomPeer) => Trouble; dropped?: Trouble | null;
   /** The recording that is made on this device. */ recorder?: { level: number | null; quiet: boolean; saving: boolean; problem: string | null; retry: () => void }; onLeave: () => void;
 }
@@ -60,7 +60,7 @@ function Question({ icon, title, children, actions }: { icon: IconName; title: s
 }
 
 type Dialog = { kind: 'leave' | 'devices' | 'share' | 'react' | 'captions' | 'view' } | { kind: 'rename' | 'remove' | 'task'; peer: RoomPeer } | { kind: 'message' | 'refuse'; peer: WaitingPerson } | null;
-export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickly, quickReplies = [], unreachable, dropped, recorder, onLeave, backgrounds }: Props) {
+export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickReplies = [], unreachable, dropped, recorder, onLeave, backgrounds }: Props) {
   const { message } = App.useApp(); const { actions } = room; const size = useSize(); const small = size === 'phone'; const host = room.me.role === 'host'; const i = lang === 'es' ? 1 : 0;
   const [paper, setPaper] = useState<{ url: string; title: string } | null>(null);
   const [chosen, setView] = useState<'gallery' | 'speaker' | null>(null); // With one other person, that person is large and the own picture small.
@@ -188,7 +188,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
         <div className="vv-top">{header}
           {(rec.state === 'on' || rec.state === 'paused') && <span className={`vv-mark is-${rec.state}`} role="status"><Icon name={rec.state === 'on' ? 'record' : 'pause'} on />{rec.state === 'on' ? t.recording : t.recPausedWord}{recorder?.level !== null && recorder?.level !== undefined && rec.state === 'on' && <progress className="vv-loud" max={100} value={recorder.level} aria-label="Microphone level" />}</span>}
           {recorder?.saving && <span role="status">Saving the recording…</span>}{room.isPrivate && <span className="vv-mark" title={t.privateOn}><Icon name="lock" />{t.privateMark}</span>}{room.locked && <span className="vv-mark"><Icon name="lock" />{t.locked}</span>}
-          {room.quality && room.quality !== 'good' && <span className="vv-mark is-weak"><Icon name="warning" />{room.quality === 'fair' ? t.qualityFair : t.qualityPoor}</span>}{full && quickly}</div>
+          {room.quality && room.quality !== 'good' && <span className="vv-mark is-weak"><Icon name="warning" />{room.quality === 'fair' ? t.qualityFair : t.qualityPoor}</span>}</div>
         {lines.length > 0 && <ul className="vv-says" aria-live="assertive">{lines.slice(0, 3).map((l) => <li key={l.key} className={l.bad ? 'is-bad' : undefined}><Icon name={l.icon} size={20} /><span><b>{l.title}</b>{l.text && <small>{l.text}</small>}</span>{l.actions}</li>)}</ul>}
         <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(shown.length + (hideSelf ? 0 : 1), 16)}>
           {room.board.open ? <><div className="vv-stage-main"><Whiteboard t={t} board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} onFile={host && visitId && member ? fileBoard : undefined} /></div><div className="vv-strip">{shown.map((p) => tile(p))}{selfTile}</div></>

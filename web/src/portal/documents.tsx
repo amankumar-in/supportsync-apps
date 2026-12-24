@@ -1,6 +1,5 @@
 // Documents on the member website: what the team shared and what was signed, seen on the page, saved or printed; a file sent in
 // without being asked; and the privacy notice (PORT-149, 151, 152, 154, 155). Precedent: MyChart Document Center.
-import type { Strings } from './strings';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Input, Radio, Tag } from 'antd';
 import { useEffect, useState } from 'react';
@@ -11,20 +10,12 @@ import { longDate, usePortal } from './context';
 import { BackLink, Card } from './parts';
 import { Loading, Trouble } from './pages';
 import { say } from './say';
+import { plainName } from './doc-name';
 import { Row, Upload } from './todos';
 import { PdfFile } from './pdf';
 import { formatPhone } from '../lib/format';
 
 const useDocuments = () => useQuery({ queryKey: ['portal-documents'], queryFn: () => papi<{ available: boolean; documents: Doc[] }>('/api/portal/documents') });
-
-/** A file's name in plain words: no ending, no date (the date stands under it), and the product's own upload names in the reader's language. */
-function plainName(name: string, t: Strings): string {
-  const bare = name.replace(/\.(pdf|png|jpe?g|heic|webp|docx?)$/i, '').replace(/\s+(\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})$/, '').trim();
-  if (/^id$/i.test(bare)) return t.photoId;
-  if (/^insurance card$/i.test(bare)) return t.cardName;
-  if (/^file from member$/i.test(bare)) return t.sentName;
-  return bare || name;
-}
 
 /** Education and other things to read that the care team assigned, in the reader's language where there is one. */
 function Reading() {

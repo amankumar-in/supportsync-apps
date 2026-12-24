@@ -17,6 +17,7 @@ import { Loading, Trouble, VisitLines } from './pages';
 import { BackLink, Card } from './parts';
 import { smallerPhoto } from './photo';
 import { say } from './say';
+import { plainName } from './doc-name';
 
 const useHome = (me: Me) => useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home') });
 const useRefresh = () => { const queries = useQueryClient(); return () => { void queries.invalidateQueries({ queryKey: ['portal-home'] }); void queries.invalidateQueries({ queryKey: ['portal-todo'] }); }; };
@@ -103,9 +104,9 @@ export function HomePage({ me }: { me: Me }) {
         <>
           <h2 className="pt-section">{t.newTitle}</h2>
           <ul className="pt-rows">{d.news!.map((x) => (
-            <Row key={`${x.kind}:${x.id}`} to={x.kind === 'message' ? `/my/messages?t=${x.id}` : x.kind === 'document' ? '/my/documents' : '/my/health'}
+            <Row key={`${x.kind}:${x.id}`} to={x.kind === 'message' ? `/my/messages?t=${x.id}` : x.kind === 'document' ? `/my/documents/${x.id}` : '/my/health'}
               icon={x.kind === 'message' ? 'chat' : x.kind === 'document' ? 'file' : 'vitals'}
-              title={x.kind === 'message' ? t.newMessages(x.n) : x.kind === 'document' ? x.name : t.newResults(x.n)}
+              title={x.kind === 'message' ? t.newMessages(x.n) : x.kind === 'document' ? plainName(x.name, t) : t.newResults(x.n)}
               line={[x.kind === 'message' ? t.newFrom(x.name) : x.kind === 'document' ? t.newDocument : '', longDate(x.at, lang)].filter(Boolean).join(' · ')} />
           ))}</ul>
         </>

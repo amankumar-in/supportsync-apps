@@ -74,7 +74,7 @@ const work = async () => {
       for (const t of list) {
         // A menu of values that are set at once: three of them say enough.
         if (t.kind === 'menu item' && straight >= 3 && straight === list.indexOf(t)) break;
-        if (rec.pressed >= LIMIT) { rec.more = true; return; } if (/^(cancel|close|done|sign out|leave quickly|take over|undo|redo|bold|italic)$/i.test(t.label) || (path.length && t.kind === 'tab')) continue;
+        if (rec.pressed >= LIMIT) { rec.more = true; return; } if (/^(cancel|close|done|sign out|take over|undo|redo|bold|italic)$/i.test(t.label) || (path.length && t.kind === 'tab')) continue;
         if (!(await back(path))) continue; const was = here(); const before = await p.evaluate(look, OVER); stopped = 0; rec.pressed++; if (!(await press(t.sig, t.kind))) continue; const now = await p.evaluate(look, OVER); const name = [...path, t].map((x) => x.label).join(' > ');
         if (here() !== was) { rec.goes.push(`${name} -> ${here()}`); clean = false; continue; } if (stopped) { rec.saves.push(name); if (t.kind === 'menu item') straight++; if (now.kind !== 'confirmation' && now.sum === before.sum) continue; }
         if (!now.n || now.sum === before.sum) { if (!stopped) rec.dead.push(name); continue; } if (seen.has(now.sum)) continue; seen.add(now.sum);

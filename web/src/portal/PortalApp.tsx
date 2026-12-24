@@ -1,7 +1,7 @@
 // The member website (/my): what a member, or someone helping them, sees on their own phone or computer. One calm column,
-// large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
+// large type, English or Spanish, nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
-// member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+// member portals; the safety behaviors (neutral messages) follow domestic-violence service sites.
 import { choosePlace, HOME, usePlaces } from '../lib/sign-in';
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
@@ -20,7 +20,7 @@ import { useSize } from '../ui/size';
 import { displayTimeZone, formatPhone, setDisplayTimeZone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
-import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
+import { acting, agencyHint, atPlace, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
 import { ConsentsPage } from './consents';
 import { dropTyped, holdTyped } from '../lib/typed';
 import { IdleGuard } from '../lib/IdleGuard';
@@ -31,6 +31,7 @@ import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { BookPage } from './booking';
 import { forgetPlan } from './offline';
+import { FilePage } from './file-view';
 import { DocumentPage, DocumentsPage, PrivacyPage, ReleasePage, SendFilePage } from './documents';
 import { MessagesPage } from './messages';
 import { AppointmentsPage, BillsPage, CarePlanPage, ContactCheck, SettingsPage } from './pages';
@@ -55,7 +56,8 @@ function Elsewhere({ children }: { children: ReactNode }) {
 /** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
 const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
-function Shell({ me, children }: { me: Me; children: ReactNode }) {
+/** `ask`: one question stands in front of every page (contact check, changed terms). The pages are not offered then: a menu that changes nothing looked broken. */
+function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask?: boolean }) {
   const { t, setLang, lang, wanted } = usePortal();
   const navigate = useNavigate();
   const queries = useQueryClient();
@@ -76,17 +78,17 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const named: Record<string, string> = { '/my/messages': 'messages', '/my/care-plan': 'care_plan', '/my/health': 'health', '/my/insurance': 'coverage', '/my/bills': 'billing' };
   const home = useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home'), refetchInterval: 60_000 }).data;
   const waiting: Record<string, number> = { '/my': home ? home.todos.length + home.toSign.length + home.forms.length + (home.visitsToAnswer ? 1 : 0) : 0, '/my/messages': home?.unread ?? 0 };
-  const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label, count: waiting[x.to] ?? 0 }));
+  const tabs = all.filter((x) => x.show && !ask).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label, count: waiting[x.to] ?? 0 }));
   const signOut = async () => { dropTyped(); await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   useEffect(() => { if (me.typed_key) void holdTyped(me.typed_key, me.acting?.member_id ?? '').catch(() => undefined); }, [me.typed_key, me.acting?.member_id]);
   // The session ended while a page stood open: to signing in, and back to this page afterwards.
   useEffect(() => { const over = () => window.location.assign(signInFor(window.location, 'session_idle')); window.addEventListener('supportsync:my-ended', over); return () => window.removeEventListener('supportsync:my-ended', over); }, []);
   if (me.agency?.timezone !== displayTimeZone()) setDisplayTimeZone(me.agency?.timezone); // the member's days and times are the agency's, wherever the phone is
-  useBrand(me.agency?.color, me.agency?.icon); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
+  useBrand(me.agency?.color, me.agency?.icon); const mine = usePlaces();
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
-  // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
-  // every page at every width: it is a safety control.
+  // A phone has four pages at the bottom and the rest under More, with the language. Signing out stands on
+  // every page at every width: on a shared phone it is how nobody else reads on.
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [pathname]);
   // Pages that no tab names. A form, a paper or a to-do is not named here: a tab title stays in the browser's history.
@@ -109,8 +111,8 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         <div className="pt-head-in">
           <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
           <div className="pt-head-actions">
-            {!phone && language}{!phone && out}
-            <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>
+            {/* Signing out stands on every page at every width; on a phone the language is under More. */}
+            {!phone && language}{phone ? <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button> : out}
           </div>
         </div>
         {(me.places?.length ?? 0) > 1 && (
@@ -180,8 +182,8 @@ function SignedIn() {
   }
   const data = me.data!;
   if (data.nothing) return <main className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></main>;
-  if (data.confirm_contact) return <Shell me={data}><ContactCheck onDone={() => void me.refetch()} /></Shell>;
-  if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
+  if (data.confirm_contact) return <Shell me={data} ask><ContactCheck onDone={() => void me.refetch()} /></Shell>;
+  if (data.terms_due) return <Shell me={data} ask><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (
     <Shell me={data}>
       <Routes>
@@ -197,6 +199,7 @@ function SignedIn() {
         <Route path="documents/send" element={<SendFilePage />} />
         {data.acting?.self && <Route path="documents/release" element={<ReleasePage />} />}
         <Route path="documents/:id" element={<DocumentPage />} />
+        <Route path="file/:kind/:id" element={<FilePage />} />
         <Route path="privacy" element={<PrivacyPage me={data} />} />
         {data.acting?.self && <Route path="consents" element={<ConsentsPage />} />}
         {data.acting?.self && <Route path="profile" element={<ProfilePage />} />}
@@ -227,8 +230,7 @@ export function PortalApp() {
         <ConfigProvider locale={lang === 'es' ? esES : enUS} theme={LARGE}>
         {/* Its own App, so that questions and short messages are as large as the pages and speak their language. */}
         <App component={false}>
-        {/* Leaving quickly stays possible while the website is closed. */}
-        <ClosedPage extra={<Button danger type="primary" size="large" block className="ss-gap-top" onClick={() => leaveQuickly(undefined)}>{value.t.quickExit}</Button>} />
+        <ClosedPage />
         <PublicService lang={lang} />
         <Routes>
           <Route path="start" element={<SheetPage />} />

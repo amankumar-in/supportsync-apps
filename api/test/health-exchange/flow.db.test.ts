@@ -31,7 +31,7 @@ describe.skipIf(!url)('health record exchange', () => {
   afterAll(async () => { clock?.setClockOffset(0); await app?.close(); });
 
   it('says whose member website it is before anyone signs in, and no more than that', async () => {
-    const face = await call('GET', `/api/portal/face?agency=${slug}`); expect(face.status).toBe(200); expect(face.body.agency).toMatchObject({ slug, name: null, logo: null }); expect(Object.keys(face.body.agency).sort()).toEqual(['color', 'logo', 'logo_named', 'name', 'phone', 'quick_exit_url', 'slug']);
+    const face = await call('GET', `/api/portal/face?agency=${slug}`); expect(face.status).toBe(200); expect(face.body.agency).toMatchObject({ slug, name: null, logo: null }); expect(Object.keys(face.body.agency).sort()).toEqual(['color', 'logo', 'logo_named', 'name', 'phone', 'slug']);
     expect((await call('GET', '/api/portal/face?agency=zztest-nobody')).body).toEqual({ agency: null }); expect((await call('GET', '/api/portal/face?agency=%27%20or%201')).status).toBe(400);
   });
 

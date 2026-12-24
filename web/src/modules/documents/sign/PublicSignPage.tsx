@@ -4,7 +4,6 @@ import { tappable } from '../../../lib/tel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Checkbox, ConfigProvider, Grid, Input, type InputRef, Modal, Radio, Result, Segmented, Spin, Tabs, Typography } from 'antd';
 import { BrandLogo } from '../../../shell/Brand';
-import { leaveQuickly } from '../../../portal/api';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { API_URL } from '../../../config';
@@ -98,8 +97,6 @@ function Frame({ agency, lang, setLang, t, wide, at, inside, greeting, children 
           {agency?.logo && <img src={agency.logo} alt={agency.logo_named ? agency.name : ''} className="ss-sign-logo" />}
           {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
-        {/* Opened from the member website, it keeps that site's Leave quickly. */}
-        {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}
         <Segmented<Lang> size="middle" value={lang} onChange={setLang} aria-label={t.language} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} />
       </header>
       <main ref={main} tabIndex={-1} className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{greeting && <p className="ss-sign-greeting">{greeting}</p>}{children}</main>
