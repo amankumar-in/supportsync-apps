@@ -1,6 +1,7 @@
 // Work while the system is down: the procedure, whom to call, and a kit to print ahead of time with paper log sheets, blank forms and what is due.
 // Precedents: the downtime toolkit of ONC's SAFER guide "Contingency Planning" (paper forms, a current read-only copy, a practice each year) and the
 // business continuity reports of Epic, which print what a site needs before it needs it.
+import { keepTags, saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -106,10 +107,10 @@ export async function downtimeKit(ctx: Ctx, ask: { parts: KitPart[]; sheets: num
   const chosen = PARTS.filter((p) => p === 'procedure' || ask.parts.includes(p)); const has = (p: KitPart) => chosen.includes(p);
   const s = await settingsFor(ctx.agency.id); const from = await sources(ctx); const letterhead = await letterheadOf(ctx.agency); const out = await PDFDocument.create(); const font = await out.embedFont(StandardFonts.Helvetica);
   const inside: string[] = []; const apart: Apart[] = []; const today = agencyToday(ctx); const known = new Set(font.getCharacterSet()); const name = [...ctx.agency.name].map((c) => (known.has(c.codePointAt(0)!) ? c : '?')).join('');
-  const append = async (doc: PDFDocument, bytes: Uint8Array) => { const other = await PDFDocument.load(bytes, { updateMetadata: false }); for (const p of await doc.copyPages(other, other.getPageIndices())) doc.addPage(p); };
+  const append = async (doc: PDFDocument, bytes: Uint8Array) => { const other = await PDFDocument.load(bytes, { updateMetadata: false }); keepTags(other); for (const p of await doc.copyPages(other, other.getPageIndices())) doc.addPage(p); };
   const paper = (title: string, body: string, more: Partial<Parameters<typeof textToPdf>[0]> = {}) => textToPdf({ title, body, agencyName: ctx.agency.name, letterhead: { ...letterhead, footer: null }, fontSize: 10.5, noFooter: true, ...more });
   // The blanks first: the front page says which ones are inside and which have to be printed by themselves.
-  const rest = await PDFDocument.create(); const restFont = await rest.embedFont(StandardFonts.Helvetica); const restBold = await rest.embedFont(StandardFonts.HelveticaBold);
+  const rest = await PDFDocument.create(); tagged(rest); const restFont = await rest.embedFont(StandardFonts.Helvetica); const restBold = await rest.embedFont(StandardFonts.HelveticaBold);
   if (has('log')) { for (let i = 0; i < ask.sheets; i += 1) logSheet(rest, restFont, restBold, name); inside.push(`${count(ask.sheets, 'log sheet')}`); }
   if (has('notes')) { for (let i = 0; i < ask.sheets; i += 1) noteSheet(rest, restFont, restBold, name); inside.push(`${count(ask.sheets, 'blank contact note')}`); }
   if (has('due')) { await append(rest, await paper('What is due', await dueList(ctx))); inside.push('What is due'); }
@@ -127,9 +128,9 @@ export async function downtimeKit(ctx: Ctx, ask: { parts: KitPart[]; sheets: num
   const contacts = [...s.incident_contacts.map((c) => `- ${c.role}: ${c.name}, ${c.phone}${c.email ? `, ${c.email}` : ''}`)];
   const body = [`# Downtime kit`, `Printed ${usDay(today)} by ${ctx.user.name}. Replace it when a form changes, and at least once a year.`, '', '## What to do', s.downtime_steps?.trim() || `${STANDARD_STEPS}\n\nNot confirmed: this is a starting text. Your agency has not saved its own procedure yet.`, '', '## Whom to call', ...(contacts.length ? contacts : ['No contacts are on file. Add them in Compliance settings, Incident contacts.']),
     '', '## In this kit', ...inside.map((t) => `- ${t}`), ...(apart.length ? ['', '## Print these separately', ...apart.map((a) => `- ${a.title}. ${a.why}`)] : [])].join('\n');
-  await append(out, await paper('Downtime kit', body)); await append(out, await rest.save());
+  await append(out, await paper('Downtime kit', body)); await append(out, await saveTagged(rest));
   const pages = out.getPages(); const words = `Downtime kit of ${usDay(today)}`; pages.forEach((p, i) => { const { width } = p.getSize(); const t = `${words}, page ${i + 1} of ${pages.length}`; p.drawText(t, { x: (width - font.widthOfTextAtSize(t, 7)) / 2, y: 12, size: 7, font, color: rgb(0.36, 0.42, 0.5) }); });
-  out.setTitle('Downtime kit'); out.setProducer('SupportSync'); out.setCreator('SupportSync'); const bytes = await out.save();
+  out.setTitle('Downtime kit'); out.setProducer('SupportSync'); out.setCreator('SupportSync'); const bytes = await saveTagged(out);
   await query(`insert into downtime_kit (agency_id, made_at, made_by, made_by_name, parts, pages, apart) values ($1,$2,$3,$4,$5,$6,$7)`, [ctx.agency.id, now(), ctx.user.id, ctx.user.name, chosen, pages.length, JSON.stringify(apart)]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: 'agency', recordId: ctx.agency.id, summary: `Made the downtime kit, ${count(pages.length, 'page')}${has('due') ? ', with the list of what is due' : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { name: `Downtime kit ${today}.pdf`, bytes };

@@ -1,6 +1,7 @@
 // What can be done with a file in the library beyond uploading it, as in Drive, Box and a PDF editor: copy, shortcut,
 // lock and check out, delete a version, delete permanently, combine, take out and arrange pages, mark up, redact, and
 // comment. A finished copy is never changed: every page tool makes a new file.
+import { keepTags, saveTagged } from '../../lib/tagged-pdf.js';
 import { PDFDocument, PDFName, StandardFonts, degrees, rgb, type PDFPage } from '@cantoo/pdf-lib';
 import { unlink } from 'node:fs/promises';
 import { z } from 'zod';
@@ -144,7 +145,7 @@ export async function loadPdf(ctx: Ctx, doc: DocumentRow): Promise<PDFDocument> 
 async function addPages(into: PDFDocument, from: PDFDocument, pages: Array<{ page: number; rotate?: number }>) {
   for (const { page } of pages) if (!Number.isInteger(page) || page < 1 || page > from.getPageCount()) throw badRequest(`There is no page ${page}. The document has ${from.getPageCount()}.`);
   for (const p of from.getPages()) p.node.delete(PDFName.of('Annots'));
-  const copied = await into.copyPages(from, pages.map((p) => p.page - 1));
+  keepTags(from); const copied = await into.copyPages(from, pages.map((p) => p.page - 1));
   copied.forEach((page, i) => { if (pages[i]!.rotate) page.setRotation(degrees((page.getRotation().angle + pages[i]!.rotate!) % 360)); into.addPage(page); });
 }
 
@@ -168,7 +169,7 @@ export async function extractPages(ctx: Ctx, id: string, pages: Array<{ page: nu
   const doc = await getDocument(ctx, id);
   const out = await PDFDocument.create();
   await addPages(out, await loadPdf(ctx, doc), pages);
-  return filed(ctx, doc, await out.save(), name?.trim() || `${stemOf(doc.name)} (pages)`, `Pages ${pages.map((p) => p.page).join(', ')} of ${doc.number}`);
+  return filed(ctx, doc, await saveTagged(out), name?.trim() || `${stemOf(doc.name)} (pages)`, `Pages ${pages.map((p) => p.page).join(', ')} of ${doc.number}`);
 }
 
 /** PDFs and pictures, in the order chosen, as one PDF. */
@@ -185,7 +186,7 @@ export async function combineDocuments(ctx: Ctx, ids: string[], name: string): P
   }
   // The most guarded source decides how the result is guarded.
   const source = docs.find((d) => d.member_id) ?? docs[0]!;
-  return filed(ctx, { ...source, sensitive: docs.some((d) => d.sensitive) }, await out.save(), name, `Combined from ${docs.map((d) => d.number).join(', ')}`);
+  return filed(ctx, { ...source, sensitive: docs.some((d) => d.sensitive) }, await saveTagged(out), name, `Combined from ${docs.map((d) => d.number).join(', ')}`);
 }
 
 /** One picture as a page the size of its paper (Letter, turned to fit). */

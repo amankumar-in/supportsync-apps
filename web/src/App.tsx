@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HOME, places } from './lib/sign-in';
 import { RouteBoundary } from './shell/ErrorBoundary';
 import { OpenLink } from './platform/OpenLink';
@@ -9,7 +9,8 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { nameOf, setPageTitle } from './lib/title';
 import { DarkContext } from './lib/appearance';
-import { ApiError, activeAgency } from './lib/api';
+import { api, ApiError, activeAgency } from './lib/api';
+import type { Meta } from './lib/types';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { startWords } from './lib/own-words';
 import { BrandContext } from './lib/brand';
@@ -54,6 +55,7 @@ const PayPage = lazy(() => import('./modules/billing/public/PayPage').then((m) =
 const ClassInvitePublicPage = lazy(() => import('./modules/calendar/public/ClassInvitePublicPage').then((m) => ({ default: m.ClassInvitePublicPage })));
 const OnboardingPublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.OnboardingPublicPage })));
 const StatusPage = lazy(() => import('./modules/status/StatusPage').then((m) => ({ default: m.StatusPage })));
+const AccessibilityPage = lazy(() => import('./modules/accessibility/AccessibilityPage').then((m) => ({ default: m.AccessibilityPage })));
 const ExportFormatPage = lazy(() => import('./modules/export/FormatPage').then((m) => ({ default: m.FormatPage })));
 const QuestionnairePublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.QuestionnairePublicPage })));
 const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
@@ -104,6 +106,14 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   useEffect(() => {
     if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); }
   }, [data, onBrand]);
+  // Light or dark and the spacing are kept with the person, so they are the same on every device; this browser keeps a copy for the pages before sign-in.
+  const client = useQueryClient(); const look = data?.membership.preferences.look as { appearance?: Appearance; compact?: boolean } | undefined;
+  useEffect(() => { if (look?.appearance) setAppearance(look.appearance); if (look?.compact !== undefined) setCompact(look.compact); // eslint-disable-next-line react-hooks/exhaustive-deps -- only what was kept decides; the setters are made anew on every draw.
+  }, [look?.appearance, look?.compact]);
+  const keepLook = (next: { appearance: Appearance; compact: boolean }) => {
+    setAppearance(next.appearance); setCompact(next.compact); client.setQueryData<Meta>(['meta'], (m) => m && { ...m, membership: { ...m.membership, preferences: { ...m.membership.preferences, look: next } } });
+    void api('/api/me/preferences', { method: 'PATCH', json: { look: next } }).catch(() => undefined);
+  };
   if (isLoading || (data && startWords(data.words))) return <Loading />;
   if (error instanceof ApiError && error.status === 401) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   if (error instanceof ApiError && error.code === 'forbidden' && activeAgency.get()) {
@@ -117,7 +127,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   if (!data) return <NotLoaded error={error} again={() => void refetch()} />;
   return (
     <MetaProvider meta={data}>
-      <AppShell appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} />
+      <AppShell appearance={appearance} setAppearance={(a) => keepLook({ appearance: a, compact })} compact={compact} setCompact={(c) => keepLook({ appearance, compact: c })} />
     </MetaProvider>
   );
 }
@@ -159,6 +169,8 @@ export function App() {
             <Route path="/sign-in" element={<SignInPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="/status" element={<StatusPage />} />
+            <Route path="/accessibility" element={<AccessibilityPage />} />
+            <Route path="/accessibility/:key" element={<AccessibilityPage />} />
             <Route path="/export-format" element={<ExportFormatPage />} />
             <Route path="/access-hours" element={<AfterHoursPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />

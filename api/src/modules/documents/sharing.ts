@@ -1,3 +1,4 @@
+import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 // Sharing files and folders, as Google Drive and Box do it: people, roles and teams with a level; rights that flow down
 // folders and can be limited; access requests; ownership; links for outside people; and sends outside the agency, which
@@ -294,12 +295,12 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
 
 /** Only what routes the pages, and the notice (COMM-231): no member, no diagnosis, no kind of service. */
 async function faxCover(ctx: Ctx, recipient: string, number: string): Promise<Buffer> {
-  const pdf = await PDFDocument.create(); const page = pdf.addPage([612, 792]); const font = await pdf.embedFont(StandardFonts.Helvetica); const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const pdf = await PDFDocument.create(); tagged(pdf); const page = pdf.addPage([612, 792]); const font = await pdf.embedFont(StandardFonts.Helvetica); const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const plain = (text: string) => text.replace(/[^\x20-\x7e\u00a0-\u00ff]/g, '?');
   page.drawText('Fax cover page', { x: 72, y: 700, size: 20, font: bold });
   [`To: ${recipient}`, `Fax number: ${number}`, `From: ${ctx.agency.name}`, `Sent: ${new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'short', timeZone: ctx.agency.timezone }).format(now())}`].forEach((line, i) => page.drawText(plain(line), { x: 72, y: 660 - i * 22, size: 12, font }));
   ['Confidential. The pages that follow are for the named recipient only.', 'If you received them by mistake, do not read, copy or pass them on.', 'Tell the sender and destroy every page.'].forEach((line, i) => page.drawText(line, { x: 72, y: 540 - i * 18, size: 11, font }));
-  return Buffer.from(await pdf.save());
+  return Buffer.from(await saveTagged(pdf));
 }
 
 // ---------- A health plan asks for documents ----------

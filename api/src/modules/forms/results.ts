@@ -1,5 +1,6 @@
 // The responses to one form: the table with chosen questions as columns, a summary of each question, export, comments, correction and deletion.
 // Precedent: Jotform Tables and REDCap's data exports.
+import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -123,7 +124,7 @@ export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & 
 const STATUS_WORDS: Record<string, string> = { draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' };
 
 async function tablePdf(title: string, table: string[][]): Promise<Buffer> {
-  const doc = await PDFDocument.create();
+  const doc = await PDFDocument.create(); doc.setTitle(plain(title)); const tags = tagged(doc);
   const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const [head = [], ...body] = table; const KEEP = 2; const PER = 7; const WIDE = 792; const HIGH = 612; const EDGE = 36; const SIZE = 8;
   const groups: number[][] = [];
@@ -131,17 +132,17 @@ async function tablePdf(title: string, table: string[][]): Promise<Buffer> {
   for (const columns of groups.length ? groups : [head.map((_, i) => i)]) {
     const width = (WIDE - EDGE * 2) / columns.length;
     let page = doc.addPage([WIDE, HIGH]); let y = HIGH - EDGE;
-    page.drawText(plain(title), { x: EDGE, y, size: 11, font: bold }); y -= 20;
+    tags.as('H1', () => page.drawText(plain(title), { x: EDGE, y, size: 11, font: bold })); y -= 20; tags.now('Table');
     const line = (cells: string[], face: typeof font) => {
       const wrapped = columns.map((c) => wrap(plain(cells[c] ?? ''), face, SIZE, width - 6).slice(0, 12));
       const tall = Math.max(1, ...wrapped.map((w) => w.length)) * (SIZE + 2) + 4;
-      if (y - tall < EDGE) { page = doc.addPage([WIDE, HIGH]); y = HIGH - EDGE; if (face !== bold) line(head, bold); }
-      wrapped.forEach((words, i) => words.forEach((w, n) => page.drawText(w, { x: EDGE + i * width, y: y - n * (SIZE + 2), size: SIZE, font: face })));
+      if (y - tall < EDGE) { page = doc.addPage([WIDE, HIGH]); y = HIGH - EDGE; if (face !== bold) tags.quiet(() => line(head, bold)); }
+      tags.as('TR', () => wrapped.forEach((words, i) => tags.as(face === bold ? 'TH' : 'TD', () => words.forEach((w, n) => page.drawText(w, { x: EDGE + i * width, y: y - n * (SIZE + 2), size: SIZE, font: face })))));
       y -= tall;
     };
-    line(head, bold); for (const row of body) line(row, font);
+    line(head, bold); for (const row of body) line(row, font); tags.now(null);
   }
-  return Buffer.from(await doc.save());
+  return Buffer.from(await saveTagged(doc));
 }
 
 // ---------- Comments ----------

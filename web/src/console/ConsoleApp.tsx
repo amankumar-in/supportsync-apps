@@ -37,6 +37,7 @@ const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage
 const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
 const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
 const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
+const BarriersPage = page(() => import('./pages/BarriersPage'), 'BarriersPage');
 const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
 const WordingPage = page(() => import('./pages/WordingPage'), 'WordingPage');
 const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
@@ -58,7 +59,7 @@ const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
   ] },
   { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
-    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' }, { path: '/console/wording', label: 'Spanish wording' },
+    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/accessibility', label: 'Accessibility reports' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' }, { path: '/console/wording', label: 'Spanish wording' },
   ] },
   { key: 'setup', label: 'Setup', icon: 'settings', pages: [
     { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
@@ -136,6 +137,7 @@ export function ConsoleApp() {
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />
               <Route path="health" element={<HealthPage />} />
               <Route path="incidents" element={<IncidentsPage />} />
+              <Route path="accessibility" element={<BarriersPage />} />
               <Route path="wording" element={<WordingPage />} />
               <Route path="release-notes" element={<ReleaseNotesPage />} />
               <Route path="packs" element={<PacksPage />} />

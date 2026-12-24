@@ -114,7 +114,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>}
       </header>
       <main className="pt-main"><RouteBoundary>{children}</RouteBoundary></main>
-      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}</footer>
+      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
       {phone && (
         <nav className="pt-bottom" aria-label={t.appName}>
           {first.map((tab) => page(tab, 24))}

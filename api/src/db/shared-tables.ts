@@ -48,6 +48,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_incident: ['ways', 'Incidents of the service'],
   pc_incident_update: ['ways', 'Incidents of the service'],
   pc_release_note: ['ways', 'Release notes'],
+  pc_barrier: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
+  pc_barrier_event: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
   pc_seat_type: ['everyone', 'Kinds of seats'],
   pc_package: ['everyone', 'What a package holds'],
   pc_pack: ['ways', 'Setup packs'],

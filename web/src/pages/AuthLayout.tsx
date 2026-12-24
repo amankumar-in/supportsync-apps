@@ -35,6 +35,7 @@ export function AuthLayout({ children, title, greet = false }: { children: React
         <footer className="ss-auth-footer">
           <nav aria-label="SupportSync" className="ss-auth-links">
             <Link to="/security">{w.security}</Link>
+            <Link to="/accessibility">{w.accessibility}</Link>
           </nav>
           <p>© {YEAR} SupportSync. {w.privacy}</p>
         </footer>

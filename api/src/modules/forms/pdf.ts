@@ -1,5 +1,6 @@
 // A completed form on paper: the agency's header and logo, page numbers, a blank copy with fillable boxes for people who write by hand, and,
 // where the agency has its own PDF, that PDF with the answers in its boxes. Signatures are drawn only by the signing engine, never here.
+import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { PDFCheckBox, PDFDocument, PDFRadioGroup, PDFDropdown, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -34,8 +35,8 @@ export function wrap(text: string, font: PDFFont, size: number, width: number): 
 }
 
 /** Writes down the pages, starting a new one when the last is full, then adds the header and "Page n of m" to each. */
-async function writer(agencyName: string, title: string, theme: FormTheme) {
-  const doc = await PDFDocument.create();
+async function writer(agencyName: string, title: string, theme: FormTheme, lang = 'en-US') {
+  const doc = await PDFDocument.create(); doc.setTitle(plain(title)); const tags = tagged(doc);
   const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const [r, g, b] = ACCENT[theme.accent]; const accent = rgb(r, g, b);
   const logo = theme.logo?.startsWith('data:image/png') ? await doc.embedPng(theme.logo) : theme.logo?.startsWith('data:image/jp') ? await doc.embedJpg(theme.logo) : null;
@@ -45,20 +46,20 @@ async function writer(agencyName: string, title: string, theme: FormTheme) {
   const room = (need: number) => { if (y - need < 60) add(); };
   const text = (value: string, o: { size?: number; bold?: boolean; accent?: boolean; indent?: number; gap?: number } = {}) => {
     const size = o.size ?? 10; const face = o.bold ? bold : font;
-    for (const line of wrap(value, face, size, WIDTH - 2 * EDGE - (o.indent ?? 0))) { room(size + 4); page.drawText(line, { x: EDGE + (o.indent ?? 0), y: y - size, size, font: face, color: o.accent ? accent : rgb(0.1, 0.1, 0.12) }); y -= size + 4; }
+    tags.as(o.bold && size >= 14 ? 'H1' : o.bold && size >= 12 ? 'H2' : o.bold && size >= 11 ? 'H3' : 'P', () => { for (const line of wrap(value, face, size, WIDTH - 2 * EDGE - (o.indent ?? 0))) { room(size + 4); page.drawText(line, { x: EDGE + (o.indent ?? 0), y: y - size, size, font: face, color: o.accent ? accent : rgb(0.1, 0.1, 0.12) }); y -= size + 4; } });
     y -= o.gap ?? 2;
   };
   const finish = async () => {
     const pages = doc.getPages();
-    pages.forEach((p, i) => {
+    pages.forEach((p, i) => tags.quiet(() => {
       let x = EDGE;
       if (logo) { const s = logo.scaleToFit(96, 30); p.drawImage(logo, { x, y: HEIGHT - 62, width: s.width, height: s.height }); x += s.width + 10; }
       p.drawText(plain(agencyName), { x, y: HEIGHT - 44, size: 9, font: bold, color: accent });
       p.drawText(plain(title).slice(0, 90), { x, y: HEIGHT - 56, size: 9, font });
       p.drawLine({ start: { x: EDGE, y: HEIGHT - 72 }, end: { x: WIDTH - EDGE, y: HEIGHT - 72 }, thickness: 1, color: accent });
       p.drawText(`Page ${i + 1} of ${pages.length}`, { x: WIDTH - EDGE - 60, y: 32, size: 8, font });
-    });
-    return doc.save();
+    }));
+    return saveTagged(doc, { lang });
   };
   return { doc, font, text, room, finish, at: () => ({ page, y }), move: (by: number) => { y -= by; } };
 }
@@ -128,7 +129,7 @@ export async function blankPdf(ctx: Ctx, formId: string, lang: 'en' | 'es' = 'en
   const form = await getRecord(ctx, 'form_definition', formId);
   assertLicensed(form, 'print');
   const { definition: def }: { definition: FormDefinition } = await publishedForm(ctx, formId);
-  const w = await writer(ctx.agency.name, tr(def.title, lang), themeOf(await settingsNow(ctx.agency.id), rulesOf(form)));
+  const w = await writer(ctx.agency.name, tr(def.title, lang), themeOf(await settingsNow(ctx.agency.id), rulesOf(form)), lang === 'es' ? 'es-US' : 'en-US');
   const boxes = w.doc.getForm();
   w.text(tr(def.title, lang), { size: 15, bold: true, accent: true, gap: 6 });
   w.text(lang === 'es' ? 'Nombre: ______________________   Fecha de nacimiento: ______________' : 'Name: ______________________   Date of birth: ______________', { gap: 10 });
