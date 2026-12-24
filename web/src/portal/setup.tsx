@@ -3,7 +3,7 @@ import { enter as openSite } from '../lib/sign-in';
 import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useBrand } from '../lib/brand';
 import { agencyHint, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
@@ -143,6 +143,7 @@ export function SignInPage() {
   const goIn = async () => { navigate(await openSite(client, next || '/my')); };
   // After a password, a device that has no passkey of ours is offered one, once (PORT-023).
   const [offering, setOffering] = useState(false);
+  const typed = useRef('');
   const enterSite = async () => {
     if (passkeysHere() && !passkeyNote()) {
       const mine = await papi<unknown[]>('/api/auth/passkey/list-user-passkeys').catch(() => null);
@@ -163,7 +164,7 @@ export function SignInPage() {
   };
   const again = () => void papi('/api/auth/two-factor/send-otp', { json: {} }).then(() => { setSentAgain(true); setProblem(null); }).catch((e: unknown) => setProblem(say(e, t)));
   const submit = async (values: { email: string; password: string }) => {
-    setBusy(true); setProblem(null);
+    setBusy(true); setProblem(null); typed.current = values.password;
     try {
       const answer = await papi<{ twoFactorRedirect?: boolean }>('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password, rememberMe: false } });
       if (answer?.twoFactorRedirect) { await papi('/api/auth/two-factor/send-otp', { json: {} }); setCoding(Number(/(?:^|; )ss_remember_days=(\d+)/.exec(document.cookie)?.[1] ?? 0)); return; }
@@ -183,7 +184,8 @@ export function SignInPage() {
   };
   const setUp = async () => {
     setBusy(true); setProblem(null);
-    try { if (await addPasskey(t.passkeyOther)) await goIn(); }
+    // Adding a way to sign in asks for proof of its own: the password typed a moment ago (modules/portal/step-up.ts).
+    try { await papi('/api/portal/prove', { json: { password: typed.current } }); if (await addPasskey(t.passkeyOther)) await goIn(); }
     catch { setProblem(t.passkeyFailed); }
     finally { setBusy(false); }
   };
