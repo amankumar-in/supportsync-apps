@@ -107,7 +107,7 @@ describe.skipIf(!url)('demos run from the console', () => {
 
   it('keeps a website form once, shows it until it is answered, and refuses one nobody could answer', async () => {
     const id = '7b0f2f2e-1d1a-4c55-9a57-2b8d6a1c0e11'.replace(/.{12}$/, tag.slice(-12).padStart(12, '0'));
-    const form = { id, kind: 'demo', first_name: 'Zztest', last_name: 'Writer', email: `writer@zz${tag}.test`, company: `ZZTEST Writer Org ${tag}`, need: 'We would like to see billing.', days: ['Tuesday'], times: ['Morning'], consent: true, something_new: 'left out', answers: { c_visitor_kind: 'Community care agency' } };
+    const form = { id, kind: 'demo', first_name: 'Zztest', last_name: 'Writer', email: `writer@zz${tag}.test`, company: `ZZTEST Writer Org ${tag}`, need: 'We would like to see billing.', days: ['Tuesday'], times: ['Morning'], consent: true, something_new: 'left out', page: '/book-a-demo', campaign: { utm_source: 'conference', referrer: 'news.example.test' }, answers: { c_visitor_kind: 'Community care agency' } };
     const post = (payload: unknown) => app.inject({ method: 'POST', url: '/api/public/website/messages', payload: payload as object, headers: { 'x-forwarded-for': '203.0.113.7' } });
     expect((await post(form)).statusCode).toBe(201);
     expect((await post(form)).statusCode).toBe(200);
@@ -117,6 +117,8 @@ describe.skipIf(!url)('demos run from the console', () => {
     const waiting = (await run((s) => demos.listMessages(s, 'open'))).filter((m) => m.email === form.email);
     expect(waiting).toHaveLength(1);
     expect(waiting[0]).toMatchObject({ kind: 'demo', days: ['Tuesday'], times: ['Morning'], organization: form.company });
+    const [lead] = await db.query<{ source_detail: string }>(`select source_detail from o_lead where agency_id = $1 and email = $2`, [companyId, form.email]);
+    expect(lead!.source_detail).toBe('/book-a-demo · source: conference, referrer: news.example.test');
     await run((s) => demos.markAnswered(s, waiting[0]!.id));
     expect((await run((s) => demos.listMessages(s, 'open'))).filter((m) => m.email === form.email)).toHaveLength(0);
     expect((await run((s) => demos.listMessages(s, 'answered'))).find((m) => m.email === form.email)?.answered_by).toBe('Zztest Demo Operator');
