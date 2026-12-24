@@ -40,6 +40,7 @@ const MATCH_RULES: Record<string, { exact: string[][]; fuzzyName?: string[]; pho
   contact: { exact: [], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'mobile'], emails: ['email'] },
   organization: { exact: [['npi'], ['tax_id']], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
   payer: { exact: [['payer_id']], fuzzyName: ['name'] },
+  resource: { exact: [], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
 };
 
 export interface DuplicateCandidate { id: string; name: string; reasons: string[]; score: number }
@@ -184,7 +185,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const body = z.object({ masterId: z.string().uuid(), duplicateId: z.string().uuid(), values: z.record(z.string(), z.unknown()).optional(), reason: z.string().trim().max(500).optional() }).parse(request.body);
     const objectKey = request.params.object;
     const def = getObject(objectKey);
-    if (!def || !MATCH_RULES[objectKey]) throw badRequest('These records cannot be merged.');
+    if (!def || !MATCH_RULES[objectKey] || objectKey === 'resource') throw badRequest('These records cannot be merged.');
     if (!ctx.can(`${objectKey}.edit`) || !ctx.can(`${objectKey}.delete`)) throw forbidden('Merging needs permission to change and delete these records.');
     // Members are one person's chart: only an identity steward joins two, and says why (MEMB-111, MEMB-112, SCRM-163).
     if (objectKey === 'member') {

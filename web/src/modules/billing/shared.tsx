@@ -2,7 +2,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Popover, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, download } from '../../lib/api';
 import { agencyToday, formatDate, formatMoney, agencyDay } from '../../lib/format';
@@ -161,12 +161,20 @@ export function placeError(form: FormInstance, e: unknown): string | null {
 }
 export const FormError = ({ children }: { children: ReactNode }) => (children ? <p className="bl-form-error" role="alert"><Icon name="warning" />{children}</p> : null);
 /** A dialog with one question or a few fields. It stays open with the words in it when the server refuses, and asks before typed words are lost. */
-export function FormDialog<T extends object>({ open = true, title, ok, danger, wide, initial, about, disabled, extra, onSave, onClose, children }: {
-  open?: boolean; title: ReactNode; ok: string; danger?: boolean; /** 640 instead of 480. */ wide?: boolean; initial?: Partial<T>; about?: ReactNode; disabled?: boolean; /** A third button, at the left. */ extra?: ReactNode;
+/** Puts the cursor in one field once its dialog stands open. */
+export function useFieldFocus(form: FormInstance, field: string | null | undefined) {
+  useEffect(() => {
+    if (!field) return undefined; const name = field === 'principal_procedure' ? [field, 'code'] : field;
+    const t = setTimeout(() => { form.scrollToField(name, { block: 'center' }); (form.getFieldInstance(name) as { focus?: () => void } | undefined)?.focus?.(); }, 250); return () => clearTimeout(t);
+  }, [form, field]);
+}
+export function FormDialog<T extends object>({ open = true, title, ok, danger, wide, initial, about, disabled, extra, focus, onSave, onClose, children }: {
+  open?: boolean; /** The input that a finding leads to. */ focus?: string; title: ReactNode; ok: string; danger?: boolean; /** 640 instead of 480. */ wide?: boolean; initial?: Partial<T>; about?: ReactNode; disabled?: boolean; /** A third button, at the left. */ extra?: ReactNode;
   /** `stay` keeps the dialog open, for one that checks first. */ onSave: (values: T) => Promise<unknown>; onClose: () => void; children?: ReactNode | ((form: FormInstance<T>) => ReactNode);
 }) {
   // Its own name keeps the labels apart from the fields of a form behind the dialog.
   const own = useId(); const [form] = Form.useForm<T>(); const { modal } = App.useApp(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  useFieldFocus(form as FormInstance, focus);
   const close = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const save = async () => {
     const values = await form.validateFields().catch(() => null); if (!values) return; setBusy(true); setError(null);
@@ -181,7 +189,9 @@ export function FormDialog<T extends object>({ open = true, title, ok, danger, w
     </Modal>
   );
 }
-export const required = (what: string) => ({ required: true, whitespace: true, message: `${what} is required.` });
+const isEmpty = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
+/** A needed answer of any kind. (Ant's own `whitespace` takes every value for text and refuses a number or a list that is filled in.) */
+export const required = (what: string) => ({ required: true, validator: (_: unknown, v: unknown) => (isEmpty(v) ? Promise.reject(new Error(`${what} is required.`)) : Promise.resolve()) });
 export const ReasonField = ({ name = 'reason', label: text = 'Reason', optional, placeholder }: { name?: string; label?: string; optional?: boolean; placeholder?: string }) => (
   <Form.Item name={name} label={text} rules={optional ? undefined : [required(text), { min: 3, message: `${text} is too short.` }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={300} placeholder={placeholder} /></Form.Item>
 );

@@ -31,7 +31,7 @@ const monthName = (p: string) => new Intl.DateTimeFormat('en-US', { month: 'long
 /** Where each open item is worked. */
 const WHERE: Record<string, string> = {
   unsigned_notes: '/notes?tab=all', notes_without_charge: '/billing/charges?tab=missing', charges_to_approve: '/billing/charges?tab=approve', held_charges: '/billing/charges?tab=held', ready_charges: '/billing/charges?tab=ready', open_funding_flags: '/funding/flags',
-  draft_claims: '/billing/claims?tab=draft', approved_not_sent: '/billing/claims?tab=approved', no_acknowledgment: '/billing/claims?tab=submitted', rejected_claims: '/billing/claims?tab=rejected', no_response: '/billing/claims?tab=no_response', return_files: '/exchange?tab=send',
+  draft_claims: '/billing/claims?tab=draft', approved_not_sent: '/billing/claims?tab=approved', no_acknowledgment: '/billing/claims?tab=submitted', rejected_claims: '/billing/claims?tab=rejected', no_response: '/billing/claims?tab=no_response', return_files: '/exchange?tab=files&direction=outbound',
   unposted_remittance_lines: '/billing/remittances?tab=post', unreconciled_remittances: '/billing/remittances?tab=deposit', open_payment_batches: '/billing/payment-batches', unapplied_credits: '/billing/unapplied', pending_write_offs: '/billing/balances?tab=approve', open_follow_up: '/billing/follow-up', open_overpayments: '/billing/overpayments',
 };
 const GROUPS = ['Services and charges', 'Claims', 'Payments', 'Follow-up'];

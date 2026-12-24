@@ -9,6 +9,7 @@ import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
 import { claim, release } from './sftp.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { assertPlanFilesOpen } from './send.js';
 import { differs, type Proposal } from './proposals.js';
 import { openChange } from '../eligibility/reviews.js';
 import { count } from '../../lib/words.js';
@@ -21,12 +22,15 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { findDuplicates } from '../../routes/crm.js';
-import { readPlanFile, statewideToIso } from './packaging.js';
-import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js';
-import { codeMeaning, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
+import { packagingOf, readPlanFile, recognizeName, statewideToIso, type Profile } from './packaging.js';
+import { editionToday, isPractice, NOT_CONFIRMED_WARNING, profileWith, requireProfile, toProfile } from './profiles.js';
+import { codeMeaning, col, columnsOf, FILE_NAMES, type FileKind } from './schema.js';
 import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
-import { keepFile } from './store.js';
-import { applyPlanClinical, isNothing, planDemographics, planValues, rememberPlanValues } from './plan-data.js';
+import { checkIncoming, keepFile } from './store.js';
+import { applyPlanClinical, isNothing, LAST_PCP_VISIT, planDemographics, planValues, rememberPlanValues } from './plan-data.js';
+import { planFilePeople } from './people.js';
+import { syncFileTasks } from './queue.js';
+import { compareWithRecord, noteDifferences, noteReturned, partLabel } from './values.js';
 import { countProblems, validateRows, type Problem, type Row } from './validate.js';
 
 export type InboundKind = 'MIF' | 'CS_AUTH';
@@ -48,12 +52,13 @@ interface FileRowRecord {
   id: string; file_id: string; row_index: number; raw: Record<string, string>; values: Row; problems: Problem[]; row_key: string | null;
   member_id: string | null; member_label: string | null; match_status: string | null; match_reason: string | null; candidates: Candidate[];
   change: string | null; change_cells: ChangeCell[]; result: RowResult | null; applied_at: string | null;
+  /** What the match said before errors held the row. */ fits: 'matched' | 'new' | null; owner_id: string | null; asked_on: string | null; asked_note: string | null;
 }
 interface Candidate { id: string; name: string; reasons: string[]; score: number }
 interface ChangeCell { column: string; label: string; from: string; to: string }
 export interface RowResult {
-  action: 'created' | 'updated' | 'unchanged' | 'skipped' | 'failed';
-  memberId?: string; memberCreated?: boolean; coverageId?: string; coverageCreated?: boolean; referralId?: string; referralCreated?: boolean;
+  action: 'created' | 'updated' | 'unchanged' | 'skipped' | 'failed' | 'by_hand';
+  memberId?: string; memberCreated?: boolean; coverageId?: string; /** Coverage nobody recorded yet waits as a coverage change. */ coverageProposed?: boolean; /** What this row filled in on the member. */ supplied?: string[]; referralId?: string; referralCreated?: boolean;
   authorizationIds?: string[]; authorizationsCreated?: number; authorizationsUpdated?: number; taskIds?: string[];
   differences?: Array<{ field: string; label: string; ours: string; plan: string }>; notes?: string[]; error?: string;
 }
@@ -110,7 +115,7 @@ const ROUTINE_CHANGE = new Set([M('ECM Member Record: New/Continuing/Returned/Te
  * name (a weekly name carries _W_ where the monthly carries _M_); a second file for a period that already has a full
  * list. Only a full list is compared for members who left. Staff can correct it on the file afterwards.
  */
-async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null, payerId: string, rows: Row[]): Promise<{ scope: 'full' | 'additions'; why: string }> {
+async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null, payerId: string, rows: Row[], profile: Profile): Promise<{ scope: 'full' | 'additions'; why: string }> {
   if (input.kind !== 'MIF') return { scope: 'full', why: '' };
   if (input.scope) return { scope: input.scope, why: 'Chosen when the file was received.' };
   const [anyFull] = await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full' limit 1`, [ctx.agency.id, payerId]);
@@ -133,6 +138,7 @@ async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null
     if (current >= 4 && rows.length < current / 2) return { scope: 'additions', why: `It lists ${count(rows.length, 'member')} against ${current} on the plan's current list, so it lists only additions.` };
     if (rows.length && continuing === 0) return { scope: 'additions', why: 'No member in the file is marked Continuing, so it lists only additions.' };
   }
+  const named = recognizeName(profile, input.fileName); if (named?.kind === input.kind && named.cadence?.scope) return { scope: named.cadence.scope, why: `The file name is the one of “${named.cadence.label || 'this file'}” in the plan’s setup.` };
   if (/_W_/i.test(input.fileName)) return { scope: 'additions', why: 'The file name marks it as a weekly file (_W_).' };
   if (/_M_/i.test(input.fileName)) return { scope: 'full', why: 'The file name marks it as the monthly file (_M_).' };
   if (!periodStart) return { scope: 'full', why: 'Nothing in the file says it is partial.' };
@@ -180,15 +186,40 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
 }
 
 export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
+  await assertPlanFilesOpen(ctx);
   // Two copies of one file that arrive at the same moment are read one after the other, so the second finds the first.
   const key = `file:${input.payerId}:${input.kind}:${createHash('sha256').update(input.data).digest('hex')}`; for (let tries = 0; !(await claim(ctx.agency.id, key, 5)); tries += 1) { if (tries >= 60) throw conflict('This file is being read right now. Try again in a minute.'); await new Promise((r) => setTimeout(r, 250)); }
   try { return await receiveOne(ctx, input); } finally { await release(ctx.agency.id, key); }
 }
+/** An earlier file of the same plan and period with mostly the same members: this one corrects it. Staff can say otherwise on the file. */
+async function correctedBy(ctx: Ctx, kind: InboundKind, payerId: string, scope: string, start: string | null, end: string | null, keys: Set<string>): Promise<{ id: string; number: string } | null> {
+  if (!start || !end || !keys.size) return null;
+  const [last] = await query<{ id: string; number: string; keys: string[] }>(
+    `select f.id, f.number, coalesce(array_agg(r.row_key) filter (where r.row_key is not null), '{}') as keys from o_exchange_file f left join exchange_file_row r on r.file_id = f.id
+      where f.agency_id = $1 and f.kind = $2 and f.payer_id = $3 and f.direction = 'inbound' and f.deleted_at is null and f.status in ('checked', 'applied') and coalesce(f.scope, 'full') = $4 and f.period_start = $5::date and f.period_end = $6::date
+      group by f.id, f.number, f.created_at order by f.created_at desc limit 1`, [ctx.agency.id, kind, payerId, scope, start, end]);
+  return last && last.keys.length && last.keys.filter((k) => keys.has(k)).length >= last.keys.length / 2 ? last : null;
+}
+/** Once the corrected file is applied, what waited in the older one for the same members is answered; a file never applied is replaced. */
+async function settleCorrected(ctx: Ctx, file: RecordRow): Promise<void> {
+  if (!file.previous_file_id) return; const older = await getRecord(ctx, 'exchange_file', String(file.previous_file_id), { system: true }).catch(ifMissing(null)); if (!older) return;
+  const done = await query(`update exchange_file_row o set match_status = 'skipped', match_reason = $3, resolved_by = $4, resolved_at = $5 where o.file_id = $1 and o.match_status in ('review', 'invalid') and o.row_key is not null and exists (select 1 from exchange_file_row n where n.file_id = $2 and n.row_key = o.row_key) returning 1`, [older.id, file.id, `The corrected file ${String(file.number)} has this row.`, ctx.user.id, now()]);
+  if (older.status === 'checked' && !(await query(`select 1 from exchange_file_row o where o.file_id = $1 and o.match_status <> 'skipped' and not exists (select 1 from exchange_file_row n where n.file_id = $2 and n.row_key = o.row_key) limit 1`, [older.id, file.id])).length) await updateRecord(ctx, 'exchange_file', older.id, { status: 'replaced' }, { system: true, reason: `Replaced by the corrected file ${String(file.number)}` });
+  await logEvent(ctx, older.id, 'corrected', `The plan’s corrected file ${String(file.number)} was applied.${done.length ? ` ${count(done.length, 'open row')} here ${done.length === 1 ? 'is' : 'are'} settled by it.` : ''}`, { fileId: file.id }); await syncFileTasks(ctx, older.id);
+}
+/** Staff say which earlier file a received one corrects, or that it corrects none. */
+export async function setCorrected(ctx: Ctx, fileId: string, earlierId: string | null): Promise<RecordRow> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true }); if (file.direction !== 'inbound') throw badRequest('Only a file from a plan can be marked as a correction here.'); if (earlierId === fileId) throw badRequest('A file cannot correct itself.');
+  const earlier = earlierId ? await getRecord(ctx, 'exchange_file', earlierId, { system: true }) : null; if (earlier && (earlier.kind !== file.kind || earlier.payer_id !== file.payer_id || earlier.direction !== 'inbound' || new Date(String(earlier.created_at)) > new Date(String(file.created_at)))) throw badRequest('Choose an earlier file of the same kind from the same plan.');
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { previous_file_id: earlier?.id ?? null }, { system: true, reason: 'Which file it corrects was set' });
+  await logEvent(ctx, fileId, 'corrects', earlier ? `${ctx.user.name} said this file corrects ${String(earlier.number)}.` : `${ctx.user.name} said this file corrects no earlier one.`, { fileId: earlier?.id ?? null });
+  if (saved.status === 'applied') await settleCorrected(ctx, saved); return saved;
+}
 async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
   const payer = await getRecord(ctx, 'payer', input.payerId, { system: true });
   const profileRecord = await requireProfile(ctx, input.payerId, input.profileId);
-  const profile = toProfile(profileRecord);
-  const kept = await keepFile(ctx.agency.id, input.data);
+  const edition = editionToday(ctx, input.kind); const profile = profileWith(profileRecord, input.kind, edition);
+  const checkedHow = await checkIncoming(input.data, (await getSettings(ctx.agency.id)).maxFileMb); const kept = await keepFile(ctx.agency.id, input.data);
 
   // The same bytes for the same plan and kind of file are the same file: nothing new is created.
   const find = async () => (await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and sha256 = $2 and kind = $3 and payer_id = $4 and direction = 'inbound' and deleted_at is null order by created_at limit 1`, [ctx.agency.id, kept.sha256, input.kind, payer.id]))[0];
@@ -201,8 +232,8 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
   }
 
   const base = {
-    kind: input.kind, direction: 'inbound', payer_id: payer.id, profile_id: profileRecord.id, schema_version: SCHEMA_VERSION, practice: profile.status !== 'confirmed',
-    file_name: input.fileName.slice(0, 240), sha256: kept.sha256, size_bytes: kept.size, source: input.source, remote_path: input.remotePath ?? null, received_by: ctx.user.id, version: 1,
+    kind: input.kind, direction: 'inbound', payer_id: payer.id, profile_id: profileRecord.id, schema_version: edition, profile_version: Number(profileRecord.version ?? 1), practice: isPractice(profile),
+    file_name: input.fileName.slice(0, 240), sha256: kept.sha256, size_bytes: kept.size, source: input.source, remote_path: input.remotePath ?? null, received_by: ctx.user.id.startsWith('system') ? null : ctx.user.id, version: 1,
   };
   let mapped;
   try {
@@ -214,22 +245,23 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     return { file, duplicate: false };
   }
 
-  const schemaColumns = columnsOf(input.kind);
+  const schemaColumns = columnsOf(input.kind, edition);
   const headerProblems: Array<{ level: 'error' | 'warning'; message: string }> = [];
-  for (const h of mapped.unexpectedHeaders) headerProblems.push({ level: 'warning', message: `The file has a column this plan’s setup does not expect: "${h}". Its values are kept with the file but are not used.` });
+  for (const h of mapped.unexpectedHeaders) headerProblems.push({ level: 'error', message: `The column “${h}” is not in the DHCS list for this file and is not an agreed extra column of this plan. Its values are kept with the file and are not used. Ask the plan, or add the column to the setup when it was agreed.` });
+  if (mapped.encoding === 'windows-1252' && packagingOf(profile, input.kind).encoding !== 'windows-1252') headerProblems.push({ level: 'warning', message: 'The file is not written in UTF-8. It was read as Windows-1252; check names with accents.' });
   for (const h of mapped.missingHeaders) headerProblems.push({ level: 'error', message: `The file is missing the column "${h}".` });
   const identity = IDENTITY[input.kind];
   const identityMissing = [identity.cin, identity.first, identity.last, identity.dob].filter((id) => !mapped.columnsFound.includes(id));
   const blocked = mapped.missingHeaders.length > schemaColumns.length / 2 || identityMissing.length > 0;
   if (blocked) headerProblems.unshift({ level: 'error', message: `This does not look like a ${FILE_NAMES[input.kind].name} in this plan’s layout: ${mapped.missingHeaders.length} of ${schemaColumns.length} expected columns were not found. Check that the right kind of file and plan are chosen, or update the plan’s file setup.` });
 
-  const problems = validateRows(input.kind, mapped.rows);
+  const problems = validateRows(input.kind, mapped.rows, { version: edition, plan: { extraCodes: packagingOf(profile, input.kind).extraCodes } });
   const byRow = new Map<number, Problem[]>();
   for (const p of problems) byRow.set(p.row, [...(byRow.get(p.row) ?? []), p]);
 
   const first = mapped.rows[0] ?? {};
   const period = (first[input.kind === 'MIF' ? M('Member Information File Reporting Period') : A('Community Supports Authorization Status File Reporting Period')] ?? '').split('.');
-  const { scope, why: scopeWhy } = await scopeOf(ctx, input, statewideToIso(period[0]), payer.id, mapped.rows);
+  const { scope, why: scopeWhy } = await scopeOf(ctx, input, statewideToIso(period[0]), payer.id, mapped.rows, profile);
 
   // What the plan said last time, to show what is new, gone or different. Each member is compared with the latest row
   // any applied file gave for them; who left is judged only between full lists, and only among rows that were applied.
@@ -260,17 +292,17 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     const hasError = rowProblems.some((p) => p.level === 'error');
     if (hasError) counts.withErrors += 1; else counts.valid += 1;
     const identityError = rowProblems.some((p) => p.level === 'error' && p.column !== null && [identity.cin, identity.first, identity.last, identity.dob].includes(p.column));
+    let fits: 'matched' | 'new' | null = null;
     let match: Awaited<ReturnType<typeof matchMember>> | { status: 'invalid' | 'skipped'; memberId: null; label: null; reason: string; candidates: Candidate[] };
     if (blocked || identityError) match = { status: 'invalid', memberId: null, label: null, reason: 'The Medi-Cal ID, name or date of birth is missing or not readable, so this row cannot be matched to a person.', candidates: [] };
     else if (repeatOf !== undefined) match = { status: 'skipped', memberId: null, label: null, reason: `Same member as row ${repeatOf + 1}, which is the row used.`, candidates: [] };
     else {
       match = await matchMember(ctx, personOf(input.kind, row), settings);
-      // A row whose values break the layout (a wrong date, phone, ZIP or code) is not applied on its own: a person looks
-      // at it first. Missing optional or referrer details alone do not hold a row; those cells are simply left empty.
-      const errors = rowProblems.filter((p) => p.level === 'error' && (p.code === 'format' || p.code === 'code')).length;
-      if (errors && match.status !== 'review') {
-        const candidates = match.memberId ? [{ id: match.memberId, name: match.label ?? '', reasons: ['Same Medi-Cal ID'], score: 100 }] : match.candidates;
-        match = { ...match, status: 'review', reason: `This row has ${errors} value${errors === 1 ? '' : 's'} that break the plan file layout. Check them, then choose who it is (or set it aside).`, candidates };
+      // A row with errors is never applied by itself: it waits in the queue, with each reason, until a person decides (EXCH-069).
+      const errors = rowProblems.filter((p) => p.level === 'error').length;
+      if (errors && (match.status === 'matched' || match.status === 'new')) {
+        fits = match.status; const candidates = match.memberId ? [{ id: match.memberId, name: match.label ?? '', reasons: ['Same Medi-Cal ID (CIN)'], score: 100 }] : match.candidates;
+        match = { ...match, status: 'review', memberId: null, reason: `${count(errors, 'value')} on this row ${errors === 1 ? 'is' : 'are'} missing or wrong.`, candidates };
       }
     }
     if (match.status === 'skipped') counts.skipped += 1; else counts[match.status] += 1;
@@ -292,15 +324,18 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
         if (change === 'changed') counts.changedSinceLast += 1; else counts.sameAsLast += 1;
       }
     }
-    prepared.push({ i, raw: mapped.raw[i], values: row, extras: mapped.extras[i], problems: rowProblems, key, match, change, cells });
+    prepared.push({ i, raw: mapped.raw[i], values: row, extras: mapped.extras[i], problems: rowProblems, key, match, fits, change, cells });
   }
   const dropped = previous && scope === 'full' ? previousRows.filter((r) => !seenKeys.has(r.row_key)).map((r) => ({ key: r.row_key, name: r.member_label ?? `${r.values[identity.last] ?? ''}, ${r.values[identity.first] ?? ''}` })) : [];
   counts.droppedSinceLast = dropped.length;
   // Counted from the rows as stored, so the totals match what each row shows (repeated members included).
   const totals = countProblems(prepared.flatMap((p) => p.problems as Problem[]));
 
+  const corrects = blocked ? null : await correctedBy(ctx, input.kind, payer.id, scope, statewideToIso(period[0]), statewideToIso(period[1]), seenKeys);
+  const owner = (await planFilePeople(ctx.agency.id)).owner?.id ?? null;
+
   const file = await createRecord(ctx, 'exchange_file', {
-    ...base, status: blocked ? 'blocked' : 'checked', row_count: mapped.rows.length, error_count: totals.errors + headerProblems.filter((p) => p.level === 'error').length, warning_count: totals.warnings + headerProblems.filter((p) => p.level === 'warning').length,
+    ...base, previous_file_id: corrects?.id ?? null, status: blocked ? 'blocked' : 'checked', row_count: mapped.rows.length, error_count: totals.errors + headerProblems.filter((p) => p.level === 'error').length, warning_count: totals.warnings + headerProblems.filter((p) => p.level === 'warning').length,
     header_problems: headerProblems, counts: { ...counts, scopeReason: scopeWhy }, period_start: statewideToIso(period[0]), period_end: statewideToIso(period[1]), scope,
     changes: previous ? { comparedWith: { id: previous.id, number: previous.number }, new: counts.newSinceLast, changed: counts.changedSinceLast, same: counts.sameAsLast, dropped } : null,
   }, { system: true });
@@ -309,13 +344,15 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     const match = p.match as { status: string; memberId: string | null; label: string | null; reason: string; candidates: Candidate[] };
     const values = p.values as Row;
     await query(
-      `insert into exchange_file_row (agency_id, file_id, row_index, raw, "values", extras, problems, row_key, member_id, member_label, match_status, match_reason, candidates, change, change_cells)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      `insert into exchange_file_row (agency_id, file_id, row_index, raw, "values", extras, problems, row_key, member_id, member_label, match_status, match_reason, candidates, change, change_cells, fits, owner_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [ctx.agency.id, file.id, p.i, JSON.stringify(p.raw), JSON.stringify(values), JSON.stringify(p.extras ?? {}), JSON.stringify(p.problems), p.key, match.memberId,
-        match.label ?? `${values[identity.last] ?? ''}, ${values[identity.first] ?? ''}`, match.status, match.reason, JSON.stringify(match.candidates), p.change, JSON.stringify(p.cells)],
+        match.label ?? `${values[identity.last] ?? ''}, ${values[identity.first] ?? ''}`, match.status, match.reason, JSON.stringify(match.candidates), p.change, JSON.stringify(p.cells), p.fits, ['review', 'invalid'].includes(match.status) ? owner : null],
     );
   }
-  await logEvent(ctx, file.id, 'received', `Received ${input.fileName}${scope === 'additions' ? ' (additions only, so nobody is treated as having left)' : ''}: ${mapped.rows.length} row${mapped.rows.length === 1 ? '' : 's'}, ${totals.errors} error${totals.errors === 1 ? '' : 's'}, ${totals.warnings} warning${totals.warnings === 1 ? '' : 's'}.`, { source: input.source, sha256: kept.sha256, profileStatus: profile.status });
+  await logEvent(ctx, file.id, 'received', `Received ${input.fileName}${scope === 'additions' ? ' (additions only, so nobody is treated as having left)' : ''}: ${mapped.rows.length} row${mapped.rows.length === 1 ? '' : 's'}, ${totals.errors} error${totals.errors === 1 ? '' : 's'}, ${totals.warnings} warning${totals.warnings === 1 ? '' : 's'}.`, { source: input.source, sha256: kept.sha256, profileStatus: profile.status, checked: checkedHow });
+  if (corrects) await logEvent(ctx, file.id, 'corrects', `Taken as the corrected version of ${corrects.number}: same plan, period and members.`, { fileId: corrects.id });
+  await syncFileTasks(ctx, file.id);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Received plan file ${input.fileName} (${input.kind}, ${count(mapped.rows.length, 'row')})`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { file, duplicate: false };
 }
@@ -330,7 +367,7 @@ async function setLink(agencyId: string, key: string, object: string, recordId: 
   await query(`insert into exchange_record_link (agency_id, link_key, object, record_id, file_id) values ($1,$2,$3,$4,$5) on conflict (agency_id, link_key) do nothing`, [agencyId, key, object, recordId, fileId]);
 }
 
-interface ApplyContext { ctx: Ctx; file: RecordRow; payer: RecordRow; settings: ExchangeSettings; reason: string; today: string; programs: { ecm: string | null; /** ECM after a release from custody. */ release: string | null; cs: string | null } }
+interface ApplyContext { ctx: Ctx; file: RecordRow; payer: RecordRow; settings: ExchangeSettings; reason: string; today: string; /** What the plan's setup says about the number in a member file. */ authorizationNumber: { means: 'by_letter' | 'outreach' | 'services'; confirmed?: boolean } | null; programs: { ecm: string | null; /** ECM after a release from custody. */ release: string | null; cs: string | null } }
 
 /** The value of a cell, unless the cell broke a rule: a value the plan got wrong is kept with the file but never copied onto a record. */
 const reader = (row: FileRowRecord) => {
@@ -344,8 +381,6 @@ const MEMBER_LABELS: Record<string, string> = {
   preferred_contact: 'Preferred contact', cin: 'Medi-Cal ID (CIN)', plan_member_id: 'Plan member ID', spoken_language: 'Spoken language', written_language: 'Written language',
   sex_at_birth: 'Sex assigned at birth', plan_race_code: 'Race or ethnicity code from the plan', pcp_organization_id: 'Primary care provider',
 };
-/** Fields where a change means the member may have moved or changed number: a person confirms with the member. */
-const CONTACT_FIELDS = new Set(['street', 'city', 'zip', 'phone', 'mailing_street', 'mailing_city', 'mailing_zip']);
 /** Fields the record's own defaults fill in (English): a default nobody chose does not count as staff data. */
 const DEFAULTED: Record<string, string> = { spoken_language: 'english', written_language: 'english' };
 
@@ -400,68 +435,45 @@ async function upsertMember(a: ApplyContext, row: FileRowRecord, kind: InboundKi
   const PLACEHOLDER_FIELDS = new Set(['best_time', 'email', 'mrn', 'street', 'city', 'mailing_street', 'mailing_city']);
   const filled = Object.fromEntries(Object.entries(fromPlan).filter(([key, value]) => value !== '' && value !== null && value !== undefined && !(PLACEHOLDER_FIELDS.has(key) && isNothing(String(value)))));
 
+  const from = { fileId: a.file.id, rowId: row.id, row: row.row_index };
   if (row.member_id) {
     const member = await getRecord(a.ctx, 'member', row.member_id, { system: true });
     const before = await planValues(a.ctx.agency.id, member.id);
-    const patch: Record<string, unknown> = {};
-    const moved: Array<{ label: string; from: string; to: string }> = [];
-    for (const [field, value] of Object.entries(filled)) {
-      const ours = member[field];
-      const oursText = ours instanceof Date ? ours.toISOString().slice(0, 10) : String(ours ?? '').slice(0, field === 'date_of_birth' ? 10 : 500);
-      const planText = String(value);
-      if (oursText.toLowerCase() === planText.toLowerCase()) continue;
-      const lastFromPlan = before.get(field);
-      // Blank, an untouched default, or still the plan's own earlier value: nobody here changed it, so the plan's newer value is used.
-      // Only the member file is the plan's roster of member details; other files fill blanks and report differences.
-      const planOwned = !oursText || (kind === 'MIF' && ((DEFAULTED[field] === oursText && lastFromPlan === undefined) || (lastFromPlan !== undefined && lastFromPlan.toLowerCase() === oursText.toLowerCase())));
-      if (planOwned) {
-        patch[field] = value;
-        if (oursText && CONTACT_FIELDS.has(field)) moved.push({ label: MEMBER_LABELS[field] ?? field, from: oursText, to: planText });
-      } else (result.differences ??= []).push({ field, label: MEMBER_LABELS[field] ?? field, ours: oursText, plan: planText });
-    }
+    // Empty places are filled. Whatever is on the record already stays, and each difference waits for a person beside its source.
+    const { fill, differ, agreed } = compareWithRecord(member, filled, (field, ours) => DEFAULTED[field] === ours && !before.has(field));
+    const patch: Record<string, unknown> = { ...fill };
     if (homeless && member.no_fixed_address !== true && !member.street) patch.no_fixed_address = true;
-    if (Object.keys(patch).length) { await updateRecord(a.ctx, 'member', member.id, patch, { system: true, reason: a.reason }); result.action = 'updated'; }
-    if (kind === 'MIF') await rememberPlanValues(a.ctx.agency.id, member.id, a.file.id, filled);
-    const name = `${String(member.last_name)}, ${String(member.first_name)}`;
-    if (moved.length) {
-      notes.push(`Updated from the plan: ${moved.map((m) => `${m.label} ${m.from} → ${m.to}`).join('; ')}.`);
-      await task(a, `MIF-moved:${member.id}:${a.file.id}`, {
-        subject: `Plan reports new contact details for ${name}: confirm with the member`, type: 'follow_up', priority: 'normal', member_id: member.id, due_date: a.today,
-        description: `The plan’s member file ${String(a.file.number)} changed: ${moved.map((m) => `${m.label}: ${m.from} → ${m.to}`).join('; ')}. The member record now shows the plan’s new details. Confirm them at the next contact and plan outreach to the new address.`,
-      }, result, member);
-    }
-    const contactDiffs = kind === 'MIF' ? (result.differences ?? []).filter((d) => CONTACT_FIELDS.has(d.field)) : [];
-    if (contactDiffs.length) await task(a, `MIF-differs:${member.id}:${a.file.id}`, {
-      subject: `Plan’s contact details for ${name} differ from ours: check which is right`, type: 'review', priority: 'normal', member_id: member.id,
-      description: `Staff changed these details, so the plan’s values were not copied: ${contactDiffs.map((d) => `${d.label}: ours ${d.ours}, plan ${d.plan}`).join('; ')}. Confirm with the member; the return file reports what the member record shows.`,
-    }, result, member);
+    if (Object.keys(patch).length) { await updateRecord(a.ctx, 'member', member.id, patch, { system: true, reason: `${a.reason}, row ${row.row_index + 1}` }); result.action = 'updated'; }
+    await rememberPlanValues(a.ctx.agency.id, member.id, from, agreed.values);
+    result.supplied = [...new Set(Object.keys(fill).map((f) => MEMBER_LABELS[f] ?? f))];
+    if (differ.length) result.differences = differ.map((d) => ({ field: d.part, label: partLabel(d.part), ours: d.part === 'pcp_organization_id' ? '' : Object.values(d.ours).filter(Boolean).join(', '), plan: d.part === 'pcp_organization_id' ? v(M('Primary Care Provider/Clinic Name (Assigned PCP)')) : Object.values(d.plan).filter(Boolean).join(', ') }));
+    await noteDifferences(a.ctx, member, differ, agreed.parts, { ...from, file: String(a.file.number), assignee: a.settings.taskAssigneeId ?? (typeof member.care_manager_id === 'string' ? member.care_manager_id : null) });
     result.memberId = member.id;
     return getRecord(a.ctx, 'member', member.id, { system: true });
   }
   const created = await createRecord(a.ctx, 'member', { ...filled, status: 'prospect', no_fixed_address: homeless }, { system: true, reason: a.reason });
-  if (kind === 'MIF') await rememberPlanValues(a.ctx.agency.id, created.id, a.file.id, filled);
+  await rememberPlanValues(a.ctx.agency.id, created.id, from, filled); result.supplied = Object.keys(filled).map((f) => MEMBER_LABELS[f] ?? f);
   result.memberId = created.id; result.memberCreated = true; result.action = 'created';
   return created;
 }
 
-async function upsertCoverage(a: ApplyContext, member: RecordRow, input: { planName: string; effective: string | null; dual?: boolean | null; why: string }, result: RowResult): Promise<void> {
-  const [existing] = await query<{ id: string; medicare_dual: boolean | null; plan_name: string | null }>(`select id, medicare_dual, plan_name from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null order by effective_date desc limit 1`, [a.ctx.agency.id, member.id, a.payer.id]);
+/** Coverage in a plan's file is evidence. A missing detail is filled; coverage that is not on record, or differs, waits for a person as a coverage change. */
+async function noteCoverage(a: ApplyContext, member: RecordRow, row: FileRowRecord, input: { planName: string; effective: string | null; dual?: boolean | null; why: string; ended?: boolean }, result: RowResult): Promise<void> {
+  const [existing] = await query<{ id: string; medicare_dual: boolean | null; plan_name: string | null }>(`select id, medicare_dual, plan_name from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and (end_date is null or end_date >= $4::date) order by effective_date desc nulls last limit 1`, [a.ctx.agency.id, member.id, a.payer.id, a.today]);
+  const dual = input.dual ?? null; const fileNo = String(a.file.number); const at = `file ${fileNo}, row ${row.row_index + 1}`;
   if (existing) {
-    const patch: Record<string, unknown> = {};
-    if (input.dual !== null && input.dual !== undefined && existing.medicare_dual !== input.dual) patch.medicare_dual = input.dual;
-    if (!existing.plan_name && input.planName) patch.plan_name = input.planName;
+    const patch: Record<string, unknown> = {}; if (dual !== null && existing.medicare_dual === null) patch.medicare_dual = dual; if (!existing.plan_name && input.planName) patch.plan_name = input.planName;
     if (Object.keys(patch).length) await updateRecord(a.ctx, 'coverage', existing.id, patch, { system: true, reason: a.reason });
     result.coverageId = existing.id;
+    if (dual !== null && existing.medicare_dual !== null && existing.medicare_dual !== dual) await openChange(a.ctx, { memberId: member.id, coverageId: existing.id, payerId: String(a.payer.id), source: 'plan_file', kinds: ['details'], summary: [`The plan’s ${at} says this member ${dual ? 'also has' : 'does not have'} Medicare.`], proposals: [{ key: 'medicare_dual', on: 'coverage', field: 'medicare_dual', label: 'Also has Medicare', from: existing.medicare_dual ? 'Yes' : 'No', to: dual ? 'Yes' : 'No', state: 'open' }], subject: 'Check whether the member has Medicare: the plan’s file differs' });
     return;
   }
-  if (!input.effective) { (result.notes ??= []).push('No coverage record was added because the file gives no date to start it from. Run an eligibility check.'); return; }
-  const cin = String(member.cin ?? member.plan_member_id ?? '');
-  const coverage = await createRecord(a.ctx, 'coverage', {
-    member_id: member.id, payer_id: a.payer.id, plan_name: input.planName || String(a.payer.name), member_number_text: cin, effective_date: input.effective, rank: 1, status: 'active',
-    ...(input.dual !== null && input.dual !== undefined ? { medicare_dual: input.dual } : {}),
-    notes: `Added from the plan’s file ${String(a.file.number)}. The file does not give the date coverage began, so ${input.why} is used as the start date. Confirm with an eligibility check.`,
-  }, { system: true, reason: a.reason });
-  result.coverageId = coverage.id; result.coverageCreated = true;
+  if (input.ended) return;
+  const change = await openChange(a.ctx, {
+    memberId: member.id, coverageId: null, payerId: String(a.payer.id), source: 'plan_file', kinds: ['plan_file_new'], noTask: true, newPlan: input.planName || null, summary: [`The plan’s ${at} lists this member. No coverage with ${String(a.payer.name)} is on record.`],
+    newCoverage: { plan_name: input.planName || String(a.payer.name), member_number: String(member.cin ?? member.plan_member_id ?? '') || null, from: input.effective, from_why: input.effective ? `The file does not say when coverage began; this is ${input.why}.` : 'The file gives no date to start from.', medicare: dual, file_id: a.file.id, file: fileNo, row: row.row_index + 1 },
+  });
+  if (change) result.coverageProposed = true;
 }
 
 /** A task for a person: the agency's chosen person for plan file work, else the member's lead care manager, else the unassigned queue. Never just whoever pressed Apply. */
@@ -496,7 +508,8 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const cin = v(M('Medi-Cal Member Client Index Number (CIN)')).toUpperCase();
   const assigned = statewideToIso(v(M('Member Assignment to ECM Provider (MM/DD/YYYY)')));
   const dual = v(M('Member Dually Enrolled in Medicare'));
-  await upsertCoverage(a, member, { planName: v(M('Member’s Managed Care Plan')), effective: assigned, dual: dual === '1' ? true : dual === '0' ? false : null, why: 'the date the plan assigned the member to you' }, result);
+  await noteCoverage(a, member, row, { planName: v(M('Member’s Managed Care Plan')), effective: assigned, dual: dual === '1' ? true : dual === '0' ? false : null, why: 'the day the plan assigned the member to you', ended: v(M('ECM Member Record: New/Continuing/Returned/Termed (final report)')) === 'Termed' }, result);
+  const seenOn = statewideToIso(v(M('Last Visit Date (MM/DD/YYYY)'))); if (seenOn) await rememberPlanValues(a.ctx.agency.id, member.id, { fileId: a.file.id, rowId: row.id, row: row.row_index }, { [LAST_PCP_VISIT]: seenOn });
 
   const clinical = await applyPlanClinical({ ctx: a.ctx, reason: a.reason, fileNo: String(a.file.number), linkFor: (key) => linkFor(a.ctx.agency.id, key), setLink: (key, object, id) => setLink(a.ctx.agency.id, key, object, id, a.file.id) }, member, v);
   if (clinical.added) { (result.notes ??= []).push(`${clinical.added} health record${clinical.added === 1 ? '' : 's'} added from the plan’s data (conditions, emergency and hospital use, medications, family contacts).`); if (result.action === 'unchanged') result.action = 'updated'; }
@@ -508,8 +521,8 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const fileNo = String(a.file.number);
 
   // The ECM work that is already open for this member, in either ECM program. New work goes to the program for care after a release from custody when the plan names that population and the agency has the program.
-  const [open] = await openTags('arrival', () => query<{ id: string; program_id: string }>(
-    `select x.id, x.program_id from (
+  const [open] = await openTags('arrival', () => query<{ id: string; program_id: string; referral: boolean }>(
+    `select x.id, x.program_id, x.rank = 2 as referral from (
        select e.id, e.program_id, 1 as rank, e.created_at from o_episode e join o_program p on p.id = e.program_id and ${isEcmSql('p')} where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed'
        union all select r.id, r.program_id, 2, r.created_at from o_referral r join o_program p on p.id = r.program_id and ${isEcmSql('p')} where r.agency_id = $1 and r.member_id = $2 and r.payer_id = $3 and r.deleted_at is null and r.status in ('new','in_review','waiting')) x
       order by x.rank, x.created_at limit 1`, [a.ctx.agency.id, member.id, a.payer.id]));
@@ -523,13 +536,16 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     const data = { plan_reference: authNumber || null, start_date: authStart, end_date: authEnd }; const proposal: Proposal = { ...data, status: 'approved', decision_on: null, denial_reason: null, file_id: a.file.id, file: fileNo, row: row.row_index + 1 };
     if (link) await proposeChange(a, link.record_id, proposal, result);
     else {
-      // DHCS labels this column "ECM Benefit Authorization", but CenCal's public ECM guide says the number it sends here
-      // (starting with A) authorizes outreach only; ECM services need a separate number (starting with W) requested on
-      // its portal. So an A number, or one whose kind is unclear, is kept as an outreach authorization and says why.
-      const kind = /^W/i.test(authNumber) ? 'initial' : 'outreach';
-      const why = kind === 'initial'
-        ? `Listed in the plan’s file ${fileNo} with a services authorization number (W).`
-        : `Listed in the plan’s file ${fileNo}. ${/^A/i.test(authNumber) ? 'CenCal’s ECM guide says an A number authorizes outreach only.' : 'The number does not say whether it covers outreach or services; it is kept as outreach until the plan confirms.'} ECM services need their own authorization from the plan’s portal.`;
+      // DHCS labels this column "ECM Benefit Authorization", but a plan may send the number of its outreach authorization here. What the
+      // number covers is part of the plan's setup; while nobody said, it is kept as outreach, which covers no services.
+      const rule = a.authorizationNumber; const byLetter = rule?.means === 'by_letter';
+      const kind = rule?.means === 'services' || (byLetter && /^W/i.test(authNumber)) ? 'initial' : 'outreach';
+      const why = [
+        `Listed in the plan’s file ${fileNo}, row ${row.row_index + 1}.`,
+        kind === 'initial' ? (byLetter ? 'The number starts with W, which the plan uses for services.' : 'The plan’s setup says that this number covers services.')
+          : byLetter && /^A/i.test(authNumber) ? 'The number starts with A, which the plan uses for outreach only.' : rule?.means === 'outreach' ? 'The plan’s setup says that this number covers outreach only.' : 'Nothing says whether the number covers outreach or services, so it is kept as outreach.',
+        rule?.confirmed ? '' : 'What the number covers is not confirmed with the plan.', kind === 'outreach' ? 'ECM services need their own authorization.' : '',
+      ].filter(Boolean).join(' ');
       const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: program, type: kind, status: 'proposed', ...data, proposal, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
       await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
       result.authorizationsCreated = 1; result.authorizationIds = [created.id];
@@ -550,8 +566,11 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
 
   const referralKey = `MIF-referral:${a.payer.id}:${cin}:${assigned ?? 'no-date'}`;
   if (await linkFor(a.ctx.agency.id, referralKey)) return result;
+  // A member who comes back: the case they had is offered to be linked. Nothing is reopened.
+  const returned = async (referralId: string) => { if (recordType === 'Returned' && row.member_id) await noteReturned(a.ctx, member, referralId, { fileId: a.file.id, rowId: row.id, row: row.row_index, assignee: a.settings.taskAssigneeId ?? (typeof member.care_manager_id === 'string' ? member.care_manager_id : null) }); };
   if (open) {
     if (recordType === 'New' || recordType === 'Returned') result.notes!.push(`The plan lists this member as ${recordType}, but an open referral or episode already exists, so no second referral was added.`);
+    if (open.referral) await returned(open.id);
     return result;
   }
   // The same person may already be on file from another route (a hospital referral, say) before they had a member record.
@@ -569,7 +588,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   if (earlier) {
     await openTags('arrival', () => updateRecord(a.ctx, 'referral', earlier.id, { member_id: member.id, payer_id: a.payer.id, plan_reference: authNumber || null, ...(SYSTEM_CIN.test(cin) ? { person_cin: cin } : {}) }, { system: true, reason: `${a.reason}: the plan assigned this person, who was already referred` }));
     await setLink(a.ctx.agency.id, referralKey, 'referral', earlier.id, a.file.id);
-    result.referralId = earlier.id;
+    result.referralId = earlier.id; await returned(earlier.id);
     result.notes!.push(`This person was already referred${plain ? ` (${plain.number})` : ''}. That referral now points at the member; no second referral was added.`);
     if (result.action === 'unchanged') result.action = 'updated';
     return result;
@@ -592,6 +611,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     person_cin: SYSTEM_CIN.test(cin) ? cin : null, person_phone: member.phone ?? null, person_address: address.slice(0, 250) || null, populations,
     // Carried from the member record the same row just filled, so nobody retypes it.
     person_language: member.spoken_language ?? null,
+    referral_type: ({ 1: 'community', 2: 'plan' } as Record<string, string>)[v(M('Referral Type'))] ?? null,
     plan_reference: authNumber || null, acknowledge_by: acknowledgeBy, owner_id: typeof member.care_manager_id === 'string' ? member.care_manager_id : null,
     // The plan's file names the member by Medi-Cal ID, and the row was matched (or created) on it.
     ...(SYSTEM_CIN.test(cin) ? { identity_confirmed_at: now().toISOString(), identity_confirmed_how: `Matched on the Medi-Cal ID in ${fileNo}` } : {}),
@@ -599,7 +619,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     notes: `Every value the plan sent for this member is kept with file ${fileNo}, row ${row.row_index + 1}.`,
   }, { system: true, reason: a.reason });
   await setLink(a.ctx.agency.id, referralKey, 'referral', referral.id, a.file.id);
-  result.referralId = referral.id; result.referralCreated = true;
+  result.referralId = referral.id; result.referralCreated = true; await returned(referral.id);
   if (result.action === 'unchanged') result.action = 'updated';
   await task(a, `MIF-assign:${referral.id}`, {
     subject: `${recordType === 'Returned' ? 'Returned' : 'New'} plan assignment: ${name}. Acknowledge and start outreach`, type: 'follow_up', priority: 'high', member_id: member.id, referral_id: referral.id, due_date: acknowledgeBy,
@@ -617,7 +637,7 @@ async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowR
   const cin = v(A('Medi-Cal Member Client Index Number (CIN)')).toUpperCase();
   const status = v(A('Referral Authorization Status'));
   const start = statewideToIso(v(A('Authorization Effective Date (MM/DD/YYYY)')));
-  await upsertCoverage(a, member, { planName: v(A('MCP Name')), effective: start, why: 'the authorization’s first day' }, result);
+  await noteCoverage(a, member, row, { planName: v(A('MCP Name')), effective: start, why: 'the authorization’s first day' }, result);
   const services = CS_SERVICE_COLUMNS.filter((c) => v(c.id) === '1');
   if (!services.length) { result.notes!.push('No Community Supports service is marked on this row, so no authorization was recorded.'); return result; }
   const received = statewideToIso(v(A('Date MCP Received Request for Authorization (MM/DD/YYYY)')));
@@ -663,7 +683,9 @@ const rowsOf = (fileId: string, where = '') => query<FileRowRecord>(`select * fr
 
 async function applyContext(ctx: Ctx, file: RecordRow): Promise<ApplyContext> {
   const programs = await query<{ id: string; type: string }>(`select id, type from o_program where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and type in ('ecm', 'reentry', 'cs') order by created_at`, [ctx.agency.id]);
+  const setup = file.profile_id ? await getRecord(ctx, 'exchange_profile', String(file.profile_id), { system: true }).catch(ifMissing(null)) : null;
   return {
+    authorizationNumber: setup ? toProfile(setup).files.MIF?.authorizationNumber ?? null : null,
     ctx, file, payer: await getRecord(ctx, 'payer', String(file.payer_id), { system: true }), settings: await getSettings(ctx.agency.id), reason: `Plan file ${String(file.number)}`, today: todayIn(ctx.agency.timezone),
     programs: { /* An agency that only gives ECM after a release from custody has that program alone. */ ecm: (programs.find((p) => p.type === 'ecm') ?? programs.find((p) => isEcmType(p.type)))?.id ?? null, release: programs.find((p) => p.type === 'reentry')?.id ?? null, cs: programs.find((p) => p.type === 'cs')?.id ?? null },
   };
@@ -688,7 +710,7 @@ async function summarize(fileId: string) {
     applied: rows.filter((r) => r.applied_at).length, failed: rows.filter((r) => r.result?.action === 'failed').length,
     waitingForReview: rows.filter((r) => r.match_status === 'review').length, notUsable: rows.filter((r) => r.match_status === 'invalid').length, skipped: rows.filter((r) => r.match_status === 'skipped').length,
     membersCreated: sum((r) => r.memberCreated), membersUpdated: rows.filter((r) => r.result && !r.result.memberCreated && r.result.action === 'updated').length, membersUnchanged: rows.filter((r) => r.result?.action === 'unchanged').length,
-    coveragesCreated: sum((r) => r.coverageCreated), referralsCreated: sum((r) => r.referralCreated), authorizationsCreated: sum((r) => r.authorizationsCreated), authorizationsUpdated: sum((r) => r.authorizationsUpdated),
+    coveragesProposed: sum((r) => r.coverageProposed), enteredByHand: rows.filter((r) => r.match_status === 'by_hand').length, referralsCreated: sum((r) => r.referralCreated), authorizationsCreated: sum((r) => r.authorizationsCreated), authorizationsUpdated: sum((r) => r.authorizationsUpdated),
     tasksCreated: sum((r) => r.taskIds?.length), rowsWithDifferences: rows.filter((r) => r.result?.differences?.length).length,
   };
 }
@@ -699,8 +721,9 @@ export interface ApplyOutcome { file: RecordRow; summary: Awaited<ReturnType<typ
 export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowledgeNotConfirmed?: boolean } = {}): Promise<ApplyOutcome> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'inbound' || !isInboundKind(file.kind)) throw badRequest('Only a file received from a plan can be applied.');
+  if (file.status === 'replaced') throw badRequest('The plan sent a corrected file, which was applied. This one stays on record and is not applied.');
   if (file.status === 'blocked') throw badRequest('This file could not be read, so it cannot be applied. Fix the plan’s file setup or ask the plan for a corrected file.');
-  if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
+  await assertPlanFilesOpen(ctx); if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
   if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Tick the box to say you understand before applying.`);
   const a = await applyContext(ctx, file);
   const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);
@@ -725,37 +748,48 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
     await logEvent(ctx, fileId, 'applied', `Applied ${appliedNow} row${appliedNow === 1 ? '' : 's'}: ${summary.membersCreated} new member${summary.membersCreated === 1 ? '' : 's'}, ${summary.referralsCreated} referral${summary.referralsCreated === 1 ? '' : 's'}, ${summary.authorizationsCreated} authorization${summary.authorizationsCreated === 1 ? '' : 's'}, ${summary.tasksCreated} task${summary.tasksCreated === 1 ? '' : 's'}. ${summary.waitingForReview} waiting for a person to match.`, { summary, acknowledgedNotConfirmed: file.practice === true });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Applied plan file ${String(file.file_name)}: ${count(appliedNow, 'row')}`, ip: ctx.ip, userAgent: ctx.userAgent });
   }
+  if (first) await settleCorrected(ctx, saved);
+  await syncFileTasks(ctx, fileId);
   return { file: saved, summary, appliedNow, nothingToDo: !first && appliedNow === 0 };
 }
 
 // ---------- the review queue ----------
 
-export type Decision = { decision: 'use_existing'; memberId: string } | { decision: 'create_new' } | { decision: 'skip'; reason?: string };
+export type Decision = { decision: 'use_existing'; memberId: string } | { decision: 'create_new' } | { decision: 'skip'; reason?: string } | { decision: 'by_hand'; memberId: string } | { decision: 'ask_plan'; note: string };
 
 /** A person decides who an uncertain row is. If the file was already applied, the row is applied straight away. */
 export async function resolveRow(ctx: Ctx, rowId: string, input: Decision): Promise<{ row: FileRowRecord; result: RowResult | null }> {
   const [row] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1 and agency_id = $2`, [rowId, ctx.agency.id]);
   if (!row) throw notFound('Row');
-  if (row.match_status !== 'review') throw badRequest('This row has already been decided.');
-  const file = await getRecord(ctx, 'exchange_file', row.file_id, { system: true });
+  if (!['review', 'invalid'].includes(String(row.match_status))) throw badRequest('This row has already been decided.');
+  if (row.match_status === 'invalid' && ['use_existing', 'create_new'].includes(input.decision)) throw badRequest('The Medi-Cal ID, name or date of birth on this row cannot be read, so it cannot be taken in. Enter the member by hand, or ask the plan.');
+  const file = await getRecord(ctx, 'exchange_file', row.file_id, { system: true }); if (file.status === 'replaced') throw badRequest('The plan sent a corrected file. Decide there.');
+  if (input.decision === 'ask_plan') {
+    await query(`update exchange_file_row set asked_on = $2, asked_note = $3 where id = $1`, [rowId, todayIn(ctx.agency.timezone), input.note.slice(0, 500)]); await logEvent(ctx, file.id, 'plan_asked', `Row ${row.row_index + 1}: ${ctx.user.name} asked the plan. ${input.note}`.slice(0, 1000), { rowId });
+    const [waiting] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1`, [rowId]); return { row: waiting!, result: null };
+  }
   let memberId: string | null = null;
   let label: string | null = row.member_label;
   let status: string;
-  if (input.decision === 'use_existing') {
+  if (input.decision === 'use_existing' || input.decision === 'by_hand') {
     const member = await getRecord(ctx, 'member', input.memberId, { system: true });
-    memberId = member.id; label = `${String(member.last_name)}, ${String(member.first_name)}`; status = 'matched';
+    memberId = member.id; label = `${String(member.last_name)}, ${String(member.first_name)}`; status = input.decision === 'by_hand' ? 'by_hand' : 'matched';
   } else status = input.decision === 'create_new' ? 'new' : 'skipped';
-  const reason = input.decision === 'use_existing' ? `${ctx.user.name} chose the existing member.` : input.decision === 'create_new' ? `${ctx.user.name} said this is a new person.` : `${ctx.user.name} set this row aside${input.decision === 'skip' && input.reason ? `: ${input.reason}` : '.'}`;
+  const wrong = row.problems.some((p) => p.level === 'error') ? ' The wrong values stay in the file.' : '';
+  const reason = input.decision === 'by_hand' ? `${ctx.user.name} entered this member by hand.` : input.decision === 'use_existing' ? `${ctx.user.name} chose the existing member.${wrong}` : input.decision === 'create_new' ? `${ctx.user.name} said this is a new person.${wrong}` : `${ctx.user.name} set this row aside${input.decision === 'skip' && input.reason ? `: ${input.reason}` : '.'}`;
   await query(`update exchange_file_row set match_status = $2, member_id = $3, member_label = $4, match_reason = $5, resolved_by = $6, resolved_at = $7 where id = $1`, [rowId, status, memberId, label, reason, ctx.user.id, now()]);
   await logEvent(ctx, file.id, 'row_decided', `Row ${row.row_index + 1} (${row.member_label ?? 'no name'}): ${reason}`, { rowId, decision: input.decision, memberId });
   let result: RowResult | null = null;
-  if (file.status === 'applied' && status !== 'skipped') {
+  // Entered by hand: the member counts as assigned by this file, and nothing of the row is written.
+  if (status === 'by_hand') { result = { action: 'by_hand', memberId: memberId! }; await query(`update exchange_file_row set result = $2, applied_at = $3 where id = $1`, [rowId, JSON.stringify(result), now()]); }
+  if (file.status === 'applied' && (status === 'matched' || status === 'new')) {
     const [fresh] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1`, [rowId]);
     result = await applyOne(await applyContext(ctx, file), fresh!);
     await updateRecord(ctx, 'exchange_file', file.id, { counts: { ...((file.counts ?? {}) as object), ...(await summarize(file.id)) } }, { system: true });
   } else if (file.status === 'applied') {
     await updateRecord(ctx, 'exchange_file', file.id, { counts: { ...((file.counts ?? {}) as object), ...(await summarize(file.id)) } }, { system: true });
   }
+  await syncFileTasks(ctx, file.id);
   const [after] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1`, [rowId]);
   return { row: after!, result };
 }

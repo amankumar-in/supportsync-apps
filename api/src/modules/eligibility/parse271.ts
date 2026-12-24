@@ -1,5 +1,6 @@
 // Reads an eligibility answer (X12 271) into structured data, then into the handful of facts staff
 // act on. Also reads the two acknowledgments a payer may send instead of an answer (999 and TA1).
+import { nameWords } from '../../lib/words.js';
 import {
   ackStatusCodes, activeBenefitCodes, benefitCodes, coverageLevels, dateQualifiers, elementErrorCodes, entityCodes, explainRejection, followUpActions, groupErrorCodes,
   inactiveBenefitCodes, insuranceTypes, quantityQualifiers, referenceQualifiers, relationshipCodes, segmentErrorCodes, serviceTypeLabel, ta1AckCodes, ta1NoteCodes, timePeriods, transactionErrorCodes,
@@ -412,8 +413,8 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
       groupNumber: b.references.find((r) => ['6P', '1L'].includes(r.qualifier))?.value ?? '',
       from: firstDate(b.dates, ['290', '291', '346', '356', '307'], 'from'), to: b.dates.find((d) => ['290', '291', '347', '357', '307'].includes(d.qualifier) && d.to && d.to !== d.from)?.to ?? null, notes: b.messages,
     };
-    if (!payers.length) otherPayers.push({ name: b.planDescription || b.insuranceTypeLabel || 'Other coverage', id: '', rank: '', ...base });
-    for (const p of payers) otherPayers.push({ name: p.name || b.planDescription, id: p.id, rank: rankOf[p.entityCode] ?? '', ...base });
+    if (!payers.length) otherPayers.push({ name: nameWords(b.planDescription || b.insuranceTypeLabel || 'Other coverage'), id: '', rank: '', ...base });
+    for (const p of payers) otherPayers.push({ name: nameWords(p.name || b.planDescription), id: p.id, rank: rankOf[p.entityCode] ?? '', ...base });
   }
 
   const medicareLines = benefits.filter((b) => ['MA', 'MB'].includes(b.insuranceType) && (activeBenefitCodes.has(b.code) || b.code === 'R'));
@@ -426,10 +427,10 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
     partA: Boolean(partA), partB: Boolean(partB),
     partAStart: partA ? firstDate(partA.dates, ['291', '307', '346', '356'], 'from') : null, partBStart: partB ? firstDate(partB.dates, ['291', '307', '346', '356'], 'from') : null,
     partAEnd: lastDate(partA), partBEnd: lastDate(partB),
-    advantagePlan: advantage ? advantage.entities.find((e) => e.entityCode === 'PR' || e.entityCode === 'PRP')?.name ?? advantage.planDescription : '',
+    advantagePlan: advantage ? nameWords(advantage.entities.find((e) => e.entityCode === 'PR' || e.entityCode === 'PRP')?.name ?? advantage.planDescription) : '',
     advantageContract: advantage?.references.find((r) => r.qualifier === '18')?.value ?? '',
     // Part D comes back as "other" insurance for pharmacy (service type 88).
-    partDPlan: (() => { const d = benefits.find((b) => b.code === 'R' && b.insuranceType === 'OT' && b.serviceTypeCodes.includes('88')); return d ? d.entities[0]?.name ?? d.planDescription : ''; })(),
+    partDPlan: (() => { const d = benefits.find((b) => b.code === 'R' && b.insuranceType === 'OT' && b.serviceTypeCodes.includes('88')); return d ? nameWords(d.entities[0]?.name ?? d.planDescription) : ''; })(),
     primaryToMedicare: benefits.some((b) => b.code === 'R' && ['12', '13', '14', '15', '16', '41', '42', '43', '47'].includes(b.insuranceType)),
     deductibleRemaining: benefits.find((b) => b.code === 'C' && b.insuranceType === 'MB' && b.timePeriod === '29')?.amount ?? null,
   } : null;
@@ -441,7 +442,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
   const managed = benefits.find((b) => b.code === 'MC');
   const managedEntity = managed?.entities.find((e) => ['Y2', 'PR', 'PRP', '1I', 'I3', 'X3'].includes(e.entityCode)) ?? everyEntity.find((x) => x.entity.entityCode === 'Y2')?.entity ?? null;
   // Only what the payer names as the managed care plan; guessing from the plan line would raise false "plan changed" alerts.
-  const managedCarePlan = managedEntity?.name || managed?.planDescription || '';
+  const managedCarePlan = nameWords(managedEntity?.name || managed?.planDescription || '');
 
   const serviceCodes = [...new Set(benefits.flatMap((b) => b.serviceTypeCodes))];
   const serviceTypesOut = serviceCodes.map((code) => {
@@ -450,7 +451,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
     return { code, label: serviceTypeLabel(code), status: s };
   });
 
-  const planName = planBenefit?.planDescription || (main?.insuranceTypeLabel ?? '');
+  const planName = nameWords(planBenefit?.planDescription || (main?.insuranceTypeLabel ?? ''));
   const shareOfCost = socTotal ?? fromText.shareOfCost;
   const subscriberTraces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])];
   const first = rejections[0];
@@ -476,7 +477,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
     identifiers: [...new Map(references.filter((r) => r.value && !['6P', '1L', 'M7', 'MRC', 'ZZ', 'CE', 'SY', 'EJ'].includes(r.qualifier)).map((r) => [`${r.qualifier}:${r.value}`, { label: r.label.startsWith('Reference ') ? `Unrecognized code ${r.qualifier}` : r.label, value: r.value }])).values()],
     contacts: [...new Map(everyEntity.filter((x) => REACH.includes(x.entity.entityCode) && x.entity.name).map(({ entity: e }) => [`${e.entityCode}:${e.name}`, { role: entityCodes[e.entityCode]!, name: e.name, id: e.id, phone: e.contacts.find((c) => c.phone)?.phone ?? '' }])).values()],
     serviceTypes: serviceTypesOut, messages, rejections,
-    payerName: parsed.payer?.name ?? '', payerId: parsed.payer?.id ?? '',
+    payerName: nameWords(parsed.payer?.name ?? ''), payerId: parsed.payer?.id ?? '',
     traceNumber: subscriberTraces.find((t) => t.type === '2')?.number ?? '', payerTraceNumber: subscriberTraces.find((t) => t.type === '1')?.number ?? '',
     retryable: status === 'payer_unavailable' && rejections.filter((r) => ['42', '80'].includes(r.code)).every((r) => r.retry),
   };

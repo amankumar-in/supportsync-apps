@@ -4,7 +4,7 @@ import { api } from '../../lib/api';
 
 export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'text' | 'date';
 export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'p90' | 'formula';
-export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap';
+export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap' | 'combo' | 'map';
 export type Grain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 export interface ReportFilter { field: string; op: string; value?: unknown }
@@ -17,16 +17,22 @@ export interface MeasureSpec { id: string; fn: MeasureFn; field?: string; formul
 export interface ColumnSpec { field: string; label?: string }
 export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
 export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; goal?: 'at_least' | 'at_most'; showLabels?: boolean }
+/** A filter that the report asks its reader for; `value` is used until they answer. */
+export interface PromptSpec { field: string; label?: string; op?: string; value?: unknown }
+export type Scope = 'all' | 'team' | 'mine';
+/** Another kind of records beside the report's own, meeting it in the row group. */
+export interface BlockSpec { id: string; label: string; object: string; row: GroupSpec; measures: MeasureSpec[]; filters?: ReportFilter[]; match?: 'and' | 'or' }
+export type FilterDimension = 'date' | 'program' | 'payer' | 'careManager' | 'site';
 export interface ReportDefinition {
   object: string; columns: ColumnSpec[]; filters: ReportFilter[]; match?: 'and' | 'or'; logic?: string; rows: GroupSpec[]; cols: GroupSpec[]; measures: MeasureSpec[]; calcs: CalcSpec[]; buckets: BucketSpec[]; related?: RelatedSpec[];
   highlights: Highlight[]; sort?: { by: string; dir: 'asc' | 'desc' }; limit?: number | null; detailSort?: Array<{ field: string; dir: 'asc' | 'desc' }>; showDetails?: boolean; showSubtotals?: boolean; showTotals?: boolean;
-  chart: ChartSpec; dashboardFields?: Partial<Record<'date' | 'program' | 'payer' | 'careManager', string>>;
+  chart: ChartSpec; dashboardFields?: Partial<Record<FilterDimension, string>>; prompts?: PromptSpec[]; scope?: Scope; blocks?: BlockSpec[];
 }
-export interface DashboardFilters { date?: string | [string | null, string | null] | null; program?: string[]; payer?: string[]; payerCategory?: string[]; careManager?: string[]; team?: string | null }
+export interface DashboardFilters { date?: string | [string | null, string | null] | null; program?: string[]; payer?: string[]; payerCategory?: string[]; careManager?: string[]; team?: string | null; site?: string[]; scope?: Scope; asks?: ReportFilter[] }
 
 export interface GroupMeta { field: string; label: string; kind: string; grain?: Grain }
 /** `base`: what an average or rate rests on: "records", or the label of the measure it is out of. */
-export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number; base?: string }
+export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number; base?: string; /** The kind of records it counts, in a report with several. */ block?: string }
 /** `s`: nothing of the cell is shown. `h`: the measures (by position) that are not shown while the rest is. `b`: how many each average or rate rests on. */
 export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[]; b?: Array<number | null> }
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
@@ -37,11 +43,12 @@ export interface ReportResult {
   object: string; objectLabel: string; objectPlural: string; asOf: string; rowGroups: GroupMeta[]; colGroups: GroupMeta[]; measures: MeasureMeta[]; columns: GridColumn[]; rows: GridRow[];
   groupCount: number; recordCount: number | null; details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
   suppressed: boolean; hidden?: { cells: number; of: number }; totalsOnly?: true; threshold: number | null; fiscalStart: number; notApplied: string[]; warnings: string[]; missing?: { object: string; module: string; message: string };
-  previous?: { value: number | null; from: string; to: string };
+  /** Its records name members. */ phi?: true;
+  previous?: { value: number | null; values: Array<number | null>; from: string; to: string; rows?: Record<string, Array<number | null>> };
 }
 
-export interface WidgetSpec { id: string; title?: string; kind: 'report' | 'metric' | 'text' | 'tasks'; reportId?: string; libraryKey?: string; definition?: ReportDefinition; chart?: ChartType; text?: string; compare?: boolean; x: number; y: number; w: number; h: number }
-export interface DashboardDefinition { widgets: WidgetSpec[]; filters?: DashboardFilters; refreshSeconds?: number | null }
+export interface WidgetSpec { id: string; title?: string; kind: 'report' | 'metric' | 'text' | 'tasks' | 'image'; reportId?: string; libraryKey?: string; definition?: ReportDefinition; chart?: ChartType; text?: string; compare?: boolean; trend?: 'week' | 'month' | 'quarter'; measure?: string; group?: GroupSpec; sort?: { by: string; dir: 'asc' | 'desc' }; limit?: number; target?: number; goal?: 'at_least' | 'at_most'; image?: string; alt?: string; x: number; y: number; w: number; h: number }
+export interface DashboardDefinition { widgets: WidgetSpec[]; filters?: DashboardFilters; refreshSeconds?: number | null; compare?: 'previous' | 'year' | null }
 
 export interface ReportSummary {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; outside_sharing: boolean; library_key: string | null;
@@ -68,7 +75,7 @@ export interface ReleaseRow { id: string; number: string; status: string; recipi
 export interface SavedReport {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; visibility: 'private' | 'shared'; shared_roles: string[];
   outside_sharing: boolean; library_key: string | null; version: number; owner_id: string | null; updated_at: string; favorite: boolean; canChange: boolean; audience: Audience; totalsOnly: boolean; archived_at: string | null; official_at: string | null; releases: ReleaseRow[]; threshold: number | null;
-  dashboardFields: Partial<Record<'date' | 'program' | 'payer' | 'careManager', string | null>>;
+  dashboardFields: Partial<Record<FilterDimension, string | null>>;
   full_name: string; view_of: string | null; view_name: string | null; parent_name: string | null; preset: DashboardFilters | null; views: Array<{ id: string; name: string; label: string; own: boolean; shared: boolean; filtersOnly: boolean }>;
 }
 export interface SavedDashboard { id: string; name: string; description: string | null; definition: DashboardDefinition; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; favorite?: boolean; isHome?: boolean; canChange: boolean; archived_at?: string | null; official_at?: string | null }
@@ -83,9 +90,9 @@ export interface RunRow {
   id: string; schedule_id: string | null; target_kind: 'report' | 'dashboard'; target_id: string | null; target_name: string | null; status: CopyStatus; started_at: string; finished_at: string | null; row_count: number | null; file_name: string | null; file_format: string | null;
   message: string | null; sent_count: number | null; triggered_by_name: string | null; schedule_name: string | null; mine: boolean; filters: DashboardFilters | null; copies?: Array<{ user_id: string; user_name: string | null; status: CopyStatus; message: string | null; via: string[] }>;
 }
-export interface FilterOptions { programs: Array<{ id: string; name: string; ecm?: boolean }>; payers: Array<{ id: string; name: string }>; payerCategories?: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; fiscalStart: number; today: string }
+export interface FilterOptions { programs: Array<{ id: string; name: string; ecm?: boolean }>; payers: Array<{ id: string; name: string }>; payerCategories?: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; sites?: Array<{ id: string; name: string }>; team?: string | null; fiscalStart: number; today: string }
 
-export interface RunBody { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; page?: number; pageSize?: number; details?: boolean; drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null; compare?: boolean }
+export interface RunBody { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; page?: number; pageSize?: number; details?: boolean; drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null; compare?: boolean | 'previous' | 'year'; search?: string }
 
 export const emptyDefinition = (object: string): ReportDefinition => ({
   object, columns: [], filters: [], match: 'and', rows: [], cols: [], measures: [{ id: 'count', fn: 'count' }], calcs: [], buckets: [], highlights: [], limit: null, detailSort: [], showDetails: true, showSubtotals: true, showTotals: true, chart: { type: 'table' },
@@ -135,9 +142,11 @@ export const CHART_TYPES: Array<{ value: ChartType; label: string; needs: string
   { value: 'stacked_column', label: 'Stacked column', needs: 'Group rows by one field and columns by another.' },
   { value: 'line', label: 'Line', needs: 'Group rows by a date.' },
   { value: 'area', label: 'Area', needs: 'Group rows by a date.' },
+  { value: 'combo', label: 'Columns and line', needs: 'Two figures, grouped by one field.' },
   { value: 'pie', label: 'Pie', needs: 'Group rows by one field.' },
   { value: 'donut', label: 'Donut', needs: 'Group rows by one field.' },
   { value: 'funnel', label: 'Funnel', needs: 'Group rows by a stage or status.' },
   { value: 'scatter', label: 'Scatter', needs: 'Two measures, grouped by one field.' },
   { value: 'heatmap', label: 'Heat map', needs: 'Group rows by one field and columns by another.' },
+  { value: 'map', label: 'County map', needs: 'Group rows by county.' },
 ];
