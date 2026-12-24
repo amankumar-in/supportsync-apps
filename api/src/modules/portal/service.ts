@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { emancipatedOf } from '../documents/who-signs.js';
 import { messagingSettings } from '../messaging/settings.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { addEvent } from '../messaging/service.js';
@@ -135,7 +136,7 @@ export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string,
   const contacts = await query<ContactRow & { emergency: boolean | null; verified_on: string | null; outside_safety_hold: boolean | null; authority_covers: string | null }>(`select ${CONTACT_COLUMNS}, authority_covers, outside_safety_hold, is_emergency as emergency, to_char(authority_verified_on, 'YYYY-MM-DD') as verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
   const [birth] = await query<{ adult: boolean }>(`select coalesce(date_of_birth <= ($3::date - interval '18 years'), true) as adult from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId, today]);
   for (const contact of contacts) {
-    const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: birth?.adult ?? true };
+    const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: (birth?.adult ?? true) || Boolean(emancipatedOf(member, today)) };
     const answer = mayDiscussCare({ ...contact, authority_verified_on: contact.verified_on }, facts, today, await permits(ctx, memberId, contact, 'general_medical'));
     let basis: 'consent' | 'authority' | 'emergency' | 'none' = answer.basis;
     let words = `May discuss care: ${answer.yes ? 'yes' : 'no'}, ${answer.why}.`;
@@ -170,7 +171,7 @@ export interface MemberRow extends MemberFacts {
   care_manager_id: string | null; backup_care_manager_id: string | null; safe_phone: string | null; unsafe_to_text: boolean | null; discreet_notices: boolean | null; staff_assisted: boolean | null; notices_off: string[] | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null;
   quiet_start: string | null; quiet_end: string | null; spoken_language: string | null; written_language: string | null; preferred_contact: string | null; best_time: string | null;
 }
-const MEMBER_COLUMNS = `id, agency_id, first_name, last_name, preferred_name, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent,
+const MEMBER_COLUMNS = `id, agency_id, first_name, last_name, preferred_name, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent, emancipated_basis, emancipated_on::text as emancipated_on,
   phone, email, care_manager_id, backup_care_manager_id, safe_phone, unsafe_to_text, discreet_notices, staff_assisted, notices_off, ok_voicemail, ok_text, ok_email, ok_mail, quiet_start::text as quiet_start, quiet_end::text as quiet_end, spoken_language, written_language, preferred_contact, best_time`;
 
 export async function loadMember(agencyId: string, id: string): Promise<MemberRow | null> {
@@ -1125,6 +1126,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   // Never invented: these refusals come straight from the requirement rows (PORT-006, PORT-069, MEMB-054, 056).
   if (member.is_minor_consent) throw badRequest('This member consents to their own care. Their record cannot be shared with a helper.');
   const age = ageOn(member.date_of_birth, today);
+  if (basis === 'parent_guardian_of_minor' && emancipatedOf(member, todayIn(ctx.agency.timezone))) throw fieldError('basis', 'This member is emancipated, so a parent’s or guardian’s grant does not apply. They may choose a helper themselves.');
   if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw fieldError('basis', 'Add the member’s date of birth first.');
   if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older. A parent’s or guardian’s grant ends at 18. For an adult choose Conservator, Court order or Chosen by the member.');
   if (basis === 'member_choice') {

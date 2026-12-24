@@ -8,7 +8,7 @@ import { authorityFor, helperProblem, HOLD_WHY, type HelperFacts, type MemberFac
 
 /** Whether a safety hold leaves nobody who may sign for this child. */
 export async function nobodyMaySign(agencyId: string, memberId: string, today: string): Promise<boolean> {
-  const [member] = await query<MemberFacts>(`select date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [memberId, agencyId]);
+  const [member] = await query<MemberFacts>(`select date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent, emancipated_basis, emancipated_on::text as emancipated_on from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [memberId, agencyId]);
   if (!member) return false;
   const authority = authorityFor(member, today);
   if (!authority.held) return false;
