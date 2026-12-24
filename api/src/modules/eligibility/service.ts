@@ -226,7 +226,9 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   };
   const subscriberName = str(coverage?.subscriber_name);
   // Medi-Cal and Medicare give every person their own ID, so the member is always the subscriber there (ELIG-041).
-  const isDependent = Boolean(subscriberName) && !/^self$/i.test(str(coverage?.subscriber_relationship)) && !payerType.startsWith('medi_cal') && !medicare && payer.eligibility_no_dependents !== true;
+  // The member's own name and birth date as subscriber (“Copy from member”) is the member, not a dependent.
+  const ownName = subscriberName.toLowerCase() === `${str(member.first_name)} ${str(member.last_name)}`.toLowerCase() && dateOnly(coverage?.subscriber_date_of_birth) === dateOnly(member.date_of_birth);
+  const isDependent = Boolean(subscriberName) && !ownName && !/^self$/i.test(str(coverage?.subscriber_relationship)) && !payerType.startsWith('medi_cal') && !medicare && payer.eligibility_no_dependents !== true;
   const lookup = str(payer.eligibility_search) || 'any'; if (transport !== 'manual' && lookup !== 'any') { const lacks = [!subscriberId && 'member ID', lookup.includes('name') && !(patient.firstName && patient.lastName) && 'full name', lookup.includes('dob') && !patient.dateOfBirth && 'date of birth'].filter(Boolean); if (lacks.length) throw badRequest(`${payerLabel} needs the member’s ${lacks.join(' and ')} to find them.`); }
   const ownTypes = str(payer.eligibility_service_types).toUpperCase().split(/[\s,;]+/).filter((x) => /^[A-Z0-9]{1,2}$/.test(x));
   const serviceTypes = (input.serviceTypes?.length ? input.serviceTypes : ownTypes.length ? ownTypes : settings.defaultServiceTypes).map((c) => String(c).toUpperCase());

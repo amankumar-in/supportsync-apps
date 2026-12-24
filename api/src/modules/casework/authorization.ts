@@ -121,7 +121,10 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
     // A renewal's checklist shows once the approved period is within 60 days of ending, not a year ahead.
     checklist: (open ? String(open.status) === 'draft' : !latest || !latest.end_date || day(latest.end_date)! <= addCalendarDays(today, 60)) ? await checklist(ctx, memberId, episode, kind) : null,
     presumptive: engaged && !approved ? { engaged_on: engaged, ends_on: presumptiveEnd, request_by: requestBy, late: Boolean(requestBy && requestBy < today && !(open && String(open.status) !== 'draft')), source: 'Published by the plan: up to 30 days of services after engagement without an authorization; the request is due five working days before that ends.' } : null,
-    rules: { routine: 'The plan decides a complete routine request in 1 to 5 business days.', urgent: 'The plan decides an urgent request in 72 hours.', renewal: `Ask for a reauthorization at least ${payer?.renewal_lead_days ?? 10} days before the current one ends.${payer?.renewal_items_confirmed_ref ? '' : ' Not confirmed by the plan.'}` },
+    rules: { routine: 'The plan decides a complete routine request in 1 to 5 business days.', urgent: 'The plan decides an urgent request in 72 hours.', renewal: `Ask for a reauthorization at least ${payer?.renewal_lead_days ?? 10} days before the current one ends.${payer?.renewal_items_confirmed_ref ? '' : ' Not confirmed by the plan.'}`,
+      // Hints only: the dates and units saved are the ones on the plan's decision (ELIG-166, ELIG-183, ELIG-241).
+      expected: `Expected period: ${kind === 'initial' ? '12 months for a first authorization' : '6 months for a reauthorization'} (state policy).`,
+      public_guide: `From the plan's public guide, not confirmed by contract: ${kind === 'initial' ? 'ask for at least 144 units for each code; outreach within six weeks and up to 10 units need no outreach authorization' : 'ask for at least 144 units for each code'}.` },
     canEdit: ctx.can('authorization.edit'), today,
     renewal: await renewalState(ctx, memberId, episode, service, approved ?? null, open ?? null, today),
   };
@@ -230,7 +233,7 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
 
 /** A label inside a sentence: its first letter small, ECM and DHCS as they are. */
 const inText = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
-export interface SubmitInput { /** The plan's form, worked by hand, that carried this request. */ planFormId?: string | null; proofDocumentId?: string | null; route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
+export interface SubmitInput { /** HH:mm on the agency's clock (ELIG-181). */ requestedTime?: string | null; /** The plan's form, worked by hand, that carried this request. */ planFormId?: string | null; proofDocumentId?: string | null; route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
 
 /** Staff send it themselves, so what was sent has proof: a number, who took the call, or a file. The plan's own form brings its proof with it. */
 export function requireProof(i: { planFormId?: string | null; reference?: string | null; proofDocumentId?: string | null }): void { if (!i.planFormId && !i.reference?.trim() && !i.proofDocumentId) throw fieldError('reference', 'Proof is required: a confirmation number, who took the call, or a file such as the fax report.'); }
@@ -259,7 +262,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   const calendar = await calendarFor(ctx.agency.id);
   const decisionDue = input.expedited ? addCalendarDays(requestedOn, 3) : addBusinessDays(requestedOn, 5, calendar);
   const values = {
-    status: 'submitted', requested_on: requestedOn, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null, request_proof_id: input.proofDocumentId ? await proofOf(ctx, memberId, input.proofDocumentId) : null,
+    status: 'submitted', requested_on: requestedOn, requested_time: input.requestedTime ?? null, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null, request_proof_id: input.proofDocumentId ? await proofOf(ctx, memberId, input.proofDocumentId) : null,
     units_requested: input.unitsRequested ?? null, ...(input.startDate ? { start_date: input.startDate } : {}), ...(input.endDate ? { end_date: input.endDate } : {}),
     info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null, decision_overdue_flagged_at: null,
     ...(missing.length ? { notes: [String(draft?.notes ?? '').trim(), `Sent without: ${missing.map((i) => inText(i.label)).join('; ')}. Reason: ${input.overrideReason!.trim()} (${ctx.user.name}, ${today})`].filter(Boolean).join('\n') } : {}),
@@ -269,6 +272,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
     : await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: kind, ...values }, { system: true });
   if (input.planFormId) await (await import('../planforms/hand.js')).linkAuthorization(ctx, input.planFormId, String(saved.id), String(episode.id));
   const { closeTask } = await import('../clinical/common.js'); for (const a of auths) { await closeTask(ctx, `authorization:${String(a.id)}:renew`); await closeTask(ctx, `authorization:${String(a.id)}:request`); }
+  await closeTask(ctx, `authorization:episode:${String(episode.id)}:request`);
   return { authorizationId: saved.id, decisionDue };
 }
 
@@ -347,6 +351,16 @@ export async function startStreamlined(ctx: Ctx, memberId: string, startedOn?: s
   const { createTask } = await import('../clinical/common.js');
   await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: requestBy, priority: 'high', source: 'Authorization', source_key: `authorization:${made.id}:request`, description: `The streamlined period ends on ${end.slice(5, 7)}/${end.slice(8, 10)}/${end.slice(0, 4)}. Without the plan’s decision by then, later services are outside an authorization.` });
   return { authorizationId: made.id, ends_on: end, request_by: requestBy };
+}
+/** The first billable service of an ECM case with nothing asked of the plan makes one task, due 30 days later (ELIG-183). */
+export async function askAfterFirstService(ctx: Ctx, line: RecordRow): Promise<void> {
+  const memberId = String(line.member_id ?? ''); if (!memberId) return;
+  const { episode, payer, auths } = await caseOf(ctx, memberId);
+  if (!episode || !payer || payer.requires_auth_ecm === false || auths.some((a) => String(a.type ?? 'initial') !== 'outreach')) return;
+  if (line.program_id && line.program_id !== episode.program_id) return;
+  const served = day(line.service_date) ?? todayOf(ctx);
+  const { createTask } = await import('../clinical/common.js');
+  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: addCalendarDays(served, 30), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: 'A billable service is on file and no authorization has been asked for.' });
 }
 /** Streamlined periods that ended with no decision: the care manager and the supervisor are told once (ELIG-243). */
 export async function flagStreamlinedEnds(): Promise<number> {

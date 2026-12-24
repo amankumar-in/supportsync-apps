@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { sectionActionFor } from '../modules/registry';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday, youngerThan, zoned } from '../lib/format';
@@ -178,6 +179,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
 
   const renderSection = (section: (typeof sections)[number]) => (
     <Row gutter={16}>
+      {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
       {section.fields.filter(visible).map((field) => (
         <Col key={field.key} {...span(field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
           <Form.Item
