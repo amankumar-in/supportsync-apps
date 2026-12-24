@@ -93,8 +93,8 @@ describe.skipIf(!url)('foster care', () => {
     const needs = await homes.requirementsOf(agencyId, 'placement_id', placementA); expect(needs.find((n) => n.rule === 'needs_plan')?.due_on).toBe('2026-11-04');
     const plan = needs.find((n) => n.rule === 'needs_plan')!; await homes.decideRequirement(worker, plan.id, { ...none, result: 'complete', done_on: '2026-10-05' });
     expect((await homes.requirementsOf(agencyId, 'placement_id', placementA)).filter((n) => n.rule === 'needs_plan').map((n) => n.due_on).sort()).toEqual(['2026-11-04', '2027-04-05']);
-    // No outreach or care plan work of another program is asked for. Every enrolled case names a backup, this one too.
-    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1 and deleted_at is null`, [child]); expect(tasks.every((t) => /placement|PL-|PR-|^Name a backup care manager$/i.test(t.subject)), JSON.stringify(tasks)).toBe(true);
+    // No outreach or care plan work of another program is asked for. Every enrolled case names a backup and offers the state's sharing form, this one too.
+    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1 and deleted_at is null`, [child]); expect(tasks.every((t) => /placement|PL-|PR-|^Name a backup care manager$|sharing form/i.test(t.subject)), JSON.stringify(tasks)).toBe(true);
   });
 
   it('reports an absence and an incident the next business day', async () => {

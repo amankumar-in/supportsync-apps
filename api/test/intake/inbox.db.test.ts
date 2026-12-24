@@ -16,7 +16,7 @@ describe.skipIf(!url)('referral inbox', () => {
   let intake: typeof import('../../src/modules/intake/inbox.js');
   let intakeUser: Ctx;
   let other: Ctx;
-  let supervisorId = '';
+  let supervisorId = ''; let supervisor: Ctx;
   let hospital: { id: string };
   let act: (name: string, input: Record<string, unknown>) => Promise<any>;
   let program: { id: string };
@@ -49,7 +49,7 @@ describe.skipIf(!url)('referral inbox', () => {
     };
     intakeUser = await person('Ida Intake', 'intake_coordinator');
     other = await person('Casey Caremanager', 'care_manager');
-    supervisorId = (await person('Sam Supervisor', 'supervisor')).user.id;
+    supervisor = await person('Sam Supervisor', 'supervisor'); supervisorId = supervisor.user.id;
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     program = await engine.createRecord(intakeUser, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
     hospital = await engine.createRecord(intakeUser, 'organization', { name: 'ZZTEST General Hospital' }, { system: true });
@@ -276,7 +276,9 @@ describe.skipIf(!url)('referral inbox', () => {
     expect((await intake.detail(intakeUser, r.id)).matches).toHaveLength(1);
     const tasks = await engine.listRecords(intakeUser, 'task', { filters: [{ field: 'referral_id', op: 'eq', value: r.id }], page: 1, pageSize: 20 });
     expect(tasks.records.map((t) => String(t.subject)).join(' ')).toMatch(/already on file/);
-    await act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'different' });
+    // A close match is for a supervisor to rule out, not for the person who takes the referral in.
+    await expect(act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'different' })).rejects.toThrow(/a supervisor decides/);
+    const { allActions } = await import('../../src/platform/actions.js'); const decide = allActions().find((x) => x.name === 'answer_referral_match')!; await decide.run(supervisor, decide.input.parse({ referral_id: r.id, member_id: onFile.id, answer: 'different' }));
     expect((await intake.detail(intakeUser, r.id)).matches).toEqual([]);
   });
 });

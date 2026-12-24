@@ -18,7 +18,7 @@ import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
 import { query, queryAs } from '../../db/client.js';
-import { across, enterAgency, inAgency, enterTags } from '../../db/scope.js';
+import { across, enterAgency, inAgency, enterTags, enterWay } from '../../db/scope.js';
 import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
@@ -340,7 +340,7 @@ export async function describeMe(request: FastifyRequest) {
   try { view = await requireView(request); }
   catch (error) {
     if (error instanceof HttpError && error.code === 'nothing_to_show' && !isUuid(request.headers['x-portal-member'])) {
-      const user = await requireUser(request);
+      const user = await requireUser(request); enterWay('sign-in'); // signed in, and nothing here is theirs: an answer, not a refusal
       return { signed_in: true, name: user.name, nothing: true, message: NEUTRAL, waiting: await awaitingApproval(user.id), people: [], acting: null };
     }
     throw error;
