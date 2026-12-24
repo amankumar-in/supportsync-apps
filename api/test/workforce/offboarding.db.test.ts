@@ -90,6 +90,34 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
     const last = await save({ version: '2.1' }) as Record<string, any>; expect(last.versions.at(-1)).toMatchObject({ version: '2', material: false });
   });
 
+  it('holds a copied trainee role to every limit of a trainee', async () => {
+    const [made] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions, record_access, system, based_on) select agency_id, 'custom_msw_zz', 'ZZTEST MSW intern', permissions, record_access, false, 'trainee' from role where agency_id = $1 and key = 'trainee' returning id`, [admin.agency.id]);
+    const { roleOfRow, rolesOfRow } = await import('../../src/lib/context.js'); const [row] = await db.query<Record<string, unknown>>(`select r.id as role_id, r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, '[]'::json as more_roles from role r where r.id = $1`, [made!.id]);
+    const role = roleOfRow(row!, rolesOfRow(row!, 'America/Los_Angeles')); expect(role.based_on).toBe('trainee');
+    const ina = { ...tia, role } as Ctx; await import('../../src/modules/scheduling/import-export.js'); expect((await error(() => act(ina, 'export_calendar', {}))).message).toContain('supervisor');
+    const { cosignRequirement, CLINICAL_DEFAULTS } = await import('../../src/modules/clinical/rules.js') as any; expect(cosignRequirement({ roleKey: role.key, roleKind: role.based_on, noteType: null }, CLINICAL_DEFAULTS ?? { cosignRoles: ['trainee'], cosignNoteTypes: [] }).required).toBe(true);
+  });
+
+  it('reminds before a training, a placement, a credential and a contract run out, copies the supervisor at the end, and never twice', async () => {
+    const told = async (who: Ctx, text: string) => (await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and title ilike '%' || $3 || '%'`, [admin.agency.id, who.user.id, text])).map((n) => n.title);
+    const [m] = await db.query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]); await db.query(`update o_staff_profile set supervisor_id = $2 where id = $1`, [m!.id, sam.user.id]);
+    const course = await make(admin, 'training_course', { title: 'ZZTEST Reminder course', status: 'active' }); const { SYSTEM } = { SYSTEM: { system: true } as const };
+    const a = await engine.createRecord(admin, 'training_assignment', { user_id: cara.user.id, course_id: course.id, course_title: 'ZZTEST Reminder course', status: 'assigned', label: 'recommended', due_date: plus(14), assigned_on: today }, SYSTEM);
+    await make(admin, 'staff_credential', { subject: 'staff', user_id: cara.user.id, type: 'cpr', name: 'ZZTEST reminder CPR', expiry_date: plus(28), item_owner_id: admin.user.id });
+    const contract = await make(admin, 'agency_contract', { name: 'ZZTEST county contract', counterparty: 'ZZTEST County', owner_id: admin.user.id, effective_date: plus(-300), end_date: plus(60), notice_days: 32 });
+    const duty = await make(admin, 'contract_duty', { contract_id: contract.id, title: 'ZZTEST quarterly count', type: 'report', due_date: plus(9), repeats_months: 3, owner_id: admin.user.id, source_clause: '4.2' });
+    await expect.poll(async () => (await tasks(admin, `contract_duty:${duty.id}`)).map((t: any) => t.due)).toEqual([plus(9)]);
+    await people.runWorkforceReminders();
+    expect(await told(cara, 'ZZTEST Reminder course')).toContain('Training due in 14 days: ZZTEST Reminder course'); expect(await told(sam, 'almost due')).toEqual([]);
+    for (const who of [cara, sam, admin]) expect(await told(who, 'ZZTEST reminder CPR')).toEqual(['Expires in 28 days: ZZTEST reminder CPR']);
+    expect(await told(admin, 'ZZTEST county contract')).toEqual(['Contract needs a decision in 28 days: ZZTEST county contract']);
+    await people.runWorkforceReminders(); expect(await told(admin, 'ZZTEST county contract')).toHaveLength(1);
+    await engine.updateRecord(admin, 'training_assignment', a.id, { due_date: plus(1) }, SYSTEM); await people.runWorkforceReminders(); expect(await told(sam, 'almost due')).toHaveLength(1);
+    await engine.updateRecord(admin, 'training_assignment', a.id, { due_date: plus(-1) }, SYSTEM); await people.runWorkforceReminders(); expect(await told(sam, 'Training overdue')).toHaveLength(1); expect(await told(cara, 'Training overdue: ZZTEST')).toHaveLength(1);
+    // A finished duty that repeats comes back on its next date.
+    await engine.updateRecord(admin, 'contract_duty', duty.id, { done_on: today }); await expect.poll(async () => (await tasks(admin, `contract_duty:${duty.id}`)).filter((t: any) => t.status === 'open').length).toBe(1);
+  });
+
   it('extends a placement after it ended, warns about the school agreement, and only somebody who manages users turns sign-in on again', async () => {
     await engine.updateRecord(admin, 'staff_profile', (await profileOf(sam)).id, { can_supervise: true }); await make(admin, 'supervision_assignment', { supervisee_id: tia.user.id, supervisor_id: sam.user.id, supervisee_type: 'mft_trainee', is_primary: true, start_date: plus(-60), end_date: plus(10), agreement_end: plus(12) });
     expect(await refused(() => act(tia, 'change_placement_end', { user_id: tia.user.id, end_on: plus(20), reason: 'ZZTEST' }))).toBe(403); expect(await refused(() => act(admin, 'change_placement_end', { user_id: cara.user.id, end_on: plus(20), reason: 'ZZTEST' }))).toBe(400);
@@ -98,6 +126,9 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
     await db.query(`update o_supervision_assignment set end_date = $2 where agency_id = $1 and supervisee_id = $3`, [admin.agency.id, plus(-1), tia.user.id]); await (await import('../../src/modules/workforce/leaving.js')).endAccess(admin.agency.id, tia.user.id, null); expect(await memberOf(tia)).toMatchObject({ status: 'deactivated' }); expect(await profileOf(tia)).toMatchObject({ status: 'former' });
     const boss = { ...sam, permissions: new Set([...sam.permissions, 'supervision_assignment.edit']) } as Ctx; boss.can = (p: string) => boss.permissions.has(p); boss.permissions.delete('setup.users'); expect(await refused(() => act(boss, 'change_placement_end', { user_id: tia.user.id, end_on: plus(20), reason: 'ZZTEST' }))).toBe(403); expect(await memberOf(tia)).toMatchObject({ status: 'deactivated' });
     expect(await act(admin, 'change_placement_end', { user_id: tia.user.id, end_on: plus(5), reason: 'ZZTEST back' })).toMatchObject({ access_restored: true, warning: null }); expect(await memberOf(tia)).toMatchObject({ status: 'active' }); expect(await profileOf(tia)).toMatchObject({ status: 'active', end_date: plus(5) });
+    // Five days before the end the trainee, the supervisor and the administrator hear of it, once (WORK-146).
+    await people.runWorkforceReminders(); await people.runWorkforceReminders();
+    for (const who of [tia, sam, admin]) expect(await db.query(`select title from notification where agency_id = $1 and user_id = $2 and title like 'Placement ends%'`, [admin.agency.id, who.user.id])).toEqual([{ title: 'Placement ends in 5 days: Tia Trainee' }]);
   });
 
   it('hires a trainee: another role, no end, and nothing the supervisor opened for the placement', async () => {

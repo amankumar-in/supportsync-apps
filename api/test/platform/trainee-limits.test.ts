@@ -31,3 +31,11 @@ describe('what a trainee may take away', () => {
     expect(paper.filter((r) => !takesAway(r, ME))).toEqual([]);
   });
 });
+
+describe('a role the agency copied', () => {
+  it('is judged by the role it is a copy of, everywhere', () => {
+    // `role.key === 'trainee'` is false for a copy, so each limit asks isTraineeRole, or coalesce(r.based_on, r.key) in SQL.
+    const slips = [...files('src/modules'), ...files('src/routes'), ...files('src/platform'), ...files('src/lib')].flatMap((f) => (/(role\.key|\br\.key|role_key) ?(===?|!==|<>) ?'trainee'/.test(readFileSync(f, 'utf8').replaceAll(/coalesce\(r\.based_on, r\.key\)/g, '')) ? [f] : []));
+    expect(slips.filter((f) => !f.endsWith('billing/store.ts'))).toEqual([]);
+  });
+});

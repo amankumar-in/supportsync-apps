@@ -36,7 +36,7 @@ function TodayLead({ day, at }: { day: Day; at: number }) {
 export function HomePage() {
   const { meta, can } = useMeta();
   // Care staff and intake land on My work, a list of what to do now (CM-S01), not a chart dashboard.
-  const workHome = ['care_manager', 'clinician', 'trainee', 'intake_coordinator'].includes(meta.role.key);
+  const workHome = ['care_manager', 'clinician', 'trainee', 'intake_coordinator'].includes(meta.role.based_on ?? meta.role.key);
   // Supervisors land on the supervisor dashboard (CM-S19).
   const supervisorHome = meta.role.key === 'supervisor';
   const canReports = can('reports.view') && !workHome && !supervisorHome;
