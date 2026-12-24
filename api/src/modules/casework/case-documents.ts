@@ -2,8 +2,10 @@
 // them on the program. A missing one is shown; it never holds care. Precedent: the document checklist of an enrollment in
 // a case management platform.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
+import { MEMBER_WIDE } from '../../objects/consent-types.js';
 
 export interface CaseDocument { key: string; label: string; state: 'present' | 'declined' | 'expired' | 'missing'; on: string | null }
 
@@ -27,8 +29,10 @@ export async function caseDocuments(ctx: Ctx, episode: Record<string, unknown>):
   const asked = (program?.required ?? []).filter((k) => WANTED[k]);
   if (!asked.length) return [];
   const today = agencyToday(ctx);
-  const consents = await query<{ type: string; status: string; signed_on: string | null; expires_on: string | null }>(
-    `select type, status, signed_on::text, expires_on::text from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null order by signed_on desc nulls last, created_at desc`, [ctx.agency.id, episode.member_id]);
+  const listed = () => query<{ id: string; type: string; status: string; signed_on: string | null; expires_on: string | null }>(
+    `select id, type, status, signed_on::text, expires_on::text from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null order by signed_on desc nulls last, created_at desc`, [ctx.agency.id, episode.member_id]);
+  // One about the whole member counts also when its words closed it with a case; one of the case itself only for whoever opened it.
+  const seen = await listed(); const consents = (await openTags('consent check', listed)).filter((c) => MEMBER_WIDE.has(c.type) || seen.some((s) => s.id === c.id));
   const files = await query<{ category: string; on: string | null; expires_on: string | null }>(
     `select category, coalesce(document_date, agency_day($1, created_at))::text as on, expires_on::text from o_document where agency_id = $1 and member_id = $2 and deleted_at is null and category is not null order by 2 desc`, [ctx.agency.id, episode.member_id]);
   return asked.map((key): CaseDocument => {
