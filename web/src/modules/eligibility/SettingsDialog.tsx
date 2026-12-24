@@ -1,5 +1,5 @@
 // Which eligibility checks run by themselves, when payers may be asked, how long an answer counts, and what is asked of whom.
-import { App, Button, Checkbox, Drawer, Form, InputNumber, Select } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, InputNumber, Select, type FormInstance } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useMeta } from '../../lib/meta';
@@ -7,13 +7,35 @@ import { UserInput } from '../../platform/FieldInput';
 import { searchBox } from '../../ui/Choose';
 import { Notice, Section } from '../../ui/Page';
 import { act } from '../cards/data';
-import { useEligibilityOptions } from './data';
+import { newKey, useEligibilityOptions } from './data';
 import { errorText } from './shared';
 
 /** Loss of coverage, a change of plan and payers that disagree always need a decision. */
 const QUIET = ['coverage_end_date', 'regained_coverage', 'new_other_coverage', 'medicare_started', 'medicare_ended', 'share_of_cost', 'details', 'not_verified', 'plan_file_ended'];
 const clock = (h: number) => `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`; const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: h, label: clock(h) }));
+const EVERY = [{ value: 'none', label: 'No run of its own' }, { value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }, { value: 'before_visit', label: 'Before a visit' }];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((label, value) => ({ value, label }));
+interface RuleForm { id?: string; payer_id?: string; program_id?: string | null; every?: string; day?: number | null; days_before?: number | null; hour?: number; interval_days?: number | null; on?: boolean }
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
+
+function Rule({ at, form, payers, programs, onRemove }: { at: number; form: FormInstance; payers: Array<{ id: string; name: string }>; programs: Array<{ id: string; name: string }>; onRemove: () => void }) {
+  const every = Form.useWatch(['rules', at, 'every'], form) as string | undefined;
+  return (
+    <div className="elig-rule">
+      <div className="elig-two">
+        <Form.Item name={[at, 'payer_id']} label="Payer" rules={need('Payer')}><Select showSearch={{ optionFilterProp: 'label' }} options={payers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name={[at, 'program_id']} label="Program"><Select allowClear placeholder="Every program" options={programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name={[at, 'every']} label="How often" rules={need('How often')}><Select options={EVERY} /></Form.Item>
+        {every === 'weekly' && <Form.Item name={[at, 'day']} label="Day of the week" rules={need('Day of the week')}><Select options={WEEKDAYS} /></Form.Item>}
+        {every === 'monthly' && <Form.Item name={[at, 'day']} label="Day of the month" rules={need('Day of the month')}><InputNumber min={1} max={28} precision={0} className="ss-full" /></Form.Item>}
+        {every === 'before_visit' && <Form.Item name={[at, 'days_before']} label="Business days before the visit" rules={need('Business days')}><InputNumber min={1} max={14} precision={0} className="ss-full" /></Form.Item>}
+        {every && every !== 'none' && <Form.Item name={[at, 'hour']} label="Start at" rules={need('Start at')}><Select options={HOURS} /></Form.Item>}
+        <Form.Item name={[at, 'interval_days']} label="A check counts for"><InputNumber min={1} max={365} precision={0} suffix="days" placeholder="Default" className="ss-full" /></Form.Item>
+      </div>
+      <div className="elig-rule-foot"><Form.Item name={[at, 'on']} valuePropName="checked" noStyle><Checkbox>On</Checkbox></Form.Item><Button type="text" danger onClick={onRemove}>Remove rule</Button></div>
+    </div>
+  );
+}
 
 export function EligibilitySettings({ onClose }: { onClose: () => void }) {
   const { message } = App.useApp(); const { refresh, picklist, meta } = useMeta(); const client = useQueryClient(); const options = useEligibilityOptions(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
@@ -21,7 +43,7 @@ export function EligibilitySettings({ onClose }: { onClose: () => void }) {
   const save = async (v: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
     try {
-      await act('save_eligibility_settings', { recheck_days: v.recheck_days, monthly_recheck: v.monthly === true, ...(v.monthly ? { monthly_day: v.monthly_day } : {}), appointment_days: v.before ? v.days : null, run_hour: v.run_hour, fresh_days: v.fresh_days, per_minute: v.per_minute, ask_from: v.limited ? v.ask_from : null, ask_to: v.limited ? (v.ask_to as number) || 24 : null, duplicate_minutes: v.duplicate_minutes, timeout_seconds: v.timeout_seconds, service_types: v.service_types, fallback_assignee_id: v.assignee ?? null, quiet_kinds: v.quiet ?? [], aging_days: v.aging, notify_ids: v.also ?? [] });
+      await act('save_eligibility_settings', { recheck_days: v.recheck_days, monthly_recheck: v.monthly === true, ...(v.monthly ? { monthly_day: v.monthly_day } : {}), appointment_days: v.before ? v.days : null, run_hour: v.run_hour, fresh_days: v.fresh_days, per_minute: v.per_minute, ask_from: v.limited ? v.ask_from : null, ask_to: v.limited ? (v.ask_to as number) || 24 : null, duplicate_minutes: v.duplicate_minutes, timeout_seconds: v.timeout_seconds, service_types: v.service_types, fallback_assignee_id: v.assignee ?? null, quiet_kinds: v.quiet ?? [], aging_days: v.aging, notify_ids: v.also ?? [], recheck_rules: ((v.rules ?? []) as RuleForm[]).map((r) => ({ id: r.id ?? newKey(), payer_id: r.payer_id, program_id: r.program_id ?? null, every: r.every, day: r.every === 'weekly' || r.every === 'monthly' ? r.day ?? null : null, days_before: r.every === 'before_visit' ? r.days_before ?? null : null, hour: r.hour ?? s.runHour, interval_days: r.interval_days ?? null, on: r.on !== false })) });
       void message.success('Settings saved'); void client.invalidateQueries({ queryKey: ['eligibility'] }); void options.refetch(); void refresh(); onClose();
     } catch (e) { setProblem(errorText(e, 'The settings were not saved.')); } finally { setBusy(false); }
   };
@@ -29,11 +51,17 @@ export function EligibilitySettings({ onClose }: { onClose: () => void }) {
   return (
     <Drawer open title="Eligibility settings" onClose={onClose} size={640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save settings</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Form form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={{ recheck_days: s.recheckDays, monthly: s.monthlyRecheck, monthly_day: s.monthlyDay, before: s.appointmentDays !== null, days: s.appointmentDays ?? 2, run_hour: s.runHour, fresh_days: s.freshDays, per_minute: s.perMinute, limited: s.askFrom !== null || s.askTo !== null, ask_from: s.askFrom ?? 6, ask_to: (s.askTo ?? 20) % 24, duplicate_minutes: s.duplicateMinutes, timeout_seconds: s.timeoutSeconds, service_types: s.defaultServiceTypes, assignee: s.fallbackAssigneeId ?? undefined, quiet: s.quietKinds, aging: s.agingDays, also: s.notifyIds }}>
+      <Form form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={{ recheck_days: s.recheckDays, monthly: s.monthlyRecheck, monthly_day: s.monthlyDay, before: s.appointmentDays !== null, days: s.appointmentDays ?? 2, run_hour: s.runHour, fresh_days: s.freshDays, per_minute: s.perMinute, limited: s.askFrom !== null || s.askTo !== null, ask_from: s.askFrom ?? 6, ask_to: (s.askTo ?? 20) % 24, duplicate_minutes: s.duplicateMinutes, timeout_seconds: s.timeoutSeconds, service_types: s.defaultServiceTypes, assignee: s.fallbackAssigneeId ?? undefined, quiet: s.quietKinds, aging: s.agingDays, also: s.notifyIds, rules: (options.data?.rules ?? []).map((r) => ({ id: r.id, payer_id: r.payerId, program_id: r.programId ?? undefined, every: r.every, day: r.day, days_before: r.daysBefore, hour: r.hour, interval_days: r.intervalDays, on: r.on })) }}>
         <Section title="Automatic checks">
           <Form.Item name="monthly" valuePropName="checked"><Checkbox>Every active member, once a month</Checkbox></Form.Item>{monthly && <Form.Item name="monthly_day" label="Day of the month" rules={need('Day of the month')}><InputNumber min={1} max={28} precision={0} className="ss-full" /></Form.Item>}
           <Form.Item name="before" valuePropName="checked"><Checkbox>Members with an upcoming appointment, every day</Checkbox></Form.Item>{before && <Form.Item name="days" label="Business days before the appointment" rules={need('Business days')}><InputNumber min={1} max={14} precision={0} className="ss-full" /></Form.Item>}
           <div className="elig-two"><Form.Item name="run_hour" label="Start at" rules={need('Start at')}><Select options={HOURS} /></Form.Item><Form.Item name="fresh_days" label="Skip a member answered within" rules={need('Days')}><InputNumber min={1} max={31} precision={0} suffix="days" className="ss-full" /></Form.Item></div>
+        </Section>
+        <Section title="Payer and program rules">
+          <Form.List name="rules">{(fields, { add, remove }) => (<>
+            {fields.map((field) => <Rule key={field.key} at={field.name} form={form} payers={options.data?.payers ?? []} programs={options.data?.programs ?? []} onRemove={() => remove(field.name)} />)}
+            <Button onClick={() => add({ every: 'monthly', day: 1, hour: s.runHour, on: true })}>Add rule</Button>
+          </>)}</Form.List>
         </Section>
         <Section title="Asking payers">
           <Form.Item name="service_types" label="Service types" rules={need('Service types')}><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={(options.data?.serviceTypes ?? []).map((x) => ({ value: x.value, label: `${x.value} ${x.label}` }))} /></Form.Item>

@@ -274,4 +274,19 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     const automatic = await db.query<{ run_by: string | null; run_reason: string }>(`select run_by, run_reason from o_eligibility_check where batch_id = $1 limit 1`, [batches[0]!.id]);
     expect(automatic[0]).toEqual({ run_by: null, run_reason: 'monthly' });
   }, 120_000);
+
+  it('runs a payer rule once on its day, for that payer’s members only, and not before its hour', async () => {
+    const rules = [{ id: 'rule-1', payerId: payer.id, programId: null, every: 'weekly', day: 1, hour: 6, on: true }];
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{eligibility}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify({ recheckRules: rules })]);
+    const only = { agencyIds: [ctx.agency.id], start: false };
+    engine.invalidateAgencySetup(ctx.agency.id);
+    // 1 March 2027 is a Monday; 09:00 UTC is before 6 in the morning anywhere in the country, 20:00 UTC is after it.
+    expect(await service.runRecheckRules(new Date('2027-03-01T09:00:00Z'), noSleep, only)).toHaveLength(0);
+    const [id] = await service.runRecheckRules(new Date('2027-03-01T20:00:00Z'), noSleep, only);
+    expect(await service.runRecheckRules(new Date('2027-03-01T21:00:00Z'), noSleep, only)).toHaveLength(0);
+    const items = (await engine.getRecord(ctx, 'eligibility_batch', id!, { system: true })).items as Array<{ member_id: string }>;
+    const theirs = await db.query<{ member_id: string }>(`select distinct member_id from o_coverage where agency_id = $1 and payer_id = $2`, [ctx.agency.id, payer.id]);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => theirs.some((t) => t.member_id === i.member_id))).toBe(true);
+  }, 120_000);
 });

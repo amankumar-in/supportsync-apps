@@ -15,7 +15,7 @@ import { count, FormDialog, Loaded, LoadError, paths, readFileText, required } f
 import { None, SetupPage } from './setupShared';
 
 interface EditionRow { id: string; edition: string; effective_from: string; source: string | null; license_reference: string | null; row_count: number; loaded_by_name: string | null; loaded_at: string; starts_later: boolean }
-interface SetRow { key: string; label: string; about: string; license: string | null; built_in: number; in_force: { edition: string; effective_from: string | null; rows: number } | null; editions: EditionRow[] }
+interface SetRow { key: string; label: string; about: string; fixed: boolean; license: string | null; built_in: number; in_force: { edition: string; effective_from: string | null; rows: number } | null; editions: EditionRow[] }
 interface Tables { can_load: boolean; sets: SetRow[] }
 interface LoadResult { loaded: boolean; rows: number; problems: string[]; added: number; reworded: number; dropped: number; compared_with: string }
 interface Found { edition: string | null; as_of: string; count: number; codes: Array<{ code: string; description: string; ended: boolean }> }
@@ -78,15 +78,15 @@ export function CodeTablePage({ id }: { id: string }) {
   const q = useTables(); const [loading, setLoading] = useState(false); const back = { to: paths.setupAt('tables'), label: 'Code tables' }; const set = q.data?.sets.find((s) => s.key === id);
   if (!set) return <Page><Head title="Code table" back={back} />{q.isLoading ? null : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load code tables" /> : <Nothing title="There is no such code table" />}</Page>;
   return (
-    <SetupPage title={set.label} back={back} about={set.about} actions={q.data!.can_load && <Button type="primary" onClick={() => setLoading(true)}>Load edition</Button>}>
+    <SetupPage title={set.label} back={back} about={set.about} actions={q.data!.can_load && !set.fixed && <Button type="primary" onClick={() => setLoading(true)}>Load edition</Button>}>
       <Notice of={[set.license && !set.editions.length && { tone: 'info', title: 'This list needs a license', why: set.license }]} />
-      <Section title="Editions">
+      {!set.fixed && <Section title="Editions">
         <DataTable<EditionRow> opens={null} rowKey="id" dataSource={set.editions} pagination={false} scroll={{ x: 'max-content' }} cards={['From', 'Codes', 'Source']} locale={{ emptyText: <Nothing title="No editions loaded">{set.built_in ? `The built-in list with ${count(set.built_in, 'code')} is used.` : undefined}</Nothing> }}
           columns={[
             { title: 'Edition', key: 'e', render: (_, e) => <span className="bl-row"><b>{e.edition}</b>{e.starts_later ? <Status tone="info">Starts later</Status> : set.in_force?.edition === e.edition ? <Status tone="good">In use</Status> : null}</span> }, { title: 'From', key: 'f', render: (_, e) => formatDate(e.effective_from) }, { title: 'Codes', key: 'n', align: 'right', render: (_, e) => e.row_count.toLocaleString() },
             { title: 'Source', key: 's', render: (_, e) => <span className="bl-needs">{e.source || <None>Not recorded</None>}{e.license_reference && <span className="bl-under">License {e.license_reference}</span>}</span> }, { title: 'Loaded', key: 'l', render: (_, e) => `${formatDate(e.loaded_at)}${e.loaded_by_name ? ` by ${e.loaded_by_name}` : ''}` },
           ]} />
-      </Section>
+      </Section>}
       <Codes set={set} />
       {loading && <LoadEdition set={set} onClose={() => setLoading(false)} />}
     </SetupPage>
