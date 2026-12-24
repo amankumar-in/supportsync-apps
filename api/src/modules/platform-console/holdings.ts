@@ -60,7 +60,7 @@ export const openFor = (agency: AgencyLike, module: string, day: string): boolea
 export interface Why { code: 'read_only' | 'not_in_package' | 'suspended' | 'switched_off'; message: string }
 const READS = /\.view$/;
 /** What stays possible whatever is off: seeing sensitive records with the right to, consent and records requests, holds, the audit trail and the agency's own export. */
-const FLOOR = (p: string) => moduleOfPermission(p) === 'safety' || /^(phi|safety|privacy|compliance|audit)\./.test(p) || p === 'data.export';
+const FLOOR = (p: string) => moduleOfPermission(p) === 'safety' || /^(phi|safety|privacy|compliance|audit)\./.test(p) || /^data\.(export|export_health|approve_export|approve_disposal)$/.test(p);
 const off = (m: string, why: Holding): Why => { const name = catalogEntry(m)?.name ?? 'This feature'; return why === 'closing' ? { code: 'read_only', message: `${name} ended for your agency. Open work can be finished; nothing new can be started.` } : why === 'read_only' ? { code: 'read_only', message: `${name} ended for your agency. Its records can be read and exported, not changed.` } : { code: 'not_in_package', message: `${name} is not part of your agency’s package. Your agency administrator can ask SupportSync about it.` }; };
 
 /** Addresses of whole areas, for the routes that ask for no permission of a module. The first match decides. */
