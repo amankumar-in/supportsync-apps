@@ -78,7 +78,7 @@ export async function matchMember(ctx: Ctx, person: Person, settings: ExchangeSe
     if (rows.length > 1) return { status: 'review', memberId: null, label: null, reason: 'More than one member has this Medi-Cal ID.', candidates: rows.map((m) => ({ id: m.id, name: `${m.last_name}, ${m.first_name}`, reasons: ['Same Medi-Cal ID (CIN)'], score: 90 })) };
   }
   const candidates = (await findDuplicates(ctx, 'member', { first_name: person.first, last_name: person.last, date_of_birth: person.dob, phone: person.phone || null })).filter((c) => c.score >= settings.reviewScore);
-  if (candidates.length) return { status: 'review', memberId: null, label: null, reason: 'No member has this Medi-Cal ID, but a similar person is already on file.', candidates: candidates.slice(0, 5) };
+  if (candidates.length) return { status: 'review', memberId: null, label: null, reason: 'No member has this Medi-Cal ID, but a similar record exists.', candidates: candidates.slice(0, 5) };
   return { status: 'new', memberId: null, label: null, reason: 'No member with this Medi-Cal ID or a similar name and date of birth.', candidates: [] };
 }
 
@@ -130,7 +130,7 @@ async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null
           and f.created_at >= (select max(created_at) from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full')`,
       [ctx.agency.id, payerId]);
     const current = roster?.n ?? 0;
-    if (current >= 4 && rows.length < current / 2) return { scope: 'additions', why: `It lists ${count(rows.length, 'member')} against ${current} on the plan's current list, so it lists only additions.` };
+    if (current >= 4 && rows.length < current / 2) return { scope: 'additions', why: `It lists ${count(rows.length, 'member')}, compared with ${current} on the plan’s current list, so it’s treated as additions only.` };
     if (rows.length && continuing === 0) return { scope: 'additions', why: 'No member in the file is marked Continuing, so it lists only additions.' };
   }
   if (/_W_/i.test(input.fileName)) return { scope: 'additions', why: 'The file name marks it as a weekly file (_W_).' };
@@ -167,7 +167,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { scope, changes, counts }, { system: true, reason: 'What the file covers was corrected' });
   if (scope === 'additions') {
     const [link] = await query<{ record_id: string }>(`select record_id from exchange_record_link where agency_id = $1 and link_key = $2`, [ctx.agency.id, `MIF-dropped:${fileId}`]);
-    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled', cancel_reason: 'The file lists only additions, so nobody left' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(logFailure('Canceling the review of members missing from a file'));
+    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled', cancel_reason: 'The file has only additions, so no one was removed' }, { system: true, reason: 'The file has only additions, so no one was removed' }).catch(logFailure('Canceling the review of members missing from a file'));
   } else if (file.status === 'applied' && dropped.length) {
     const a = await applyContext(ctx, file);
     await task(a, `MIF-dropped:${fileId}`, {
@@ -175,7 +175,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
       description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => `${d.name} (${d.key})`).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
     }, { action: 'unchanged' });
   }
-  await logEvent(ctx, fileId, 'scope_changed', `${ctx.user.name} said this file lists ${scope === 'full' ? 'everyone the plan assigns' : 'only members added since the last full list'}. ${dropped.length ? `${dropped.length} member${dropped.length === 1 ? '' : 's'} not in it.` : 'Nobody is treated as having left.'}`, { scope });
+  await logEvent(ctx, fileId, 'scope_changed', `${ctx.user.name} said this file lists ${scope === 'full' ? 'all assigned members' : 'only members added since the last full list'}. ${dropped.length ? `${dropped.length} member${dropped.length === 1 ? '' : 's'} not included.` : 'No one is treated as removed from the plan.'}`, { scope });
   return saved;
 }
 
@@ -254,7 +254,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     const rowProblems = byRow.get(i) ?? [];
     const key = rowKey(input.kind, row);
     const repeatOf = key ? firstRowOf.get(key) : undefined;
-    if (key && repeatOf !== undefined) rowProblems.push({ row: i, column: identity.cin, label: labelOf.get(identity.cin) ?? null, level: 'warning', code: 'repeated', message: `This member is also on row ${repeatOf + 1}. That row is used; this one is kept with the file and not applied.` });
+    if (key && repeatOf !== undefined) rowProblems.push({ row: i, column: identity.cin, label: labelOf.get(identity.cin) ?? null, level: 'warning', code: 'repeated', message: `This member is also on row ${repeatOf + 1}. Row ${repeatOf + 1} is used; this row isn’t applied.` });
     if (key && repeatOf === undefined) firstRowOf.set(key, i);
     if (key) seenKeys.add(key);
     const hasError = rowProblems.some((p) => p.level === 'error');
@@ -262,7 +262,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     const identityError = rowProblems.some((p) => p.level === 'error' && p.column !== null && [identity.cin, identity.first, identity.last, identity.dob].includes(p.column));
     let match: Awaited<ReturnType<typeof matchMember>> | { status: 'invalid' | 'skipped'; memberId: null; label: null; reason: string; candidates: Candidate[] };
     if (blocked || identityError) match = { status: 'invalid', memberId: null, label: null, reason: 'The Medi-Cal ID, name or date of birth is missing or not readable, so this row cannot be matched to a person.', candidates: [] };
-    else if (repeatOf !== undefined) match = { status: 'skipped', memberId: null, label: null, reason: `Same member as row ${repeatOf + 1}, which is the row used.`, candidates: [] };
+    else if (repeatOf !== undefined) match = { status: 'skipped', memberId: null, label: null, reason: `Duplicate of row ${repeatOf + 1}, which is used.`, candidates: [] };
     else {
       match = await matchMember(ctx, personOf(input.kind, row), settings);
       // A row whose values break the layout (a wrong date, phone, ZIP or code) is not applied on its own: a person looks
@@ -489,7 +489,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const v = reader(row);
   // The plan's final report for someone who was never assigned here: nothing to set up.
   if (v(M('ECM Member Record: New/Continuing/Returned/Termed (final report)')) === 'Termed' && !row.member_id) {
-    return { action: 'skipped', notes: ['The plan lists this person as ended (Termed), and they were never assigned to the agency, so no member was set up.'] };
+    return { action: 'skipped', notes: ['The plan lists this person as termed and never assigned them to your agency, so no member was created.'] };
   }
   const member = await upsertMember(a, row, 'MIF', result);
   const name = `${v(M('Member Last Name'))}, ${v(M('Member First Name'))}`;
@@ -596,7 +596,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     // The plan's file names the member by Medi-Cal ID, and the row was matched (or created) on it.
     ...(SYSTEM_CIN.test(cin) ? { identity_confirmed_at: now().toISOString(), identity_confirmed_how: `Matched on the Medi-Cal ID in ${fileNo}` } : {}),
     reason: `Assigned by ${String(a.payer.name)} in its member file ${fileNo} (${recordType || 'record type not given'}${v(M('Referral Type')) ? `; ${codeMeaning('referral_type', v(M('Referral Type')))}` : ''}).`,
-    notes: `Every value the plan sent for this member is kept with file ${fileNo}, row ${row.row_index + 1}.`,
+    notes: `All values the plan sent are stored with file ${fileNo}, row ${row.row_index + 1}.`,
   }, { system: true, reason: a.reason });
   await setLink(a.ctx.agency.id, referralKey, 'referral', referral.id, a.file.id);
   result.referralId = referral.id; result.referralCreated = true;
@@ -722,7 +722,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
         description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => `${d.name} (${d.key})`).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
       }, result);
     }
-    await logEvent(ctx, fileId, 'applied', `Applied ${appliedNow} row${appliedNow === 1 ? '' : 's'}: ${summary.membersCreated} new member${summary.membersCreated === 1 ? '' : 's'}, ${summary.referralsCreated} referral${summary.referralsCreated === 1 ? '' : 's'}, ${summary.authorizationsCreated} authorization${summary.authorizationsCreated === 1 ? '' : 's'}, ${summary.tasksCreated} task${summary.tasksCreated === 1 ? '' : 's'}. ${summary.waitingForReview} waiting for a person to match.`, { summary, acknowledgedNotConfirmed: file.practice === true });
+    await logEvent(ctx, fileId, 'applied', `Applied ${appliedNow} row${appliedNow === 1 ? '' : 's'}: ${summary.membersCreated} new member${summary.membersCreated === 1 ? '' : 's'}, ${summary.referralsCreated} referral${summary.referralsCreated === 1 ? '' : 's'}, ${summary.authorizationsCreated} authorization${summary.authorizationsCreated === 1 ? '' : 's'}, ${summary.tasksCreated} task${summary.tasksCreated === 1 ? '' : 's'}. ${summary.waitingForReview} to match.`, { summary, acknowledgedNotConfirmed: file.practice === true });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Applied plan file ${String(file.file_name)}: ${count(appliedNow, 'row')}`, ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return { file: saved, summary, appliedNow, nothingToDo: !first && appliedNow === 0 };

@@ -179,7 +179,7 @@ export function checkProfile(profile: Profile): string[] {
     if (missing.length) problems.push(`${kind}: ${missing.length} DHCS element${missing.length === 1 ? ' is' : 's are'} missing from the column order (${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}). A plan may rename or move a DHCS element but may not drop it.`);
     if (new Set(order).size !== order.length) problems.push(`${kind}: a column is listed twice in the column order.`);
     const unknown = order.filter((id) => !ids.includes(id));
-    if (unknown.length) problems.push(`${kind}: the column order names something that is not a DHCS element (${unknown.slice(0, 3).join(', ')}). Add it as an agreed extra column instead.`);
+    if (unknown.length) problems.push(`${kind}: the column order includes a non-DHCS element (${unknown.slice(0, 3).join(', ')}). Add it as an agreed extra column.`);
     for (const extra of spec.extraColumns ?? []) {
       if (!extra.header?.trim()) problems.push(`${kind}: an extra column has no header.`);
       // While the plan's setup is not confirmed, a proposed column may stand (files are practice copies); it must be agreed before the setup is confirmed.
