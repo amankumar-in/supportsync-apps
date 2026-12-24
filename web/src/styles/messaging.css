@@ -63,7 +63,8 @@
 .msg-list-search .ant-input-affix-wrapper { flex: 1; min-width: 0; }
 .msg-filter-pop { display: grid; gap: 8px; width: 260px; max-width: 76vw; }
 .msg-filter-tip { font-size: 12px; }
-.msg-bulk { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-primary-bg); }
+/* At the foot of the list, so that the conversations stay where they are when the first one is chosen. */
+.msg-bulk { order: 9; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-primary-bg); }
 .msg-bulk-count { font-weight: 550; margin-inline-end: 4px; }
 .msg-offline.ant-alert { padding-block: 6px; }
 .msg-rows-scroll { flex: 1; overflow-y: auto; min-height: 0; }

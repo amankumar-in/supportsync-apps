@@ -179,7 +179,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <>
-      {sorts.length > 0 && <div className="ss-sort"><Dropdown trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
+      {sorts.length > 0 && <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
         {...props} ref={table} className={[props.className, stack && 'ss-stack', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}

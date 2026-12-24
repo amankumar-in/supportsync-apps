@@ -126,7 +126,8 @@ function hitsOf(pages: PageText[], wanted: string) {
   return out;
 }
 
-interface PageWords { page: number; fields: Array<{ name: string; value: string }>; lines: string[] }
+interface Pair { name: string; value: string }
+interface PageWords { page: number; fields: Pair[]; rows: Array<string | Pair> }
 /** What a page says, to be read without its layout: the filled fields by name, then its lines. */
 async function wordsOf(pdf: PDFDocumentProxy, n: number, t: Words): Promise<PageWords> {
   const page = await pdf.getPage(n); const [notes, content] = await Promise.all([page.getAnnotations(), page.getTextContent()]); const fields: PageWords['fields'] = []; const named = new Set<string>();
@@ -135,24 +136,35 @@ async function wordsOf(pdf: PDFDocumentProxy, n: number, t: Words): Promise<Page
     const name = a.alternativeText || a.fieldName.split('.').at(-1)!.replace(/\[\d+\]$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' '); const v = Array.isArray(a.fieldValue) ? a.fieldValue.join(', ') : String(a.fieldValue ?? '');
     fields.push({ name, value: a.checkBox ? (v && v !== 'Off' ? t.yes : t.no) : a.radioButton && v === 'Off' ? '' : v });
   }
-  // Runs of text on the same height are one line.
-  const rows: Array<{ y: number; parts: Array<{ x: number; text: string }> }> = [];
-  for (const item of content.items) { if (!('str' in item) || !item.str.trim()) continue; const y = item.transform[5] as number; const x = item.transform[4] as number; let row = rows.find((r) => Math.abs(r.y - y) < 3); if (!row) rows.push(row = { y, parts: [] }); row.parts.push({ x, text: item.str }); }
-  return { page: n, fields, lines: rows.sort((a, b) => b.y - a.y).map((r) => r.parts.sort((a, b) => a.x - b.x).map((p) => p.text.trim()).join(' ')) };
+  // Runs of text on the same height are one line; a wide gap in it starts a new column. A line of names over a line of values, column for column, is read as pairs.
+  const lines: Array<{ y: number; runs: Array<{ x: number; to: number; text: string }> }> = [];
+  for (const item of content.items) {
+    if (!('str' in item) || !item.str.trim()) continue; const x = item.transform[4] as number; const y = item.transform[5] as number;
+    let line = lines.find((r) => Math.abs(r.y - y) < 3); if (!line) lines.push(line = { y, runs: [] }); line.runs.push({ x, to: x + item.width, text: item.str.trim() });
+  }
+  const columns = lines.sort((a, b) => b.y - a.y).map((l) => l.runs.sort((a, b) => a.x - b.x).reduce<typeof l.runs>((out, r) => { const last = out.at(-1); if (last && r.x - last.to < 14) { last.text += ` ${r.text}`; last.to = r.to; } else out.push({ ...r }); return out; }, []));
+  const rows: PageWords['rows'] = [];
+  for (let i = 0; i < columns.length; i++) {
+    const names = columns[i]!; const values = columns[i + 1];
+    if (names.length > 1 && values?.length === names.length && values.every((v) => names.some((c) => Math.abs(c.x - v.x) < 4))) { rows.push(...names.map((c) => ({ name: c.text, value: values.find((v) => Math.abs(c.x - v.x) < 4)?.text ?? '' }))); i++; }
+    else rows.push(...names.map((c) => c.text));
+  }
+  return { page: n, fields, rows };
 }
 function Listed({ pdf, t, label, recognized }: { pdf: PDFDocumentProxy; t: Words; label: (n: number) => string; recognized?: () => Promise<string> }) {
   const [all, setAll] = useState<PageWords[] | null>(null); const [scan, setScan] = useState('');
   useEffect(() => {
     let cancelled = false;
-    void (async () => { const out: PageWords[] = []; for (let n = 1; n <= pdf.numPages && !cancelled; n++) out.push(await wordsOf(pdf, n, t)); if (cancelled) return; if (recognized && out.every((p) => !p.lines.length && !p.fields.length)) setScan(await recognized().catch(() => '')); if (!cancelled) setAll(out); })();
+    void (async () => { const out: PageWords[] = []; for (let n = 1; n <= pdf.numPages && !cancelled; n++) out.push(await wordsOf(pdf, n, t)); if (cancelled) return; if (recognized && out.every((p) => !p.rows.length && !p.fields.length)) setScan(await recognized().catch(() => '')); if (!cancelled) setAll(out); })();
     return () => { cancelled = true; };
   }, [pdf, t, recognized]);
   if (!all) return <div className="ss-center-block"><Spin /></div>;
-  if (all.every((p) => !p.lines.length && !p.fields.length)) return scan.trim() ? <p className="ss-pdf-words ss-longtext">{scan}</p> : <p className="ss-pdf-words">{t.noWords}</p>;
-  return <div className="ss-pdf-words">{all.map((p) => <section key={p.page}>{all.length > 1 && <h4>{label(p.page)}</h4>}{p.fields.length > 0 && <dl>{p.fields.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value || <span className="ss-quiet">{t.empty}</span>}</dd></div>)}</dl>}{p.lines.map((l, i) => <p key={i}>{l}</p>)}</section>)}</div>;
+  if (all.every((p) => !p.rows.length && !p.fields.length)) return scan.trim() ? <p className="ss-pdf-words ss-longtext">{scan}</p> : <p className="ss-pdf-words">{t.noWords}</p>;
+  const pair = (f: Pair, i: number) => <div key={i}><dt>{f.name}</dt><dd>{f.value || <span className="ss-quiet">{t.empty}</span>}</dd></div>;
+  return <div className="ss-pdf-words">{all.map((p) => <section key={p.page}>{all.length > 1 && <h4>{label(p.page)}</h4>}{p.fields.length > 0 && <dl>{p.fields.map(pair)}</dl>}{p.rows.map((r, i) => (typeof r === 'string' ? <p key={i}>{r}</p> : <dl key={i}>{pair(r, i)}</dl>))}</section>)}</div>;
 }
 
-export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, reader = !overlay, lang, recognized, problemText }: {
+export function PdfPages({ data, overlay, onLoaded, className, zoom, onZoom, pageLabel, reader = !overlay, lang, recognized, problemText }: {
   data: ArrayBuffer | null;
   /** SVG content for a page, in that page's own points. */
   overlay?: (page: PageInfo) => ReactNode;
@@ -160,6 +172,8 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, 
   className?: string;
   /** Set by a caller with its own zoom buttons; left out, the reader has them. */
   zoom?: number;
+  /** Two fingers on the page change that caller's zoom. */
+  onZoom?: (zoom: number) => void;
   pageLabel?: (page: number, of: number) => string;
   /** The sentence when the file cannot be drawn, for a screen in another language. */
   problemText?: string;
@@ -302,8 +316,8 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, 
           <span className="ss-pdf-count" role="status">{count}</span>
         </div>
       )}
-      {asList ? <Listed pdf={pdf} t={t} label={label} recognized={recognized} /> : <div className="ss-pdf-body" onTouchStart={(e) => { pinch.current = zoom === undefined && e.touches.length === 2 ? { from: apart(e.touches), zoom: own } : null; }} onTouchEnd={() => { pinch.current = null; }}
-        onTouchMove={(e) => { const p = pinch.current; if (!p || e.touches.length !== 2) return; const to = (p.zoom * apart(e.touches)) / p.from; setOwn(ZOOMS.reduce((a, b) => (Math.abs(b - to) < Math.abs(a - to) ? b : a))); }}>
+      {asList ? <Listed pdf={pdf} t={t} label={label} recognized={recognized} /> : <div className="ss-pdf-body" onTouchStart={(e) => { pinch.current = (zoom === undefined || onZoom) && e.touches.length === 2 ? { from: apart(e.touches), zoom: size } : null; }} onTouchEnd={() => { pinch.current = null; }}
+        onTouchMove={(e) => { const p = pinch.current; if (!p || e.touches.length !== 2) return; const to = (p.zoom * apart(e.touches)) / p.from; const least = zoom === undefined ? 0.5 : 1; (onZoom ?? setOwn)(ZOOMS.filter((z) => z >= least && z <= (onZoom ? 2 : 3)).reduce((a, b) => (Math.abs(b - to) < Math.abs(a - to) ? b : a))); }}>
         {pages.length > 1 && <nav className="ss-pdf-thumbs" aria-label={t.thumbs}>{pages.map((page) => <Thumb key={page.number} pdf={pdf} page={page} label={label(page.number)} current={page.number === current} onPick={() => goTo(page.number)} />)}</nav>}
         {list}
       </div>}

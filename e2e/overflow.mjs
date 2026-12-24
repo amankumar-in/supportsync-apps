@@ -7,17 +7,19 @@ const PAGES = process.env.PAGES?.split(',') ?? ['/', '/inbox', '/tasks', '/calen
 const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 1440, height: 950 } })).newPage();
 await p.goto(`${base}/sign-in`); await p.getByLabel('Email', { exact: true }).fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
 await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+// Ready means that nothing is loading any more, at most 12 seconds.
+const ready = async () => { await p.waitForTimeout(500); await p.waitForFunction(() => document.querySelector('main') && !document.querySelector('main .ant-skeleton, main .ant-spin-spinning, .ss-center-screen'), null, { timeout: 12000 }).catch(() => {}); await p.waitForTimeout(300); };
 // The sidebar's own links and the section tabs are added, so a page is not missed because it is not on the list above.
-const seen = new Set(PAGES); if (!process.env.PAGES) for (const start of ['/', '/billing', '/admin', '/clinical', '/reports', '/documents', '/staff', '/referrals', '/partners', '/calendar', '/members']) { await p.goto(`${base}${start}`); await p.waitForTimeout(1500); for (const h of await p.$$eval('a[href^="/"]', (as) => as.map((a) => a.getAttribute('href')))) if (!/[0-9a-f]{8}-|sign/.test(h)) seen.add(h.split('#')[0]); }
+const seen = new Set(PAGES); if (!process.env.PAGES) for (const start of ['/', '/billing', '/admin', '/clinical', '/reports', '/documents', '/staff', '/referrals', '/partners', '/calendar', '/members']) { await p.goto(`${base}${start}`); await ready(); for (const h of await p.$$eval('a[href^="/"]', (as) => as.map((a) => a.getAttribute('href')))) if (!/[0-9a-f]{8}-|sign/.test(h)) seen.add(h.split('#')[0]); }
 // One record of every type, because a record page holds more than its list.
 if (!process.env.PAGES) for (const at of await p.evaluate(async () => { const meta = await (await fetch('/api/meta', { credentials: 'include' }).catch(() => null))?.json().catch(() => null); return (meta?.objects ?? []).map((o) => o.key); })) {
-  await p.goto(`${base}/o/${at}`).catch(() => {}); await p.waitForTimeout(900); const to = await p.evaluate(() => document.querySelector('.ss-row-link')?.getAttribute('href') ?? null); if (to) seen.add(to);
+  await p.goto(`${base}/o/${at}`).catch(() => {}); await ready(); const to = await p.evaluate(() => document.querySelector('.ss-row-link')?.getAttribute('href') ?? null); if (to) seen.add(to);
 }
 let bad = 0;
 for (const path of seen) {
   const out = [];
   for (const w of widths) {
-    await p.setViewportSize({ width: w, height: 950 }); if (w === widths[0]) { await p.goto(`${base}${path}`).catch(() => {}); await p.waitForTimeout(1700); } else await p.waitForTimeout(500);
+    await p.setViewportSize({ width: w, height: 950 }); if (w === widths[0]) { await p.goto(`${base}${path}`).catch(() => {}); await ready(); } else await p.waitForTimeout(900);
     const r = await p.evaluate(() => {
       const main = document.querySelector('main') ?? document.body; const pageOver = Math.max(document.documentElement.scrollWidth - innerWidth, main.scrollWidth - main.clientWidth);
       const tables = [...document.querySelectorAll('.ant-table-content, .ant-table-body, .ant-table-container')].map((t) => Math.round(t.scrollWidth - t.clientWidth)).filter((x) => x > 2);
