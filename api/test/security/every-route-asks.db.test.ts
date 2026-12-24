@@ -37,7 +37,7 @@ describe.skipIf(!url)('every route asks who is there', () => {
     const [picture] = await across('test', () => query<{ id: string }>(`insert into visit_media (agency_id, name, mime, bytes, size, made_by, made_at) values ($1, 'garden.png', 'image/png', '\\x89504e47', 4, 'ZZTEST', '2027-05-12T16:00:00Z') returning id`, [a!.id]));
     const seen = await app.inject({ method: 'GET', url: `/api/visits/media/${picture!.id}` }); expect(seen.statusCode).toBe(200); expect(seen.headers['content-type']).toBe('image/png');
     // A seat of a visit that is not open is told so by the visit, not by the sign-in.
-    const ticket = 'zztest-ticket-' + 'x'.repeat(20); const [v] = await across('test', () => query<{ id: string }>(`insert into video_visit (agency_id, event_id, room) values ($1, $2, 'zztestroom' || substr(md5(random()::text), 1, 8)) returning id`, [a!.id, ID]));
+    const ticket = `zztest-ticket-${crypto.randomUUID()}`; const [v] = await across('test', () => query<{ id: string }>(`insert into video_visit (agency_id, event_id, room) values ($1, $2, 'zztestroom' || substr(md5(random()::text), 1, 8)) returning id`, [a!.id, ID]));
     await across('test', () => query(`insert into visit_seat (visit_id, agency_id, ticket, role, name) values ($1, $2, $3, 'guest', 'ZZTEST Guest')`, [v!.id, a!.id, ticket]));
     const send = () => app.inject({ method: 'POST', url: '/api/visits/seat/files?name=a.txt', headers: { 'x-visit-ticket': ticket, 'content-type': 'application/octet-stream' }, payload: Buffer.from('ZZTEST') });
     expect((await send()).json()).toMatchObject({ code: 'not_in_visit' }); await across('test', () => query(`update visit_seat set state = 'admitted' where visit_id = $1`, [v!.id])); const sent = await send(); expect(sent.statusCode).toBe(200);
