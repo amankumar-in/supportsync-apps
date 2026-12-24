@@ -10,7 +10,7 @@ export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
   'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'rx.prepare', 'rx.prescribe', 'rx.manage', 'dv.roster', 'notes.approve_funds',
-  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'resources.manage', 'partners.manage', 'reports.approve',
+  'eligibility.evidence', 'eligibility.messages', 'authorization.link', 'billing.release_held', 'coverage.confirm_change', 'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'resources.manage', 'partners.manage', 'reports.approve',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
@@ -35,6 +35,14 @@ export async function grantModulePermissions(): Promise<void> {
     }
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{knownSpecialPermissions}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify([...known, ...fresh])]);
   });
+}
+
+/** Running a check once covered recording one by hand and reading the messages; editing authorizations and sending claims covered the rest. A role an agency made keeps what it could do; from then on the agency splits it as it likes. */
+export async function keepEligibilityRights(): Promise<void> {
+  const splits: Array<[string, string]> = [['eligibility.evidence', `'eligibility.run' = any(r.permissions)`], ['eligibility.messages', `'eligibility.run' = any(r.permissions)`], ['authorization.link', `'authorization.edit' = any(r.permissions)`],
+    ['billing.release_held', `'billing.submit' = any(r.permissions)`], ['coverage.confirm_change', `'coverage.edit' = any(r.permissions) and r.permissions && array['notes.cosign', 'setup.agency']::text[]`]];
+  for (const [permission, held] of splits) await query(`update role r set permissions = r.permissions || $1::text from agency a where a.id = r.agency_id and not r.system and not $1 = any(r.permissions) and ${held} and not coalesce((a.settings->>'eligibilityRightsKept')::boolean, false)`, [permission]);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{eligibilityRightsKept}', 'true'::jsonb) where not coalesce((settings->>'eligibilityRightsKept')::boolean, false)`);
 }
 
 /** Working on plan forms once meant finishing and sending them too. A role an agency made keeps what it could do; from then on the agency splits it as it likes. */

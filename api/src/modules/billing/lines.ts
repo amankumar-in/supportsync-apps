@@ -23,7 +23,7 @@ import { inAgency, openTags } from '../../db/scope.js';
 import { keepOrigin } from './restricted.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
-import type { Ctx } from '../../lib/context.js';
+import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, logFailure } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
@@ -1029,6 +1029,7 @@ export async function checkTypedUnits(ctx: Ctx, lineId: string): Promise<RecordR
 export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string, basis?: string): Promise<RecordRow> {
   // A charge goes out without an authorization only on the plan's own word, recorded beside the reason (ELIG-236).
   const allows = code === 'no_authorization' ? String(basis ?? '').trim() : '';
+  if (code === 'no_authorization') assertCan(ctx, 'billing.release_held');
   if (code === 'no_authorization' && allows.length < 10) throw badRequest('Record the plan rule or the plan’s answer that allows this charge without an authorization.');
   if (!overridableCodes.includes(code)) throw badRequest('This check cannot be accepted by hand. Fix what it names instead.');
   const line = await get(ctx, 'service_line', lineId);

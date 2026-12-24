@@ -167,7 +167,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
   // ----- A check made by hand on the payer's portal -----
   app.post('/api/eligibility/manual', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'eligibility.run');
+    assertCan(ctx, 'eligibility.evidence');
     const body = z.object({
       memberId: uuid('a member'), coverageId: uuid('a coverage').nullish(), payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(),
       result: z.enum(['active', 'inactive', 'not_found'], 'Choose what the payer showed.'), source: z.enum(['portal', 'phone', 'state_line', 'letter', 'plan_file', 'other']).optional(), checkedOn: isoDate.nullish(), evidenceDocumentId: uuid('a file').nullish(), correctsId: uuid('a check').nullish(), correctionReason: z.string().trim().max(500).nullish(),
@@ -244,7 +244,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     return taken;
   });
   app.get<{ Params: { id: string } }>('/api/eligibility/messages/:id/file', async (request, reply) => {
-    const ctx = await running(request);
+    const ctx = await running(request); assertCan(ctx, 'eligibility.messages');
     const file = await messageContent(ctx, z.uuid().parse(request.params.id));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'eligibility_batch', recordId: request.params.id, recordLabel: file.name, summary: 'Downloaded an eligibility file', rows: 2, ip: ctx.ip, userAgent: ctx.userAgent });
     reply.header('content-type', 'text/plain; charset=utf-8').header('content-disposition', `attachment; filename="${file.name.replace(/[^\w.-]+/g, '_')}"`);

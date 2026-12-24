@@ -114,7 +114,7 @@ type S = null;
 const isOpen = (r: RecordRow) => r.status === 'open';
 const edits = (ctx: Ctx) => ctx.can('coverage.edit');
 /** Ending coverage and confirming a new plan belong to a supervisor or an administrator (ELIG-118). */
-const confirms = (ctx: Ctx) => edits(ctx) && (ctx.can('notes.cosign') || ctx.can('setup.agency'));
+const confirms = (ctx: Ctx) => edits(ctx) && ctx.can('coverage.confirm_change');
 const kindsOf = (r: RecordRow) => (r.kinds as string[] | null) ?? [];
 const openProposals = (r: RecordRow) => ((r.proposals as Proposal[] | null) ?? []).filter((p) => p.state === 'open');
 async function closeTasks(ctx: Ctx, id: string): Promise<void> { for (const k of [key(id), `coverage_change:${id}:billing`, `coverage_change:${id}:intake`]) await closeTask(ctx, k); }

@@ -1,4 +1,5 @@
 // The files of a batch that went by file: where each one stands, what came back, and what a person can still do about it. Precedent: Waystar's batch eligibility file list.
+import { useMeta } from '../../lib/meta';
 import { App, Button, Upload } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
@@ -19,6 +20,7 @@ export const fileHref = (id: string) => `/api/eligibility/messages/${id}/file`;
 const reached = (f: BatchFile) => f.answered_at ? ['Answered', f.answered_at] : f.format_at ? ['Format receipt', f.format_at] : f.envelope_at ? ['Envelope receipt', f.envelope_at] : f.sent_at ? ['Sent', f.sent_at] : ['Built', f.built_at];
 
 export function BatchFiles({ batchId, files, messages, mayRun, onChanged }: { batchId: string; files: BatchFile[]; messages: BatchMessage[]; mayRun: boolean; onChanged: () => void }) {
+  const { can } = useMeta();
   const { message, modal } = App.useApp();
   const [adding, setAdding] = useState(false);
   if (!files.length) return null;
@@ -45,7 +47,7 @@ export function BatchFiles({ batchId, files, messages, mayRun, onChanged }: { ba
             { title: 'Status', render: (_, f) => <><Status tone={FILE_STATE[f.state]?.tone ?? 'none'}>{FILE_STATE[f.state]?.label ?? f.state}</Status>{f.overdue_at && <> <Status tone="warn">Answer overdue</Status></>}{f.problem && <div>{f.problem}</div>}</> },
             { title: 'Last step', render: (_, f) => { const [label, at] = reached(f); return <>{label}<div>{formatDateTime(at as string)}</div></>; } },
             ...(mayRun ? [{ title: '', key: 'more', align: 'right' as const, render: (_: unknown, f: BatchFile) => <MoreActions items={[
-              ...(out(f) ? [{ key: 'download', label: 'Download the file', onClick: () => { window.location.assign(fileHref(out(f)!.id)); } }] : []),
+              ...(out(f) && can('eligibility.messages') ? [{ key: 'download', label: 'Download the file', onClick: () => { window.location.assign(fileHref(out(f)!.id)); } }] : []),
               ...(f.route === 'manual' && f.state === 'built' ? [{ key: 'sent', label: 'Mark as uploaded', onClick: () => sent(f) }] : []),
             ]} /> }] : []),
           ]} />

@@ -10,7 +10,7 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, logFailure } from '../../lib/errors.js';
+import { badRequest, logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
@@ -74,7 +74,7 @@ export async function authUse(ctx: Ctx, id: string) {
   return {
     id, state, units: { approved, used, booked, left: approved === null ? null : Math.max(0, approved - used - (booked ?? 0)), type: a.unit_type ?? null }, days_left: end ? Math.round((Date.parse(end) - Date.parse(today)) / 86_400_000) : null, runs_out: runsOut(approved, used, start, today),
     overlaps: overlaps.map((o) => ({ id: o.id, number: o.number })), number_warning: a.plan_reference ? numberWarning(payer?.name ?? '', String(a.type ?? ''), String(a.plan_reference)) : null, coverage_ended_on: day(a.coverage_ended_on),
-    services, visits: visits.map((v) => ({ id: v.id, at: v.at, title: titleFor(v), status: v.status })), flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and ${isEcmSql('p')}`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.edit'),
+    services, visits: visits.map((v) => ({ id: v.id, at: v.at, title: titleFor(v), status: v.status })), flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and ${isEcmSql('p')}`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.link'),
   };
 }
 
@@ -107,7 +107,7 @@ async function couldCover(ctx: Ctx, a: RecordRow) {
 }
 
 defineAction({
-  name: 'link_services_to_authorization', title: 'Link services to an authorization', effect: 'change', permission: ['authorization.edit'], description: 'Links services that were given without an authorization to an approved one that covers them. Their charges are checked again.',
+  name: 'link_services_to_authorization', title: 'Link services to an authorization', effect: 'change', permission: ['authorization.link'], description: 'Links services that were given without an authorization to an approved one that covers them. Their charges are checked again.',
   input: z.object({ authorization_id: z.uuid().describe('The approved authorization.'), flag_ids: z.array(z.uuid()).min(1, 'Choose at least one service.').max(200).describe('The open flags of the services to link.') }),
   run: async (ctx, i) => {
     const a = await getRecord(ctx, 'authorization', i.authorization_id); if (!['approved', 'partial'].includes(String(a.status))) throw fieldError('authorization_id', 'Choose an approved authorization.');
@@ -122,10 +122,9 @@ defineAction({
   },
 });
 defineAction({
-  name: 'clear_outside_authorization', title: 'Clear an outside authorization flag', effect: 'change', permission: ['authorization.edit'], description: 'Clears the flag of a service that needs no authorization, with the plan’s rule or answer that says so. The charge is released from that hold.',
+  name: 'clear_outside_authorization', title: 'Clear an outside authorization flag', effect: 'change', permission: ['authorization.link', 'billing.release_held'], description: 'Clears the flag of a service that needs no authorization, with the plan’s rule or answer that says so. The charge is released from that hold.',
   input: z.object({ flag_id: z.uuid().describe('The open flag.'), basis: z.enum(['plan_rule', 'plan_answer', 'not_billed']).describe('Why no authorization is needed.'), reference: z.string().trim().min(3, 'Reference is required.').max(500).describe('The rule, or who at the plan said so and when.') }),
   run: async (ctx, i) => {
-    if (!ctx.can('notes.cosign') && !ctx.can('billing.submit') && !ctx.can('setup.agency')) throw forbidden('A supervisor or billing staff clears this flag.');
     const f = await getRecord(ctx, FLAG, i.flag_id); if (f.state !== 'open') throw badRequest('This flag is already settled.');
     await sysUpdate(ctx, FLAG, f.id, { state: 'cleared', basis: i.basis, reason: i.reference, cleared_on: agencyToday(ctx), cleared_by: ctx.user.id }, i.reference); const { recheckLine } = await import('../billing/lines.js'); await recheckLine(ctx, String(f.service_line_id)); return { cleared: true };
   },
@@ -162,7 +161,7 @@ export async function authWorklist(ctx: Ctx, options: { mine?: boolean } = {}) {
   }
   const flags = (await listRecords(ctx, FLAG, { filters: [{ field: 'state', op: 'eq', value: 'open' }], sort: [{ field: 'service_date', dir: 'asc' }], pageSize: 1000 })).records; const owners = new Map((await query<{ id: string; owner: string | null; name: string | null; charge: string }>(`select f.id, e.care_manager_id as owner, u.name, l.number as charge from o_auth_flag f join o_service_line l on l.id = f.service_line_id left join o_episode e on e.id = f.episode_id left join "user" u on u.id = e.care_manager_id where f.agency_id = $1 and f.state = 'open'`, [ctx.agency.id])).map((r) => [r.id, r]));
   const outside = flags.map((f) => { const o = owners.get(f.id); return { id: f.id, member_id: f.member_id, member: (f._labels as Record<string, string> | undefined)?.member_id ?? '', payer: (f._labels as Record<string, string> | undefined)?.payer_id ?? '', on: day(f.service_date), age: Math.round((Date.parse(today) - Date.parse(day(f.service_date)!)) / 86_400_000), why: f.why, line_id: f.service_line_id, note_id: f.note_id ?? null, charge: o?.charge ?? '', owner_id: o?.owner ?? null, owner: o?.name ?? null }; }).filter((r) => !options.mine || r.owner_id === ctx.user.id);
-  return { rows, outside, today, settings: s, can_clear: ctx.can('authorization.edit') && (ctx.can('notes.cosign') || ctx.can('billing.submit') || ctx.can('setup.agency')) };
+  return { rows, outside, today, settings: s, can_clear: ctx.can('authorization.link') && ctx.can('billing.release_held') };
 }
 
 // ----- What the daily job does -----

@@ -141,7 +141,7 @@ defineAction({
     if (i.batch_id) { const b = p(i.batch_id); where.push(`((f.source = 'batch' and f.id = ${b}::uuid) or (f.source = 'answer' and exists (select 1 from o_edi_file x where x.id = f.id and x.batch_ids ? ${b}::text)))`); }
     if (i.from) where.push(`agency_day($1, f.at) >= ${p(i.from)}::date`); if (i.to) where.push(`agency_day($1, f.at) <= ${p(i.to)}::date`);
     if (i.q) { const like = p(`%${i.q.replace(/[\\%_]/g, '\\$&')}%`); where.push(`(f.name ilike ${like} or f.number ilike ${like})`); }
-    const from = `from (${filesSql(ctx.can('eligibility.run'))}) f ${where.length ? `where ${where.join(' and ')}` : ''}`;
+    const from = `from (${filesSql(ctx.can('eligibility.messages'))}) f ${where.length ? `where ${where.join(' and ')}` : ''}`;
     const [total] = await query<{ n: number }>(`select count(*)::int as n ${from}`, params);
     const files = await query<PayerFile>(`select f.source, f.id, f.kind, f.direction, f.name, f.number, f.at, f.result, f.attention, f.about, f.about_id, (select u.name from "user" u where u.id::text = f.who) as who, (select coalesce(y.short_name, y.name) from o_payer y where y.id = f.payer_id and y.agency_id = $1) as payer
       ${from} order by f.at desc, f.number desc, f.direction desc limit ${i.page_size} offset ${(i.page - 1) * i.page_size}`, params);
@@ -153,14 +153,14 @@ defineAction({
 export async function payerFile(ctx: Ctx, source: PayerFile['source'], id: string): Promise<{ object: string; number: string; name: string; text: string; sha256: string | null }> {
   if (!ctx.can('billing.submit') && !ctx.can('billing.post')) throw forbidden('Your role does not include payer files.'); wholeFile(ctx);
   if (source === 'eligibility_file') {
-    if (!ctx.can('eligibility.run')) throw forbidden('Your role does not include eligibility files.');
+    if (!ctx.can('eligibility.messages')) throw forbidden('Your role does not include eligibility files.');
     const { messageContent } = await import('../eligibility/batch-files.js'); const m = await messageContent(ctx, id);
     return { object: 'eligibility_batch', number: m.name, name: m.name, text: m.content, sha256: createHash('sha256').update(m.content, 'utf8').digest('hex') };
   }
   const from: Record<Exclude<PayerFile['source'], 'eligibility_file'>, [string, string, string]> = {
     batch: ['billing_batch', 'file_content', 'claims'], answer: ['edi_file', 'content', 'answer'], status_out: ['claim_status_inquiry', 'request_x12', '276'], status_in: ['claim_status_inquiry', 'response_x12', '277'], eligibility_out: ['eligibility_check', 'request_x12', '270'], eligibility_in: ['eligibility_check', 'response_x12', '271'],
   };
-  const [object, field, word] = from[source]; if (object === 'eligibility_check' && !ctx.can('eligibility.run')) throw forbidden('Your role does not include eligibility files.');
+  const [object, field, word] = from[source]; if (object === 'eligibility_check' && !ctx.can('eligibility.messages')) throw forbidden('Your role does not include eligibility files.');
   const row: Row = await get(ctx, object, id); const text = row[field]; if (!text) throw badRequest('No file was kept for this one.');
   return { object, number: String(row.number), name: String(row.file_name ?? `${row.number}-${word}.edi`), text: String(text), sha256: (row.file_sha256 as string) ?? null };
 }

@@ -53,7 +53,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
   const run = async (work: () => Promise<unknown>, done?: string) => { setBusy(true); try { await work(); if (done) message.success(done); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const shown = [...blocking(charge), ...(open ? warningsOf(charge) : [])];
   const situations = shown.map((f) => findingSituation(charge, f, {
-    canCorrect, onCorrect, onAccept: (open || (canCorrect && f.code === 'units_changed')) && canEdit && mayDecide && f.code !== 'possible_overlap' ? (x) => { setFinding(x); setAsk('accept'); } : undefined,
+    canCorrect, onCorrect, onAccept: (open || (canCorrect && f.code === 'units_changed')) && canEdit && mayDecide && f.code !== 'possible_overlap' && (f.code !== 'no_authorization' || can('billing.release_held')) ? (x) => { setFinding(x); setAsk('accept'); } : undefined,
     other: f.code === 'possible_overlap' && open && (mayDecide || can('notes.cosign')) ? <Button size="small" onClick={() => setAsk('overlap')}>Decide</Button> : f.code === 'sensitive_disclosure' && can('phi.sensitive') ? <Button size="small" onClick={() => setAsk('disclosure')}>Record basis</Button>
       : f.code === 'manual_hold' && open && canEdit ? <Button size="small" onClick={() => setAsk('release')}>Release</Button> : f.code === 'ndc_missing' && open && canEdit ? <Button size="small" onClick={() => setAsk('drug')}>Add drug</Button> : undefined,
   }));

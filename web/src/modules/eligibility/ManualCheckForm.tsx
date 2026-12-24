@@ -1,8 +1,9 @@
 // A check made by hand: what the payer's website, phone line, letter or file showed, with its evidence. The same panel records a correction.
-import { App, Button, Drawer, Form, Input, InputNumber } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Notice } from '../../ui/Page';
@@ -16,7 +17,7 @@ const SOURCES = [{ value: 'portal', label: 'Payer’s website' }, { value: 'phon
 const REQUIRED = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }];
 
 export function ManualCheckForm({ open, onClose, memberId, memberName, coverageId, payer, serviceDate, corrects, onSaved }: Props) {
-  const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const result = Form.useWatch('result', form) as string | undefined; const portal = payer?.portalUrl && /^https?:\/\//.test(payer.portalUrl) ? payer.portalUrl : null;
+  const { can } = useMeta(); const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const result = Form.useWatch('result', form) as string | undefined; const portal = payer?.portalUrl && /^https?:\/\//.test(payer.portalUrl) ? payer.portalUrl : null;
   const submit = async ({ file, ...values }: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
     try {
@@ -25,6 +26,7 @@ export function ManualCheckForm({ open, onClose, memberId, memberName, coverageI
       refresh(); message.success(corrects ? 'Correction recorded' : 'Check recorded'); onSaved(saved); onClose();
     } catch (error) { if (error instanceof ApiError && error.fields.length) form.setFields(error.fields.map((f) => ({ name: f.path, errors: [f.message] }))); setProblem(errorText(error, 'The check was not recorded.')); } finally { setBusy(false); }
   };
+  if (!can('eligibility.evidence')) return <Modal open={open} title="Record manual check" onCancel={onClose} footer={<Button onClick={onClose}>Close</Button>}>Your role cannot record coverage by hand. Ask someone who checks eligibility to record what the payer showed.</Modal>;
   return (
     <Drawer title={corrects ? `Correct check ${corrects.number}` : 'Record manual check'} open={open} onClose={onClose} size={640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>{corrects ? 'Record correction' : 'Record check'}</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }, !corrects && payer && { tone: 'info', title: `Look up ${memberName || 'the member'} with ${payer.name}`, why: payer.steps ? <>{payer.steps.lines.join(' ')} <small>{payer.steps.source}</small></> : portal ? undefined : 'The payer has no website on file.', action: portal ? <Button size="small" href={portal} target="_blank" rel="noreferrer noopener">Open website</Button> : undefined }]} />
