@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { fromAgencyWall } from '../../lib/agencyTime';
 import { api, ApiError, download } from '../../lib/api';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatIp } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { Changes, type ChangeLine } from '../../platform/Changes';
 import { DataTable } from '../../platform/DataTable';
@@ -67,7 +67,7 @@ export function AuditTrail() {
           { title: 'Record', render: (_, row) => (row.object && row.record_id && row.outcome !== 'refused' && getObject(row.object) ? <Link to={`/o/${row.object}/${row.record_id}`}>{row.record_label || 'Open'}</Link> : row.record_label) },
           { title: 'Details', dataIndex: 'summary', render: (v: string | null, row) => v ?? (row.lines.length ? row.lines.slice(0, 3).map((l) => l.label).join(', ') + (row.lines.length > 3 ? ` and ${row.lines.length - 3} more` : '') : '') },
           { title: 'Reason', dataIndex: 'reason' },
-          { title: 'IP address', dataIndex: 'ip' },
+          { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) },
         ]} />
     </>}
   </Page>;

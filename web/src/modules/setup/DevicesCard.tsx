@@ -3,7 +3,7 @@ import { DesktopOutlined, MobileOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, List, Skeleton, Tag } from 'antd';
 import { api } from '../../lib/api';
-import { formatDateTime, fromNow } from '../../lib/format';
+import { formatDateTime, formatIp, fromNow } from '../../lib/format';
 
 interface Device { id: string; name: string; first_seen_at: string; last_seen_at: string; ip: string | null; place: string | null; signed_in: boolean; current?: boolean }
 
@@ -19,7 +19,7 @@ export function DevicesCard({ of }: { /** Another staff member. */ of?: { id: st
         <List dataSource={list} locale={{ emptyText: 'No devices' }} renderItem={(d) => (
           <List.Item actions={d.current ? [<Tag key="this" color="green">This device</Tag>] : [<Button key="x" size="small" danger onClick={() => remove(d)}>Remove</Button>]}>
             <List.Item.Meta avatar={/iPhone|Android|iPad/.test(d.name) ? <MobileOutlined /> : <DesktopOutlined />} title={<>{d.name}{d.signed_in && !d.current && <> <Tag>Signed in</Tag></>}</>}
-              description={<span>{[d.place, d.ip].filter(Boolean).join(' · ')}{d.place || d.ip ? ' · ' : ''}Last used <span title={formatDateTime(d.last_seen_at)}>{fromNow(d.last_seen_at)}</span></span>} />
+              description={<span>{[d.place, formatIp(d.ip)].filter(Boolean).join(' · ')}{d.place || formatIp(d.ip) ? ' · ' : ''}Last used <span title={formatDateTime(d.last_seen_at)}>{fromNow(d.last_seen_at)}</span></span>} />
           </List.Item>)} />)}
     </Card>
   );
