@@ -17,8 +17,10 @@ export async function accountOf(companyId: string, organizationId: string) {
     const [project] = await query<{ status: string; target_on: string | null; done: number; total: number }>(
       `select p.status, p.target_on::text, (select count(*)::int from ob_task t where t.project_id = p.id and t.status = 'done') as done, (select count(*)::int from ob_task t where t.project_id = p.id) as total from ob_project p where p.agency_id = $1`, [s.tenant_id]);
     const seats = await listSeats(s.tenant_id);
+    // The package is read by its name, never by its stored key.
+    const [pack] = entitlements?.packageKey ? await query<{ name: string }>(`select name from pc_package where key = $1 order by version desc limit 1`, [entitlements.packageKey]) : [];
     return {
-      id: s.tenant_id, name: s.name, status: s.status, kind: platformInfo(s).kind, package: entitlements?.packageKey ?? null,
+      id: s.tenant_id, name: s.name, status: s.status, kind: platformInfo(s).kind, package: pack?.name ?? (entitlements?.packageKey === 'full' ? 'Full platform' : null),
       termEnd: Object.values(entitlements?.modules ?? {}).map((g) => g.to).filter((d): d is string => Boolean(d)).sort().at(-1) ?? null,
       seats: seats.total,
       programs: (await listCells(s.tenant_id)).map((c) => ({ plan: c.planName, program: c.programName, level: c.levelName, status: c.goLive.statusLabel, live: c.goLive.live })),
