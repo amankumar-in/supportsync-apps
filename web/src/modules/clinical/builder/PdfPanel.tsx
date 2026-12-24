@@ -70,11 +70,13 @@ const signed = (f?: FormField) => f?.type === 'signature' || f?.type === 'initia
 const choicesOf = (f: FormField) => (f.type === 'yes_no' ? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] : f.type === 'terms' ? [{ value: 'accepted', label: 'Accepted' }] : ['single_choice', 'dropdown', 'multi_choice'].includes(f.type) ? (f.options ?? []).map((o) => ({ value: String(o.value), label: text(o.label) })) : []);
 const sizeOf = (f: FormField | undefined, option?: string): [number, number] => (signed(f) ? (option === 'date' ? [0.18, 0.03] : f!.type === 'initials' ? [0.09, 0.04] : [0.34, 0.05]) : option ? [0.022, 0.017] : ['long_text', 'rich_text', 'table', 'matrix', 'grid', 'address'].includes(f?.type ?? '') ? [0.6, 0.08] : [0.3, 0.025]);
 
+let boxesMade = 0;
+const named = (p: Place): Box => ({ ...p, local: `p${++boxesMade}` });
+
 function OwnPdf({ form, def, disabled, onSaved }: { form: FormRow; def: FormDefinition; disabled?: boolean; onSaved: (next: FormDetail) => void }) {
   const { message, modal } = App.useApp();
   const saved = rulesOf(form).pdf ?? null;
   const files = useAgencyFiles(['application/pdf']);
-  const serial = useRef(0); const named = (p: Place): Box => ({ ...p, local: `p${++serial.current}` });
   const [documentId, setDocumentId] = useState<string | null>(saved?.documentId ?? null);
   const [boxes, setBoxes] = useState<Box[]>(() => (saved?.fields ?? []).map(named));
   const [tool, setTool] = useState<{ field: string; option?: string } | null>(null);
