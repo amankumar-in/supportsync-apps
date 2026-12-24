@@ -16,6 +16,8 @@ export const setScreenLanguage = (lang: 'en' | 'es') => { screenLanguage = lang;
 const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}), ...(place ? { 'x-portal-account': place } : {}) });
 
 /** Which organization's pages are open, for a person with an account at more than one. */
+/** Set once this device has signed in with a passkey or made one (PORT-023). */
+export const HAS_PASSKEY = 'ss-portal-passkey';
 let place: string | null = sessionStorage.getItem('ss-portal-place');
 export const atPlace = (id: string) => { place = id; sessionStorage.setItem('ss-portal-place', id); };
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');

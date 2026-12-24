@@ -6,7 +6,7 @@ import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typogra
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useBrand } from '../lib/brand';
-import { agencyHint, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
+import { agencyHint, HAS_PASSKEY, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
 import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
@@ -160,11 +160,13 @@ export function SignInPage() {
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
     finally { setBusy(false); }
   };
+  const usual = browserSupportsWebAuthn() && localStorage.getItem(HAS_PASSKEY) === '1';
   const withPasskey = async () => {
     setBusy(true); setProblem(null);
     try {
       const optionsJSON = await papi<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkey/generate-authenticate-options');
       await papi('/api/auth/passkey/verify-authentication', { json: { response: await startAuthentication({ optionsJSON }) } });
+      localStorage.setItem(HAS_PASSKEY, '1');
       await enterSite();
     } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') setProblem((e as PortalError).status === 0 ? t.offline : t.passkeyNotWorking); }
     finally { setBusy(false); }
@@ -188,12 +190,14 @@ export function SignInPage() {
     <Frame title={t.signIn}>
       {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
+      {/* A device that has used a passkey offers it first (PORT-023); one that never did starts with the password, so nobody meets an empty passkey prompt. */}
+      {usual && <Button type="primary" size="large" block className="ss-gap-bottom" loading={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
         <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
-        <Button type="primary" htmlType="submit" block loading={busy}>{t.signIn}</Button>
+        <Button type={usual ? 'default' : 'primary'} htmlType="submit" block loading={busy}>{t.signIn}</Button>
       </Form>
-      {browserSupportsWebAuthn() && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
+      {!usual && browserSupportsWebAuthn() && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/forgot-password">{t.forgot}</Link></Typography.Paragraph>
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></Typography.Paragraph>
     </Frame>

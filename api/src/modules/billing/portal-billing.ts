@@ -60,7 +60,7 @@ export async function portalBilling(view: View) {
     charges: lines.map((l) => ({ id: l.id, date: l.service_date, what: called(l.id, view.lang), you_owe: l.owes })),
     statements: (partial ? [] : statements).map((s) => ({ id: s.id, number: s.number, date: isoDate(s.statement_date), amount_due: Math.max(0, n(s.balance)) })),
     receipts: (partial ? [] : receipts).map((r) => ({ id: r.id, number: r.number, date: isoDate(r.received_on), amount: n(r.amount), how: r.method })),
-    can_pay: !partial && processorFor(ctx).connected && account.balance > 0.005, test: processorFor(ctx).test,
+    can_pay: !partial && processorFor(ctx).connected && account.balance > 0.005, /** Whether a payment company is connected at all. */ online: processorFor(ctx).connected, test: processorFor(ctx).test,
     /** Services the member paid for themselves: an itemized superbill can be saved for these dates. */
     superbill: !partial && account.lines.some((l) => l.self_pay && l.paid_by_member > 0.005), plan: !partial && (memberBillingSettings(ctx).memberPlans || (await rows(ctx, 'payment_plan', `t.member_id = $2 and t.status in ('active', 'paused')`, [view.member.id], 'limit 1')).length > 0),
   };

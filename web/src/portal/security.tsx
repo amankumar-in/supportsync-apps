@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { papi } from './api';
+import { HAS_PASSKEY, papi } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { Card } from './parts';
 import { say } from './say';
@@ -41,7 +41,7 @@ export function PasskeyCard() {
       const optionsJSON = await papi<PublicKeyCredentialCreationOptionsJSON>('/api/auth/passkey/generate-register-options');
       const response = await startRegistration({ optionsJSON });
       await papi('/api/auth/passkey/verify-registration', { json: { response, name } });
-      void message.success(t.passkeyAdded); await q.refetch();
+      localStorage.setItem(HAS_PASSKEY, '1'); void message.success(t.passkeyAdded); await q.refetch();
     } catch (e) {
       // Closing the phone's own prompt is not a failure to report.
       if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') void message.error(t.passkeyFailed);
@@ -49,7 +49,7 @@ export function PasskeyCard() {
   };
   const remove = (id: string) => modal.confirm({
     title: t.passkeyRemoveSure, okText: t.passkeyRemove, cancelText: t.cancel, okButtonProps: { danger: true },
-    onOk: () => papi('/api/auth/passkey/delete-passkey', { json: { id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))),
+    onOk: () => papi('/api/auth/passkey/delete-passkey', { json: { id } }).then(async () => { if (!(await q.refetch()).data?.length) localStorage.removeItem(HAS_PASSKEY); }).catch((e: unknown) => void message.error(say(e, t))),
   });
   if (!q.data || !browserSupportsWebAuthn()) return null;
   return (
