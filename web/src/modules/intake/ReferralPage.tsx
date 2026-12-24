@@ -192,7 +192,7 @@ export function ReferralPage() {
             <Typography.Title level={5}><FileTextOutlined /> As received</Typography.Title>
             {d.source ? (
               <>
-                <Typography.Paragraph type="secondary">Row {d.source.row} · <Link to={`/exchange?tab=receive&file=${d.source.fileId}`}>{d.source.fileNumber}</Link> · Received {formatDateTime(d.source.receivedAt)}</Typography.Paragraph>
+                <Typography.Paragraph type="secondary">Row {d.source.row} · <Link to={`/exchange/files/${d.source.fileId}`}>{d.source.fileNumber}</Link> · Received {formatDateTime(d.source.receivedAt)}</Typography.Paragraph>
                 <Descriptions size="small" column={1} className="ri-raw" items={Object.entries(d.source.raw).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => ({ key: k, label: k, children: String(v) }))} />
               </>
             ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}Entered by hand{r.created_by ? ` by ${personName(String(r.created_by))}` : ''} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}

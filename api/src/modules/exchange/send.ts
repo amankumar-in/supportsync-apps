@@ -142,7 +142,7 @@ async function attempt(ctx: Ctx, send: SendRow, connection: RecordRow): Promise<
     await logEvent(ctx, file.id, state === 'waiting' ? 'send_waiting' : state === 'unsure' ? 'send_unsure' : 'send_failed', `${problem}${next ? ' It is tried again by itself.' : ''}`, { tries, sendKey: send.send_key });
     if (state !== 'waiting') {
       await createTask(ctx, { subject: state === 'unsure' ? `Ask the plan whether ${String(file.number)} arrived` : `Send ${String(file.number)}: the transfer failed`, description: problem, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: send.owner_id, source: 'Plan data files', source_key: sendTask(file.id) });
-      await notify(ctx, send.owner_id, 'A plan file was not delivered', `${String(file.number)}: ${problem}`, `/exchange?tab=send&file=${file.id}`);
+      await notify(ctx, send.owner_id, 'A plan file was not delivered', `${String(file.number)}: ${problem}`, `/exchange/files/${file.id}`);
     }
     return state;
   };

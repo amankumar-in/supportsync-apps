@@ -237,7 +237,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
       connections: connections.map(({ secret_name: _, ...c }) => ({ ...c, secretIsSet: signIn.has(String(c.id)) })),
       routes: Object.entries(routeLabels).map(([value, label]) => ({ value, label })), extraSources: EXTRA_SOURCES, nameParts: NAME_PARTS, sampleOffered: isFictionalOnly(ctx.agency) && !profiles.some((p) => p.status === 'fictional'), questionsForPlan: QUESTIONS_FOR_PLAN,
       can: {
-        receive: ctx.can('exchange_file.create'), work: ctx.can('exchange_file.edit'), setup: ctx.can('exchange_profile.edit'), createSetup: ctx.can('exchange_profile.create'),
+        receive: ctx.can('exchange_file.create'), work: ctx.can('exchange_file.edit'), send: ctx.can('plan_files.send'), manage: ctx.can('plan_files.manage'), rows: ctx.can('exchange_file.edit') || ctx.can('exchange_file.create'), setup: ctx.can('exchange_profile.edit'), createSetup: ctx.can('exchange_profile.create'),
         connections: ctx.can('exchange_connection.edit'), seeConnections: ctx.can('exchange_connection.view'), maps: ctx.can('exchange_mapping.view'), editMaps: ctx.can('exchange_mapping.edit'), importData: ctx.can('data.import'), exportData: ctx.can('data.export'),
       },
     };
@@ -268,7 +268,8 @@ export async function exchangeRoutes(app: FastifyInstance) {
               (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'draft') as drafts,
               (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'awaiting_approval') as awaiting_approval,
               (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status in ('approved','generated')) as to_send,
-              (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'sent') as awaiting_plan`, [ctx.agency.id]);
+              (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'sent') as awaiting_plan,
+              (select count(*)::int from exchange_send where agency_id = $1 and state in ('waiting', 'sending', 'unsure', 'failed', 'lost')) as deliveries`, [ctx.agency.id]);
     const recent = await query(`${FILE_SQL} where f.agency_id = $1 and f.deleted_at is null order by f.created_at desc limit 8`, [ctx.agency.id]);
     const items = await calendar(ctx, today);
     const unconfirmed = await query(`select pr.id, pr.name, p.name as payer_name from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.status = 'not_confirmed'`, [ctx.agency.id]);

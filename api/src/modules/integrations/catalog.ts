@@ -89,7 +89,7 @@ function partnerConnector(r: RecordRow & { payer: string; signed: string | null 
   const files = ['sftp', 'availity'].includes(text(r.route ?? 'sftp'));
   return {
     key: `partner_${r.id}`, name: text(r.name), group: 'payers', module: 'core', by: 'agency', link: 'partners', ref: r.id, switch: 'plan_files', goAhead: true, ...(files ? { test: 'partner' as const } : {}),
-    setup: { label: 'Trading partner connections', to: '/exchange?tab=setup', permission: 'exchange_connection.view' }, does: `Exchanges files with ${r.payer}.`, shares: `Members’ information in ${listed(r.transactions).map((t) => t.toUpperCase()).join(', ') || 'the plan’s'} files.`,
+    setup: { label: 'Trading partner connections', to: `/exchange/connections/${r.id}`, permission: 'exchange_connection.view' }, does: `Exchanges files with ${r.payer}.`, shares: `Members’ information in ${listed(r.transactions).map((t) => t.toUpperCase()).join(', ') || 'the plan’s'} files.`,
     now: async (ctx) => {
       const list = listed(r.transactions); const partner = await partnerOf(ctx, r); const needs = [...new Set((list.length ? list : ['mif']).flatMap((t) => readiness(partner, t as EdiTransaction)))]; const live = r.usage === 'P';
       const certified = listed(r.certified).filter((t) => list.includes(t));

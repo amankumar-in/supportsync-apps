@@ -51,7 +51,7 @@ const C = (label: string) => col('CS_RTF', label);
 const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
 const day = (value: unknown): string => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : typeof value === 'string' && value.startsWith('{') ? value.slice(1, -1).split(',').filter(Boolean) : []);
-const SETTINGS_FIX = { path: '/exchange?tab=settings', label: 'Open plan data file settings' };
+const SETTINGS_FIX = { path: '/exchange/setup?tab=rules', label: 'Open file rules' };
 
 interface BuildContext { ctx: Ctx; payer: RecordRow; profile: Profile; settings: ExchangeSettings; periodStart: string; periodEnd: string; today: string }
 

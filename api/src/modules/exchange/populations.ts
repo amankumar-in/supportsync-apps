@@ -10,6 +10,9 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { checkRow, draftFile, saveCounts, type StoredRow } from './outbound.js';
 import { getSettings, logEvent } from './settings.js';
+import { isEcmType } from '../casework/program-rules.js';
+import { plain } from './values.js';
+import { todayOf } from '../clinical/common.js';
 
 export const UNKNOWN_FLAG = 'population_not_recorded';
 export type Answer = 'yes' | 'no';
@@ -30,15 +33,15 @@ export function flagsOf(episode: Record<string, unknown>, age: number | null, ma
   const said = stored(episode.population_flags); const confirmed = new Set(list(episode.populations_confirmed).map((p) => map[p]).filter(Boolean));
   return Object.fromEntries(FLAGS.map((f) => [f.column, age !== null && (age < 21) !== (f.age === 'child') ? 'no' : confirmed.has(f.column) ? 'yes' : said[f.column]]));
 }
-const yearsOld = (dob: unknown, on: Date): number | null => { const d = dob instanceof Date ? dob.toISOString().slice(0, 10) : String(dob ?? '').slice(0, 10); if (!/^\d{4}-/.test(d)) return null; const t = on.toISOString().slice(0, 10); return Number(t.slice(0, 4)) - Number(d.slice(0, 4)) - (t.slice(5) < d.slice(5) ? 1 : 0); };
+const yearsOld = (dob: unknown, today: string): number | null => { const d = plain(dob); return /^\d{4}-/.test(d) ? Number(today.slice(0, 4)) - Number(d.slice(0, 4)) - (today.slice(5) < d.slice(5) ? 1 : 0) : null; };
 async function facts(ctx: Ctx, episodeId: string) {
-  const e = await getRecord(ctx, 'episode', episodeId); const m = await getRecord(ctx, 'member', String(e.member_id)); const age = yearsOld(m.date_of_birth, now()); const group: Flag['age'] = age !== null && age < 21 ? 'child' : 'adult';
+  const e = await getRecord(ctx, 'episode', episodeId); const m = await getRecord(ctx, 'member', String(e.member_id)); const age = yearsOld(m.date_of_birth, todayOf(ctx)); const group: Flag['age'] = age !== null && age < 21 ? 'child' : 'adult';
   const map = (await getSettings(ctx.agency.id)).crosswalks.populationToRtf[group] as Record<string, string>; return { e, group, map, answers: flagsOf(e, age, map) };
 }
 defineAction({
   name: 'show_population_flags', title: 'Show the state reporting flags', effect: 'read', permission: ['episode.view'], description: 'Shows, for a case, which of the state’s population of focus flags are Yes, No or not recorded.',
   input: z.object({ episode_id: z.uuid().describe('The case.') }),
-  run: async (ctx, i) => { const { e, group, map, answers } = await facts(ctx, i.episode_id); const confirmed = new Set(list(e.populations_confirmed).map((p) => map[p])); return { group, flags: FLAGS.filter((f) => f.age === group).map((f) => ({ key: f.column, label: f.label, answer: answers[f.column] ?? null, confirmed: confirmed.has(f.column) })) }; },
+  run: async (ctx, i) => { const { e, group, map, answers } = await facts(ctx, i.episode_id); const confirmed = new Set(list(e.populations_confirmed).map((p) => map[p])); const program = e.program_id ? await getRecord(ctx, 'program', String(e.program_id), { system: true, audit: false }) : null; return { applies: isEcmType(program?.type as string | undefined), group, flags: FLAGS.filter((f) => f.age === group).map((f) => ({ key: f.column, label: f.label, answer: answers[f.column] ?? null, confirmed: confirmed.has(f.column) })) }; },
 });
 defineAction({
   name: 'set_population_flags', title: 'Record the state reporting flags', effect: 'change', permission: ['episode.edit'], description: 'Records for a case whether each of the state’s population of focus flags is Yes, No or not known. Yes for a population of the case’s own list also confirms it there and needs evidence.',
