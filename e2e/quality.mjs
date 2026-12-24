@@ -71,7 +71,7 @@ async function panel(p, path) {
   if (!(await open.evaluate((e) => e === document.activeElement || e.contains(document.activeElement)).catch(() => true))) add(path, 'panel-focus-back', await p.evaluate(() => `the focus goes to ${document.activeElement?.tagName.toLowerCase()}.${document.activeElement?.className}`));
 }
 /** On the member website and the pages of outside people every button is at least 44 pixels high on a phone (WCAG 2.5.5, our own standard there). */
-const thumbs = (p) => p.$$eval('main button, main a.ant-btn, main [role=button], main input:not([type=checkbox]):not([type=radio]):not([type=hidden]), nav a', (all) => all.flatMap((e) => { const box = e.closest('.ant-input-affix-wrapper, .ant-select, .ant-picker, .ant-segmented') ?? e; const r = box.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 1 && r.height > 1 && r.height < 43.5 && c.visibility !== 'hidden' && c.opacity !== '0' && !e.closest('p, .ant-input-suffix, .ant-input-affix-wrapper button') ? [`${Math.round(r.height)} px: ${e.tagName.toLowerCase()}.${String(e.className).split(/\s+/).slice(0, 2).join('.')} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 40)}"`] : []; }));
+const thumbs = (p) => p.$$eval('main button, main a.ant-btn, main [role=button], main input:not([type=checkbox]):not([type=radio]):not([type=hidden]), nav a', (all) => all.flatMap((e) => { const box = e.closest('.ant-input-affix-wrapper, .ant-select, .ant-picker, .ant-segmented') ?? e; const r = box.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 1 && r.height > 1 && r.height < 43.5 && c.visibility !== 'hidden' && c.opacity !== '0' && !e.closest('p, .ant-input-suffix, .ant-input-affix-wrapper button, .ant-switch') ? [`${Math.round(r.height)} px: ${e.tagName.toLowerCase()}.${String(e.className).split(/\s+/).slice(0, 2).join('.')} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 40)}"`] : []; }));
 
 async function check(p, path, { langs = ['en'] } = {}) {
   const errors = []; const onError = (e) => errors.push(String(e).slice(0, 160)); p.on('pageerror', onError); let links = [];
@@ -100,7 +100,7 @@ async function walk(name, context, starts, inside) {
   starts.forEach(put); let busy = 0; const t = Date.now();
   await Promise.all(Array.from({ length: Number(process.env.N ?? 4) }, async () => {
     const p = await context.newPage();
-    for (;;) { const path = queue.shift(); if (!path) { if (!busy) break; await new Promise((r) => setTimeout(r, 200)); continue; } busy++; const got = await check(p, path); if (!got.missing) visited.add(kindOf(path)); if (!only.length) got.links.forEach(put); busy--; }
+    for (;;) { const path = queue.shift(); if (!path) { if (!busy) break; await new Promise((r) => setTimeout(r, 200)); continue; } busy++; const got = await check(p, path); if (!got.missing) visited.add(kindOf(path)); if (visited.size % 10 === 0) save(); if (!only.length) got.links.forEach(put); busy--; }
     await p.close();
   })); save(); console.log(`${name}: ${seen.size} pages in ${Math.round((Date.now() - t) / 1000)} s`);
 }

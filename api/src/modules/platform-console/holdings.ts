@@ -90,7 +90,8 @@ export function heldPermissions(agency: AgencyLike, permissions: Iterable<string
   for (const p of [...all]) {
     if (isCompanyAgency(agency) && closedInCompany(p.slice(0, p.indexOf('.')))) { take(p, { code: 'not_in_package', message: 'The sales workspace holds no member information.' }); continue; }
     const m = moduleOfPermission(p); if (FLOOR(p)) continue;
-    if (readOnly && !READS.test(p)) { take(p, { code: 'switched_off', message: readOnly }); continue; }
+    // Every change is refused by itself (read-only.ts); what goes here is only the buttons for one, so that the pages behind other rights still open.
+    if (readOnly && /\.(create|edit|delete|approve)$/.test(p)) { take(p, { code: 'switched_off', message: readOnly }); continue; }
     if (agency.status === 'read_only' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is read-only.${reason ? ` ${reason}` : ''} Your agency administrator can ask SupportSync about it.` }); continue; }
     if (agency.status === 'suspended' && m !== 'core' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is suspended.${reason ? ` ${reason}` : ''} Your agency administrator can ask SupportSync about it.` }); continue; }
     if (!packed) continue; let h = seen.get(m); if (!h) { h = holding(agency, m); seen.set(m, h); } if (h === 'held' || (h === 'read_only' && READS.test(p)) || (h === 'closing' && (!p.endsWith('.create') || CLOSING[m]!.includes(p.slice(0, -7))))) continue; take(p, off(m, h));

@@ -33,6 +33,8 @@ interface FlagState { on_for_all: boolean; percent: number; rules: Array<{ scope
 export const forgetSwitches = () => { cache = null; };
 async function state() {
   if (cache && Date.now() - cache.at < FRESH_MS) return cache; const [on, flags, rules] = await Promise.all([queryAs<On>('controls', `select key, agency_id, reason from pc_switch where off_at is null`), queryAs<{ key: string; on_for_all: boolean; percent: number }>('controls', `select key, on_for_all, percent from pc_flag where archived_at is null`), queryAs<{ flag: string; scope: string; value: string; is_on: boolean }>('controls', `select * from pc_flag_rule`)]);
+  // After a backup was brought back the switch is as old as the backup: the server's own setting starts it read-only (docs/setup/recovery.md).
+  if (process.env.READ_ONLY === 'on') on.push({ key: 'read_only', agency_id: null, reason: 'Set on the server' });
   cache = { at: Date.now(), on, flags: new Map(flags.map((f) => [f.key, { ...f, rules: rules.filter((r) => r.flag === f.key) }])) }; return cache;
 }
 /** The switch that is on for this agency, or for everyone. */

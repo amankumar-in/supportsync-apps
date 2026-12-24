@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { reportBackup } from './health.js';
+import { reportBackup, reportOutside } from './health.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
@@ -67,6 +67,12 @@ export async function operationsRoutes(app: FastifyInstance) {
     const key = process.env.BACKUP_REPORT_TOKEN ?? ''; const sent = String(request.headers['x-backup-token'] ?? '');
     if (key.length < 24 || sent.length !== key.length || !timingSafeEqual(Buffer.from(sent), Buffer.from(key))) throw forbidden('This needs the server’s backup key.');
     await reportBackup(z.object({ kind: z.enum(['backup', 'restore_test']), ok: z.boolean(), detail: z.string().max(300).nullish() }).parse(request.body)); return { ok: true };
+  });
+  // A monitor outside our network reports whether it reached the public address (PLAT-205). Closed until the server has a key for it.
+  app.post('/api/public/ops/uptime', async (request) => { limitTries(request, 'ops-uptime', 60);
+    const key = process.env.UPTIME_REPORT_TOKEN ?? ''; const sent = String(request.headers['x-uptime-token'] ?? '');
+    if (key.length < 24 || sent.length !== key.length || !timingSafeEqual(Buffer.from(sent), Buffer.from(key))) throw forbidden('This needs the server’s monitoring key.');
+    await reportOutside(z.object({ up: z.boolean(), detail: z.string().max(300).nullish() }).parse(request.body)); return { ok: true };
   });
   app.get('/api/status', async () => publicStatus());
   /** What the member website and the sign-in page show at their top. Small, and asked often. */

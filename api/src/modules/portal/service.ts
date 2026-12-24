@@ -1,5 +1,7 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { refuseWhileReadOnly } from '../platform-console/read-only.js';
+import { switchedOff } from '../platform-console/switches.js';
 import { typedKey } from '../../lib/typed-key.js';
 import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
@@ -252,7 +254,7 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
  * sign-in on its own never opens member data through these routes.
  */
 export async function requireView(request: FastifyRequest): Promise<View> {
-  const view = await across('member-website', () => viewOf(request));
+  const view = await across('member-website', () => viewOf(request)); await refuseWhileReadOnly(request, view.agency.id);
   enterAgency(view.agency.id);
   // The member reads their own records, tagged or not. A helper, and staff looking at the page, never do.
   if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS);
@@ -351,6 +353,8 @@ export async function describeMe(request: FastifyRequest) {
   const account = view.account!;
   if (!account.last_seen_at || now().getTime() - new Date(account.last_seen_at).getTime() > 5 * 60_000) await query(`update portal_account set last_seen_at = $2 where id = $1`, [account.id, now()]);
   return {
+    /** Only this agency: when it is everybody, the notice at the top says it already (PublicService). */
+    read_only: !(await switchedOff('read_only', null)) && Boolean(await switchedOff('read_only', view.agency.id)),
     typed_key: typedKey(account.user_id!), signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
     agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,

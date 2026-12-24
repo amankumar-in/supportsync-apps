@@ -5,7 +5,7 @@
 import { choosePlace, HOME, usePlaces } from '../lib/sign-in';
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
-import { ClosedPage, PublicService } from '../shell/Service';
+import { ClosedPage, PublicService, ServiceLines } from '../shell/Service';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
@@ -96,6 +96,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
         keep={() => papi('/api/portal/me')} ended={() => window.location.assign(signInFor(window.location, 'session_idle'))} />
       <ProveGate />
+      {me.read_only && <ServiceLines notice={{ read_only: true, maintenance: [], incidents: [] }} lang={lang} plain />}
       <header className="pt-head">
         <div className="pt-head-in">
           <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>

@@ -1,3 +1,4 @@
+import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
 import { MAY_BE_DELETED, useAskAdmin } from './denied';
 import { App, Badge, Button, Result, Select, Skeleton, Tabs } from 'antd';
@@ -177,7 +178,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   return (
     <div className="ss-page ss-record">
       <Head
-        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={person || record._name || 'Untitled'} photo={own?.photo} status={own?.status}
+        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={person || record._name || 'Untitled'} photo={own?.photo} status={own?.status ?? <AfterOutage object={object} record={record} />}
         about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
         actions={(
           <>
