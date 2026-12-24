@@ -497,7 +497,7 @@ export async function flagOverdueTodos(): Promise<number> {
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
-      due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
+      due_date: todayIn(agency.timezone), description: `It was due ${todo.due_on} and has no answer. That is not a no: try to reach them another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
     if (claimed.length) made += 1;
@@ -976,7 +976,7 @@ export async function inviteCall(token: string, ip: string) {
   const invite = await inviteByToken(token); const member = await loadMember(invite.agency.id, invite.member_id);
   if (!member) throw expiredLink();
   const helper = Boolean(invite.contact_id);
-  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member website' : 'Call the member about the member website', `Reason: ${helper ? 'the helper' : 'the member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
+  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member website' : 'Call the member about the member website', `The ${helper ? 'helper' : 'member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
   return { ok: true, message: 'We will call you.' };
 }
 

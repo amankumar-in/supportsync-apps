@@ -938,7 +938,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   await markRead(ctx, threadId);
 
   let prompt: SendResult | null = null; let noNotice: string[] | undefined;
-  if (input.channel === 'secure' && input.promptBy && person?.kind === 'member' && person.staffAssisted) { await tellInstead(ctx.agency.id, person.id, { what: 'a new secure message', key: `conversation:${threadId}`, fallback: ctx.user.id, again: true }); noNotice = ['The member is marked “No app: staff-assisted”. Their care manager has a task to tell them.']; }
+  if (input.channel === 'secure' && input.promptBy && person?.kind === 'member' && person.staffAssisted) { await tellInstead(ctx.agency.id, person.id, { what: 'a new secure message', key: `conversation:${threadId}`, fallback: ctx.user.id, again: true }); noNotice = ['The member doesn’t use the app and doesn’t get texts or emails. Their care manager has a task to tell them.']; }
   else if (input.channel === 'secure' && input.promptBy) {
     const by = input.promptBy === 'auto' ? await noticeChannel(ctx.agency, thread, participant!, person, message.id, at, purpose === 'sensitive') : { channel: input.promptBy, reasons: [] };
     if (!by.channel) noNotice = by.reasons;
@@ -1227,12 +1227,14 @@ export async function callAboutMessage(ctx: Ctx, messageId: string, why?: string
   const restricted = Boolean(thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length);
   const name = restricted ? null : member ? await memberName(ctx.agency.id, member) : to?.name ?? null;
   const what = m.channel === 'sms' ? 'text' : m.channel === 'email' ? 'email' : 'message';
+  // A message the rules stopped never left; one the carrier could not hand over did.
+  const stopped = m.status === 'blocked';
   const facts: Line[] = member ? await callFacts(ctx.agency.id, member) : [['Phone', to?.phone ? phoneWords(to.phone) : 'Not on file']];
-  await createTask(ctx, { subject: `Call${name ? ` ${name}` : ''}: ${sentToo && m.status !== 'failed' ? `no answer to urgent ${what}` : `${what} not delivered`}`, lines: [why ? ['Urgent', why] : null, m.reasons?.length ? ['Delivery error', m.reasons.join(' ')] : null, ...facts, { open: 'Open conversation', to: `/inbox?c=${thread.id}` }],
+  await createTask(ctx, { subject: `Call${name ? ` ${name}` : ''}: ${sentToo && m.status !== 'failed' ? `no answer to urgent ${what}` : `${what} not ${stopped ? 'sent' : 'delivered'}`}`, lines: [why ? ['Urgent', why] : null, m.reasons?.length ? [stopped ? 'Why it wasn’t sent' : 'Delivery error', m.reasons.join(' ')] : null, ...facts, { open: 'Open conversation', to: `/inbox?c=${thread.id}` }],
     member_id: thread.member_id, assignee_id: thread.assignee_id ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), type: 'call', priority: why ? 'urgent' : 'high', source: 'messaging', source_key: key });
   const [task] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, key]);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, thread.id, task!.id, task!.subject, ctx.user.id, now()]);
-  await query(`update msg_message set meta = meta || jsonb_build_object('call_task_id', $2::text) where id = $1`, [m.id, task!.id]); await addEvent(ctx.agency.id, thread.id, `${ctx.user.name} made a task to call instead.`, { id: ctx.user.id, name: ctx.user.name }); return { task_id: task!.id };
+  await query(`update msg_message set meta = meta || jsonb_build_object('call_task_id', $2::text) where id = $1`, [m.id, task!.id]); await addEvent(ctx.agency.id, thread.id, `${ctx.user.name} created a call task.`, { id: ctx.user.id, name: ctx.user.name }); return { task_id: task!.id };
 }
 
 // ---------- Incoming ----------

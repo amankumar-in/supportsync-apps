@@ -1,6 +1,7 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
 import { assertClean } from '../modules/documents/storage.js';
+import { settingWords } from '../lib/words.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
 import '../modules/messaging/notice-actions.js';
 import { inAgency } from '../db/scope.js';
@@ -397,7 +398,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     }).parse(request.body);
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
     await saveMessagingSettings(ctx, body as Partial<MessagingSettings>);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${settingWords(Object.keys(body))}`, ip: ctx.ip });
     return { ok: true };
   });
 

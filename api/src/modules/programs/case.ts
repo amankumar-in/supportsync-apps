@@ -62,7 +62,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(held_permissions(m.agency_id, m.user_id)) order by (r.key = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id]);
   // One task per program, plan and stage, not one per case.
   const stage = type === 'created' ? null : (await picklistOptions(ctx.agency.id, 'episode_stage')).find((o) => o.value === record.stage)?.label ?? null;
-  await createTask(ctx, { subject: `Set up the ${stage ? `${stage} ` : ''}steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}: not yet researched`, assignee_id: admin?.user_id ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow${stage ? `:${String(record.stage)}` : ''}` });
+  await createTask(ctx, { subject: `Add the ${stage ? `${stage} ` : ''}steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}: none are set up`, assignee_id: admin?.user_id ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow${stage ? `:${String(record.stage)}` : ''}` });
 });
 
 // A referral that arrived by itself is kept without a second person; an administrator is asked for one (PROG-043).

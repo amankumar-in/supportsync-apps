@@ -1,5 +1,6 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
+import { settingWords } from '../../lib/words.js';
 import { placeOf } from '../../platform/sensitive.js';
 import { publicFormat } from '../export/export-format.js';
 import { lockedFile, startExportJobs } from '../export/agency-export.js';
@@ -376,7 +377,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const next = { ...DEFAULT_SETTINGS, ...current, ...body };
     // Verbal consent stays off until someone records where the plans' acceptance of it is written down.
     await query(`update agency set settings = jsonb_set(settings, '{documents}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed document settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed document settings: ${settingWords(Object.keys(body))}`, ip: ctx.ip });
     return next;
   });
 

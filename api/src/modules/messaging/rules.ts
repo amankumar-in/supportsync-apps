@@ -355,7 +355,7 @@ export interface SendDecision {
   urgentOverride: boolean;
 }
 
-export const STAFF_ASSISTED = 'The member is marked “No app: staff-assisted”, so staff tell them by phone or in person.';
+export const STAFF_ASSISTED = 'The member doesn’t use the app and doesn’t get texts or emails. Tell them by phone or in person.';
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
 export const CHECK_ORDER = ['do_not_contact', 'audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'staff_assisted', 'safe_contact', 'unsafe', 'discreet', 'address', 'permission', 'agreement', 'own_choice', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
@@ -379,7 +379,7 @@ export function evaluateSend(input: SendInput): SendDecision {
   // Internal notes never leave the agency: no outside rules apply.
   if (channel !== 'note') {
     // 0. Nobody writes to someone who asked for that, on any channel.
-    if (recipient.doNotContact) fail('do_not_contact', `${who} is marked “Do not contact”.`);
+    if (recipient.doNotContact) fail('do_not_contact', `${who} asked not to be contacted.`);
     // 1. Audience: a message to several people may only be an operational notice.
     if ((input.recipients ?? 1) > 1 && purpose !== 'operational') fail('audience', 'Only operational notices may go to more than one person at a time.');
 
@@ -407,7 +407,7 @@ export function evaluateSend(input: SendInput): SendDecision {
     if (outside) {
       // Neither the member nor a helper is written to while nobody has asked how it is safe to reach the member.
       if (input.member?.unsafeContact) fail('safe_contact', input.member.unsafeContact);
-      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”, so no text can be sent.');
+      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'It isn’t safe to text this member, so no text can be sent.');
       if (recipient.staffAssisted) fail('staff_assisted', STAFF_ASSISTED);
       if (recipient.turnedOff) fail('own_choice', recipient.turnedOff);
       if (recipient.discreet?.problem) fail('discreet', recipient.discreet.problem);

@@ -724,7 +724,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const second = await referrals.consentTaskForReferral(manager, { memberId: member.id, categories: ['housing', 'substance_use'], recipientName: 'Zztest Housing' });
       expect(second.taskId).toBe(first.taskId);
       const [task] = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where id = $1`, [first.taskId]);
-      expect(task!.subject).toBe('Ask the member for permission to share: substance use, housing');
+      expect(task!.subject).toMatch(/^Ask .+ Zztest\d for permission to share: substance use, housing$/);
       expect(task!.description).toMatch(/may decline; the referral goes on/);
     });
   });
@@ -805,7 +805,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       guide = await transitions.transitionGuide(manager, change.id);
       expect(guide.endsEcm).toBe(true);
       expect(guide.information.join(' ')).toMatch(/automatically authorize ECM/);
-      expect(guide.tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Decide with your supervisor whether ECM with this agency ends', 'Confirm the member’s new health plan with an eligibility check']));
+      expect(guide.tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Decide with your supervisor whether ECM with this agency ends', expect.stringMatching(/new health plan with an eligibility check$/)]));
       expect(guide.tasks.some((t) => t.subject === 'Review the care plan after the transition')).toBe(false);
       expect((await db.query<{ n: number }>(`select count(*)::int as n from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null`, [manager.agency.id, member.id]))[0]!.n).toBe(before[0]!.n);
       expect((await engine.getRecord(manager, 'episode', episode.id, { system: true })).payer_id).toBe(episode.payer_id);
@@ -833,13 +833,13 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       await sender.deliverDue(5);
       expect((await db.query<{ status: string; error: string }>(`select status, error from outbox_message where id = $1`, [later]))[0]).toMatchObject({ status: 'blocked', error: expect.stringContaining('recorded as deceased') });
       const tasks = await openTasks(`transition:${event.id}:%`);
-      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Close the case: the member has died', 'Tell the care team, and cancel the member’s future appointments']));
+      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining([expect.stringMatching(/^Close the case: .+ has died$/), expect.stringMatching(/^Tell the care team, and cancel .+’s future appointments$/)]));
     });
 
     it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
       const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
       expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
-      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', 'Follow up with the member after discharge', 'Get the discharge summary', 'Review the care plan after the transition', 'Review the member’s medications after discharge', 'Review the transition for closing', 'Screen the transition for risk']);
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Review the care plan after the transition', 'Review the transition for closing', 'Screen the transition for risk']);
       expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
       const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });
       expect(again.readmission).toBe(true);

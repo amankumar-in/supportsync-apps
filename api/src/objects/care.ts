@@ -17,6 +17,7 @@ import { careManaged, outreachGaps, refuseSecondCareManagement, standInFor } fro
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
 import { checkOwners, checkRecordTag, mayWork, quietTask } from '../modules/intake/restricted.js';
+import { namedSubject } from '../modules/tasks/subject.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { count, plainWords } from '../lib/words.js';
 import { guardSetup } from './setup-guard.js';
@@ -289,7 +290,7 @@ defineObject({
       // A confidential address needs the address that stands for it (COMP-154).
       if (!ctx.system && marks.includes('confidential_address') && !String(next.mailing_street ?? existing?.mailing_street ?? '').trim()) throw fieldError('mailing_street', 'Enter the substitute mailing address used in place of the confidential one.');
       // "Unsafe to text" is the member's word: texts are not turned back on over it (COMP-162).
-      if (!ctx.system && next.ok_text === true && existing?.ok_text !== true && (next.unsafe_to_text ?? existing?.unsafe_to_text) === true) throw fieldError('ok_text', 'The member is marked “Unsafe to text”. Clear that first if the member says it is safe now.');
+      if (!ctx.system && next.ok_text === true && existing?.ok_text !== true && (next.unsafe_to_text ?? existing?.unsafe_to_text) === true) throw fieldError('ok_text', 'The member said it isn’t safe to text them. If they now say it is, change “Unsafe to text” first.');
       // Declining an email is an answer: the address is cleared and nothing is sent by email.
       if (next.email_declined === true) { next.email = null; next.ok_email = false; }
       else if (typeof next.email === 'string' && next.email && existing?.email_declined === true && next.email_declined === undefined) next.email_declined = false;
@@ -1045,7 +1046,7 @@ defineObject({
       const [callsLead, callsContact] = ['lead_id', 'contact_id'].map((k) => next[k] ?? existing?.[k] ?? null);
       if (type === 'call' && (callsLead || callsContact) && (!existing || next.type !== undefined || next.lead_id !== undefined || next.contact_id !== undefined)) {
         const [no] = await ctx.query(`select 1 from o_lead where agency_id = $1 and id = $2 and do_not_contact union all select 1 from o_contact where agency_id = $1 and id = $3 and do_not_contact`, [ctx.agencyId, callsLead, callsContact]);
-        if (no) throw badRequest('This person is marked “Do not contact”. You can’t schedule a call.');
+        if (no) throw badRequest('This person asked not to be contacted. You can’t schedule a call.');
       }
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Cancellation reason is required.');
@@ -1089,6 +1090,7 @@ defineObject({
       if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
       if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
       await quietTask(ctx, next, existing);
+      if (!existing && ctx.system && next.member_id && next.subject && next.source && next.source !== 'person') next.subject = await namedSubject(ctx, next);
       await taskOfCase(ctx, next, existing);
       await checkTaskLinks(ctx, next, existing);
     },
