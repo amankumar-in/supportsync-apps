@@ -484,7 +484,7 @@ export interface ApprovalBody {
   onSubmit?: Action[];
   onApprove?: Action[];
   onReject?: Action[];
-  /** The submitter may not approve their own request. */
+  /** Kept in approvals saved earlier. Nobody approves their own request, whatever it says. */
   noSelfApproval?: boolean;
 }
 

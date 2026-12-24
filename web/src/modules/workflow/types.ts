@@ -92,7 +92,7 @@ export interface MessageTemplate { id: string; name: string; channel: 'email' | 
 
 export type Approver = { type: 'agency_role'; roleKey: string } | { type: 'user'; userId: string } | { type: 'supervisor_of_submitter' } | { type: 'supervisor_of_owner' } | { type: 'record_field'; field: string } | { type: 'team_lead' };
 export interface ProcessBody { entry?: ConditionGroup; steps: Array<{ label: string; approver: Approver; require?: 'any' | 'all' }>; lockFields: string[]; onSubmit?: Action[]; onApprove?: Action[]; onReject?: Action[]; noSelfApproval?: boolean; gate?: { field: string; values: string[] } }
-export interface ApprovalProcess { id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body?: ProcessBody; updated_at?: string }
+export interface ApprovalProcess { id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body?: ProcessBody; updated_at?: string; /** The fields a request locks, for everybody who may ask. */ locks?: string[]; /** Who decides is a fixed rule of the product. */ fixed?: boolean }
 export interface ApprovalRequest {
   id: string; process_id: string; object: string; record_id: string; record_label: string; status: 'pending' | 'approved' | 'rejected' | 'recalled'; current_step: number;
   steps: Array<{ index: number; label: string; approverIds: string[]; require: 'any' | 'all'; status: string; decisions: Array<{ by: string; byName: string; at: string; decision: string; comment: string | null }> }>;

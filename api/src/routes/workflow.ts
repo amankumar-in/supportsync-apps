@@ -10,7 +10,7 @@ import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { agencyObjects, agencyPicklists, getRecord, visibleNames } from '../platform/engine.js';
 import { getObject } from '../platform/registry.js';
-import { decide, getProcess, getRequest, installStarterApprovals, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
+import { decide, getProcess, getRequest, installStarterApprovals, isFixed, mayReassign, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
 import { deleteRule, describeTrigger, getRule, installStarterRules, saveRule, switchRule, testRule } from '../modules/workflow/automation.js';
 import { addCalendarDays, dateInZone } from '../modules/workflow/calendar.js';
 import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, lockedClocks, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
@@ -608,7 +608,8 @@ export async function workflowRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { object?: string } }>('/api/approvals/processes', async (request) => {
     const ctx = await requireMember(request);
     const rows = await query(`select id, key, name, description, object, enabled, body, updated_at from approval_process where agency_id = $1 and ($2::text is null or object = $2) order by name`, [ctx.agency.id, request.query.object ?? null]);
-    return { processes: ctx.can('setup.customize') ? rows : rows.filter((r) => r.enabled).map((r) => ({ id: r.id, key: r.key, name: r.name, description: r.description, object: r.object })) };
+    const locks = (r: Record<string, unknown>) => (r.body as { lockFields?: string[] } | null)?.lockFields ?? [];
+    return { processes: ctx.can('setup.customize') ? rows.map((r) => ({ ...r, locks: locks(r), fixed: isFixed(String(r.key)) })) : rows.filter((r) => r.enabled).map((r) => ({ id: r.id, key: r.key, name: r.name, description: r.description, object: r.object, locks: locks(r) })) };
   });
 
   const processInput = z.object({ key: z.string().max(60).optional(), name: z.string().min(2).max(160), description: z.string().max(1000).nullable().optional(), object: z.string().min(1).max(60), enabled: z.boolean().optional(), body: z.unknown(), gate: z.object({ field: z.string(), values: z.array(z.string()).min(1) }).nullable().optional() });
@@ -652,7 +653,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     } else if (q.scope === 'mine') add('r.submitted_by = ?', ctx.user.id);
     else if (q.scope === 'all' && ctx.can('setup.customize')) { /* everything */ }
     // Default: what is waiting for this person to decide.
-    else { params.push(ctx.user.id); where.push(`r.status = 'pending' and jsonb_exists(r.steps -> r.current_step -> 'approverIds', $${params.length})`); }
+    else { params.push(ctx.user.id); where.push(`r.status = 'pending' and jsonb_exists(r.steps -> r.current_step -> 'approverIds', $${params.length}) and not (r.steps -> r.current_step -> 'decisions') @> jsonb_build_array(jsonb_build_object('by', $${params.length}::text))`); }
     if (q.status) add('r.status = ?', q.status);
     const rows = await query(`select r.*, p.name as process_name, p.key as process_key from approval_request r join approval_process p on p.id = r.process_id where ${where.join(' and ')} order by r.submitted_at desc limit 500`, params);
     return { requests: rows };
@@ -664,7 +665,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const involved = row.submitted_by === ctx.user.id || row.steps.some((s) => s.approverIds.includes(ctx.user.id));
     if (!involved) await getRecord(ctx, row.object, row.record_id);
     const process = await getProcess(ctx.agency.id, row.process_id);
-    return { request: row, process: { id: process.id, key: process.key, name: process.name }, canDecide: row.status === 'pending' && Boolean(row.steps[row.current_step]?.approverIds.includes(ctx.user.id)) };
+    return { request: row, process: { id: process.id, key: process.key, name: process.name }, canDecide: row.status === 'pending' && Boolean(row.steps[row.current_step]?.approverIds.includes(ctx.user.id)) && !row.steps[row.current_step]?.decisions.some((d) => d.by === ctx.user.id), canReassign: mayReassign(ctx, row) };
   });
 
   for (const decision of ['approve', 'reject'] as const) {

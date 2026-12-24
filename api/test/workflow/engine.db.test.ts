@@ -570,6 +570,20 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await engine.updateRecord(careManager, 'episode', episode.id, { summary: 'Fictional summary' }, { system: true });
     await expect(approvals.decide(careManager, request.id, 'approve')).rejects.toThrow(/not an approver/);
     await expect(approvals.decide(supervisor, request.id, 'reject', ' ')).rejects.toThrow(/Say why/);
+    // An approver hands the request on; an administrator moves somebody else's with a reason; nobody else can, and the person who asked never gets it (CUST-134).
+    const { runAction } = await import('../../src/platform/actions.js'); const move = (ctx: Ctx, to: string, more = {}) => runAction(ctx, 'reassign_approval', { request_id: request.id, to, ...more });
+    await expect(move(careManager, admin.user.id)).rejects.toThrow(/Only the approver or an administrator/);
+    await expect(move(supervisor, careManager.user.id)).rejects.toThrow(/asked can’t approve/);
+    await expect(move(supervisor, supervisor.user.id)).rejects.toThrow(/already an approver/);
+    await move(supervisor, admin.user.id); expect(await approver()).toEqual([admin.user.id]);
+    const [told] = await db.query<{ link: string }>(`select link from notification where agency_id = $1 and user_id = $2 and kind = 'approval' order by created_at desc limit 1`, [agencyId, admin.user.id]); expect(told!.link).toBe(`/approvals?request=${request.id}`);
+    await move(admin, supervisor.user.id); await expect(move(admin, admin.user.id)).rejects.toThrow(/Reason is required/);
+    await move(admin, admin.user.id, { reason: 'Away this week' }); await move(admin, supervisor.user.id); expect(await approver()).toEqual([supervisor.user.id]);
+    // Approvals whose approver the rules name cannot be pointed at somebody else or turned off (CUST-138).
+    const process = await approvals.getProcess(agencyId, request.process_id); approvals.fixApprover('episode_closure', ['supervisor']); const said = { name: process.name, object: process.object, body: process.body };
+    await expect(approvals.saveProcess(admin, process.id, { ...said, enabled: false })).rejects.toThrow(/fixed rule/);
+    await expect(approvals.saveProcess(admin, process.id, { ...said, enabled: true, body: { ...process.body, steps: [{ label: 'Anybody', approver: { type: 'user', userId: admin.user.id } }] } })).rejects.toThrow(/fixed rule/);
+    await expect(move(supervisor, admin.user.id)).rejects.toThrow(/can’t decide/); await approvals.saveProcess(admin, process.id, { ...said, enabled: true });
     const decided = await approvals.decide(supervisor, request.id, 'approve', 'Agreed');
     await settle();
     expect(decided.status).toBe('approved');
@@ -624,7 +638,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
 
   it('tells the supervisor once when a deadline is at risk, and follows up on a plan’s deadline without calling staff late', async () => {
     const [a, b] = await db.query<{ id: string; instance_id: string; step_key: string }>(
-      `select s.id, s.instance_id, s.step_key from wf_step s join wf_instance i on i.id = s.instance_id where s.agency_id = $1 and i.status = 'active' and s.status = 'available' and not s.routine and s.owner_id = $2 limit 2`, [agencyId, careManager.user.id]);
+      `select s.id, s.instance_id, s.step_key from wf_step s join wf_instance i on i.id = s.instance_id where s.agency_id = $1 and i.status = 'active' and s.status = 'available' and not s.routine and s.owner_id = $2 and not exists (select 1 from wf_event e where e.instance_id = s.instance_id and e.step_key = s.step_key and e.type = 'step_escalated') order by s.id limit 2`, [agencyId, careManager.user.id]);
     const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
     const set = (id: string, due: string, party: string) => db.query(`update wf_step set due_date = $2::date, escalated_at = null, reminders_sent = '[]', deadline = $3 where id = $1`, [id, due, JSON.stringify({ confirmed: true, label: 'LAW', party, reminders: [], escalateAfterDays: 0, escalateTo: 'supervisor', text: 'ZZTEST rule', date: due })]);
     await set(a!.id, day(1), 'agency'); await set(b!.id, day(-3), 'plan');
