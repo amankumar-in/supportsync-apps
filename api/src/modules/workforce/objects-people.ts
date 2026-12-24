@@ -341,7 +341,7 @@ defineObject({
   rowFilter: (ctx, param) => {
     if (ctx.can('workforce.hr')) return null;
     const all = ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('credentialing.read'); const own = `t.user_id = ${param(ctx.user.id)}`;
-    return `(${own} or (t.type is distinct from all(array['${HEALTH_TYPES.join("', '")}'])${all ? '' : ` and (false${supervised(ctx, param, 'credentials')})`}))`;
+    return `(${own} or (coalesce(t.type, '') <> all(array['${HEALTH_TYPES.join("', '")}'])${all ? '' : ` and (false${supervised(ctx, param, 'credentials')})`}))`;
   },
   hooks: {
     beforeSave: async (ctx, next, existing) => {

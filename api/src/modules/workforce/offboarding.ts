@@ -80,7 +80,7 @@ defineAction({
     const run = await leavingRun(ctx.agency.id, i.user_id); if (!run) throw notFound('Checklist');
     if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.user_id])).length) throw badRequest('Their access has already ended. Turn it on again on the Access tab first.');
     await setLastDay(ctx, i.user_id, null, 'active');
-    for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and starts_with(source_key, $2) and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, `staff_checklist_run:${run.id}`])) await updateRecord(ctx, 'task', t.id, { status: 'cancelled' }, SYS);
+    for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and starts_with(source_key, $2) and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, `staff_checklist_run:${run.id}`])) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'Offboarding was canceled' }, SYS);
     await updateRecord(ctx, 'staff_checklist_run', run.id, own({ status: 'cancelled' }), SYS); return { ok: true };
   },
 });

@@ -43,7 +43,7 @@ export interface StaffRow {
 export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
   await ensureProfiles(agencyId);
   const rows = await queryAs<Record<string, unknown>>('sign-in', 
-    `select m.user_id, u.name, u.email, u.image, r.key as role_key, held_role_keys(m.agency_id, m.user_id) as role_keys, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
+    `select m.user_id, u.name, u.email, u.image, r.key as role_key, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
             (select max(s.created_at) from session s where s.user_id = m.user_id) as last_sign_in,
             p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, p.supervisor_id, p.can_supervise,
             p.credential_suffix, p.npi, p.languages, p.specialties, p.populations, p.work_phone, p.work_email, p.photo_url, p.caseload_capacity, p.program_ids, p.caqh_id, p.caqh_last_attested,
@@ -53,6 +53,8 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
       where m.agency_id = $1 and u.email not like '%@system.supportsync.invalid' order by u.name`,
     [agencyId],
   );
+  // Asked for the agency itself: the question above runs as sign-in, which does not read additional roles.
+  const held = new Map((await query<{ user_id: string; roles: string[] }>(`select user_id, held_role_keys(agency_id, user_id) as roles from membership where agency_id = $1`, [agencyId])).map((r) => [r.user_id, r.roles])); for (const r of rows) r.role_keys = held.get(String(r.user_id)) ?? [r.role_key];
   return rows.map((r) => ({
     ...(r as unknown as StaffRow), start_date: dayOf(r.start_date), end_date: dayOf(r.end_date), caqh_last_attested: dayOf(r.caqh_last_attested), caqh_next_due: dayOf(r.caqh_next_due), recredential_due: dayOf(r.recredential_due),
     last_sign_in: r.last_sign_in instanceof Date ? r.last_sign_in.toISOString() : (r.last_sign_in as string | null), can_supervise: r.can_supervise === true, is_external: r.is_external === true,

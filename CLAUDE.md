@@ -157,7 +157,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   (`workforce/trainee-grants.ts`). `approvedTags(ctx, memberId)` needs the member to count such a grant. A step that sends something outside calls `assertMaySend`, which gives it to the supervisor.
 - **Roles** (`platform/staff-roles.ts`): the main role (`membership.role_id`) names a person's work and decides where work is routed; additional roles with dates (`staff_role`) only add to what they may do. Whether somebody may do a thing is `ctx.can`, and in SQL `held_permissions(m.agency_id, m.user_id)`, never `r.permissions`;
   how far they see is `reachOf(ctx, object)`, and what is given to a role asks `heldIds(ctx)`. What a role can never have is `lockOf`. A role somebody had is retired (`retired_at`), so a list to choose from adds `retired_at is null`. The administrator of a real agency opens no cases (`no_cases`).
-  Access ends in one place only, `endAccess` in `workforce/leaving.ts`, whichever way it comes: sessions, authenticator, devices, shared lists and open work. Nobody approves their own request.
+  Access ends in one place only, `endAccess` in `workforce/leaving.ts`, whichever way it comes: sessions, authenticator, devices, shared lists and open work. What somebody must read or learn follows every role they hold (`held_role_keys` in SQL):
+  whatever adds a person or changes a role calls `settleDuties` (`workforce/duties.ts`). A step of offboarding that the product can see for itself has a kind in `workforce/offboarding.ts` and is ticked there. Nobody approves their own request.
 - Every new password goes through `passwordProblem` (`auth/passwords.ts`). Sign-in limits are read from `policyOf(agency)`, never from a constant.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.

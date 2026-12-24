@@ -29,7 +29,7 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
     checks = await import('../../src/modules/workforce/checks.js');
     work = await import('../../src/modules/workforce/work.js');
     settingsOf = await import('../../src/modules/workforce/settings.js');
-    await import('../../src/modules/workforce/routes-people.js');
+    await import('../../src/routes/workforce.js'); await import('../../src/modules/workforce/leaving.js');
     await runMigrations(); await syncObjectTables();
     const slug = `zztest-of-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Workforce Agency', slug, timezone: 'America/Los_Angeles' });
@@ -59,7 +59,7 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
     const board = await people.credentialDashboard(lead); expect(board.all.map((c) => c.name)).toEqual(['ZZTEST CPR']); expect(board.hidden).toBe(1); expect(JSON.stringify(board)).not.toContain('TB');
     expect((await engine.listRecords(cara, 'staff_credential', {})).records).toHaveLength(2); expect((await people.credentialDashboard(admin)).hidden).toBe(0);
     // The calendar shows the same dates to the same people.
-    const { listEvents } = await import('../../src/modules/scheduling/queries.js'); const days = async (who: Ctx) => ((await listEvents(who, { from: `${today}T00:00:00Z`, to: `${plus(40)}T00:00:00Z`, include: ['expirations'] } as any)) as any).tasks.map((t: any) => t.title as string).sort();
+    const { listEvents } = await import('../../src/modules/scheduling/queries.js'); const days = async (who: Ctx) => ((await listEvents(who, { from: new Date(`${today}T00:00:00Z`), to: new Date(`${plus(40)}T00:00:00Z`), include: ['expirations'] } as any)) as any).tasks.map((t: any) => t.title as string).sort();
     expect(await days(lead)).toEqual(['ZZTEST CPR expires: Cara Manager']); expect(await days(cara)).toHaveLength(2); expect(await days(tia)).toEqual([]);
   });
 
@@ -72,7 +72,7 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
   });
 
   it('gives a second role its trainings, and takes them back with it', async () => {
-    const course = await make(admin, 'training_course', { title: 'ZZTEST Supervision basics', status: 'active' }); await make(admin, 'training_requirement', { course_id: course.id, label: 'required', roles: ['supervisor'], due_days: 30, active: true, source_type: 'agency_policy', source_title: 'ZZTEST', source_section: '1' });
+    const course = await make(admin, 'training_course', { title: 'ZZTEST Supervision basics', status: 'active' }); await make(admin, 'training_requirement', { course_id: course.id, label: 'required', roles: ['supervisor'], due_days: 30, active: true, source_type: 'agency_policy', source_title: 'ZZTEST', source_section: '1', source_url: 'ZZTEST binder', source_checked_on: today, source_checked_by: admin.user.id });
     const needs = async () => (await people.myTraining(cara, cara.user.id)).items.some((i: any) => i.course.title === 'ZZTEST Supervision basics'); const [role] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'supervisor'`, [admin.agency.id]);
     expect(await needs()).toBe(false); await act(admin, 'add_staff_role', { user_id: cara.user.id, role_id: role!.id }); expect(await needs()).toBe(true); await act(admin, 'remove_staff_role', { user_id: cara.user.id, role_id: role!.id }); expect(await needs()).toBe(false);
   });

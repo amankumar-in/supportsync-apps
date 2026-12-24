@@ -85,7 +85,7 @@ export async function askPolicies(ctx: Ctx, userId?: string): Promise<number> {
   }
   return asked;
 }
-const cancelTask = async (ctx: Ctx, key: string) => { for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, key])) await sysUpdate(ctx, 'task', t.id, { status: 'cancelled' }); };
+const cancelTask = async (ctx: Ctx, key: string) => { for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, key])) await sysUpdate(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'No longer needed: the policy or the role changed' }); };
 export async function acknowledgePolicy(ctx: Ctx, id: string): Promise<{ ok: true }> {
   const r = await getRecord(ctx, 'policy', id);
   if (r.status !== 'active') throw badRequest('This policy is not in effect.');
