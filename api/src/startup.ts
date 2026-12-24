@@ -23,6 +23,7 @@ import { closeAuditToSupervisors, grantModulePermissions, keepPlanFormRoles, kee
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
+import { fillLinkCopies } from './modules/messaging/service.js';
 import { restoreEngagement } from './modules/casework/engagement.js';
 import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
@@ -67,6 +68,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
   { key: 'website_name', failed: 'The member website could not be renamed in consent wording', run: renameMemberWebsite },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
+  { key: 'conversation_links', failed: 'Episodes of older conversations could not be filled in', run: fillLinkCopies },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },
   { key: 'engagement', failed: 'Older engagement statuses could not be restored', run: restoreEngagement },

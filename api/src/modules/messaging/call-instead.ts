@@ -30,6 +30,12 @@ export async function callInstead(agencyId: string, person: Person | null, use: 
   await createTask(ctx, { subject: `Call the member: ${rule.label.toLowerCase()} message not sent`, description: `${reasons.join(' ')}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `call_instead:${about?.id ?? person.memberId}:${use}` });
 }
 
+/** An urgent message that could not go: somebody calls today, whatever it was about (COMM-170). The words stay in the conversation. */
+export async function urgentCall(agencyId: string, person: Person | null, by: string | null, reasons: string[], key: string): Promise<void> {
+  if (!person?.memberId) return; const ctx = await systemCtx(agencyId);
+  await createTask(ctx, { subject: 'Call the member: an urgent message was not sent', description: `${reasons.join(' ')}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: by ?? person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `urgent_call:${key}` });
+}
+
 /** The member is marked "No app: staff-assisted": whatever would have notified them is a task to tell them. The same thing is asked for once, also after the task was done. */
 export async function tellInstead(agencyId: string, memberId: string, input: { /** "a document to sign". */ what: string; key: string; detail?: string | null; episodeId?: string | null; /** When there is no care manager. */ fallback?: string | null; /** The day it is about: the task is due before it. */ before?: string | null; /** Asked again once the task is done, for something that keeps coming, such as messages in one conversation. */ again?: boolean }): Promise<void> {
   const key = `tell_member:${input.key}`; const ctx = await systemCtx(agencyId); if (!input.again && (await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [agencyId, key])).length) return;

@@ -57,3 +57,4 @@ skip('development', 'POST /api/messaging/dev/inbound', 'POST /api/messaging/dev/
 skip('recipient', 'GET /api/messaging/unsubscribe/:token', 'POST /api/messaging/unsubscribe/:token');
 skip('webhook', 'POST /api/messaging/webhooks/twilio/inbound', 'POST /api/messaging/webhooks/twilio/status', 'POST /api/messaging/webhooks/zeptomail', 'POST /api/messaging/webhooks/resend/inbound');
 actionCard('send_outside_summary', { does: 'secret', button: 'Send summary', note: 'Tell them the password by phone, not by email.', asks: [YES('address_confirmed', 'I have confirmed this email address with them'), { key: 'password', label: 'New password for the recipient', kind: 'secret' }] });
+actionCard('confirm_alert_phone', { does: 'secret', button: 'Confirm mobile', asks: [{ key: 'code', label: 'The code from the text', kind: 'secret' }] });

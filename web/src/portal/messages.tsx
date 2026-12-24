@@ -1,6 +1,7 @@
 // Secure messages with the care team: a list of conversations, one conversation, and a new message. The list shows what is unread,
 // the conversation says when the person who answers is away, and a message that meets a weak signal waits and goes once.
 // Precedent: MyChart messages ("Message Center") and their topics.
+import { announce } from '../lib/announce';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Radio, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -133,12 +134,12 @@ function Composer({ threadId, topics, onSent }: { threadId?: string; topics?: st
     setProblem(null);
     if (topics?.length && !topic) { setProblem(t.msgAbout); return; }
     for (;;) {
-      setState('sending');
+      setState('sending'); announce(t.msgSending);
       try {
         const uploads: string[] = [];
         for (const file of files) uploads.push(await uploadPieces('/api/portal/messages/uploads', file, () => undefined));
         const result = await papi<{ id: string }>('/api/portal/messages', { json: { body: text.trim(), thread_id: threadId ?? null, topic: topic ?? null, uploads, key: key.current } });
-        key.current = crypto.randomUUID(); setText(''); setFiles([]); setState('idle'); void message.success(t.messageSent); onSent(result.id); return;
+        key.current = crypto.randomUUID(); setText(''); setFiles([]); setState('idle'); announce(t.messageSent); void message.success(t.messageSent); onSent(result.id); return;
       } catch (e) {
         if (!(e instanceof PortalError) || e.status !== 0) { setProblem(say(e, t)); setState('idle'); return; }
         setState('waiting');

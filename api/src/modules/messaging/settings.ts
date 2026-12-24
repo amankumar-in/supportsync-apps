@@ -43,11 +43,13 @@ export interface MessagingSettings {
   textDetails: 'agreed' | 'all';
   /** START from a number that opted out turns texts on again by itself. Off and not confirmed: staff ask and record a new agreement. */
   startRestores: boolean;
+  /** Urgent alerts reach staff by email, browser and text during their own quiet hours too (COMM-248). */
+  urgentThroughQuiet: boolean;
 }
 
 export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
   quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: true, requireVerified: true, maxSmsLength: 320,
-  responseTargetMinutes: null, helpPhone: null, discreetName: null, secureLink: null, inboundEmail: null, emailNotice: null, languageNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false,
+  responseTargetMinutes: null, helpPhone: null, discreetName: null, secureLink: null, inboundEmail: null, emailNotice: null, languageNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false, urgentThroughQuiet: true,
 };
 
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {
@@ -86,7 +88,7 @@ export async function loadAgency(agencyId: string): Promise<AgencyRow | null> {
 // ----- Per person -----
 
 export type EmailPref = 'off' | 'instant' | 'hourly' | 'daily' | 'weekly';
-export interface EventPref { in_app: boolean; email: EmailPref; push: boolean }
+export interface EventPref { in_app: boolean; email: EmailPref; push: boolean; /** A text to the person's confirmed mobile. */ sms: boolean }
 export interface NotifyPrefs { events: Record<string, Partial<EventPref>>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null }
 export const UNDO_CHOICES = [0, 5, 10, 20, 30] as const;
 export interface NamedSignature { name: string; doc: RichDoc }

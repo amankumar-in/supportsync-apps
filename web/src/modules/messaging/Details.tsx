@@ -6,8 +6,8 @@ import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { PicklistInput, UserInput } from '../../platform/FieldInput';
-import { recordPath } from '../../platform/FieldValue';
+import { FieldInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { Icon } from '../../ui/Icon';
 import { Facts, Section, Status } from '../../ui/Page';
 import { type Bootstrap, errorText, type Thread, type ThreadDetail } from './data';
@@ -34,23 +34,38 @@ function AboutMember({ memberId, threadId }: { memberId: string; threadId: strin
       ]} /></Section>}
       <Section title="Open tasks"><ul className="msg-people">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{open.length === 0 && <li className="msg-quiet">No open tasks</li>}</ul></Section>
       <Section title="Upcoming"><ul className="msg-people">{soon.map((r) => <li key={r.id}><Link to={`/o/calendar_event/${r.id}`}>{String(r.title ?? r._name)}</Link><span className="msg-quiet">{formatDateTime(String(r.start_at))}</span></li>)}{soon.length === 0 && <li className="msg-quiet">Nothing booked</li>}</ul></Section>
-      <Section title="Other conversations"><ul className="msg-people">{others.map((x) => <li key={x.id}><Link to={`/inbox?thread=${x.id}`}>{x.subject}</Link><span className="msg-quiet">{formatDate(x.last_message_at ?? x.created_at)}</span></li>)}{others.length === 0 && <li className="msg-quiet">None</li>}</ul></Section>
+      <Section title="Other conversations"><ul className="msg-people">{others.map((x) => <li key={x.id}><Link to={`/inbox?c=${x.id}`}>{x.subject}</Link><span className="msg-quiet">{formatDate(x.last_message_at ?? x.created_at)}</span></li>)}{others.length === 0 && <li className="msg-quiet">None</li>}</ul></Section>
     </>
   );
 }
 
-export function DetailsDrawer({ open, onClose, detail, boot, onChanged, onPatch }: { open: boolean; onClose: () => void; detail: ThreadDetail; boot: Bootstrap; onChanged: () => void; onPatch: (patch: Record<string, unknown>, done?: string) => Promise<void> }) {
+/** The fields an agency added to conversations in Setup. */
+function OwnFields({ detail, canEdit, onPatch }: { detail: ThreadDetail; canEdit: boolean; onPatch: (patch: Record<string, unknown>, done?: string) => Promise<void> }) {
+  const { object } = useMeta(); const fields = (object('conversation')?.fields ?? []).filter((f) => f.custom); const [changed, setChanged] = useState<Record<string, unknown>>({});
+  if (!fields.length) return null; const values = { ...detail.custom, ...changed };
+  return (
+    <Section title="More about this conversation">
+      <Facts items={fields.map((f) => [f.label, canEdit && !f.readOnly ? <FieldInput key={f.key} field={f} value={values[f.key]} onChange={(v: unknown) => setChanged((c) => ({ ...c, [f.key]: v ?? null }))} /> : <FieldValue key={f.key} field={f} record={{ ...values, id: detail.thread.id } as never} />])} />
+      {Object.keys(changed).length > 0 && <Button size="small" className="ss-gap-top" onClick={() => void onPatch({ custom: changed }, 'Saved').then(() => setChanged({}))}>Save</Button>}
+    </Section>
+  );
+}
+
+/** All about a conversation: beside the messages on a wide screen, in a drawer elsewhere (COMM-024). */
+export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: ThreadDetail; boot: Bootstrap; onChanged: () => void; onPatch: (patch: Record<string, unknown>, done?: string) => Promise<void> }) {
   const { message } = App.useApp(); const { can, object: objectDef } = useMeta(); const canEdit = can('conversation.edit'); const t = detail.thread; const [follower, setFollower] = useState<string | undefined>();
   const call = async (run: () => Promise<unknown>, done: string) => { try { await run(); message.success(done); onChanged(); } catch (e) { message.error(errorText(e)); } };
   const staff = detail.participants.filter((p) => p.kind === 'staff'); const outside = detail.participants.filter((p) => p.kind !== 'staff');
   const away = (id: string, name: string) => <Button size="small" type="text" icon={<Icon name="close" />} aria-label={`Remove ${name}`} onClick={() => void call(() => api(`/api/messaging/threads/${t.id}/participants/${id}`, { method: 'DELETE' }), 'Removed')} />;
   const add = () => void call(() => api(`/api/messaging/threads/${t.id}/participants`, { json: { userId: follower } }), 'Added').then(() => setFollower(undefined));
   return (
-    <Drawer title="Details and permissions" open={open} onClose={onClose} size={520} destroyOnHidden>
+    <>
       <Section title="Conversation"><Facts items={[
         ['Category', canEdit ? <PicklistInput key="c" picklist="conversation_category" value={t.category ?? undefined} onChange={(v) => void onPatch({ category: (v as string) ?? null })} /> : t.category ?? 'None'],
+        t.member_id ? ['Episode', canEdit ? <LookupInput key="e" object="episode" value={t.episode_id ?? undefined} filters={[{ field: 'member_id', op: 'eq', value: t.member_id }]} onChange={(v) => void onPatch({ episodeId: (v as string) || null })} placeholder="None" /> : detail.links.find((l) => l.object === 'episode')?.name ?? 'None'] : null,
         ['Team inbox', detail.queue?.name ?? 'None'], detail.queue?.first_response_minutes ? ['Reply within', `${detail.queue.first_response_minutes} min`] : null, ['Started', formatDateTime(t.created_at)], ['Messages', String(t.message_count ?? 0)],
       ]} /></Section>
+      <OwnFields detail={detail} canEdit={canEdit} onPatch={onPatch} />
       <Section title="People">
         <ul className="msg-people">
           {outside.map((p) => <li key={p.id}><span className="msg-inline">{p.ref_object && p.ref_id ? <Link to={recordPath(p.ref_object, p.ref_id)}>{p.name}</Link> : <strong>{p.name}</strong>}<Status tone={p.kind === 'unknown' ? 'warn' : 'none'}>{KIND[p.kind] ?? p.kind[0]!.toUpperCase() + p.kind.slice(1)}</Status>{p.last_read_at && <span className="msg-quiet">Read {formatDateTime(p.last_read_at)}</span>}</span>{canEdit && outside.length > 1 && away(p.id, p.name)}</li>)}
@@ -70,6 +85,9 @@ export function DetailsDrawer({ open, onClose, detail, boot, onChanged, onPatch 
         </ul>
       </Section>
       {boot.connections.some((c) => !c.connected) && <p className="msg-quiet">{boot.connections.filter((c) => !c.connected).map((c) => c.message).join(' ')}</p>}
-    </Drawer>
+    </>
   );
+}
+export function DetailsDrawer({ open, onClose, ...rest }: { open: boolean; onClose: () => void } & Parameters<typeof DetailsBody>[0]) {
+  return <Drawer title="Details and permissions" open={open} onClose={onClose} size={520} destroyOnHidden><DetailsBody {...rest} /></Drawer>;
 }

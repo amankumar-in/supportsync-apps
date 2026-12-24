@@ -11,12 +11,16 @@ import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
 import '../modules/messaging/member-files.js';
 import '../modules/messaging/mailboxes.js';
+import '../modules/messaging/calls.js';
 import '../modules/messaging/outside-summary.js';
 import { openSecureEmail, secureFile, secureShape } from '../modules/messaging/secure-email.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';
 import '../modules/messaging/template-versions.js';
 import '../modules/messaging/text-details.js';
+import { droppedConnections } from '../modules/messaging/connections.js';
+import { alertPhone } from '../modules/messaging/staff-texts.js';
+import '../modules/messaging/private-mail.js';
 import { copyShape } from '../modules/messaging/email-actions.js';
 import { receiveEmail } from '../modules/messaging/email-in.js';
 import { readAddress } from '../modules/messaging/email.js';
@@ -56,7 +60,7 @@ const patchSchema = z.object({
   status: z.enum(['open', 'pending', 'closed']).optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().max(30).optional(),
   tags: z.array(z.string().max(40)).max(30).optional(), addTags: z.array(z.string().max(40)).max(30).optional(), removeTags: z.array(z.string().max(40)).max(30).optional(),
   snoozedUntil: z.string().nullable().optional(), subject: z.string().max(200).optional(), category: z.string().max(60).nullable().optional(), sensitive: z.boolean().optional(), repliesOff: z.boolean().optional(),
-  spam: z.boolean().optional(), trash: z.boolean().optional(), blockSender: z.boolean().optional(),
+  episodeId: uuid.nullable().optional(), custom: z.record(z.string(), z.unknown()).optional(), spam: z.boolean().optional(), trash: z.boolean().optional(), blockSender: z.boolean().optional(),
 });
 const listSchema = z.object({
   view: z.enum(svc.VIEWS).optional(), q: z.string().max(300).optional(), status: z.string().optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.optional(), tag: z.string().optional(), channel: z.string().optional(),
@@ -82,14 +86,14 @@ export async function messagingRoutes(app: FastifyInstance) {
     await svc.ensureDefaults(ctx.agency.id, ctx.user.id);
     const [counts, queues, templates, mine, tags, chatUnread] = await Promise.all([
       svc.viewCounts(ctx),
-      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id]),
+      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id, next_response_minutes, email_signature, case when $2::boolean then role_access end as role_access, coalesce(role_access ->> $3 = 'manage', false) as manages from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id, ctx.can('message_queue.edit'), ctx.role.key]),
       svc.templatesFor(ctx.agency.id, ctx.user.id),
       userSetting(ctx.agency.id, ctx.user.id),
       query<{ tag: string }>(`select distinct unnest(tags) as tag from o_conversation where agency_id = $1 and deleted_at is null order by 1 limit 200`, [ctx.agency.id]),
       chat.chatUnread(ctx),
     ]);
     return {
-      counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
+      counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')], dropped: await droppedConnections(ctx.agency.id),
       broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, roles: ctx.can('setup.customize') ? await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]) : [], me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
@@ -358,7 +362,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const api = svc.publicApiUrl();
     return {
       settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, numbers: await textNumbers(ctx.agency.id), canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
-      discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')],
+      discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')], dropped: await droppedConnections(ctx.agency.id),
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET), emailReports: `${api}/api/messaging/webhooks/zeptomail`, emailReportsSigned: Boolean(env.ZEPTOMAIL_WEBHOOK_KEY) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
       outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
@@ -374,7 +378,7 @@ export async function messagingRoutes(app: FastifyInstance) {
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), discreetName: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), languageNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
+      inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), languageNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'), urgentThroughQuiet: z.boolean().optional().describe('Urgent alerts reach staff during their own quiet hours.'),
     }).parse(request.body);
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
     await saveMessagingSettings(ctx, body as Partial<MessagingSettings>);
@@ -626,14 +630,14 @@ export async function messagingRoutes(app: FastifyInstance) {
     return {
       events: notificationEvents().map((e) => ({ key: e.key, label: e.label, group: e.group, ...prefFor(s.notify.events, e.key) })),
       digestHour: s.notify.digestHour, quietStart: s.notify.quietStart, quietEnd: s.notify.quietEnd, pausedUntil: s.notify.pausedUntil,
-      push: { configured: pushConfigured(), publicKey: vapid().publicKey, subscriptions: s.push_subscriptions.length }, email: channelStatus('email'),
+      push: { configured: pushConfigured(), publicKey: vapid().publicKey, subscriptions: s.push_subscriptions.length }, email: channelStatus('email'), text: { ...(await alertPhone(ctx.agency.id, ctx.user.id)), connected: channelStatus('sms').mode !== 'off' }, urgentThroughQuiet: messagingSettings(ctx.agency).urgentThroughQuiet,
     };
   });
   app.patch('/api/messaging/notification-preferences', async (request) => {
     const ctx = await requireMember(request);
     const clock = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/).nullable();
     const body = z.object({
-      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'hourly', 'daily', 'weekly']).optional(), push: z.boolean().optional() })).optional(),
+      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'hourly', 'daily', 'weekly']).optional(), push: z.boolean().optional(), sms: z.boolean().optional().describe('A text to the confirmed mobile.') })).optional(),
       digestHour: z.number().int().min(0).max(23).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), pausedUntil: z.string().nullable().optional(),
     }).parse(request.body);
     const s = await userSetting(ctx.agency.id, ctx.user.id);

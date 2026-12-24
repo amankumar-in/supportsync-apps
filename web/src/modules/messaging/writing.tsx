@@ -1,5 +1,6 @@
 // What the reply box and the compose window share: copies, files, drafts that save themselves, sending later and taking a message back.
 // Precedents: Gmail (undo, schedule, autosave), Front (shared drafts).
+import { announce } from '../../lib/announce';
 import { findRecords } from '../../lib/lookup';
 import type { JSONContent } from '@tiptap/core';
 import { useQuery } from '@tanstack/react-query';
@@ -54,8 +55,8 @@ export function CopyField({ label, value, onChange, autoFocus }: { label: string
 // ---------- Files ----------
 export function useFiles(threadId: string | null, start: Attachment[] = []) {
   const { message } = App.useApp(); const [files, setFiles] = useState<Attachment[]>(start); const [checked, setChecked] = useState(false); const [busy, setBusy] = useState(0);
-  const run = async (work: () => Promise<Attachment>) => { setBusy((n) => n + 1); try { const a = await work(); setFiles((f) => [...f, a]); setChecked(false); } catch (e) { void message.error(errorText(e, 'Could not attach the file.')); } finally { setBusy((n) => n - 1); } };
-  return { files, setFiles, checked, setChecked, busy: busy > 0, add: (list: File[]) => { for (const f of list) void run(() => uploadFile(f, 'conversation', threadId)); }, addDocument: (id: string) => run(() => act<Attachment>('attach_document_to_message', { document_id: id, thread_id: threadId })) };
+  const run = async (work: () => Promise<Attachment>) => { setBusy((n) => n + 1); try { const a = await work(); setFiles((f) => [...f, a]); setChecked(false); return a; } catch (e) { void message.error(errorText(e, 'Could not attach the file.')); return null; } finally { setBusy((n) => n - 1); } };
+  return { files, setFiles, checked, setChecked, busy: busy > 0, add: (list: File[]) => { for (const f of list) void run(() => uploadFile(f, 'conversation', threadId)); }, picture: (f: File) => run(() => uploadFile(f, 'conversation', threadId)), addDocument: (id: string) => run(() => act<Attachment>('attach_document_to_message', { document_id: id, thread_id: threadId })) };
 }
 type Files = ReturnType<typeof useFiles>;
 export function AttachButton({ files, word }: { files: Files; word?: boolean }) {
@@ -74,12 +75,12 @@ export function AttachButton({ files, word }: { files: Files; word?: boolean }) 
   );
 }
 /** The files of a message being written. An email about a member asks whether somebody looked at them. */
-export function FileChips({ files, ask }: { files: Files; ask: boolean }) {
-  if (!files.files.length) return null;
+export function FileChips({ files, ask, inWords = [] }: { files: Files; ask: boolean; /** Files that stand as pictures in the words. */ inWords?: string[] }) {
+  if (!files.files.length) return null; const beside = files.files.filter((f) => !inWords.includes(f.id));
   return (
     <div className="msg-file-row">
-      <div className="msg-file-chips">{files.files.map((f) => <Tag key={f.id} closable onClose={() => files.setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<Icon name="attach" size={12} />}>{f.name} {fileSize(f.size)}</Tag>)}</div>
-      {ask && <Checkbox checked={files.checked} onChange={(e) => files.setChecked(e.target.checked)}>These files hold no health or identity details</Checkbox>}
+      <div className="msg-file-chips">{beside.map((f) => <Tag key={f.id} closable onClose={() => files.setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<Icon name="attach" size={12} />}>{f.name} {fileSize(f.size)}</Tag>)}</div>
+      {ask && <Checkbox checked={files.checked} onChange={(e) => files.setChecked(e.target.checked)}>{inWords.length ? 'These files and pictures' : 'These files'} hold no health or identity details</Checkbox>}
     </div>
   );
 }
@@ -138,6 +139,7 @@ export function useAfterSend(onTakenBack?: (threadId: string) => void) {
       } catch (e) { void message.error(errorText(e)); }
     };
     return (r: SendResult, channel: Channel) => {
+      announce(r.outcome === 'held' ? 'Waiting to send' : channel === 'note' ? 'Note added' : r.simulated ? 'Simulated. Nothing sent' : 'Sent');
       const id = r.message?.id; const seconds = r.undoUntil ? Math.max(1, Math.round((new Date(r.undoUntil).getTime() - Date.now()) / 1000)) : 0;
       if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will go at ${zoned(r.sendAt).format('h:mm A [on] ddd, MMM D')}.${r.reasons[0] ? ` ${r.reasons[0]}` : ''}` : r.reasons[0] });
       else if (id && seconds) void message.open({ key: `sent-${id}`, type: 'success', duration: Math.min(30, seconds), content: <>{r.simulated ? 'Simulated · Nothing sent' : 'Sent'}<Button type="link" size="small" onClick={() => void undo(id)}>Undo</Button></> });

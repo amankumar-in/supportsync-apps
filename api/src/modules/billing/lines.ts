@@ -1,7 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
-import { hasAgreed } from '../casework/engagement.js';
+import { hasAgreed, notTakingPart } from '../casework/engagement.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
@@ -702,7 +702,8 @@ const splitModifiers = (value: unknown): string[] => (typeof value === 'string' 
 export function agreedBy(episode: Row, date: string): boolean {
   if (episode.enrolled_on && String(episode.enrolled_on).slice(0, 10) <= date) return true;
   if (hasAgreed(episode) && (!episode.engagement_status_date || String(episode.engagement_status_date).slice(0, 10) <= date)) return true;
-  return !['referral', 'outreach'].includes(String(episode.stage ?? ''));
+  // A case that closed because the member declined or was excluded never was a case of care.
+  return !notTakingPart(episode) && !['referral', 'outreach'].includes(String(episode.stage ?? ''));
 }
 
 /** Creates the charge for a signed, billable note. Safe to call again: a note gets one charge. */
@@ -1092,7 +1093,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
     case 'episode':
       // When the member's agreement or enrollment date is recorded after a note was billed as outreach, that note's
       // charge (still unbilled) is coded again as a service from that date on.
-      if (changes.enrolled_on || changes.engagement_status || changes.engagement_status_date || changes.stage) {
+      if (changes.enrolled_on || changes.engagement_status || changes.engagement_status_date || changes.not_enrolled_reason || changes.stage) {
         const settings = billingSettings(ctx);
         const open = await rows(ctx, 'service_line', `t.episode_id = $2 and t.is_outreach and t.note_id is not null and t.claim_id is null and t.status in ('ready', 'held', 'encounter_only')`, [record.id]);
         for (const l of open) {

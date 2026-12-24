@@ -3,7 +3,8 @@
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
 import { env } from '../../env.js';
-import { callInstead } from './call-instead.js';
+import { heardFrom, watchConnections } from './connections.js';
+import { callInstead, urgentCall } from './call-instead.js';
 import { logFailure } from '../../lib/errors.js';
 import { isSendUse } from './uses.js';
 import { count } from '../../lib/words.js';
@@ -20,7 +21,7 @@ import { askedFor, discreetWords, NO_NAME } from './discreet.js';
 import { readsMessages } from '../portal/reads-messages.js';
 import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
-import type { RichDoc } from './rich-text.js';
+import { pictureIds, type RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { emailHtml } from './email-html.js';
 import { unansweredRules, urgentFollowUps } from './rules-run.js';
@@ -34,7 +35,7 @@ import { askSafeContactFor, unsafeAddress } from '../programs/safe-contact.js';
 
 interface OutboxRow {
   id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
-  meta: Record<string, unknown>; attachments: Array<{ filename: string; content_type?: string; content: string }> | null; member_id: string | null; user_id: string | null; created_by: string | null; related_id?: string | null; cc?: Copy[] | null; bcc?: Copy[] | null; html?: string | null;
+  meta: Record<string, unknown>; attachments: Array<{ filename: string; content_type?: string; content: string }> | null; member_id: string | null; user_id: string | null; created_by: string | null; related_id?: string | null; scheduled_at?: Date | null; cc?: Copy[] | null; bcc?: Copy[] | null; html?: string | null;
 }
 
 async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 'blocked', fields: { error?: string | null; providerId?: string | null; simulated?: boolean; body?: string; subject?: string | null }): Promise<void> {
@@ -118,10 +119,20 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {
       await logBlocked({ agencyId: row.agency_id, channel, address: built.address, person, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? ''), outcome: 'blocked', reasons, checks: built.decision.checks, userId: row.created_by });
+      if (typeof row.meta.urgent_reason === 'string') await urgentCall(row.agency_id, person, row.created_by, reasons, row.id).catch(logFailure('Task to call the member'));
       if (!built.connectionReason) await callInstead(row.agency_id, person, row.meta.use, built.decision.checks, reasons, row.related_id ? { object: 'calendar_event', id: row.related_id } : null).catch(logFailure('Task to call the member'));
       return finish(row, 'blocked', { error: reasons.join(' ') });
     }
     if (built.decision.outcome === 'hold' && built.decision.sendAt) {
+      // A message planned for a time that has turned into quiet hours does not go later by itself, unless its template says so or it reminds of an appointment (COMM-170).
+      // One that was to leave at once waits: its writer was there a moment ago. A broadcast shows before it starts who waits.
+      if (row.scheduled_at && row.meta.next_allowed !== true && row.meta.use !== 'appointment' && typeof row.meta.broadcast_id !== 'string') {
+        const why = `${reasons[0]?.replace(/ The message will wait until .*$/, '') ?? 'It is quiet hours for this person.'} The message was planned for this time and is not sent later by itself.`;
+        await logBlocked({ agencyId: row.agency_id, channel, address: built.address, person, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, purpose: String(row.meta.purpose ?? ''), outcome: 'blocked', reasons: [why], checks: built.decision.checks, userId: row.created_by });
+        await callInstead(row.agency_id, person, row.meta.use, built.decision.checks, [why], row.related_id ? { object: 'calendar_event', id: row.related_id } : null).catch(logFailure('Task to call the member'));
+        if (typeof row.meta.message_id !== 'string') await notify(row.agency_id, row.user_id, { event: 'message.failed', kind: 'message', title: 'A message was stopped', body: why, link: row.member_id ? `/members/${row.member_id}` : null });
+        return finish(row, 'blocked', { error: why });
+      }
       await query(`update outbox_message set scheduled_at = $2, next_attempt_at = $2, attempts = greatest(attempts - 1, 0) where id = $1`, [row.id, built.decision.sendAt]);
       if (typeof row.meta.message_id === 'string') await query(`update msg_message set status = 'scheduled', scheduled_at = $2, meta = meta || '{"held_for_quiet_hours": true}'::jsonb where id = $1`, [row.meta.message_id, built.decision.sendAt]);
       return;
@@ -175,7 +186,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const answers: Record<string, string> = last ? { 'In-Reply-To': last.key, References: last.key } : {};
   const oneClick = copies.cc.length + copies.bcc.length === 0;
   const kept = Array.isArray(row.meta.files) ? await filesById(row.agency_id, row.meta.files as string[]) : []; const files: NonNullable<OutboundMessage['attachments']> = [];
-  try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
+  const shown = new Set(pictureIds(html));
+  try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file), ...(shown.has(file.id) ? { cid: file.id } : {}) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
   if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file of this message is no longer there. Attach it again and send.' });
   const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true && typeof row.meta.broadcast_id === 'string' ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : answers;
   // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
@@ -194,6 +206,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     if (html) { const agency = await loadAgency(row.agency_id); if (agency && !row.html) html = emailHtml(agency, body, publicApiUrl(), row.meta.product === true); }
   }
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  await heardFrom(row.agency_id, channel, result).catch(logFailure('Messaging connections'));
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);
@@ -212,7 +225,7 @@ export async function deliverDue(limit = 25, fetchImpl?: typeof fetch): Promise<
   const rows = await query<OutboxRow>(
     `update outbox_message set attempts = attempts + 1, next_attempt_at = $2
       where id in (select id from outbox_message where status = 'queued' and coalesce(next_attempt_at, scheduled_at, send_after, created_at) <= $1 order by created_at limit ${Math.floor(limit)} for update skip locked)
-      returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by, related_id, cc, bcc, html`,
+      returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by, related_id, scheduled_at, cc, bcc, html`,
     [at, new Date(at.getTime() + 5 * 60_000)]);
   for (const row of rows) {
     try { await inAgency(row.agency_id, () => deliverOne({ ...row, meta: row.meta ?? {} }, fetchImpl)); }
@@ -304,7 +317,7 @@ export function startSender(log: { warn: (o: object, m: string) => void }): void
     if (slowBusy) return;
     slowBusy = true;
     void guard('housekeeping', async () => {
-      await housekeeping();
+      await housekeeping(); await watchConnections();
       if (Date.now() - lastDigest > 10 * 60_000) { lastDigest = Date.now(); await sendDigests(); }
     }).finally(() => { slowBusy = false; });
   }, 60_000));

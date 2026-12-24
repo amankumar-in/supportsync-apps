@@ -68,7 +68,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     if (!es && input.words) { body = await inOwnWords(agency!.id, body); subject = subject && await inOwnWords(agency!.id, subject); }
     if (rule.neutral) {
       const at = (page: string) => itemWords(memberLink(agency!, page), lang, input.count, messagingSettings(agency!).displayName); let w = at(input.page?.item ?? '');
-      if (channel === 'sms' && input.page && composeOutside('sms', 'operational', w.sms, { agencyName: messagingSettings(agency!).displayName, lang }).body.length >= 160) w = at(input.page.section);
+      if (channel === 'sms' && input.page && composeOutside('sms', rule.purpose, w.sms, { agencyName: messagingSettings(agency!).displayName, lang }).body.length >= 160) w = at(input.page.section);
       body = channel === 'sms' ? w.sms : w.email; subject = w.subject;
     }
     if (input.templateId) {

@@ -244,7 +244,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const { threadId } = await add('%PDF-1.4 ZZTEST') as { threadId: string };
     const [t] = await db.query<{ queue_id: string; subject: string }>(`select queue_id, subject from o_conversation where id = $1`, [threadId]);
     expect(t).toMatchObject({ queue_id: queue.id, subject: 'Fax from 805-555-0100' });
-    expect(await db.query(`select 1 from msg_message where thread_id = $1 and jsonb_array_length(attachments) = 1`, [threadId])).toHaveLength(1);
+    expect(await db.query(`select 1 from msg_message where thread_id = $1 and channel = 'fax' and direction = 'in' and jsonb_array_length(attachments) = 1`, [threadId])).toHaveLength(1);
   });
 
   it('does not send a text again by itself when the server stopped while handing it over', async () => {

@@ -11,10 +11,11 @@ import { api } from '../../lib/api';
 import { PicklistInput } from '../../platform/FieldInput';
 import { channelIcon, PersonPicker, type PersonChoice } from './Bits';
 import { Icon } from '../../ui/Icon';
-import { type Bootstrap, type Channel, type ChannelOption, type Copy, errorText, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount } from './data';
+import { type Bootstrap, type Channel, type ChannelOption, type Copy, errorText, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount } from './data';
 import { SnoozeDialog } from './Dialogs';
 import { EmailEditor } from './EmailEditor';
-import { docOf, wordsOf } from './rich';
+import { docOf, picturesIn, wordsOf } from './rich';
+import { announce } from '../../lib/announce';
 import { AttachButton, CopyField, SecureFields, type SecureChoice, type Draft, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
 import '../../styles/messaging.css';
 
@@ -70,8 +71,8 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
 
   const option = options.find((o) => o.channel === channel);
   const outside = channel === 'sms' || channel === 'email';
-  const lockedToTemplate = channel === 'sms' && !boot?.settings.freeTextSms && purpose !== 'secure_prompt' && purpose !== 'sensitive';
-  const neutral = outside && (purpose === 'secure_prompt' || purpose === 'sensitive' || sensitive);
+  const lockedToTemplate = channel === 'sms' && !boot?.settings.freeTextSms && purpose === 'operational';
+  const fixed = fixedWords(channel, sensitive ? 'sensitive' : purpose); const neutral = fixed !== null;
   const templates = (boot?.templates ?? []).filter((t) => !t.variant_of_id && channel && (t.channel === 'any' || t.channel === channel));
   const aboutMember = person?.object === 'member' || person?.object === 'member_contact';
   const count = smsCount(body);
@@ -92,7 +93,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
     if (!channel || option?.available === false) { message.warning('No channel is available for this recipient.'); return; }
     if (!body.trim() && !neutral && !files.files.length) { message.warning('Write a message or select a template.'); return; }
     if (!sure && channel !== 'sms' && !neutral && forgotFile(body, files.files)) { modal.confirm({ title: 'Send without a file?', content: 'The message mentions an attachment, but no file is attached.', okText: 'Send', onOk: () => send({ thenStatus, at, sure: true }) }); return; }
-    setBusy(true); setRefused([]);
+    setBusy(true); setRefused([]); announce('Sending');
     try {
       const draftId = await draft.settle();
       const r = await api<{ id: string | null; result: SendResult | null }>('/api/messaging/threads', {
@@ -101,11 +102,11 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           message: { channel, body, subject: channel === 'email' ? subject || null : null, templateId: template?.templateId ?? null, ...(outside ? { purpose: sensitive ? 'sensitive' : purpose } : {}), attachments: channel === 'sms' ? [] : files.files, filesChecked: files.checked, undo: true, draftId, ...(channel === 'email' && !neutral ? { doc, cc: secure ? [] : cc, bcc: secure ? [] : bcc, ...(secure ? { secure } : {}) } : {}), ...(thenStatus ? { thenStatus } : {}), ...(at ? { scheduledAt: at } : {}) },
         },
       });
-      if (!r.id || r.result?.outcome === 'blocked') { setRefused(r.result?.reasons ?? ['The message was not sent.']); return; }
+      if (!r.id || r.result?.outcome === 'blocked') { const why = r.result?.reasons ?? ['The message was not sent.']; announce(`Not sent. ${why.join(' ')}`, true); setRefused(why); return; }
       draft.done(); if (r.result) after(r.result, channel);
       onSent(r.id);
       onClose();
-    } catch (e) { message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
+    } catch (e) { announce(errorText(e, 'Could not send.'), true); message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
   };
 
   const title = person?.name ?? (address.trim() || 'New message');
@@ -161,13 +162,13 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           )}
           <div className="msg-compose-text">
             {neutral
-              ? <Alert type="info" title={sensitive || purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} />
-              : channel === 'email' ? <EmailEditor label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder={secure ? 'Write the email. It is read only on our page.' : 'Write an email. No health details.'} onSend={() => void send()} onFiles={files.add} />
+              ? <Alert type="info" title={fixed} />
+              : channel === 'email' ? <EmailEditor label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder={secure ? 'Write the email. It is read only on our page.' : 'Write an email. No health details.'} onSend={() => void send()} onFiles={files.add} onPicture={files.picture} />
               : <Input.TextArea value={body} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} variant="borderless" autoSize={{ minRows: size === 'max' ? 14 : 6, maxRows: size === 'max' ? 30 : 12 }} aria-label="Message"
                   onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } }}
                   placeholder={!recipient ? 'Select a recipient first' : !channel ? (optionsQuery.isFetching ? 'Checking channels…' : 'No channel available') : lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}
           </div>
-          {channel !== 'sms' && <FileChips files={files} ask={channel === 'email' && aboutMember} />}
+          {channel !== 'sms' && <FileChips files={files} inWords={channel === 'email' ? picturesIn(doc) : []} ask={channel === 'email' && aboutMember} />}
           {optionsQuery.data?.care_warning ? <Alert type="warning" showIcon title="Do not write care details" description={optionsQuery.data.care_warning} /> : null}
           {refused.length > 0 && <Alert type="error" showIcon title="Not sent" description={<ul className="msg-reasons">{refused.map((x) => <li key={x}>{x}</li>)}</ul>} />}
           {more && (

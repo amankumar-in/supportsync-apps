@@ -13,6 +13,7 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { receiveEmail as intakeEmail } from '../intake/mailbox.js';
 import { keepFile } from './files.js';
+import { keepReceived } from './calls.js';
 import { createThread, receiveInbound, sendMessage } from './service.js';
 
 registerDdl(`create table if not exists msg_mailbox (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, provider text not null,
@@ -92,7 +93,7 @@ defineAction({
     const mail = await PostalMime.parse(i.email);
     if (!mail.from?.address) throw badRequest('That file is not an email. Save the message from the mail program as an .eml file.');
     const text = (mail.text || (mail.html ?? '').replace(/<style[\s\S]*?<\/style>|<[^>]+>/gi, ' ').replace(/[ \t]+/g, ' ')).trim();
-    const got = await receiveInbound(ctx.agency.id, { channel: 'email', from: mail.from.address, senderName: mail.from.name || null, to: box.address, subject: mail.subject ?? null, body: (text || '(The email had no text.)').slice(0, 100_000), providerId: mail.messageId ?? `${mail.from.address}|${mail.date}|${mail.subject}`, queueId: box.queue_id });
+    const got = await receiveInbound(ctx.agency.id, { channel: 'email', from: mail.from.address, senderName: mail.from.name || null, to: box.address, subject: mail.subject ?? null, body: (text || '(The email had no text.)').slice(0, 100_000), providerId: mail.messageId ?? `${mail.from.address}|${mail.date}|${mail.subject}`, queueId: box.queue_id, privateTo: box.user_id });
     // Mail to a person's own address is theirs to answer.
     if (box.user_id && got.threadId) await query(`update o_conversation set assignee_id = $2, owner_id = $2 where id = $1 and agency_id = $3 and assignee_id is null`, [got.threadId, box.user_id, ctx.agency.id]);
     return { place: 'inbox', added: got.handled !== 'duplicate', threadId: got.threadId };
@@ -115,7 +116,7 @@ defineAction({
     if (fax ? data.subarray(0, 5).toString() !== '%PDF-' : !audio) throw fieldError('data', fax ? 'A fax is a PDF file.' : 'A voicemail is an MP3, M4A, WAV or OGG file.');
     await assertClean(data); const thread = await createThread(ctx, { subject: `${fax ? 'Fax' : 'Voicemail'} from ${i.from}`, queueId: box.queue_id });
     const file = await keepFile(ctx.agency.id, { name: i.file_name, mime: fax ? 'application/pdf' : audio === 'mp3' ? 'audio/mpeg' : audio === 'm4a' ? 'audio/mp4' : `audio/${audio}`, data, object: 'conversation', recordId: thread.id, uploadedBy: ctx.user.id });
-    await sendMessage(ctx, thread.id, { channel: 'note', body: fax ? `Fax received on ${box.address} from ${i.from}.` : `Voicemail received on ${box.address} from ${i.from}. No transcript: no transcription service is connected.`, attachments: [file], checked: true } as never);
+    await keepReceived(ctx.agency.id, thread.id, { channel: fax ? 'fax' : 'voicemail', from: i.from, to: box.address, file, body: fax ? `Fax received on ${box.address} from ${i.from}.` : `Voicemail received on ${box.address} from ${i.from}. No transcript: no transcription service is connected.` });
     return { threadId: thread.id };
   },
 });

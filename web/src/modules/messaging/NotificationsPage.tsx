@@ -13,12 +13,13 @@ import { fromNow, zoned } from '../../lib/format';
 import { SnoozeDialog } from './Dialogs';
 import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
+import { TextAlerts, type TextPrefs } from './TextAlerts';
 import '../../styles/messaging.css';
 
 interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean; severity: string | null; rule: { id: string; label: string } }
 interface Prefs {
-  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
-  push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string };
+  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'daily' | 'weekly'; push: boolean; sms: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
+  push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string }; text: TextPrefs; urgentThroughQuiet: boolean;
 }
 type Filter = 'all' | 'priority' | 'unread' | 'assigned' | 'mentions' | 'approvals' | 'system' | 'bookmarked' | 'snoozed' | 'archived';
 const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
@@ -131,6 +132,7 @@ export function NotificationPreferences() {
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   if (error) return <Result status="warning" title="Could not load preferences" subTitle={errorText(error)} />;
+  const textReady = Boolean(data?.text.phone && data.text.connected && !data.text.optedOut);
   const pushReady = Boolean(data?.push.configured && supported && data.push.subscriptions > 0);
   return (
     <Space orientation="vertical" size="middle" className="ss-full">
@@ -141,21 +143,23 @@ export function NotificationPreferences() {
           { title: 'In app', dataIndex: 'in_app', align: 'center', render: (v: boolean, row) => <Switch size="small" checked={v} onChange={(next) => void save({ events: { [row.key]: { in_app: next } } })} aria-label={`${row.label}: in app`} /> },
           { title: 'Email', dataIndex: 'email', render: (v: string, row) => <Select size="small" value={v} options={EMAIL_CHOICES} className="notice-email-select" onChange={(next) => void save({ events: { [row.key]: { email: next } } })} aria-label={`${row.label}: email`} /> },
           { title: 'Browser', dataIndex: 'push', align: 'center', render: (v: boolean, row) => <Tooltip title={pushReady ? undefined : 'Turn on browser notifications first'}><Switch size="small" checked={v} disabled={!pushReady} onChange={(next) => void save({ events: { [row.key]: { push: next } } })} aria-label={`${row.label}: browser notification`} /></Tooltip> },
+          { title: 'Text', dataIndex: 'sms', align: 'center', render: (v: boolean, row) => <Tooltip title={textReady ? undefined : 'Confirm your mobile first'}><Switch size="small" checked={v && textReady} disabled={!textReady} onChange={(next) => void save({ events: { [row.key]: { sms: next } } })} aria-label={`${row.label}: text`} /></Tooltip> },
         ]} />
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Emails and browser notifications never include details.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">Emails, browser notifications and texts never include details.</Typography.Paragraph>
       </Card>
       <Card title="Summaries and quiet hours" loading={isLoading}>
         <Space size="large" wrap align="start">
           <label className="notice-field"><span>Summary time</span><Select value={data?.digestHour ?? 8} onChange={(v) => void save({ digestHour: v })} options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: dayjs().hour(h).minute(0).format('h:mm A') }))} className="notice-email-select" /></label>
           <label className="notice-field"><span>Quiet hours from</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietStart ? dayjs(data.quietStart, 'HH:mm') : null} onChange={(v) => void save({ quietStart: v ? v.format('HH:mm') : null })} /></label>
           <label className="notice-field"><span>Quiet hours to</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietEnd ? dayjs(data.quietEnd, 'HH:mm') : null} onChange={(v) => void save({ quietEnd: v ? v.format('HH:mm') : null })} /></label>
-          <label className="notice-field"><span>Pause email and browser notifications</span>
+          <label className="notice-field"><span>Pause email, browser and text alerts</span>
             {data?.pausedUntil && dayjs(data.pausedUntil).isAfter(dayjs()) ? <Space><Tag icon={<ClockCircleOutlined />}>Paused until {zoned(data.pausedUntil).format('ddd h:mm A')}</Tag><Button size="small" onClick={() => void save({ pausedUntil: null })}>Resume</Button></Space>
               : <Select placeholder="Not paused" className="notice-email-select" value={undefined} onChange={(hours: number) => void save({ pausedUntil: dayjs().add(hours, 'hour').toISOString() })} options={[{ value: 1, label: 'For 1 hour' }, { value: 4, label: 'For 4 hours' }, { value: 24, label: 'Until this time tomorrow' }, { value: 168, label: 'For a week' }]} />}
           </label>
         </Space>
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Urgent alerts, such as an overdue reply, still come through during quiet hours. While you are <Link to="/calendar">out of office</Link>, email and browser notifications are held too.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">{data?.urgentThroughQuiet === false ? 'Your agency holds urgent alerts during your quiet hours too.' : 'Urgent alerts, such as an overdue reply, still come through during quiet hours.'} While you are <Link to="/calendar">out of office</Link>, email, browser notifications and texts are held too.</Typography.Paragraph>
       </Card>
+      <TextAlerts text={data?.text} loading={isLoading} onChanged={refetch} />
       <Card title="Browser notifications" loading={isLoading}>
         {!data?.push.configured ? <Alert type="info" showIcon title="Browser notifications are not set up" description="An administrator must add the site’s notification keys." />
           : !supported ? <Alert type="info" showIcon title="This browser doesn’t support notifications" />

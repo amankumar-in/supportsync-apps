@@ -18,7 +18,7 @@ const catalog = new Map<string, NotificationEvent>();
 
 /** Modules add their own kinds of notification here so people can choose how to hear about them. */
 export function registerNotificationEvent(event: Omit<NotificationEvent, 'defaults'> & { defaults?: Partial<EventPref> }): void {
-  catalog.set(event.key, { ...event, defaults: { in_app: true, email: 'off', push: false, ...(event.defaults ?? {}) } });
+  catalog.set(event.key, { ...event, defaults: { in_app: true, email: 'off', push: false, sms: false, ...(event.defaults ?? {}) } });
 }
 export const notificationEvents = () => [...catalog.values()];
 
@@ -31,6 +31,7 @@ registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label
 registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'A person on my caseload stopped texts', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
+registerNotificationEvent({ key: 'message.connection', group: 'Conversations', label: 'Texting, email or a mailbox loses its connection', defaults: { email: 'instant', push: true } });
 registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording waits for my approval' });
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
@@ -51,7 +52,7 @@ export interface NotifyInput {
   /** The title and the text hold counts and numbers only, so the email may repeat them. Never set it when either can name a person or a health detail. */
   countsOnly?: boolean;
 }
-export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; id: string | null }
+export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; sms: boolean; id: string | null }
 
 export function prefFor(events: Record<string, Partial<EventPref>>, event: string): EventPref {
   const base = catalog.get(event)?.defaults ?? catalog.get('general')!.defaults;
@@ -62,12 +63,12 @@ const appUrl = () => env.WEB_ORIGINS[0] ?? env.BETTER_AUTH_URL;
 
 /** Tells one person about something, the way they have chosen to hear about it. Never throws: a failed notification must not undo the work that caused it. */
 export async function notify(agencyId: string, userId: string | null | undefined, input: NotifyInput): Promise<NotifyResult> {
-  const nothing: NotifyResult = { inApp: false, email: 'off', push: false, id: null };
+  const nothing: NotifyResult = { inApp: false, email: 'off', push: false, sms: false, id: null };
   if (!userId) return nothing;
   input = { ...input, title: usDays(input.title), ...(input.body ? { body: usDays(input.body) } : {}) };
   try {
-    const member = await query<{ email: string; timezone: string; agency: string }>(
-      `select u.email, a.timezone, a.name as agency from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+    const member = await query<{ email: string; timezone: string; agency: string; through: boolean; sender: string }>(
+      `select u.email, a.timezone, a.name as agency, coalesce((a.settings->'messaging'->>'urgentThroughQuiet')::boolean, true) as through, coalesce(nullif(a.settings->'messaging'->>'displayName', ''), a.name) as sender from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
     if (!member[0]) return nothing;
     input = { ...input, title: await inOwnWords(agencyId, input.title), ...(input.body ? { body: await inOwnWords(agencyId, input.body) } : {}) };
     const setting = await userSetting(agencyId, userId);
@@ -77,7 +78,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
     const paused = Boolean(setting.notify.pausedUntil && new Date(setting.notify.pausedUntil) > at);
     // Do not disturb and being out of office both hold back email and browser notices; the list in the app still fills.
     const away = async () => (await (await import('../tasks/away.js')).outNow(agencyId, member[0]!.timezone, [userId])).length > 0;
-    const dnd = !input.urgent && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet || await away());
+    const dnd = !(input.urgent && member[0].through) && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet || await away());
     let id: string | null = null;
     if (pref.in_app) {
       const rows = await query<{ id: string }>(
@@ -91,7 +92,8 @@ export async function notify(agencyId: string, userId: string | null | undefined
     }
     let pushed = false;
     if (pref.push && !dnd && setting.push_subscriptions.length) pushed = (await Promise.all(setting.push_subscriptions.map((s) => sendPush(s.endpoint)))).some(Boolean);
-    return { inApp: pref.in_app, email: pref.email, push: pushed, id };
+    const texted = pref.sms && !dnd ? await (await import('./staff-texts.js')).textStaff(agencyId, userId, member[0].sender).catch(() => false) : false;
+    return { inApp: pref.in_app, email: pref.email, push: pushed, sms: texted, id };
   } catch {
     return nothing;
   }

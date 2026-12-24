@@ -17,7 +17,7 @@ export interface CommunicationLog {
   blocked: Array<{ id: string; channel: string; to_address: string | null; purpose: string | null; outcome: string; reasons: string[]; created_at: string; thread_id: string | null; by_name: string | null }>;
   other: Array<{ id: string; channel: string; to_address: string | null; subject: string | null; body: string; status: string; error: string | null; kind: string | null; scheduled_at: string | null; sent_at: string | null; created_at: string; simulated: string | null }>;
   consent: Array<{ id: string; channel: string; address: string; action: string; keyword: string | null; honor_by: string | null; applied_at: string | null; source: string | null; method: string | null; created_at: string }>;
-  calls: Array<{ id: string; attempted_at: string; outcome: string; duration_minutes: number | null; contact_used: string | null; comment: string | null; by_name: string | null }>;
+  calls: Array<{ id: string; attempted_at: string; outcome: string; duration_minutes: number | null; contact_used: string | null; comment: string | null; by_name: string | null; direction?: 'in' | 'out'; outcome_label?: string | null }>;
   addresses: Array<{ channel: 'sms' | 'email'; address: string | null; permission: boolean | null; verified: boolean; optedOut: boolean; sharedWith: number }>;
   agreements: Agreement[]; topics: Array<{ value: string; label: string; always_written: boolean }>; given_topics: string[]; numbers: Array<{ channel: 'sms' | 'email'; address: string; label: string }>;
   person: { name: string; safetyHold: boolean; language: string | null; kind: string; memberId: string | null; unsafeToText: boolean } | null;
