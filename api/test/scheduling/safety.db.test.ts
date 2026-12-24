@@ -38,6 +38,7 @@ describe.skipIf(!url)('safety check-in', () => {
     const act = (name: string, input: Record<string, unknown>) => { const a = allActions().find((x) => x.name === name)!; return a.run(admin, a.input.parse(input)); };
     const calendar = await (await import('../../src/modules/scheduling/access.js')).ensurePersonalCalendar(admin, admin.user.id);
     const visit = await engine.createRecord(admin, 'calendar_event', { calendar_id: calendar.id, kind: 'appointment', title: 'ZZTEST visit', start_at: '2027-03-10T18:00:00Z', end_at: '2027-03-10T19:00:00Z', organizer_id: admin.user.id, address: '1 Test Street' }, { system: true, incomplete: true });
+    await safety.alertOverdueCheckins(); // Check-ins that another test left open in the same database.
     await act('start_safety_checkin', { event_id: visit.id, minutes: 30, backup_id: backup.user.id });
     expect(await safety.alertOverdueCheckins()).toBe(0);
     clock.setClockOffset(new Date('2027-03-10T19:00:00Z').getTime() - Date.now());
