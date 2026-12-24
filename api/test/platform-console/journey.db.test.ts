@@ -183,8 +183,12 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     await engine.updateRecord(sales, 'opportunity', opportunityId, { stage: 'won', c_term_start: '2027-02-01', c_term_end: '2028-01-31' }, { system: true });
     await expect.poll(async () => (await requests.listRequests({ opportunityId, status: 'open' })).map((r) => r.kind)).toContain('agency');
     const request = (await requests.listRequests({ opportunityId, status: 'open' })).find((r) => r.kind === 'agency');
+    // Winning makes the onboarding project of the sale, with its dated steps and what sales learned (SCRM-237).
+    const { salePlan } = await import('../../src/modules/platform-console/sales/onboarding-plan.js'); const sold = await salePlan(companyId, opportunityId);
+    expect(sold).toMatchObject({ started_on: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), handover: { items: expect.any(Array) } }); expect(sold!.stages.length).toBeGreaterThan(0); expect(sold!.stages[0]!.tasks[0]!.due_on >= sold!.started_on).toBe(true);
     const agency = await provision.provisionAgency({ name: visitor.organization, slug: `zztest-live-${tag}`, kind: 'production', packageKey: 'full', packageTo: '2028-01-31', orderReference: 'ZZ-ORDER-1', baaReference: 'ZZ-BAA-1', admin: { name: 'Zztest Admin', email: `admin@zz${tag}.test` }, cells: [{ planId: 'P06', program: 'ECM' }], requestId: request!.id }, operator);
     agencyId = agency.id; made.push(agencyId);
+    expect((await one<{ started_on: string }>(`select started_on::text as started_on from ob_project where agency_id = $1`, [agencyId])).started_on).toBe(sold!.started_on);
     expect(agency.inviteUrl).toContain('/invite/'); expect(agency.questionnaireUrl).toContain('/questionnaire/');
     expect((await one<{ to: string }>(`select to_address as to from outbox_message where agency_id = $1 and kind = 'staff_invitation'`, [agencyId]).catch(() => one<{ to: string }>(`select "to" from outbox_message where agency_id = $1 and kind = 'staff_invitation'`, [agencyId]))).to).toBe(`admin@zz${tag}.test`);
     expect((await cells.listCells(agencyId))).toHaveLength(1);

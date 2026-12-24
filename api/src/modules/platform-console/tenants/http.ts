@@ -112,6 +112,14 @@ export async function tenantRoutes(app: FastifyInstance) {
       [ctx.agency.id, id, SIGNED_PAPERS.map(([c]) => c)]);
     return { papers: SIGNED_PAPERS.map(([category]) => ({ category, signed: signed.has(category), file: files.find((f) => f.category === category) ?? null })) };
   });
+  // The onboarding project made when the sale was won (SCRM-237).
+  app.get('/api/sales/onboarding-plan', async (request) => {
+    const ctx = await requireMember(request);
+    if (!platformInfo(ctx.agency).company) return { plan: null };
+    const id = z.uuid().parse((request.query as { opportunity?: string }).opportunity);
+    await getRecord(ctx, 'opportunity', id);
+    return { plan: await (await import('../sales/onboarding-plan.js')).salePlan(ctx.agency.id, id) };
+  });
   app.get('/api/sales/account', async (request) => {
     const ctx = await requireMember(request);
     if (!platformInfo(ctx.agency).company) return { agencies: [], requests: [], renewal: null };
