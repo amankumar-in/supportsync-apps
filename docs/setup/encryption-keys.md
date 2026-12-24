@@ -4,6 +4,8 @@
 | What | How |
 | --- | --- |
 | Words of records with a sensitive tag, Social Security numbers, stored passwords and tokens of outside services | Value by value in the database, with the agency's own key |
+| Medi-Cal, Medicare and health plan member numbers, confidential addresses, answers of forms, claim, eligibility and plan files and their rows, the rows of an import, cards that were read | The same way. A number is found by a keyed hash beside it, so only whole numbers can be searched. The database refuses such a value in clear, whichever code writes it (`api/src/platform/sealed-tables.ts`) |
+| The words by which documents are searched (`doc_text`) | Not encrypted, except those of a record with a sensitive tag. Search needs them. Only the encryption of the disk covers them, see below |
 | Every kept file: documents, previews, attachments, recordings, exports, reports, files of a migration | Each file with the agency's own key, under its own name. A file moved to another agency or name does not open |
 | Authenticator secrets and backup codes | With `BETTER_AUTH_SECRET` |
 | Passwords | Not kept. Only a scrypt hash is |
@@ -58,6 +60,13 @@ Everything below is done within 4 hours of noticing. Start with what was seen, t
 | A person's password, passkey or device | Admin, Staff, the person: sign out everywhere, then a new password | Sign-in history shows where it was used |
 
 At the end: remove the values with `_OLD`, make a new backup, and delete copies of the former values.
+
+## Going back to an earlier version
+A version from before December 24, 2026 reads neither the agencies' keys nor what is encrypted since. Make a backup, stop the server, then:
+
+`node dist/scripts/go-back.js --server-is-stopped`
+
+It writes every value and file the way that version reads it; nothing saved in between is lost. It is safe to run again after a stop in the middle. Then start the earlier version. People connect outside calendars and mailboxes again. The next start of the newer version encrypts everything again.
 
 ## Where secrets may stand
 Only in the hosting's secret settings and in `.env` files that git ignores. The check of the code (`.github/workflows/checks.yml`) searches the code, its history, the images and the logs for secrets. The log of the server leaves out values (`api/src/lib/safe-log.ts`).

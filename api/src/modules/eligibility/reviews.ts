@@ -124,10 +124,12 @@ async function resolve(ctx: Ctx, r: RecordRow, outcome: string, note: string | n
   return { patch: { status: 'resolved', outcome, outcome_note: note, resolved_on: agencyToday(ctx), resolved_by: ctx.user.id, proposals: ((r.proposals as Proposal[] | null) ?? []).map((p) => (p.state === 'open' ? { ...p, state: 'declined', by: ctx.user.name, at: now().toISOString() } : p)), ...more }, note };
 }
 export const coverageTask = (fileId: string) => `exchange_file:${fileId}:coverage`;
+/** Open changes for coverage that a file lists, of one file or of all. What the file says is encrypted, so the file is compared here. */
+export const listed = async (ctx: Ctx, fileId?: string): Promise<string[]> => (await query<{ id: string; coverage_id: string | null; new_coverage: NewCoverage }>(`select id, coverage_id, new_coverage from o_coverage_change where agency_id = $1 and status = 'open' and deleted_at is null and new_coverage is not null order by found_on, number`, [ctx.agency.id])).filter((r) => (fileId ? r.new_coverage.file_id === fileId : true) && !r.coverage_id).map((r) => r.id);
 /** The one task for all coverage of a file closes with its last item. */
 async function closeFileTask(ctx: Ctx, r: RecordRow): Promise<void> {
   const file = (r.new_coverage as NewCoverage | null)?.file_id; if (!file) return;
-  if (!(await query(`select 1 from o_coverage_change where agency_id = $1 and new_coverage->>'file_id' = $2 and status = 'open' and deleted_at is null and id <> $3 limit 1`, [ctx.agency.id, file, r.id])).length) await closeTask(ctx, coverageTask(file));
+  if (!(await listed(ctx, file)).some((x) => x !== r.id)) await closeTask(ctx, coverageTask(file));
 }
 /** Adds the coverage a file lists, in the name of the person who confirms it. */
 async function addListed(ctx: Ctx, r: RecordRow, v: { plan_name: string | null; member_number: string | null; from: string; medicare: boolean | null }): Promise<RecordRow> {
@@ -215,7 +217,7 @@ export async function changeWorklist(ctx: Ctx, options: { status?: string; membe
 
 /** Coverage that plans' files list and nobody recorded yet: the ones this person may open, to tick and add together. */
 export async function listedCoverage(ctx: Ctx, fileId?: string) {
-  assertCan(ctx, 'coverage.view'); const all = await query<{ id: string }>(`select id from o_coverage_change where agency_id = $1 and status = 'open' and deleted_at is null and new_coverage is not null and coverage_id is null ${fileId ? `and new_coverage->>'file_id' = $2` : ''} order by found_on, number limit 1000`, [ctx.agency.id, ...(fileId ? [fileId] : [])]);
+  assertCan(ctx, 'coverage.view'); const all = (await listed(ctx, fileId)).slice(0, 1000).map((id) => ({ id }));
   const seen = await visibleIds(ctx, CHANGE, all.map((r) => r.id)); const rows = [];
   for (const { id } of all) if (seen.has(id)) { const r = await getRecord(ctx, CHANGE, id, { audit: false }); const l = (r._labels ?? {}) as Record<string, string>; rows.push({ id, number: String(r.number), member_id: r.member_id, member: l.member_id ?? '', payer: l.payer_id ?? '', ...(r.new_coverage as NewCoverage) }); }
   return { rows, hidden: all.length - rows.length, may_add: edits(ctx) && ctx.can('coverage.create') };

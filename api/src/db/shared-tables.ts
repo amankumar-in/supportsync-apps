@@ -1,9 +1,9 @@
 // Tables that have no agency_id of their own, each with the reason. Every other table must have one, and the tests fail until it does.
 
-/** `everyone`: read and written inside an agency too. `read`: the reference tier, of the state, a plan or SupportSync; an agency reads it, and the database refuses every change made inside one. `ways`: only over the named ways of db/scope.ts, so work inside an agency is refused by the database. */
-type Who = 'everyone' | 'read' | 'ways';
+/** `everyone`: read and written inside an agency too. `read`: the reference tier, of the state, a plan or SupportSync; an agency reads it, and the database refuses every change made inside one. `people`: the sign-ins; an agency sees its own staff and the people of its member website, and nobody else. `ways`: only over the named ways of db/scope.ts, so work inside an agency is refused by the database. */
+type Who = 'everyone' | 'read' | 'people' | 'ways';
 export const SHARED: Record<string, [who: Who, reason: string]> = {
-  user: ['everyone', 'A person can work for more than one agency; names are shown beside what they did'],
+  user: ['people', 'A person can work for more than one agency; names are shown beside what they did'],
   account: ['ways', 'Password of a person'],
   session: ['ways', 'Sign-in of a person'],
   session_activity: ['ways', 'Last use of a sign-in'],

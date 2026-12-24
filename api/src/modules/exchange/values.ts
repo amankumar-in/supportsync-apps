@@ -1,6 +1,8 @@
 // Details of a member that a plan's file gives differently from the record. Nothing is overwritten: each difference waits beside our value,
 // with where both come from, until a named person takes one of them. Precedent: the demographics update queue of athenahealth and Epic's
 // patient information reconciliation (ours, theirs, source, accept one or all).
+import { isDeepStrictEqual } from 'node:util';
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -62,11 +64,11 @@ export async function noteDifferences(ctx: Ctx, member: RecordRow, differ: Diffe
   if (agreed.length) await query(`update exchange_value_change set state = 'settled', decided_at = $4, note = $5 where agency_id = $1 and member_id = $2 and state = 'open' and part = any($3)`, [ctx.agency.id, member.id, agreed, now(), `File ${from.file} gives our value`]);
   let open = 0;
   for (const d of differ) {
-    const [kept] = await query(`select 1 from exchange_value_change where agency_id = $1 and member_id = $2 and part = $3 and state = 'kept' and ours = $4::jsonb and plan = $5::jsonb limit 1`, [ctx.agency.id, member.id, d.part, JSON.stringify(d.ours), JSON.stringify(d.plan)]);
-    if (kept) continue;
+    const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v)); const kept = await query<{ ours: unknown; plan: unknown }>(`select ours, plan from exchange_value_change where agency_id = $1 and member_id = $2 and part = $3 and state = 'kept'`, [ctx.agency.id, member.id, d.part]);
+    if (kept.some((k) => isDeepStrictEqual(k, { ours: plain(d.ours), plan: plain(d.plan) }))) continue;
     await query(`insert into exchange_value_change (agency_id, member_id, part, ours, plan, ours_source, file_id, row_id, row_index, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       on conflict (agency_id, member_id, part) where state = 'open' do update set ours = excluded.ours, plan = excluded.plan, ours_source = excluded.ours_source, file_id = excluded.file_id, row_id = excluded.row_id, row_index = excluded.row_index`,
-      [ctx.agency.id, member.id, d.part, JSON.stringify(d.ours), JSON.stringify(d.plan), await sourceOf(ctx, member, d), from.fileId, from.rowId, from.row, now()]);
+      [ctx.agency.id, member.id, d.part, sealedJson(ctx.agency.id, d.ours), sealedJson(ctx.agency.id, d.plan), await sourceOf(ctx, member, d), from.fileId, from.rowId, from.row, now()]);
     open += 1;
   }
   if (open) await createTask(ctx, { subject: `Decide on ${count(open, 'detail')} the plan’s file gives differently for ${String(member.first_name)} ${String(member.last_name)}`, member_id: member.id, assignee_id: from.assignee ?? (await planFilePeople(ctx.agency.id)).owner?.id ?? null, due_date: null, type: 'review', source: 'Plan data files', source_key: keyOf(member.id) });
@@ -79,7 +81,7 @@ async function closeWhenDone(ctx: Ctx, memberId: string): Promise<void> { if (!(
 export async function noteReturned(ctx: Ctx, member: RecordRow, referralId: string, from: { fileId: string; rowId: string; row: number; assignee: string | null }): Promise<boolean> {
   const [last] = await query<{ id: string; number: string; closed_on: string | null; referral_id: string | null; program_id: string | null }>(`select id, number, to_char(closed_on, 'YYYY-MM-DD') as closed_on, referral_id, program_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and stage = 'closed' order by closed_on desc nulls last, created_at desc limit 1`, [ctx.agency.id, member.id]); if (!last) return false;
   const made = await query(`insert into exchange_value_change (agency_id, member_id, part, ours, plan, ours_source, file_id, row_id, row_index, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (agency_id, member_id, part) where state = 'open' do nothing returning 1`,
-    [ctx.agency.id, member.id, EARLIER, JSON.stringify({ episode_id: last.id, number: last.number, closed_on: last.closed_on ?? '', referral_id: last.referral_id ?? '' }), JSON.stringify({ referral_id: referralId }), 'Case record', from.fileId, from.rowId, from.row, now()]); if (!made.length) return false;
+    [ctx.agency.id, member.id, EARLIER, sealedJson(ctx.agency.id, { episode_id: last.id, number: last.number, closed_on: last.closed_on ?? '', referral_id: last.referral_id ?? '' }), sealedJson(ctx.agency.id, { referral_id: referralId }), 'Case record', from.fileId, from.rowId, from.row, now()]); if (!made.length) return false;
   await createTask(ctx, { subject: `Link the earlier case of ${String(member.first_name)} ${String(member.last_name)}: the plan lists them as returned`, member_id: member.id, links: { referral_id: referralId }, assignee_id: from.assignee ?? (await planFilePeople(ctx.agency.id)).owner?.id ?? null, type: 'review', source: 'Plan data files', source_key: `plan-returned:${member.id}` }); return true;
 }
 /** Links the new referral, and its case when there is one, to what was closed before. */
@@ -112,7 +114,7 @@ export interface MemberValues { member_id: string; name: string; values: OpenVal
 /** What waits for a decision, for the members this person may open. The rest is counted, never named. */
 export async function openValues(ctx: Ctx, memberId?: string): Promise<{ members: MemberValues[]; hidden: number; may_decide: boolean }> {
   const rows = await query<{ id: string; member_id: string; part: string; ours: Record<string, string>; plan: Record<string, string>; ours_source: string; file_id: string; file: string; file_on: string; row_index: number; record_type: string | null }>(
-    `select c.id, c.member_id, c.part, c.ours, c.plan, c.ours_source, c.file_id, f.number as file, to_char(f.created_at at time zone $2, 'YYYY-MM-DD') as file_on, c.row_index, r.raw->>'ECM Member Record: New/Continuing/Returned/Termed (final report)' as record_type
+    `select c.id, c.member_id, c.part, c.ours, c.plan, c.ours_source, c.file_id, f.number as file, to_char(f.created_at at time zone $2, 'YYYY-MM-DD') as file_on, c.row_index, r.record_type
        from exchange_value_change c join o_exchange_file f on f.id = c.file_id left join exchange_file_row r on r.id = c.row_id where c.agency_id = $1 and c.state = 'open' ${memberId ? 'and c.member_id = $3' : ''} order by c.created_at, c.part limit 2000`, [ctx.agency.id, ctx.agency.timezone, ...(memberId ? [memberId] : [])]);
   const ids = [...new Set(rows.map((r) => r.member_id))]; const seen = ctx.can('member.view') ? await visibleIds(ctx, 'member', ids) : new Set<string>(); const say = await wording(ctx); const members: MemberValues[] = [];
   const orgs = new Map((await query<{ id: string; name: string }>(`select id::text, name from o_organization where agency_id = $1 and id::text = any($2)`, [ctx.agency.id, rows.filter((r) => r.part === 'pcp_organization_id').flatMap((r) => [r.ours[r.part], r.plan[r.part]]).filter(Boolean)])).map((o) => [o.id, o.name]));

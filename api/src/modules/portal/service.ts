@@ -1028,7 +1028,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
   // One invitation, one account: it is used up before the account is made, and given back when that fails.
   const claim = async () => { if (!(await query(`update portal_invite set used_at = $2 where id = $1 and used_at is null and revoked_at is null returning id`, [invite.id, now()])).length) throw expiredLink(); };
   const giveBack = (e: unknown): never => { void query(`update portal_invite set used_at = null where id = $1 and used_account_id is null`, [invite.id]).catch(logFailure('Couldn’t restore the invitation')); throw e; };
-  let [user] = await query<{ id: string }>(`select id from "user" where lower(email) = $1`, [email]);
+  let [user] = await queryAs<{ id: string }>('sign-in', `select id from "user" where lower(email) = $1`, [email]);
   if (user) {
     // An existing sign-in is linked only by the person who holds it: they must be signed in with it right now.
     const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });

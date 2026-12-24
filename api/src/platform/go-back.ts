@@ -6,7 +6,7 @@ import { hkdfSync } from 'node:crypto';
 import { queryAs } from '../db/client.js';
 import { sealLikeBefore } from '../db/keyring.js';
 import { ownerPool } from '../db/owner.js';
-import { isSealedFile, openFile, sealFile, sealValue, tokensIn } from '../db/tags.js';
+import { isSealedFile, openFile, matchKey, sealFile, sealValue, tokensIn } from '../db/tags.js';
 import { env } from '../env.js';
 import { agencyKey, seal } from '../modules/migration/agency-key.js';
 import { tableOf } from './ddl.js';
@@ -14,9 +14,11 @@ import { agencyFolders, filesOf } from './kept-files.js';
 import { allObjects } from './registry.js';
 import { changeSealed, columnsThatHold, stagedFiles, type Change } from './replace-keys.js';
 import { isText } from './sealed-fields.js';
+import { SEALED_TABLES } from './sealed-tables.js';
+import { idsBehindKeys, isKey, turnKeys } from '../modules/exchange/keys.js';
 
 /** Columns outside the record types that hold encrypted text since then. Outside calendars and mailboxes sealed their sign-in in another way before: their owners sign in there again. */
-const OPENED = ['eligibility_message.content', 'wf_agency_settings.settings'];
+const OPENED = ['wf_agency_settings.settings', ...Object.entries(SEALED_TABLES).flatMap(([table, c]) => [...c.json ?? [], ...c.text ?? []].map((k) => `${table}.${k}`))];
 const PLAN_FILE = Buffer.from('SSPLANFILE1\n');
 
 export interface WentBack { values: number; files: number }
@@ -36,7 +38,12 @@ export async function goBack(agencyId: string): Promise<WentBack> {
     },
   };
   const columns = await columnsThatHold(); const done: WentBack = { values: 0, files: 0 }; const client = await ownerPool.connect();
-  try { for (const table of new Set(columns.map((c) => c.table))) done.values += await changeSealed(client, agencyId, table, columns.filter((c) => c.table === table), change); } finally { client.release(); }
+  // The earlier version knows a row of a plan's file by the Medi-Cal ID itself.
+  const asOwner = async <T>(text: string, params: unknown[] = []) => (await client.query(text, params)).rows as T[]; const ids = new Map([...await idsBehindKeys(asOwner, agencyId)].map((id) => [matchKey(agencyId, 'cin', id), id]));
+  try {
+    done.values += await turnKeys(asOwner, agencyId, (part) => (isKey(part) ? ids.get(part) ?? null : null));
+    for (const table of new Set(columns.map((c) => c.table))) done.values += await changeSealed(client, agencyId, table, columns.filter((c) => c.table === table), change);
+  } finally { client.release(); }
   const [, exchange] = agencyFolders(agencyId); const own = agencyFolders(agencyId)[0]!; const inside = (dir: string, file: string) => file.startsWith(`${dir}${path.sep}`);
   const write = async (file: string, data: Buffer) => { const { mode } = await stat(file); await writeFile(`${file}.back.tmp`, data, { mode: mode & 0o777 }); await rename(`${file}.back.tmp`, file); done.files += 1; };
   for await (const file of filesOf(agencyId)) {

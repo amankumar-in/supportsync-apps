@@ -3,6 +3,7 @@
 // one agency. Reports and dashboards are private to their owner unless shared.
 import { WITHIN_SQL } from '../../platform/within.js';
 import { type Mail, mailText } from '../messaging/mail.js';
+import { assertOurs } from '../../platform/ours.js';
 import { withOwnWords } from '../../lib/nouns.js';
 import { agencyWords, inOwnWords } from '../../platform/engine.js';
 import { hasRole, heldKeys } from '../../platform/by-role.js';
@@ -280,8 +281,13 @@ export async function getDashboard(ctx: Ctx, id: string): Promise<DashboardRow> 
 
 export interface DashboardInput { name: string; description?: string | null; definition: unknown; visibility?: string; sharedRoles?: string[]; defaultRoles?: string[]; folderId?: string | null; note?: string | null }
 
+/** What is new on a board: the reports and pictures it shows are this agency's. What stood there before is left alone, also when it was deleted since. */
+async function boardOurs(ctx: Ctx, definition: unknown, before?: unknown): Promise<void> {
+  const of = (d: unknown, key: 'reportId' | 'image') => ((d as { widgets?: Array<Record<string, unknown>> } | null)?.widgets ?? []).map((w) => w[key]).filter(Boolean);
+  for (const [key, kind] of [['reportId', 'report'], ['image', 'dashboard_image']] as const) { const had = new Set(of(before, key)); await assertOurs(ctx.agency.id, 'definition', kind, of(definition, key).filter((x) => !had.has(x))); }
+}
 export async function createDashboard(ctx: Ctx, input: DashboardInput & { libraryKey?: string | null; ownerId?: string | null }): Promise<DashboardRow> {
-  const sharing = checkSharing(input.visibility, input.sharedRoles);
+  const sharing = checkSharing(input.visibility, input.sharedRoles); await boardOurs(ctx, input.definition);
   const defaults = checkSharing('shared', input.defaultRoles).roles;
   if (defaults.length && input.ownerId !== null && !ctx.can('setup.customize')) throw forbidden('Only people who can customize the product may set a role’s home dashboard.');
   const rows = await query<DashboardRow>(
@@ -293,7 +299,7 @@ export async function createDashboard(ctx: Ctx, input: DashboardInput & { librar
 
 export async function updateDashboard(ctx: Ctx, id: string, patch: Partial<DashboardInput>): Promise<DashboardRow> {
   const existing = await getDashboard(ctx, id);
-  if (!canChange(ctx, existing)) throw forbidden('You can open this dashboard but not change it. Save a copy to make your own.');
+  if (!canChange(ctx, existing)) throw forbidden('You can open this dashboard but not change it. Save a copy to make your own.'); if (patch.definition !== undefined) await boardOurs(ctx, patch.definition, existing.definition);
   const sharing = checkSharing(patch.visibility ?? existing.visibility, patch.sharedRoles ?? existing.shared_roles);
   let defaults = existing.default_roles;
   if (patch.defaultRoles !== undefined && JSON.stringify(patch.defaultRoles) !== JSON.stringify(existing.default_roles)) {

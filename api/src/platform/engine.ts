@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { isOurKind, strangers } from './ours.js';
 import { matchKey, tagKeyReady } from '../db/tags.js';
 import { withWords } from './audit-words.js';
 import { featureProblem } from './features.js';
@@ -1067,6 +1068,8 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       return id;
     }
     case 'json':
+      // A list of people or records holds only this agency's. Kinds whose rows can be closed to this person (documents, disclosures) are left to their own screens: "not found" would tell of them.
+      if (field.listOf && isOurKind(field.listOf) && Array.isArray(raw) && (await strangers(ctx.agency.id, field.listOf, raw, q)).length) return fail(field.listOf === 'user' ? 'choose staff members from the list.' : 'choose from the list.');
       return raw;
     case 'autonumber':
       return undefined;
@@ -1225,7 +1228,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     }
     const existingCustom = (existing?.custom ?? {}) as Record<string, unknown>;
     const currentValue = (field: FieldDef) => (field.custom ? existingCustom[field.key] : existing?.[field.key]);
-    const newer = Boolean(existing && options.version && new Date(existing.updated_at).toISOString() !== new Date(options.version).toISOString());
+    const newer = Boolean(existing && options.version && new Date(existing.updated_at).getTime() !== new Date(options.version).getTime());
     if (newer) {
       if (!options.was) throw conflict('Someone else changed this record while you were editing. Reload to see their changes, then make yours again.');
       const both: FieldIssue[] = [];

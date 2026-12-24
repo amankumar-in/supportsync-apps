@@ -3,6 +3,7 @@
 // test/startup.db.test.ts runs them all and accepts no failure. The files are loaded here at once and not step by step, because a file that registers a table must be loaded before the tables are made.
 import { moveSignInSecrets } from './auth/secret-change.js';
 import { rewrapAgencyKeys } from './modules/migration/agency-key.js';
+import { keysWithoutIds } from './modules/exchange/keys.js';
 import { sealStoredValues } from './platform/sealed-values.js';
 import { freeTextOn } from './modules/messaging/settings.js';
 import { countSignedSessions } from './modules/workforce/supervision.js';
@@ -50,7 +51,8 @@ export interface StartStep { key: string; /** What is not done when it fails, fo
 export const START_STEPS: StartStep[] = [
   { key: 'sign_in_secrets', failed: 'Authenticator apps could not be moved to the new sign-in secret', run: moveSignInSecrets },
   { key: 'agency_keys', failed: 'Older keys of agencies could not be wrapped again', run: rewrapAgencyKeys },
-  { key: 'sealed_values', failed: 'Stored Social Security numbers could not be encrypted', run: sealStoredValues },
+  { key: 'sealed_values', failed: 'Stored numbers of members could not be encrypted', run: sealStoredValues },
+  { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },

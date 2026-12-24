@@ -225,7 +225,7 @@ defineObject({
     pick('status', 'Status', 'form_response_status', { default: 'draft', readOnly: true }), text('language', 'Language', { default: 'en', maxLength: 10 }),
     pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('answer_source', 'Answers given', 'form_answer_source'), json('carried', 'Carried forward', { readOnly: true, ownScreen: true }),
     pick('signature_status', 'Signature status', 'form_signature_status', { readOnly: true }), text('signature_request_id', 'Signature request', { readOnly: true }), json('sud_offer', 'Substance use referral', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
-    json('answers', 'Answers', { ownScreen: true }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
+    json('answers', 'Answers', { ownScreen: true, sealed: 'whole' }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
     text('outcome', 'Result', { readOnly: true }), num('total_score', 'Total score', { readOnly: true }), text('score_band', 'Score interpretation', { readOnly: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
     bool('practice_mode', 'Practice mode', { readOnly: true }),
     bool('verified', 'Verified', { readOnly: true }), user('verified_by', 'Verified by', { readOnly: true }), datetime('verified_at', 'Verified date', { readOnly: true }),

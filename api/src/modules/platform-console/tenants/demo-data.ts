@@ -1,6 +1,6 @@
 // The fictional records a demonstration agency starts with: partners, a plan contract, members at every stage of care,
 // leads and a week of appointments. Dates are counted from today, so a demo made in any month looks current.
-import { query } from '../../../db/client.js';
+import { query, queryAs } from '../../../db/client.js';
 import { addDays, agencyToday } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
@@ -18,7 +18,7 @@ export async function addDemoStaff(agencyId: string, roles: Record<string, strin
   const ids: Record<string, string> = {};
   for (const [name, role] of STAFF) {
     const email = `${role}.${agencyId.slice(0, 8)}@demo.invalid`;
-    let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+    let [user] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [email]);
     user ??= { id: (await (await auth.$context).internalAdapter.createUser({ name, email, emailVerified: false }, { method: 'email-password' })).id };
     await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) values ($1,$2,$3,'active',$4,$4) on conflict (agency_id, user_id) do nothing`, [agencyId, user.id, roles[role], now()]);
     ids[role] = user.id;

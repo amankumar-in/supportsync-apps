@@ -14,6 +14,7 @@ export const WAYS = {
   'audit-log': 'Writing an entry that belongs to no agency, or to another agency than the one at work',
   keys: 'The wrapped keys of all agencies: read when the server starts and every few minutes, made for a new agency, renewed each year (platform/keys.ts)',
   jobs: 'Background work that looks for what is due in all agencies',
+  'shared-data': 'Background work on what all agencies share, such as new editions of documents. It runs with the account of an agency’s work and names none, so the database shows it no row of any agency and lets it change nothing shared',
   'start-up': 'What the server repairs or adds once when it starts',
   script: 'A script that a person runs by hand (src/scripts)',
   test: 'The set-up of a test, never the request it sends',

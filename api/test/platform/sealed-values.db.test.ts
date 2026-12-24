@@ -24,7 +24,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('protected values', () => {
   });
 
   it('encrypts at start-up what was stored before', async () => {
-    const m = await f.engine.createRecord(f.officer, 'member', { first_name: 'Older', last_name: 'Zztest', date_of_birth: '1980-01-01' }, sys); await f.db.query(`update o_member set ssn = '523456789' where id = $1`, [m.id]);
+    const m = await f.engine.createRecord(f.officer, 'member', { first_name: 'Older', last_name: 'Zztest', date_of_birth: '1980-01-01' }, sys); const { ownerPool } = await import('../../src/db/owner.js');
+    // As an earlier version wrote it; now the database refuses it.
+    await ownerPool.query('alter table o_member disable trigger zzz_only_sealed'); await ownerPool.query(`update o_member set ssn = '523456789' where id = $1`, [m.id]); await ownerPool.query('alter table o_member enable trigger zzz_only_sealed');
     const { sealStoredValues } = await import('../../src/platform/sealed-values.js'); expect(await sealStoredValues()).toBeGreaterThanOrEqual(1); const now = await stored(m.id); expect(plain(now.raw)).toMatch(/^\{\{sealed1:/); expect(now.match).toBeTruthy(); expect(await sealStoredValues()).toBe(0);
   });
 

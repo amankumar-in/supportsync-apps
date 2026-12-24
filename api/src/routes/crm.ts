@@ -1,5 +1,6 @@
 import { matchKey } from '../db/tags.js';
 import { storedValues } from '../platform/sealed-fields.js';
+import { sealedJson } from '../platform/sealed-tables.js';
 import { fieldError } from '../platform/actions.js';
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
@@ -249,7 +250,7 @@ export async function crmRoutes(app: FastifyInstance) {
       await q(`insert into activity_link (activity_id, agency_id, object, record_id) select activity_id, agency_id, object, $1 from activity_link where record_id = $2 and agency_id = $3 on conflict do nothing`, [master.id, duplicate.id, ctx.agency.id]);
       await q(`update ${table} set deleted_at = $2, updated_at = $2, updated_by = $3 where id = $1`, [duplicate.id, at, ctx.user.id]);
       await q(`insert into merge_log (agency_id, object, master_id, duplicate_id, master_before, repointed, merged_by, merged_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [
-        ctx.agency.id, objectKey, master.id, duplicate.id, JSON.stringify({ master: masterBefore, duplicate: duplicateRaw }), JSON.stringify(moved), ctx.user.id, at,
+        ctx.agency.id, objectKey, master.id, duplicate.id, sealedJson(ctx.agency.id, { master: masterBefore, duplicate: duplicateRaw }), JSON.stringify(moved), ctx.user.id, at,
       ]);
       // Who had the restricted records of one of the two open asks again, with a reason, for the joined record.
       if (objectKey === 'member') await q(`update tag_opening set ended_at = $3 where agency_id = $1 and member_id = any($2::uuid[]) and ended_at is null`, [ctx.agency.id, [master.id, duplicate.id], at]);

@@ -1,6 +1,7 @@
 // The staging area: an encrypted holding space for the agency's own export. Every file becomes a line of the manifest with its
 // fingerprint, its size, what it seems to hold and how many rows or pages. Nothing here is searched, reported on or sent to the
 // assistant, and it is destroyed after sign-off. Precedent: Salesforce Bulk Data Load staging; research PL-220, PL-221.
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getDocumentProxy } from 'unpdf';
@@ -78,7 +79,7 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
   for (const s of sheets) {
     const [older] = await query<{ id: string; version: number; category: string | null; object: string | null }>(`select id, version, category, object from mig_file where project_id = $1 and name = $2 and coalesce(folder, '') = coalesce($3, '') and coalesce(sheet, '') = coalesce($4, '') and replaced_by is null order by version desc limit 1`, [p.id, name, folder, s.sheet ?? null]);
     const [f] = await query<{ id: string }>(`insert into mig_file (agency_id, project_id, wave_id, name, folder, category, object, sha256, size, mime, kind, sheet, rows, pages, headers, profile, version, problem, scan, uploaded_by_name, uploaded_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) returning id`,
-      [ctx.agency.id, p.id, waveId, name, folder, s.category ?? older?.category ?? null, s.object ?? older?.object ?? null, sha, data?.length ?? 0, s.mime ?? null, s.kind ?? 'unreadable', s.sheet ?? null, s.rows ?? null, s.pages ?? null, JSON.stringify(s.headers ?? []), JSON.stringify(s.profile ?? {}), (older?.version ?? 0) + 1, s.problem ?? null, scan, ctx.user.name, now()]);
+      [ctx.agency.id, p.id, waveId, name, folder, s.category ?? older?.category ?? null, s.object ?? older?.object ?? null, sha, data?.length ?? 0, s.mime ?? null, s.kind ?? 'unreadable', s.sheet ?? null, s.rows ?? null, s.pages ?? null, JSON.stringify(s.headers ?? []), sealedJson(ctx.agency.id, s.profile ?? {}), (older?.version ?? 0) + 1, s.problem ?? null, scan, ctx.user.name, now()]);
     if (older) await query(`update mig_file set replaced_by = $2 where id = $1`, [older.id, f!.id]); if (data && !why) await keep(ctx.agency.id, f!.id, data); if (out.files.length < 200) out.files.push({ id: f!.id, name: s.sheet && sheets.length > 1 ? `${name}, ${s.sheet}` : name, problem: s.problem ?? null, rows: s.rows ?? null });
   }
 }

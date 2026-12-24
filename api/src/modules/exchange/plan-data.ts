@@ -4,6 +4,7 @@
 // shows on the member's Problems, Medications, Transitions and Family tabs. Each is added once: applying the same
 // or a later file never adds a second copy. Codes the layout does not define for us (race or ethnicity) are kept
 // as the plan sent them and never guessed.
+import { sealValue } from '../../db/tags.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -142,6 +143,6 @@ export async function rememberPlanValues(agencyId: string, memberId: string, fro
   for (const [field, value] of Object.entries(values)) {
     if (value === null || value === undefined || value === '') continue;
     await query(`insert into exchange_plan_value (agency_id, member_id, field, value, file_id, row_id, row_index, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8)
-                 on conflict (agency_id, member_id, field) do update set value = excluded.value, file_id = excluded.file_id, row_id = excluded.row_id, row_index = excluded.row_index, updated_at = excluded.updated_at`, [agencyId, memberId, field, String(value), from.fileId, from.rowId, from.row, now()]);
+                 on conflict (agency_id, member_id, field) do update set value = excluded.value, file_id = excluded.file_id, row_id = excluded.row_id, row_index = excluded.row_index, updated_at = excluded.updated_at`, [agencyId, memberId, field, sealValue(agencyId, String(value)), from.fileId, from.rowId, from.row, now()]);
   }
 }

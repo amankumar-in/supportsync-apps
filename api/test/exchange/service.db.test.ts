@@ -186,7 +186,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(rows[0]!.change_cells.map((c: { column: string }) => c.column)).toEqual(['MIF.T1.12', 'MIF.T4.10']);
     expect(rows[2]!.candidates[0].reasons.join(' ')).toMatch(/date of birth/i);
     // The first file's unreadable row (90000003A) was never a usable member, so it is not reported as having left.
-    expect(file.changes).toMatchObject({ new: 2, changed: 1, dropped: [{ key: '90000002A' }] });
+    expect(file.changes).toMatchObject({ new: 2, changed: 1, dropped: [{ key: await cinKey(ctx.agency.id, '90000002A') }] });
 
     const outcome = await inbound.applyInbound(ctx, file.id, { acknowledgeNotConfirmed: true });
     expect(outcome.summary).toMatchObject({ membersCreated: 1, waitingForReview: 1, referralsCreated: 1 });

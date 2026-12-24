@@ -124,9 +124,10 @@ export async function visitRoutes(app: FastifyInstance) {
   app.post<{ Querystring: { kinds?: string } }>('/api/speech/worker/next', async (request, reply) => {
     speechWorker(request);
     const { nextJob } = await import('../modules/visits/speech.js');
+    // The end of this answer is listened for, not the end of the connection: the service asks again and again on the same one.
     // Short waits: a proxy on the way may close a quiet connection after about ten seconds.
     const job = await nextJob(String(request.query.kinds ?? '').split(',').filter((k) => k === 'live' || k === 'final'), (request.body ?? {}) as Record<string, unknown>, 8_000,
-      () => request.raw.destroyed || request.raw.socket.destroyed, (stop) => { request.raw.socket.once('close', stop); });
+      () => request.raw.destroyed || request.raw.socket.destroyed, (stop) => { reply.raw.once('close', stop); });
     if (!job) return reply.code(204).send();
     return reply.header('x-job-id', job.id).header('x-job-kind', job.kind).header('x-job-language', job.language).header('x-job-mime', job.mime).header('x-job-prompt', encodeURIComponent(job.prompt)).type('application/octet-stream').send(job.audio);
   });

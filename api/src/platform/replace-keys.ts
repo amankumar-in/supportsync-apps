@@ -8,6 +8,7 @@ import { dropEarlierKeys, matchingKeyOf, nextKey, sealingKeyOf } from '../db/key
 import { ownerPool } from '../db/owner.js';
 import { across, inAgency } from '../db/scope.js';
 import { fileVersion, matchKeyWith, openFile, sealFile, sealValue, tokensIn } from '../db/tags.js';
+import { idsBehindKeys, isKey, turnKeys } from '../modules/exchange/keys.js';
 import { tableOf } from './ddl.js';
 import { agencyFolders, filesOf, keepSealed } from './kept-files.js';
 import { allObjects } from './registry.js';
@@ -73,7 +74,9 @@ export async function changeSealed(client: pg.PoolClient, agencyId: string, tabl
 
 /** What finds equal values is made with the oldest key that is left, which is now the new one. */
 async function matchAgain(client: pg.PoolClient, agencyId: string): Promise<number> {
-  const { key } = sealingKeyOf(agencyId)!; let n = 0; if (matchingKeyOf(agencyId)!.equals(key)) return 0;
+  const { key } = sealingKeyOf(agencyId)!; let n = 0; const was = matchingKeyOf(agencyId)!; if (was.equals(key)) return 0;
+  const asOwner = async <T>(text: string, params: unknown[] = []) => (await client.query(text, params)).rows as T[];
+  const next = new Map([...await idsBehindKeys(asOwner, agencyId)].map((id) => [matchKeyWith(was, 'cin', id), matchKeyWith(key, 'cin', id)])); n += await turnKeys(asOwner, agencyId, (part) => (isKey(part) ? next.get(part) ?? null : null));
   for (const def of allObjects()) for (const f of def.fields) if (f.sealed === true) {
     const { rows } = await client.query<{ id: string; value: string }>(`select id, ${quote(f.key)} as value from ${tableOf(def)} where agency_id = $1 and ${quote(f.key)} is not null`, [agencyId]);
     for (const r of rows) { await client.query(`update ${tableOf(def)} set ${quote(`${f.key}__match`)} = $2 where id = $1`, [r.id, matchKeyWith(key, f.key, r.value)]); n += 1; }

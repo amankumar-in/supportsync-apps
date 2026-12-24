@@ -35,7 +35,7 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
     await make(key, {}, 0, true).catch((e: Error & { fields?: unknown }) => { failed.push(`${key} in full: ${e.message} ${JSON.stringify(e.fields ?? '')}`); });
   }
   // The same for the tables a module keeps for itself.
-  const { query } = await import('../../src/db/client.js'); const own = await query<{ t: string; cols: Array<{ n: string; k: string; must: boolean }> }>(`select c.table_name as t, json_agg(json_build_object('n', c.column_name, 'k', c.udt_name, 'must', c.is_nullable = 'NO' and c.column_default is null)) as cols
+  const { query, queryAs } = await import('../../src/db/client.js'); const own = await query<{ t: string; cols: Array<{ n: string; k: string; must: boolean }> }>(`select c.table_name as t, json_agg(json_build_object('n', c.column_name, 'k', c.udt_name, 'must', c.is_nullable = 'NO' and c.column_default is null)) as cols
     from information_schema.columns c join information_schema.tables b on b.table_schema = c.table_schema and b.table_name = c.table_name and b.table_type = 'BASE TABLE' where c.table_schema = 'public' and c.table_name not like 'o\\_%' group by 1
     having bool_or(c.column_name = 'member_id') and bool_or(c.column_name = 'agency_id') order by 1`);
   const [workflow] = await query<{ id: string; version: string }>(`select definition_id as id, id as version from wf_definition_version where agency_id = $1 limit 1`, [sys.agency.id]); if (workflow) Object.assign(known, { definition: workflow.id, version: workflow.version });
@@ -44,7 +44,7 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
   // The basis for sharing between two programs names both, in the order of their numbers.
   [known.program_a, known.program_b] = [await make('program', {}, 0), await make('program', {}, 0)].sort() as [string, string];
   // Whoever signs in to the member website has one account of their own.
-  const reader = crypto.randomUUID(); await query(`insert into "user" (id, name, email) values ($1, 'ZZTEST reader', $2)`, [reader, `${reader}@zztest.example`]);
+  const reader = crypto.randomUUID(); await queryAs('test', `insert into "user" (id, name, email) values ($1, 'ZZTEST reader', $2)`, [reader, `${reader}@zztest.example`]);
   for (const { t, cols } of own) {
     const fill = cols.flatMap(({ n, k, must }): Array<[string, unknown]> => {
       if (n === 'agency_id') return [[n, sys.agency.id]]; if (n === 'member_id') return [[n, known.member]]; if (t === 'portal_account' && n === 'user_id') return [[n, reader]]; if (['user_id', 'owner_id', 'created_by', 'made_by'].includes(n)) return [[n, by]]; const at = known[n.replace(/_id$/, '')]; if (k === 'uuid' && at) return [[n, at]];

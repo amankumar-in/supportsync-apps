@@ -187,7 +187,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
   };
   const REPORTS = ['member', 'task', 'note', 'claim'].map((object) => ({ object, type: 'detail', columns: [{ field: object === 'member' ? 'last_name' : 'member_id' }], filters: [] })); const SPAN = { from: '2026-01-01', to: '2026-12-31' }; const VISIT = { start: '', end: '' }; const WORDS = '<p>{{member.first_name}} {{member.last_name}}</p>';
   const NAMES_NOBODY: Record<string, string> = {
-    '/api/forms/:id/print-sample': 'A blank form', '/api/forms/:id/pdf-sample': 'Sample answers that were sent along',
+    '/api/forms/:id/print-sample': 'A blank form', '/api/reports/required/:id/file': 'Counts of a period and the text about them', '/api/forms/:id/pdf-sample': 'Sample answers that were sent along',
       '/api/workforce/rosters/file': 'staff who are enrolled with a payer, no member',
     '/api/calendar/recurrence/preview': 'Dates only', '/api/reports/schedules/preview': 'Dates only', '/api/billing/units/preview': 'Units and money for minutes that were sent along', '/api/dashboards/period-text': 'Dates only', '/api/exchange/recognize': 'Which health plan and kind of file a file name belongs to', '/api/billing/payment-plans/consent-text': 'Wording for amounts and dates that were sent along', '/api/clinical/consents/ascmi-form': 'Which edition of a form fits three answers',
     '/api/billing/edi/parse': 'Only the text that was pasted', '/api/eligibility/parse': 'Only the text that was pasted', '/api/reports/schedules/recipients': 'Staff who may not open the report', '/api/meds/directions': 'Words for the dose that was sent along', '/api/crm/lead-forms/test': 'Only the answers that were sent along',

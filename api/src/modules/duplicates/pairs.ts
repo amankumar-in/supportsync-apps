@@ -30,12 +30,12 @@ const same = (column: string) => `(a.${column} is not null and a.${column} <> ''
 /** What makes two records a pair: each rule joins on equal values, so the list stays quick with many records. */
 const PAIR_RULES: Record<PairObject, Array<{ on: string; reason: string; score: number }>> = {
   member: [
-    { on: sameKey('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: sameKey('mbi'), reason: 'Same Medicare ID', score: 95 }, { on: same('plan_member_id'), reason: 'Same health plan member ID', score: 90 },
+    { on: sameKey('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: sameKey('mbi'), reason: 'Same Medicare ID', score: 95 }, { on: sameKey('plan_member_id'), reason: 'Same health plan member ID', score: 90 },
     { on: `a.date_of_birth = b.date_of_birth and lower(a.last_name) = lower(b.last_name) and similarity(lower(a.first_name), lower(b.first_name)) > 0.4`, reason: 'Same or similar name and same date of birth', score: 85 },
     { on: `a.date_of_birth = b.date_of_birth and ${same('phone')}`, reason: 'Same phone number and date of birth', score: 70 },
   ],
   lead: [
-    { on: sameKey('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: same('plan_member_id'), reason: 'Same health plan member ID', score: 90 }, { on: same('email'), reason: 'Same email', score: 60 },
+    { on: sameKey('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: sameKey('plan_member_id'), reason: 'Same health plan member ID', score: 90 }, { on: same('email'), reason: 'Same email', score: 60 },
     { on: `a.date_of_birth = b.date_of_birth and lower(a.last_name) = lower(b.last_name)`, reason: 'Same last name and date of birth', score: 75 },
   ],
   contact: [

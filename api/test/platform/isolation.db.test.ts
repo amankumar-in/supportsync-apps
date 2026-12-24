@@ -107,6 +107,16 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
     // The same inside a transaction, a rehearsal, and work that is saved together.
     await scope.inAgency(B.id, async () => { await db.transaction(async (q) => { expect(await q(`select id from o_member where id = $1`, [A.member])).toEqual([]); }); await db.rehearse(async () => { expect(await db.query(`select id from o_member where id = $1`, [A.member])).toEqual([]); }); await db.atOnce(async () => { expect(await db.query(`select id from o_member where id = $1`, [A.member])).toEqual([]); }); });
   });
+  it('shows an agency the names of its own people only, and lets the sign-in find everybody', async () => {
+    const { rows } = await owner.ownerPool.query(`select user_id as id from membership where agency_id = $1 and not exists (select 1 from membership o where o.user_id = membership.user_id and o.agency_id = $2) limit 1`, [B.id, A.id]);
+    const theirs = rows[0]?.id ?? `zztest-${Math.random()}`; if (!rows[0]) { await owner.ownerPool.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST Elsewhere', $1 || '@zztest.example', false, now(), now())`, [theirs]); await owner.ownerPool.query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1, $2, (select id from role where agency_id = $1 limit 1), now(), now())`, [B.id, theirs]).catch(() => undefined); }
+    const names = () => db.query<{ id: string }>(`select id from "user" where id = $1`, [theirs]);
+    expect(await scope.inAgency(A.id, names)).toEqual([]); expect(await scope.across('sign-in', names)).toEqual([{ id: theirs }]);
+    expect(await scope.inAgency(A.id, () => db.query(`update "user" set name = 'ZZTEST changed' where id = $1 returning id`, [theirs]))).toEqual([]);
+    if (rows[0]) expect(await scope.inAgency(B.id, names)).toEqual([{ id: theirs }]);
+    const { assertOurs } = await import('../../src/platform/ours.js'); await expect(scope.inAgency(A.id, () => assertOurs(A.id, 'who', 'user', theirs))).rejects.toMatchObject({ statusCode: 400 }); await scope.inAgency(A.id, () => assertOurs(A.id, 'who', 'user', null));
+  });
+
   it('never mixes up agencies that work at the same moment', async () => {
     const one = (x: typeof A) => scope.inAgency(x.id, async () => { const seen = await db.query<{ agency_id: string }>(`select agency_id, pg_sleep(random() * 0.01) from o_member`); await new Promise((r) => { setTimeout(r, 1); }); const [again] = await db.transaction((q) => q<{ a: string }>(`select current_setting('app.agency') as a`)); return seen.every((r) => r.agency_id === x.id) && seen.length > 0 && again!.a === x.id; });
     expect((await Promise.all(Array.from({ length: 200 }, (_, i) => one(i % 2 ? A : B)))).every(Boolean)).toBe(true);
@@ -124,6 +134,11 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
   it('lets an agency read the reference tables of the state, the plans and SupportSync, and change none', async () => {
     const { SHARED } = await import('../../src/db/shared-tables.js'); const read = Object.entries(SHARED).filter(([, v]) => v[0] === 'read').map(([t]) => t); expect(read.length).toBeGreaterThan(12);
     for (const t of read) { await scope.inAgency(B.id, () => db.query(`select 1 from ${t} limit 1`)); for (const text of [`delete from ${t} where false`, `insert into ${t} select * from ${t} where false`]) await expect(scope.inAgency(B.id, () => db.query(text)), text).rejects.toThrow(/permission denied/); }
+  });
+  it('shows background work on shared data no row of any agency, and lets it change nothing', async () => {
+    const { SHARED } = await import('../../src/db/shared-tables.js'); const own = (await owner.ownerPool.query<{ t: string }>(`select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'agency_id' and table_name in (select tablename from pg_tables where schemaname = 'public')`)).rows.map((r) => r.t).filter((t) => !SHARED[t]); expect(own.length).toBeGreaterThan(300);
+    const seen: string[] = []; for (const t of own) if ((await db.queryAs('shared-data', `select 1 from "${t}" where agency_id is not null limit 1`)).length) seen.push(t); expect(seen).toEqual([]);
+    expect(await db.queryAs('shared-data', `select 1 from guidance_source limit 1`)).toBeInstanceOf(Array); await expect(db.queryAs('shared-data', `update guidance_source set title = title where false`)).rejects.toThrow('permission denied');
   });
   it('refuses work that names no agency, instead of finding nothing', async () => { await expect(scope.runScope(scope.requestScope(null), () => db.query(`select 1`))).rejects.toThrow('names no agency'); });
 
