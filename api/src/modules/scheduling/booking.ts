@@ -236,6 +236,17 @@ export async function publicSlots(agencySlug: string, pageSlug: string, input: {
   return { time_zone: tz, duration_minutes: plan.durationMin, slots, days: [...new Set(plan.starts.map((s) => localDate(s, tz)))] };
 }
 
+/** The free times of one page for chosen people, for staff moving or making a booking. The page's own rules hold: notice, days off, buffers. */
+export async function pageSlots(agency: AgencyRow, pageId: string, typeId: string, staffIds: string[], from?: string, to?: string, ignoreEventId?: string) {
+  const [page] = await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2 and deleted_at is null`, [pageId, agency.id]);
+  const [type] = await query<TypeRow>(`select * from o_appointment_type where id = $1 and agency_id = $2 and deleted_at is null`, [typeId, agency.id]);
+  if (!page || !type) throw notFound('Booking page');
+  const tz = page.time_zone || agency.timezone;
+  const span = range(from, to, tz);
+  const plan = await planSlots(agency, { ...page, staff_ids: staffIds, assignment: 'round_robin_equal' }, type, span.from, span.to, ignoreEventId);
+  return { time_zone: tz, duration_minutes: plan.durationMin, slots: plan.starts.map((t) => ({ start: new Date(t).toISOString(), end: new Date(t + plan.durationMin * 60000).toISOString() })), days: [...new Set(plan.starts.map((t) => localDate(t, tz)))] };
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
@@ -309,10 +320,12 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
 }
 
 /** Books an open time: creates a lead (unless a personal link names the member) and the appointment, tentative until staff approve when the page works by request. */
-export async function publicBook(agencySlug: string, pageSlug: string, input: BookingInput, ip: string) {
+/** With `by`, a member of our staff books for someone who asked: no code, no trap for programs and no required questions, and it goes to that person. */
+export async function publicBook(agencySlug: string, pageSlug: string, input: BookingInput, ip: string, by?: { staffId?: string | null }) {
   const { agency, page: raw, types: all } = await loadPage(agencySlug, pageSlug);
-  const link = await loadLink(agency.id, raw, input.link); const page = anyStaff(pageFor(raw, link), link); const types = all.filter((t) => page.appointment_type_ids?.includes(t.id));
-  if (input.website || (typeof input.elapsed_ms === 'number' && input.elapsed_ms < 2500)) throw badRequest('This booking could not be completed. Please try again.');
+  const link = await loadLink(agency.id, raw, input.link); const found = anyStaff(pageFor(raw, link), link);
+  const page: PageRow = by?.staffId ? { ...found, staff_ids: [by.staffId], assignment: 'one' } : found; const types = all.filter((t) => page.appointment_type_ids?.includes(t.id));
+  if (!by && (input.website || (typeof input.elapsed_ms === 'number' && input.elapsed_ms < 2500))) throw badRequest('This booking could not be completed. Please try again.');
   const type = types.find((t) => t.id === input.appointment_type_id) ?? (types.length === 1 ? types[0] : undefined);
   if (!type) throw badRequest('Choose the kind of appointment.');
   if (link?.preset.appointment_type_id && link.preset.appointment_type_id !== type.id) throw badRequest('This link is for a different kind of appointment.');
@@ -329,14 +342,14 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || dob > dayIn(agency.timezone) || dob < '1900-01-01')) throw badRequest('Check the date of birth.');
   // Medi-Cal ID (CIN): eight digits and a letter. Checked for shape only; eligibility is checked by staff.
   if (cin && !/^\d{8}[A-Z]$/.test(cin)) throw badRequest('A Medi-Cal ID is 8 numbers followed by a letter, for example 91234567A.');
-  const answers = readAnswers(page, input.answers, Boolean(link));
-  if (page.ask_organization && !link && !clip(input.organization, 200)) throw badRequest('Enter your organization’s name.');
-  if (!link) {
+  const answers = readAnswers(page, input.answers, Boolean(link || by));
+  if (page.ask_organization && !link && !by && !clip(input.organization, 200)) throw badRequest('Enter your organization’s name.');
+  if (!link && !by) {
     const go = routeVisitor(normalizeRouting(page.routing), answers);
     if (go.to === 'contact') throw badRequest('Send your details and we will contact you to arrange a time.');
     if (go.to === 'type' && go.appointment_type_id !== type.id) throw badRequest('Choose the kind of appointment.');
   }
-  if (page.verify_contact && !link) await requireBookingCode(agency, page.id, { email, phone, code: input.code });
+  if (page.verify_contact && !link && !by) await requireBookingCode(agency, page.id, { email, phone, code: input.code });
   const tz = page.time_zone || agency.timezone;
 
   const result = await transaction(async (q) => {

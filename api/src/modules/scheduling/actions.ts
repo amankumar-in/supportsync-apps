@@ -18,7 +18,7 @@ import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensur
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
 import { asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
-import { emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
+import { emailBooker, emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { titleOutside } from './access.js';
 import { assertGroupService, groupLimit } from '../programs/groups.js';
 import { capRule, expand, RecurrenceError, splitRule } from './rrule.js';
@@ -231,6 +231,11 @@ async function finish(ctx: Ctx, undo: UndoLog, summary: string, ids: string[], e
   const rows = (await Promise.all([...new Set(ids)].map((id) => freshRow(ctx.agency.id, id)))).filter((r): r is EventRow => Boolean(r));
   const presented = await presentAll(ctx, rows.map(asInstance));
   return { event: presented.find((e) => e.id === ids[0]) ?? null, related: presented.filter((e) => e.id !== ids[0]), warnings: [], undo_id: await undo.save(summary, rows), ...extra };
+}
+
+/** Someone who booked online, and is no member, hears of a new time or a cancellation of a time still ahead, unless staff say not to. */
+async function tellBooker(ctx: Ctx, row: EventRow, what: 'updated' | 'cancelled', notify?: boolean): Promise<void> {
+  if (notify !== false && row.booked_online && !row.member_id && row.start_at > now()) await emailBooker(ctx.agency, row, what);
 }
 
 async function tellOthers(ctx: Ctx, row: EventRow, what: 'invited' | 'updated' | 'cancelled', options: WriteOptions, summary: string): Promise<void> {
@@ -637,6 +642,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   await logAll(ctx, chosen, result.row.id);
   const timeChanged = TIME_FIELDS.some((k) => k in patch);
   await tellOthers(ctx, result.row, 'updated', options, timeChanged ? `${ctx.user.name} moved "${result.row.title}"` : `${ctx.user.name} changed "${result.row.title}"`);
+  if (['start_at', 'end_at'].some((k) => k in patch && !same(patch[k], t.row[k]))) await tellBooker(ctx, result.row, 'updated', options.notify);
   return finish(ctx, undo, timeChanged ? `Moved "${result.row.title}"` : `Changed "${result.row.title}"`, [result.row.id, ...related], { warnings: result.warnings });
 }
 
@@ -673,6 +679,7 @@ export async function deleteEvent(ctx: Ctx, id: string, options: WriteOptions = 
     }
   }
   if (options.notify) await tellOthers(ctx, t.row, 'cancelled', options, `${ctx.user.name} deleted "${t.row.title}"`);
+  await tellBooker(ctx, t.row, 'cancelled', options.notify);
   const result = await finish(ctx, undo, `Deleted "${t.row.title}"`, t.master && scope !== 'all' ? [t.master.id] : []);
   return { ...result, deleted: true };
 }
@@ -822,6 +829,7 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
   await reopenRecallsFor(ctx, row.id);
   if (row.is_group) await releaseMakeups(ctx.agency.id, row.id, (row.roster ?? []).filter((e) => e.makeup_for && !e.attendance).map((e) => e.member_id));
   await tellOthers(ctx, row, 'cancelled', { notify: input.notify }, `${ctx.user.name} canceled "${row.title}"`);
+  await tellBooker(ctx, row, 'cancelled', input.notify);
   const extra: Record<string, unknown> = {};
   if (row.late_cancel && schedulingSettings(ctx.agency).follow_up_task_on_late_cancel) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a late cancellation');
   if (row.late_cancel) Object.assign(extra, await afterMissedVisit(ctx, row, 'late_cancel'));
@@ -851,6 +859,8 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   }
   if (input.room_id !== undefined) data.room_id = input.room_id;
   if (input.calendar_id) data.calendar_id = input.calendar_id;
+  // A booking made online keeps what the visitor gave and their own link: it opens the new time, and reminders go on.
+  if (old.booked_online) Object.assign(data, { booking_answers: old.booking_answers ?? null, confirm_token: old.confirm_token ?? null });
   const probe = merged(ctx, null, data).row;
   const warnings = await conflictsFor(ctx, candidatesOf(ctx, probe, { excludeId: old.id }));
   enforceWarnings(ctx, warnings, { override_reason: input.override_reason });
@@ -858,9 +868,10 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   const created = await createRecord(ctx, 'calendar_event', data, { system: true, reason: input.reason ? `Rescheduled: ${input.reason}` : 'Rescheduled' });
   undo.created(created.id);
   await undo.touch(old.id);
-  await save(ctx, old.id, { status: 'rescheduled', rescheduled_to_id: created.id, reschedule_reason: input.reason ?? null, rescheduled_by: input.rescheduled_by ?? null }, undefined, input.version && old.id === id ? input.version : null);
+  await save(ctx, old.id, { status: 'rescheduled', rescheduled_to_id: created.id, reschedule_reason: input.reason ?? null, rescheduled_by: input.rescheduled_by ?? null, ...(old.booked_online ? { confirm_token: null } : {}) }, undefined, input.version && old.id === id ? input.version : null);
   const row = (await freshRow(ctx.agency.id, created.id))!;
   await tellOthers(ctx, row, 'updated', { notify: input.notify }, `${ctx.user.name} rescheduled "${row.title}"`);
+  await tellBooker(ctx, row, 'updated', input.notify);
   return finish(ctx, undo, `Rescheduled "${row.title}"`, [created.id, old.id], { warnings, waitlist_suggestions: old.start_at > now() ? await waitlistMatches(ctx, { start: old.start_at, end: old.end_at, staff_id: old.staff_id, appointment_type_id: old.appointment_type_id, site_id: old.site_id }) : [] });
 }
 

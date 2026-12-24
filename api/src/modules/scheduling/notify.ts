@@ -112,6 +112,26 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   return sent;
 }
 
+/** Tells someone who booked on a booking page that staff moved or canceled their time. The words say the kind of appointment and nothing else. */
+export async function emailBooker(agency: AgencyRow, row: EventRow, what: 'updated' | 'cancelled'): Promise<void> {
+  const asked = row.booking_answers as { contact?: { first_name?: string; email?: string } | null; language?: string | null; time_zone?: string | null } | null | undefined;
+  const who = asked?.contact;
+  if (!who?.email) return;
+  const es = asked?.language === 'es';
+  const tz = asked?.time_zone || row.time_zone || agency.timezone;
+  const when = formatWhen(row.start_at, tz, false, es ? 'es' : 'en', true).text;
+  const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const join = what === 'updated' ? videoLink(row) : null;
+  const lines = what === 'cancelled'
+    ? [es ? `Su cita del ${when} fue cancelada.` : `Your appointment on ${when} was canceled.`]
+    : [es ? `Su cita ahora es el ${when}.` : `Your appointment is now on ${when}.`, ...(join ? ['', es ? `Para entrar a la visita por video: ${join}` : `To join the video call: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`];
+  const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: es ? 'Cita' : 'Appointment' })], { method: what === 'cancelled' ? 'CANCEL' : 'PUBLISH', now: now() });
+  await queueOutbox({ agencyId: agency.id, channel: 'email', to: who.email, eventId: row.id, kind: `booking_${what === 'cancelled' ? 'canceled' : 'moved'}`, at: now(),
+    subject: what === 'cancelled' ? (es ? `Cita cancelada: ${agency.name}` : `Appointment canceled: ${agency.name}`) : es ? `Nueva hora de su cita: ${agency.name}` : `New time for your appointment: ${agency.name}`,
+    body: [es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`, '', ...lines].join('\n'),
+    attachments: [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] });
+}
+
 export interface MemberContact { id: string; first_name: string; last_name?: string | null; preferred_name: string | null; phone: string | null; safe_phone?: string | null; email: string | null; ok_text: boolean | null; unsafe_to_text?: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; staff_assisted?: boolean | null; notices_off?: string[] | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
 
 export async function loadMemberContact(agencyId: string, memberId: string): Promise<MemberContact | null> {
