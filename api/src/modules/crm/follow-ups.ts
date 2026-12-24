@@ -20,8 +20,8 @@ const FOLLOW: Record<string, Source> = {
   organization: { date: 'next_follow_up', link: 'organization_id', over: (r) => (Array.isArray(r.relationships) ? r.relationships : []).includes('former'), subject: (r) => `Follow up with ${nameOf(r)}` },
   contact: { date: 'next_follow_up', link: 'contact_id', over: (r) => r.status === 'inactive' || r.do_not_contact === true, subject: (r) => `Follow up with ${nameOf(r)}` },
   lead: { date: 'next_follow_up', link: 'lead_id', over: (r) => isClosed(r) || r.do_not_contact === true,
-    // A lead may be a person asking for care, and a task's subject goes into notifications: the number, not the name.
-    subject: (r) => `Follow up with lead ${String(r.number ?? '')}` },
+    // The person's name leads, as on a member's task: a notice about a task with a lead on it gives the task's number only (`noticeWords`). A lead of a restricted program keeps to its number.
+    subject: (r) => ((Array.isArray(r.sensitive_tags) && r.sensitive_tags.length) || r.sensitive === true || nameOf(r) === String(r.number ?? '') ? `Follow up with lead ${String(r.number ?? '')}` : `Follow up with ${nameOf(r)}, lead ${String(r.number ?? '')}`) },
   opportunity: { date: 'next_step_date', link: 'opportunity_id', over: (r) => isClosed(r), subject: (r) => (String(r.next_step ?? '').trim() ? `${String(r.next_step).trim()}: ${nameOf(r)}` : `Take the next step with ${nameOf(r)}`) },
 };
 const keyOf = (object: string, id: string) => `crm_follow_up:${object}:${id}`;

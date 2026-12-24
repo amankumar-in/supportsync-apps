@@ -355,7 +355,7 @@ export function ReferralPage() {
         </div>
       </Modal>
       <AcceptReferral open={dialog === 'accept'} referral={r} member={d.member} minor={d.minor} dual={d.dual} eligibility={d.eligibility} careTeam={d.careTeam} conflicts={d.conflicts.length} onClose={() => setDialog(null)} onChecked={() => void refresh()}
-        onAccepted={(ep) => { setDialog(null); void refresh(); if (r.sensitive_tags) navigate(`/o/member/${String(r.member_id ?? '')}`); else if (ep) navigate(`/o/episode/${ep}`); }} />
+        onAccepted={(ep, who) => { setDialog(null); void refresh(); const m = who ?? (r.member_id ? String(r.member_id) : null); /* The member's page says what comes next for the new case; the case's own page did not. */ if (m) navigate(`/o/member/${m}`); else if (ep) navigate(`/o/episode/${ep}`); }} />
       <Modal title="Assign referral" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Assign" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
           <label className="ri-field"><span>Owner</span><UserInput members value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>

@@ -18,7 +18,7 @@ interface Props {
   open: boolean; referral: RecordRow; member: { id: string; number: string; name: string } | null; minor: boolean; conflicts: number; /** Why ECM may not apply to somebody with both Medicare and Medi-Cal. */ dual?: string | null;
   eligibility: { id: string; active: boolean | null; checked_on: string; payer: string | null } | null;
   careTeam: { care_manager_id: string | null; backup_care_manager_id: string | null } | null;
-  onClose: () => void; onChecked: () => void; onAccepted: (episodeId: string | null) => void;
+  onClose: () => void; onChecked: () => void; onAccepted: (episodeId: string | null, memberId: string | null) => void;
 }
 
 export function AcceptReferral({ open, referral, member, minor, conflicts, dual, eligibility, careTeam, onClose, onChecked, onAccepted }: Props) {
@@ -40,7 +40,7 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, dual,
     try {
       const saved = await api<RecordRow>(`/api/intake/referrals/${referral.id}/accept`, { json: answers });
       void message.success('Referral accepted');
-      onAccepted(saved.episode_id ? String(saved.episode_id) : null);
+      onAccepted(saved.episode_id ? String(saved.episode_id) : null, saved.member_id ? String(saved.member_id) : member?.id ?? null);
     } catch (e) { setProblem((e as Error).message); } finally { setSaving(false); }
   };
   return (

@@ -229,7 +229,6 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                   <Select allowClear placeholder="The adult member" options={(picklist('participation_basis')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
               )}
-              {chosenMethod === 'phone' && !d.member.ok_voicemail && <Typography.Paragraph type="secondary">Left message is unavailable: the member has not agreed to voicemail.</Typography.Paragraph>}
               <div className="cs-contact-row">
                 <Form.Item name="attemptedAt" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput showTime /></Form.Item>
                 <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="cs-wide" /></Form.Item>
