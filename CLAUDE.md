@@ -443,7 +443,7 @@ in the same commit; every **label** in it must exist on a screen (a test checks)
 ## Consents and languages
 Every consent goes through `modules/consents`: the form, its wording in each language, who approved it, sending, paper signatures and
 the consent record. Do not build a second signing or consent path. Wording that nobody approved is refused for real members
-(`wordingProblem`), and changed wording needs a new approval. State forms keep the state's words; their Spanish is only the state's own edition.
+(`wordingProblem`), and changed wording needs a new approval. An agency with fictional records only (`isFictionalOnly`, also one without a kind) may use drafts for everybody. Blanks of a text are asked by `consents/blanks.ts`, which fills in what the agency has on record; a new starter text names its blanks there. State forms keep the state's words; their Spanish is only the state's own edition.
 Never write a translation of consent, safety or notice wording and mark it approved: a named translator or reviewer does that on the form.
 
 Every address of the member website that we send carries the agency's short name (`portal/links.ts`, `memberLink`), so that the pages before sign-in show its help line. They name the agency only when it chose that (Member website settings).

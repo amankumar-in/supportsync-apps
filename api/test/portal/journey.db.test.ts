@@ -320,11 +320,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect(second.form, JSON.stringify(second)).toBeTruthy();
     const approve = (form_key: string, language: string) => act('approve_consent_wording', { form_key, language, approved_by: 'ZZTEST Lawyer', approved_on: '2020-02-01' });
     const ask = { member_id: memberId, forms: [ours.key, second.form.key], delivery: 'send', language: 'spanish' };
-    expect((await act('send_consents', ask)).json().message).toMatch(/Spanish translation of ZZTEST services is not approved/);
+    // This agency holds fictional records, so it may use drafts; a real one is told what is not approved.
+    const { allForms, wordingProblem } = await import('../../src/modules/consents/forms.js'); const [{ agency_id }] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]) as [{ agency_id: string }];
+    const real = async (key: string, language: 'english' | 'spanish') => wordingProblem((await allForms(agency_id)).find((f) => f.key === key)!, language, false);
+    expect(await real(ours.key, 'spanish')).toMatch(/Spanish translation of ZZTEST services is not approved/);
     await approve(ours.key, 'english'); expect((await approve(ours.key, 'spanish')).statusCode).toBe(200);
     // No Spanish for the second form: it is refused, or given in English when staff say so.
     expect((await act('send_consents', ask)).json().message).toMatch(/no Spanish translation/);
-    expect((await act('send_consents', { ...ask, english_if_missing: true })).json().message).toMatch(/wording of ZZTEST two answers is not approved/);
+    expect(await real(second.form.key, 'english')).toMatch(/wording of ZZTEST two answers is not approved/);
     await approve(second.form.key, 'english');
     const sent = await act('send_consents', { ...ask, english_if_missing: true });
     expect(sent.json().requests, sent.body).toMatchObject([{ language: 'spanish' }, { language: 'english' }]);
@@ -397,8 +400,8 @@ describe.skipIf(!url)('member app journey', () => {
     const { STARTER_FORMS } = await import('../../src/modules/consents/standard.js'); const { agreementsOf } = await import('../../src/modules/messaging/agreements.js'); const agencyId = (await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]))[0]!.agency_id; const starter = STARTER_FORMS.find((x) => x.consent_type === 'text_messaging')!;
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> }; const key = forms.find((x) => x.name === 'Text messages')!.key; const prefs = async () => (await call('GET', '/api/portal/prefs', member)).json(); const open = async () => (await agreementsOf(agencyId, 'member', memberId)).filter((x) => x.channel === 'sms' && !x.ended_at);
     await db.query(`update o_member set phone = '+18055550199' where id = $1`, [memberId]); await call('PUT', '/api/portal/prefs', member, { texts: false }); expect((await call('PUT', '/api/portal/prefs', member, { texts: true })).statusCode).toBe(200);
-    // The starter still has blanks: the member is not asked. "Send text messages" alone allows only what needs no written agreement.
-    expect(await prefs()).toMatchObject({ texts: true, text_form: false, text_topics: ['Appointments', 'Follow-up after a visit or hospital stay', 'Answers from staff'] }); expect(await open()).toMatchObject([{ basis: 'number_given', how: 'website' }]);
+    // This agency holds fictional records, so the draft form is offered. "Send text messages" alone allows only what needs no written agreement.
+    expect(await prefs()).toMatchObject({ texts: true, text_form: true, text_topics: ['Appointments', 'Follow-up after a visit or hospital stay', 'Answers from staff'] }); expect(await open()).toMatchObject([{ basis: 'number_given', how: 'website' }]);
     const body = starter.body.replace(/\[[^\]]+\]/g, 'Filled in by the agency.'); const saved = await act('save_consent_form', { form_key: key, name: 'Text messages', consent_type: 'text_messaging', body, questions: starter.questions, summary: starter.summary, what_it_means: starter.what_it_means, check_question: starter.check_question, check_options: starter.check_options, check_answer: starter.check_answer }); expect(saved.statusCode, saved.body).toBe(200); const okd = await act('approve_consent_wording', { form_key: key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' }); expect(okd.statusCode, okd.body).toBe(200);
     expect((await prefs()).text_form).toBe(true); const path = (await call('POST', '/api/portal/prefs/texts', member, {})).json().path as string; const token = path.split('/').pop()!; expect((await call('POST', `/api/public/sign/${token}/identity`, {}, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200); const done = await (await signWith(token, ['Yes', 'Yes', 'Yes', 'No', 'No'])).sign(); expect(done.statusCode, done.body).toBe(200);
     expect(await open()).toMatchObject([{ basis: 'written', how: 'consent_form', topics: ['appointments', 'todos', 'secure_notice'], address: '+18055550199' }]); expect(await prefs()).toMatchObject({ text_form: false, text_topics: expect.arrayContaining(['Tasks and documents to sign']) });
