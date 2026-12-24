@@ -1,7 +1,7 @@
 // Operators sign in with a second step (CONS-002). It is required unless the server is told OPERATOR_TWO_STEP=off, which is for
 // a test console only: while it is off the console says so on every page, and as soon as the console holds a real agency the
 // setting is ignored. Precedent: AWS and Google Cloud require a second factor of everyone who administers other accounts.
-import { factOf, signInLacks, waysOf } from '../../auth/devices.js';
+import { factOf, signInLacks, waysOf, worksHere } from '../../auth/devices.js';
 import { DEFAULT_POLICY } from '../../auth/policy.js';
 import { query } from '../../db/client.js';
 
@@ -21,5 +21,6 @@ export async function secondStepLacks(userId: string, sessionId: string | undefi
   if (!(await twoStepRule()).needed) return null;
   const [u] = await query<{ on: boolean | null }>(`select two_factor_enabled as on from "user" where id = $1`, [userId]);
   const lacks = await signInLacks({ ...DEFAULT_POLICY, requireTwoStep: 'everyone', passwordSignIn: true }, false, userId, fact, u?.on === true);
-  return !lacks ? null : lacks.code === 'passkey_needed' ? 'Sign in with your passkey to use the console.' : 'Add a passkey or set up two-step verification to use the console.';
+  return !lacks ? null : lacks.code === 'passkey_needed' ? 'Sign in with your passkey to use the console.'
+    : await worksHere(userId) ? 'Add a passkey or set up two-step verification to use the console.' : 'Set up two-step verification to use the console.';
 }

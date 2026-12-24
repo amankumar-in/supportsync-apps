@@ -1,6 +1,7 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
 import { secondStepLacks, twoStepRule } from '../two-step.js';
+import { worksHere } from '../../../auth/devices.js';
 import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
 import { runEndings } from '../endings.js';
@@ -40,7 +41,7 @@ export async function tenantRoutes(app: FastifyInstance) {
 
   app.get('/api/console/me', async (request) => {
     const o = await requireOperator(request, undefined, { beforeTwoStep: true });
-    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off };
+    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off, /** A passkey is offered to somebody with a place in an agency. */ passkeys: await worksHere(o.user.id) };
     const company = await companyAgency();
     return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, company: company ? { id: company.id, slug: company.slug } : null };
   });

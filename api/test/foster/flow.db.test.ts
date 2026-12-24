@@ -156,7 +156,7 @@ describe.skipIf(!url)('foster care', () => {
   });
 
   it('ends a placement with who the child went to, and then lets the approval end', async () => {
-    await expect(step(boss, 'foster_home', homeB, 'inactive', { inactive_from: '2027-01-04', inactive_until: '2027-03-01', inactive_reason: 'x' })).rejects.toThrow(/child/);
+    await expect(step(boss, 'foster_home', homeB, 'inactive', { inactive_from: '2027-01-04', inactive_until: '2027-03-01', inactive_reason: 'x' })).rejects.toThrow(/current or planned placement/);
     await expect(step(worker, 'foster_placement', placementB, 'end', { end_on: '2027-01-04', end_reason: 'reunified', representative_told_on: '2027-01-04' })).rejects.toThrow(/Released to/);
     await step(worker, 'foster_placement', placementB, 'end', { end_on: '2027-01-04', end_reason: 'reunified', released_to: 'Zztest Parent', released_relationship: 'Mother', released_address: '2 Test St', representative_told_on: '2027-01-03' });
     expect(await db.query(`select 1 from o_member_contact where member_id = $1 and revoked_on is null`, [child])).toHaveLength(0);

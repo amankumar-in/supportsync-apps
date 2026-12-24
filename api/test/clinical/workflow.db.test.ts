@@ -324,9 +324,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a trainee’s note waits for the supervisor’s co-signature; return and co-sign both work', async () => {
-      const { note } = await notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' }));
-      expect((await error(() => notes.signNote(trainee, note.id))).message).toMatch(/Tell this member that you are a trainee/);
+      expect((await error(() => notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' })))).message).toMatch(/Tell this member that you are a trainee/);
       await db.query(`insert into trainee_disclosure (agency_id, member_id, user_id, answer, disclosed_on, recorded_by, recorded_at) values ($1,$2,$3,'accepts',$4,$3,now())`, [admin.agency.id, member.id, trainee.user.id, today]);
+      const { note } = await notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' }));
       const { note: sent, cosign } = await notes.signNote(trainee, note.id);
       expect(sent.status).toBe('pending_cosign');
       expect(cosign).toMatchObject({ required: true, cosigner: { id: supervisor.user.id } });

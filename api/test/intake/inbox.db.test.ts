@@ -275,7 +275,7 @@ describe.skipIf(!url)('referral inbox', () => {
     await act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'not_sure' });
     expect((await intake.detail(intakeUser, r.id)).matches).toHaveLength(1);
     const tasks = await engine.listRecords(intakeUser, 'task', { filters: [{ field: 'referral_id', op: 'eq', value: r.id }], page: 1, pageSize: 20 });
-    expect(tasks.records.map((t) => String(t.subject)).join(' ')).toMatch(/already on file/);
+    expect(tasks.records.map((t) => String(t.subject)).join(' ')).toMatch(/matches an existing member/);
     // A close match is for a supervisor to rule out, not for the person who takes the referral in.
     await expect(act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'different' })).rejects.toThrow(/a supervisor decides/);
     const { allActions } = await import('../../src/platform/actions.js'); const decide = allActions().find((x) => x.name === 'answer_referral_match')!; await decide.run(supervisor, decide.input.parse({ referral_id: r.id, member_id: onFile.id, answer: 'different' }));

@@ -438,6 +438,10 @@ The console (`web/src/console`, `api/src/modules/platform-console`) is for Opera
 happens in an ordinary agency marked as the company's, with the same CRM. A booked demo makes the lead, organization,
 contact and opportunity; a request from the opportunity makes the agency; the agency gets an onboarding plan, a
 questionnaire and a go-live checklist per health plan and program.
+Demos are run from the console (`platform-console/sales/demos.ts`) and nothing is kept twice: a demo is the appointment in the sales workspace,
+its hours are the hosts' working hours, days off are that workspace's holidays and changed days, length and notice stand on the booking page "demo".
+The public website books through `/api/public/booking/…` and posts its forms to `/api/public/website/messages` (`sales/website.ts`, one ID makes one entry).
+Someone who booked online and is no member is emailed when staff move or cancel their time (`emailBooker` in `scheduling/notify.ts`).
 
 ## Checking and shipping
 - `npm run typecheck` and `npm test` in `api`; `npm run typecheck` and `npm run lint` in `web` (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).
