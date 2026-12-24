@@ -1,5 +1,6 @@
 // What stands behind a claim: which record each value came from and its version at approval, where a finding of the checks is fixed,
 // and one history of the claim from the signed service to the last posting. Reading only: nothing here changes a claim.
+import { withWords } from '../../platform/audit-words.js';
 import { cellWords, changeLines } from '../../platform/readable.js';
 import { z } from 'zod';
 import { defineAction } from './access.js';
@@ -159,7 +160,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
   const claim = await get(ctx, 'claim', claimId); const { linesAsSent } = await import('./claims.js'); const lines = await linesAsSent(ctx, claim); const lineIds = lines.map((l) => l.id); const noteIds = lines.map((l) => l.note_id).filter(Boolean);
   const agency = ctx.agency.id; const items: HistoryItem[] = [];
   const add = (at: unknown, kind: string, text: string, more: Partial<HistoryItem> = {}) => { if (at) items.push({ at: iso(at), kind, text, detail: null, by: null, to: null, hash: null, version: null, ...more }); };
-  const [notes, checks, trail, submissions, ledger, followUp, payments, statusOf, holdOf, related, users] = await Promise.all([
+  const [notes, checks, entries, submissions, ledger, followUp, payments, statusOf, holdOf, related, users] = await Promise.all([
     noteIds.length ? rows(ctx, 'note', 't.id = any($2::uuid[])', [noteIds]) : [], query<Row>(`select * from billing_claim_check where agency_id = $1 and claim_id = $2`, [agency, claimId]),
     query<Row>(`select object, record_id, record_label, action, changes, reason, user_name, at from audit_log where agency_id = $1 and action in ('create', 'update') and ((object = 'claim' and record_id = $2) or (object = 'service_line' and record_id = any($3::text[]) and (changes ? 'status' or (changes ?| $4::text[] and at >= $5))) or (object = 'service_line' and action = 'update' and at >= $5 and $2 in (changes->'claim_id'->>'from', changes->'claim_id'->>'to'))) order by at, id`, [agency, claimId, lineIds, LINE_SAYS, claim.created_at]),
     rows(ctx, 'claim_submission', 't.claim_id = $2', [claimId]), rows(ctx, 'billing_transaction', 't.claim_id = $2', [claimId]), rows(ctx, 'work_item', 't.claim_id = $2', [claimId]),
@@ -167,6 +168,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
     picklistOptions(agency, 'claim_status'), picklistOptions(agency, 'hold_reason'), rows(ctx, 'claim', '(t.original_claim_id = $2 or t.primary_claim_id = $2)', [claimId]),
     query<{ id: string; name: string }>(`select u.id::text as id, u.name from "user" u join membership m on m.user_id = u.id where m.agency_id = $1`, [agency]),
   ]);
+  const trail = await withWords(agency, entries);
   const who = (id: unknown) => (id ? users.find((u) => u.id === String(id))?.name ?? null : null); const label = (list: Array<{ value: string; label: string }>, v: unknown) => list.find((o) => o.value === v)?.label ?? String(v ?? '').replace(/_/g, ' ');
   for (const x of notes) add(x.signed_at, 'service', `Service of ${usDay(iso(x.service_date).slice(0, 10))} signed`, { by: x.signer_name ?? who(x.signed_by), to: { object: 'note', id: x.id }, detail: x.number ?? null, hash: x.content_hash ?? null });
   // Totals and prices written before the first check of a new claim are part of making it.

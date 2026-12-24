@@ -20,7 +20,7 @@ interface CategoryForm { required_fields?: string[]; folders?: Record<string, st
 const WHO = ['role', 'team', 'user'] as const;
 const idsOf = (c: Category, type: string) => c.access.filter((a) => a.type === type).map((a) => a.id);
 interface Setup {
-  settings: { public_links: boolean; guest_links: boolean; share_domains: string[]; upload_links: boolean; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; categories: Category[]; tags: Array<{ tag: string; color: string }>; types: string[];
+  settings: { public_links: boolean; guest_links: boolean; share_domains: string[]; upload_links: boolean; trash_days: number; blocked_types: string[]; max_file_mb: number; storage_warn_percent: number }; categories: Category[]; tags: Array<{ tag: string; color: string }>; types: string[];
   usage: { bytes: number; documents: number; trashed: number; versions: number; limitBytes: number | null; byCategory: Array<{ category: string | null; bytes: number; documents: number }> };
 }
 const DETAILS = [{ value: 'document_date', label: 'Document date' }, { value: 'expires_on', label: 'Expiration date' }, { value: 'member_id', label: 'Member' }, { value: 'description', label: 'Description' }];
@@ -53,7 +53,7 @@ export function DocumentAdminPage() {
     <Page>
       <Head title="Documents" />
       <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
-        { key: 'rules', label: 'Sharing and retention', children: (
+        { key: 'rules', label: 'Rules', children: (
           <Form key={JSON.stringify(d.settings)} layout="vertical" className="dx-admin" initialValues={d.settings} onFinish={(v: Partial<Setup['settings']>) => void run(async () => {
             // Only what the form shows is sent; every other setting stays as it is.
             await act('update_library_settings', v);
@@ -66,6 +66,9 @@ export function DocumentAdminPage() {
             </Section>
             <Section title="Retention">
               <Form.Item name="trash_days" label="Days in Trash before permanent delete" rules={[{ required: true, message: 'Days in Trash is required.' }]}><InputNumber min={1} max={3650} /></Form.Item>
+            </Section>
+            <Section title="Uploads">
+              <Form.Item name="max_file_mb" label="Largest file, in MB" rules={[{ required: true, message: 'Largest file is required.' }]}><InputNumber min={1} max={50} precision={0} /></Form.Item>
               <Form.Item name="blocked_types" label="Refused file types"><Select mode="multiple" options={d.types.map((t) => ({ value: t, label: `.${t}` }))} placeholder="None" /></Form.Item>
             </Section>
             <Button type="primary" htmlType="submit" loading={busy}>Save settings</Button>

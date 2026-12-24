@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { withWords } from '../../platform/audit-words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { openTags } from '../../db/scope.js';
@@ -265,7 +266,7 @@ export async function logAccess(ctx: Ctx, doc: Pick<DocumentRow, 'id' | 'name'> 
 
 export async function documentActivity(ctx: Ctx, id: string) {
   await getDocument(ctx, id, { deleted: true });
-  return query(`select id, at, user_id, user_name, action, summary, changes, reason, ip from audit_log where agency_id = $1 and object = 'document' and record_id = $2 order by at desc limit 300`, [ctx.agency.id, id]);
+  return withWords(ctx.agency.id, await query<{ changes: unknown }>(`select id, at, user_id, user_name, action, summary, changes, reason, ip from audit_log where agency_id = $1 and object = 'document' and record_id = $2 order by at desc limit 300`, [ctx.agency.id, id]));
 }
 
 // ---------- Search index ----------

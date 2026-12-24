@@ -1,6 +1,8 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { matchKey, sealValue, tagKeyReady } from '../db/tags.js';
+import { withWords } from './audit-words.js';
 import { readAddress, writeAddress } from './addresses.js';
 import { mayOpenTags } from './sensitive.js';
 import { htmlWords, safeHtml } from '../lib/safe-html.js';
@@ -238,6 +240,7 @@ export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
+  if (field.sealed) throw badRequest(`“${field.label}” is stored encrypted, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
@@ -636,7 +639,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     const quietCase = Boolean(kept?.size && caseLinks(object).some(([k]) => kept.has(String(row[k]))));
     const told = coded ? !mayNameProgram(coded.get(String(row.program_id)), [row.member_id as string | null]) : false;
     const custom = (row.custom ?? {}) as Record<string, unknown>;
-    const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=')));
+    const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=') && !k.endsWith('__match')));
     const masked: string[] = [];
     for (const field of object.fields) {
       if (field.sql) record[field.key] = row[computedKey(field)] ?? null;
@@ -1289,13 +1292,17 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       throw error;
     }
 
+    for (const f of object.fields) if (f.sealed && f.key in columns) {
+      if (columns[f.key] && !tagKeyReady()) throw badRequest(`${f.label} cannot be stored, because encryption is not set up on this server.`);
+      columns[`${f.key}__match`] = columns[f.key] ? matchKey(ctx.agency.id, f.key, String(columns[f.key])) : null;
+    }
     const at = now();
     let saved: RecordRow;
     if (!existing) {
       if (def.numberPrefix) columns.number = await nextNumber(q, ctx.agency.id, def);
       const keys = Object.keys(columns);
       const params: unknown[] = [ctx.agency.id, JSON.stringify(custom), at, ctx.user.id];
-      const placeholders = keys.map((k) => { params.push(jsonParam(object, k, columns[k])); return `$${params.length}`; });
+      const placeholders = keys.map((k) => { params.push(jsonParam(ctx.agency.id, object, k, columns[k])); return `$${params.length}`; });
       const rows = await q<RecordRow>(
         `insert into ${table} (agency_id, custom, created_at, created_by, updated_at, updated_by${keys.map((k) => `, "${k}"`).join('')})
          values ($1, $2, $3, $4, $3, $4${placeholders.map((p) => `, ${p}`).join('')}) returning *`,
@@ -1306,7 +1313,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const keys = Object.keys(columns);
       if (!keys.length && !customChanged) return { saved: existing, existing, changes: {}, changed: false };
       const params: unknown[] = [id, ctx.agency.id, at, ctx.user.id];
-      const sets = keys.map((k) => { params.push(jsonParam(object, k, columns[k])); return `"${k}" = $${params.length}`; });
+      const sets = keys.map((k) => { params.push(jsonParam(ctx.agency.id, object, k, columns[k])); return `"${k}" = $${params.length}`; });
       if (customChanged) { params.push(JSON.stringify(custom)); sets.push(`custom = $${params.length}`); }
       const rows = await q<RecordRow>(`update ${table} set updated_at = $3, updated_by = $4, ${sets.join(', ')} where id = $1 and agency_id = $2 returning *`, params);
       saved = rows[0]!;
@@ -1343,8 +1350,9 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
   return fresh;
 }
 
-function jsonParam(object: ResolvedObject, key: string, value: unknown): unknown {
+function jsonParam(agencyId: string, object: ResolvedObject, key: string, value: unknown): unknown {
   const field = object.fieldMap.get(key);
+  if (field?.sealed && typeof value === 'string' && value) return sealValue(agencyId, value);
   return field?.type === 'json' && value !== null ? JSON.stringify(value) : value;
 }
 
@@ -1399,10 +1407,10 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
   await getRecord(ctx, key, id); const object = await resolveObject(ctx.agency.id, key);
-  const lines = await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
+  const lines = await withWords(ctx.agency.id, await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
     `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
     [ctx.agency.id, key, id],
-  );
+  ));
   // The reason typed for a change of a restricted record is kept with its words (db/tags.ts, seal_audit). Whoever got here may open them.
   return (await withoutAddresses(ctx.agency.id, new Map([[key, object]]), lines, () => ({ object: key, id }))).map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: changesFor(ctx, object, l.changes && changes) }; });
 }

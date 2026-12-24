@@ -1,3 +1,4 @@
+import { keepWords } from './audit-words.js';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { registerDdl } from './ddl.js';
@@ -37,19 +38,21 @@ export interface AuditEntry {
 }
 
 export async function audit(entry: AuditEntry, q: typeof query = query): Promise<void> {
-  const at = scopeNow(); if (at?.trace) at.trace.audited = true;
+  const at = scopeNow();
   // The role and the sign-in belong to the person at work, not to a line about somebody else.
   const as = at?.as && at.user === entry.userId ? at.as : null;
+  const changes = await keepWords(entry, q);
   await q(
     `insert into audit_log (agency_id, user_id, user_name, at, action, object, record_id, record_label, summary, changes, reason, ip, user_agent, restricted, rows, outcome, role_name, session_id, device_id, grant_id)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
        case when $2::text is not null and $1::uuid is not null and $6 = 'member' then (select e.id from emergency_access e where e.agency_id = $1 and e.user_id = $2 and e.member_id::text = $7 and e.started_at <= $4 and coalesce(e.ended_at, e.expires_at) > $4 order by e.started_at desc limit 1) end)`,
     [
       entry.agencyId ?? null, entry.userId ?? null, entry.userName && assistantScope() ? `${entry.userName} (assistant)` : entry.userName ?? null, now(), entry.action, entry.object ?? null,
-      entry.recordId ?? null, entry.recordLabel ?? null, entry.summary ?? null, entry.changes ? JSON.stringify(entry.changes) : null,
+      entry.recordId ?? null, entry.recordLabel ?? null, entry.summary ?? null, changes ? JSON.stringify(changes) : null,
       as?.support && !entry.reason?.startsWith('Support access') ? [`Support access ${as.support}`, entry.reason].filter(Boolean).join('. ') : entry.reason ?? null, entry.ip ?? null, entry.userAgent ?? null, entry.restricted || null, typeof entry.rows === 'number' ? entry.rows : null,
       entry.outcome ?? (/refused/.test(entry.action) ? 'refused' : 'allowed'), as?.role ?? null, as?.session ?? null, as?.device ?? null,
     ],
   );
+  if (at?.trace) { at.trace.audited = true; if (entry.action === 'refused') at.trace.refused = true; }
   for (const watch of watchers) await watch(entry).catch(logFailure('A check on the audit trail failed'));
 }

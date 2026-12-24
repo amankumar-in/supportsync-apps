@@ -24,7 +24,7 @@ export interface Scope { agency: string | null; way: Way | null; /** Changing ta
   /** A SupportSync Operator asks: the database refuses every row of a member (db/isolation.ts), or shows only the members that an agency approved for a support access. */ operator?: true | string[];
   /** Who the request is for, so that a notice can say who did it. */ user?: string;
   /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** The device of the sign-in, as the list of a person's devices names it. */ device?: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
-  /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean; /** What the person said their signature means, when they sign in this request (modules/security/signing.ts). */ meaning?: string } }
+  /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean; /** A refusal is on file already, written by the module that refused. */ refused?: boolean; /** What the person said their signature means, when they sign in this request (modules/security/signing.ts). */ meaning?: string } }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,
  *  unless the reason says so. A new one is a decision: name it here with its reason. */

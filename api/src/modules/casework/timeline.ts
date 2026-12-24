@@ -3,6 +3,7 @@
 // care plans, tasks, authorizations, documents, consents, outgoing referrals, transitions, charges and claims),
 // plus messages sent to them. Built from the audit trail, so it is complete and never edited. Each entry is
 // shown only if the viewer may see that kind of record; restricted notes need the sensitive-information right.
+import { withWords } from '../../platform/audit-words.js';
 import { withoutAddresses } from '../../platform/confidential-address.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -56,7 +57,7 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
     `select id, coalesce(sent_at, created_at) as at, channel, kind, status from outbox_message where agency_id = $1 and member_id = $2 ${options.before ? 'and coalesce(sent_at, created_at) < $3::timestamptz' : ''} order by 2 desc limit 50`,
     options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]) : [];
   const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-  const top = await withoutAddresses(ctx.agency.id, types, rows.slice(0, limit), (r) => ({ object: r.obj, id: r.record_id })); const lines = await changeLines(ctx, top.map((r) => ({ object: r.obj, record_id: r.record_id, changes: r.summary || r.action !== 'update' ? null : changesFor(ctx, types.get(r.obj), r.changes) })));
+  const top = await withWords(ctx.agency.id, await withoutAddresses(ctx.agency.id, types, rows.slice(0, limit), (r) => ({ object: r.obj, id: r.record_id }))); const lines = await changeLines(ctx, top.map((r) => ({ object: r.obj, record_id: r.record_id, changes: r.summary || r.action !== 'update' ? null : changesFor(ctx, types.get(r.obj), r.changes) })));
   const entries: TimelineEntry[] = top.map((r, i) => ({
     id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj)?.label ?? r.obj, r.action, lines[i]!), reason: r.reason, userName: r.user_name, source: sourceOf(r.user_agent),
   }));

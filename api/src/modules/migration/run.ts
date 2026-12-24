@@ -2,6 +2,7 @@
 // so its results are the real results and nothing of it stays. A real run saves row by row, can be paused, and can be run again:
 // a record that is already here and did not change is left alone. Nothing reacts to an imported record: no task, message, deadline
 // or claim. What the software cannot decide goes to the review queue. Precedents: Salesforce sandbox loads and Bulk API jobs; PL-223, PL-224, PL-228.
+import { matchKey } from '../../db/tags.js';
 import { outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayOfValue } from '../../lib/agency-date.js';
@@ -159,7 +160,7 @@ async function knownById(w: W, object: string, ext: string): Promise<string | nu
 }
 async function strong(w: W, object: string, data: Record<string, unknown>): Promise<string | null> {
   const keys = object === 'member' ? w.p.settings.strong_key : []; if (!keys.length || keys.some((k) => empty(data[k])) || !keys.some((k) => ['cin', 'mbi', 'ssn', 'plan_member_id'].includes(k))) return null;
-  const rows = await query<{ id: string }>(`select id from o_member t where agency_id = $1 and deleted_at is null and ${keys.map((k, i) => `upper(t."${k}"::text) = upper($${i + 2})`).join(' and ')} and not exists (select 1 from mig_record r where r.project_id = $${keys.length + 2} and r.record_id = t.id) limit 2`, [w.p.agency_id, ...keys.map((k) => String(data[k])), w.p.id]); return rows.length === 1 ? rows[0]!.id : null;
+  const rows = await query<{ id: string }>(`select id from o_member t where agency_id = $1 and deleted_at is null and ${keys.map((k, i) => (k === 'ssn' ? `t.ssn__match = $${i + 2}` : `upper(t."${k}"::text) = upper($${i + 2})`)).join(' and ')} and not exists (select 1 from mig_record r where r.project_id = $${keys.length + 2} and r.record_id = t.id) limit 2`, [w.p.agency_id, ...keys.map((k) => (k === 'ssn' ? matchKey(w.p.agency_id, k, String(data[k])) : String(data[k]))), w.p.id]); return rows.length === 1 ? rows[0]!.id : null;
 }
 
 async function remember(w: W, u: { file: FileRow; sheet: { object: string } }, n: number, ext: string, id: string, action: string, data: Record<string, unknown>, rowHash: string, dates: Record<string, string | undefined>, missing: string[]): Promise<void> {

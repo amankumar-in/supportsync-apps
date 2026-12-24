@@ -21,6 +21,7 @@ import { tellWatchers } from './folder-watch.js';
 import { countIntake, openIntakeKey } from './intake-keys.js';
 import { checkGuest, checkGuestCode, checkPassword, openLink, sendGuestCode, recordOpen, sharedDocument, watermarked } from './public-files.js';
 import { moveFolderLimits } from './sharing.js';
+import { librarySettings } from './library-settings.js';
 import { cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, type Received } from './storage.js';
 import { addPart, assertAllowedType, cancelUpload, finishUpload, PART_BYTES, startUpload, uploadState } from './uploads.js';
 
@@ -190,7 +191,7 @@ export async function libraryRoutes(app: FastifyInstance) {
   app.get<{ Params: { token: string } }>('/api/public/uploads/:token', async (request) => {
     throttle(request);
     const link = await openLink(request.params.token, 'request');
-    return { agency: link.agency_name, title: link.title, expires_at: link.expires_at, max_bytes: MAX_FILE_BYTES };
+    return { agency: link.agency_name, title: link.title, expires_at: link.expires_at, max_bytes: librarySettings(link).max_file_mb * 1024 * 1024 };
   });
   app.post<{ Params: { token: string } }>('/api/public/uploads/:token', async (request, reply) => {
     throttle(request);

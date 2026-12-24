@@ -1,3 +1,4 @@
+import { registerPrintMarks } from './platform/print-marks.js';
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
@@ -74,7 +75,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // The live room of a video visit. Messages are small: they only help two devices find each other.
   await app.register(websocket, { options: { maxPayload: 512 * 1024 } });
 
-  watchTraffic(app); registerAuditOfRequests(app, (request) => scopes.get(request));
+  watchTraffic(app); registerPrintMarks(app); registerAuditOfRequests(app, (request) => scopes.get(request));
   app.setErrorHandler((error, request, reply) => {
     const errorIn = (headers: Record<string, unknown>, sentence: string) => withOwnWords(knownWords(request.ownAgency), sentenceIn(headers, sentence), true);
     if (error instanceof HttpError) {

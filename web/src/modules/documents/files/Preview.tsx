@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type ClipboardEvent, type DragEvent, type
 import { createPortal } from 'react-dom';
 import { api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
-import { contentPath, errorText, fetchBytes, formatBytes, previewKind, isOffice, saveBytes, type DocumentRow } from '../api';
+import { contentPath, errorText, fetchBytes, formatBytes, previewKind, isOffice, printBytes, saveBytes, type DocumentRow } from '../api';
 import { PdfPages } from '../PdfPages';
 import { fileTypeLabel, needsReason } from './data';
 import { FileIcon } from './FileIcon';
@@ -83,13 +83,8 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
   };
   const print = async () => {
     if (!file) return;
-    // The print is recorded as its own access before the browser's print dialog opens.
-    try { await fetchBytes(contentPath(doc.id, { print: true, reason })); } catch (error) { message.error(errorText(error)); return; }
-    const frame = document.createElement('iframe');
-    frame.className = 'dx-print-frame';
-    frame.src = file.url;
-    frame.onload = () => { frame.contentWindow?.focus(); frame.contentWindow?.print(); setTimeout(() => frame.remove(), 60_000); };
-    document.body.appendChild(frame);
+    // The print is recorded as its own access, and the copy to print says who printed it.
+    try { const copy = await fetchBytes(contentPath(doc.id, { print: true, reason })); printBytes(copy.data, copy.type); } catch (error) { message.error(errorText(error)); }
   };
 
   const zoomable = kind === 'pdf' || kind === 'image';

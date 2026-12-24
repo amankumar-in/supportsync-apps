@@ -1,6 +1,7 @@
 // The agency's whole record as files: every record type as a spreadsheet, the documents, and health records as FHIR. Asked for
 // by one person, approved by another, made in the background, and gone after seven days. The bulk FHIR export that a
 // connected system asks for uses the same line. Precedent: Salesforce Data Export; HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
+import { allWords } from '../../platform/audit-words.js';
 import { htmlWords } from '../../lib/safe-html.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -23,7 +24,7 @@ import { dropBuffer, keepBuffer, readBlob, sealBlobs } from '../documents/storag
 import { buildZip, uniqueNames } from '../documents/zip.js';
 import { collect, labeller, senderOf } from '../health-exchange/collect.js';
 import { resourcesOf, type Resource } from '../health-exchange/fhir.js';
-import { ACTIVITY_HEAD, AUDIT_HEAD, columnsOf, FORMAT_VERSION, formatOf, headOf, INDEX_HEAD, publicFormat, sha } from './export-format.js';
+import { ACTIVITY_HEAD, AUDIT_HEAD, TEXTS_HEAD, columnsOf, FORMAT_VERSION, formatOf, headOf, INDEX_HEAD, publicFormat, sha } from './export-format.js';
 import { lockedZip } from '../documents/locked-zip.js';
 import { writeDisclosure } from '../compliance/disclosures.js';
 import { readZip } from '../migration/unzip.js';
@@ -108,6 +109,7 @@ async function restrictedZip(ctx: Ctx, row: ExportRow, step: Step): Promise<Expo
     if (o.key === 'document' && row.parts.includes('documents')) files.push(...rows.filter((r) => r.sha256).map((r) => ({ number: String(r.number), name: String(r.name), sha256: String(r.sha256) }))); if (row.parts.includes('records') || o.key === 'document') add(o.key, rows);
   }
   if (row.parts.includes('records')) for (const table of [...Object.keys(TAG_CHILDREN), ...Object.keys(TAG_RECORDS)]) if (table !== 'audit_log') add(table, await query<Record<string, unknown>>(`select * from ${table} where agency_id = $1 and sensitive_tags is not null and ($2::uuid[] is null or member_of_tags = any($2))`, [ctx.agency.id, members]));
+  if (row.parts.includes('audit')) add('audit_texts', await allWords(ctx.agency.id, true));
   if (row.parts.includes('audit')) add('audit_log', await query<Record<string, unknown>>(`select * from audit_log where agency_id = $1 and sealed_changes is not null order by at`, [ctx.agency.id]));
   for (const f of files) entries.push({ name: `documents/${`${f.number} ${f.name}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data: await readBlob(ctx.agency.id, f.sha256) });
   if (!entries.length) return null; const names = uniqueNames(entries.map((e) => e.name)); return { ...(await zipFile(ctx, 'restricted-records.zip', 'Records with a sensitive tag', total, entries.map((e, i) => ({ ...e, name: names[i]! })))), tags: [...tags] };
@@ -152,8 +154,10 @@ async function auditCsv(ctx: Ctx, step: Step): Promise<ExportFile> {
   await step('Audit log'); const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
   const rows = await withoutAddresses(ctx.agency.id, types, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]), (r) => ({ object: r.object as string | null, id: r.record_id as string | null }));
   // The changes in words, and beside them exactly what was stored: an auditor needs the record's own ID and values.
-  const said: string[] = []; for (let i = 0; i < rows.length; i += 1000) said.push(...(await changeLines(ctx, rows.slice(i, i + 1000).map((r) => ({ object: r.object as string | null, changes: r.changes as Record<string, unknown> | null })))).map(cellWords));
-  return zipFile(ctx, 'audit-log.zip', 'Audit log', rows.length, [{ name: 'audit-log.csv', rows: rows.length, data: csv([...AUDIT_HEAD], rows.map((r, i) => [r.at, r.user_name, r.action, r.object, r.record_id, r.record_label, r.summary, r.reason, said[i], r.changes, r.ip])) }]);
+  const texts = await allWords(ctx.agency.id, false); const said: string[] = []; for (let i = 0; i < rows.length; i += 1000) said.push(...(await changeLines(ctx, rows.slice(i, i + 1000).map((r) => ({ object: r.object as string | null, changes: r.changes as Record<string, unknown> | null })))).map(cellWords));
+  return zipFile(ctx, 'audit-log.zip', 'Audit log', rows.length, [{ name: 'audit-log.csv', rows: rows.length, data: csv([...AUDIT_HEAD], rows.map((r, i) => [r.at, r.user_name, r.action, r.object, r.record_id, r.record_label, r.summary, r.reason, said[i], r.changes, r.ip])) },
+    // Long texts stand once, under the pointer that the stored values name.
+    { name: 'audit-texts.csv', rows: texts.length, data: csv([...TEXTS_HEAD], texts.map((t) => [t.id, t.object, t.record_id, t.text, t.created_at])) }]);
 }
 
 // ---------- The line ----------

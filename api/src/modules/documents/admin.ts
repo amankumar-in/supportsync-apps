@@ -70,8 +70,8 @@ const admin = (ctx: Ctx) => { if (!ctx.can('setup.customize')) throw forbidden('
 
 defineAction({ name: 'read_document_setup', title: 'See document settings', effect: 'read', permission: ['setup.customize'], description: 'Storage use, sharing rules, Trash period, refused types, categories, and tag colors.', input: z.object({}), run: async (ctx) => ({ ...(await librarySetup(ctx)), usage: await storageUsage(ctx) }) });
 defineAction({
-  name: 'update_library_settings', title: 'Change document library rules', effect: 'final', permission: ['setup.customize'], description: 'Changes sharing rules, the Trash period, refused file types, and the storage warning.',
-  input: z.object({ public_links: z.boolean().optional().describe('Allow links anyone can open.'), guest_links: z.boolean().optional().describe('Allow links for invited people outside.'), share_domains: z.array(z.string().trim().toLowerCase().regex(/^(?=.{3,120}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Type a domain such as partner.example.org.')).max(200).optional().describe('Only addresses at these domains can be invited. Empty means any.'), upload_links: z.boolean().optional().describe('Allow upload links.'), trash_days: z.number().int().min(1).max(3650).optional().describe('Days kept in Trash.'), blocked_types: z.array(z.string().regex(/^[a-z0-9]{1,8}$/)).max(60).optional().describe('File endings refused.'), storage_warn_percent: z.number().int().min(50).max(100).optional().describe('Warn at this percent of the limit.') }),
+  name: 'update_library_settings', title: 'Change document library rules', effect: 'final', permission: ['setup.customize'], description: 'Changes sharing rules, the Trash period, refused file types, the largest file, and the storage warning.',
+  input: z.object({ max_file_mb: z.number('Largest file is required.').int('Enter a whole number.').min(1).max(50, 'The largest file can be up to 50 MB.').optional().describe('Largest file a person may add, in MB.'), public_links: z.boolean().optional().describe('Allow links anyone can open.'), guest_links: z.boolean().optional().describe('Allow links for invited people outside.'), share_domains: z.array(z.string().trim().toLowerCase().regex(/^(?=.{3,120}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Type a domain such as partner.example.org.')).max(200).optional().describe('Only addresses at these domains can be invited. Empty means any.'), upload_links: z.boolean().optional().describe('Allow upload links.'), trash_days: z.number().int().min(1).max(3650).optional().describe('Days kept in Trash.'), blocked_types: z.array(z.string().regex(/^[a-z0-9]{1,8}$/)).max(60).optional().describe('File endings refused.'), storage_warn_percent: z.number().int().min(50).max(100).optional().describe('Warn at this percent of the limit.') }),
   run: (ctx, i) => { admin(ctx); return saveLibrarySettings(ctx, i); },
 });
 defineAction({
@@ -117,9 +117,9 @@ defineAction({
   },
 });
 defineAction({
-  name: 'list_stopped_files', title: 'See files the virus check stopped', effect: 'read', permission: ['setup.customize'], description: 'Files in which the virus scanner found something: when, from whom, and what was found.', input: z.object({}),
+  name: 'list_stopped_files', title: 'See files the virus check stopped', effect: 'read', permission: ['setup.customize'], description: 'Files in which the virus scanner found something and files it could not check: when, from whom, and what was found.', input: z.object({}),
   run: async (ctx) => ({ scanner: { connected: virusScanner().connected, name: virusScanner().name }, waiting: (await query<{ n: number }>(`select count(*)::int as n from doc_blob where agency_id = $1 and scan_status = 'not_scanned'`, [ctx.agency.id]))[0]?.n ?? 0,
-    files: await query(`select q.id, q.name, q.size::int as size, q.found, q.at, u.name as sent_by, q.removed_at from doc_quarantine q left join "user" u on u.id = q.sent_by where q.agency_id = $1 order by q.at desc limit 200`, [ctx.agency.id]) }),
+    files: await query(`select q.id, q.name, q.size::int as size, q.found, q.found is null as unchecked, q.at, u.name as sent_by, q.removed_at from doc_quarantine q left join "user" u on u.id = q.sent_by where q.agency_id = $1 order by q.at desc limit 200`, [ctx.agency.id]) }),
 });
 defineAction({
   name: 'delete_stopped_file', title: 'Delete a stopped file', effect: 'final', permission: ['setup.customize'], description: 'Deletes the contents of a file in which a virus was found. The entry stays on the list.', input: z.object({ id: z.string().uuid().describe('The entry.') }),

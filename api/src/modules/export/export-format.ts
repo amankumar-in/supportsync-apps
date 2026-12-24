@@ -25,6 +25,7 @@ export function columnsOf(o: Typed, choices?: Map<string, string[]>): Column[] {
 }
 const plain = (titles: readonly string[]): Column[] => titles.map((title) => ({ title, key: title, as: 'value', type: /^(Date|Sent|Created|Joined)\b|date$/i.test(title) ? TYPES.datetime! : / ID$/.test(title) ? 'ID' : 'Text', about: '' }));
 export const ACTIVITY_HEAD = ['Entry ID', 'Record type', 'Record ID', 'Type', 'Subject', 'Text', 'Date', 'Staff'] as const;
+export const TEXTS_HEAD = ['Pointer', 'Record type', 'Record ID', 'Text', 'First saved'] as const;
 export const AUDIT_HEAD = ['Date', 'User', 'Action', 'Record type', 'Record ID', 'Record', 'Summary', 'Reason', 'Changes', 'Stored values', 'IP address'] as const;
 export const INDEX_HEAD = ['File', 'What it holds', 'Rows', 'SHA-256'] as const;
 
@@ -41,6 +42,7 @@ export function formatOf(objects: Typed[] = allObjects(), choices?: Map<string, 
     { file: 'documents-1.zip', holds: 'Files as they were uploaded or signed, in a folder for each member. The name starts with the document’s number in document.csv', columns: [] },
     { file: 'health-records-fhir.zip', holds: 'Health records as HL7 FHIR R4 resources: one file for each kind of resource, one resource on a line (NDJSON)', columns: [] },
     { file: 'audit-log.zip/audit-log.csv', holds: 'The audit log', columns: plain(AUDIT_HEAD) },
+    { file: 'audit-log.zip/audit-texts.csv', holds: 'The long texts before and after a change, by the pointer that the audit log names', columns: plain(TEXTS_HEAD) },
     { file: 'confidential-addresses.zip', holds: 'Addresses that the other files call “Confidential”, for people who may see them. The columns are those of the record type', columns: [] },
     { file: 'restricted-records.zip', holds: 'Records with a sensitive tag, for people approved to open them, with the stored name of each column', columns: [] },
   ];

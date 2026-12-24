@@ -111,6 +111,16 @@ function keyOf(agencyId: string): Buffer | null {
 /** What the database gets to seal with: for this agency and this transaction only. */
 export const sealingKey = (agencyId: string): string => { const k = keyOf(agencyId); return k ? `${agencyId}:${k.toString('hex')}` : ''; };
 
+// ----- One value of a record that is not tagged (FieldDef.sealed) -----
+/** The value as it is stored, in the form that `openAnswers` opens. The same value looks different on every record. */
+export function sealValue(agencyId: string, value: string): string {
+  const key = keyOf(agencyId); if (!key) throw new Error('The key for protected values is not at hand, so this value is not saved');
+  const iv = randomBytes(16); const c = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv); const body = Buffer.concat([iv, c.update(`t${value}`, 'utf8'), c.final()]);
+  return `{{sealed1:${agencyId.toLowerCase()}:${Buffer.concat([createHmac('sha256', key.subarray(32)).update(body).digest(), body]).toString('hex')}}}`;
+}
+/** What finds the same value on another record of this agency without opening any. */
+export const matchKey = (agencyId: string, field: string, value: string): string => createHmac('sha256', keyOf(agencyId) ?? agencyId).update(`match:${field}:${value.replace(/[^0-9a-z]/gi, '').toUpperCase()}`).digest('hex');
+
 // ----- Files -----
 const FILE = Buffer.from('SSSEALED1\n');
 export const isSealedFile = (data: Buffer): boolean => data.length > FILE.length + 28 && data.subarray(0, FILE.length).equals(FILE);

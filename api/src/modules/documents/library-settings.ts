@@ -17,10 +17,12 @@ export interface LibrarySettings {
   trash_days: number;
   /** File endings this agency refuses on top of the product's list. */
   blocked_types: string[];
+  /** The largest file a person may add, in MB. */
+  max_file_mb: number;
   /** A warning shows once this share of the storage limit is used. */
   storage_warn_percent: number;
 }
-export const LIBRARY_DEFAULTS: LibrarySettings = { public_links: false, guest_links: false, share_domains: [], upload_links: true, trash_days: 30, blocked_types: [], storage_warn_percent: 90 };
+export const LIBRARY_DEFAULTS: LibrarySettings = { public_links: false, guest_links: false, share_domains: [], upload_links: true, trash_days: 30, blocked_types: [], max_file_mb: 25, storage_warn_percent: 90 };
 export const librarySettings = (agency: { settings?: Record<string, unknown> | null }): LibrarySettings => ({ ...LIBRARY_DEFAULTS, ...((agency.settings?.document_library ?? {}) as Partial<LibrarySettings>) });
 
 /** Whether this address may be invited. */
