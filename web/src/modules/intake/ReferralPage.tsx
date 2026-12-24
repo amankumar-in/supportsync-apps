@@ -121,7 +121,7 @@ export function ReferralPage() {
     : api(`/api/o/referral/${id}`, { method: 'PATCH', json: { [c.field]: c.member } })));
   const status = option('referral_status', r.status);
   const canAccept = editable && d.missing.length === 0 && Boolean(d.member);
-  const acceptBlocked = !d.member ? 'Link a member first.' : d.missing.length ? `Missing: ${d.missing.map((m) => m.label.toLowerCase()).join(', ')}.` : '';
+  const acceptBlocked = !d.member ? 'Link a member first.' : d.missing.length ? `Missing: ${d.missing.map((m) => m.label).join(', ')}.` : '';
 
   const facts = [`${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
     `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'nobody'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'nobody'}`,
@@ -347,8 +347,8 @@ export function ReferralPage() {
         onAccepted={(ep) => { setDialog(null); void refresh(); if (r.sensitive_tags) navigate(`/o/member/${String(r.member_id ?? '')}`); else if (ep) navigate(`/o/episode/${ep}`); }} />
       <Modal title="Assign referral" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Assign" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
-          <label className="ri-field"><span>Owner</span><UserInput value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
-          <label className="ri-field"><span>Backup owner</span><UserInput value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
+          <label className="ri-field"><span>Owner</span><UserInput members value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
+          <label className="ri-field"><span>Backup owner</span><UserInput members value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
         </Space>
       </Modal>
     </Page>

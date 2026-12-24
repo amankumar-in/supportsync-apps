@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Card, Checkbox, Form, Input, Select, Switch, Typography } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { act } from '../../../lib/act';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -13,6 +14,9 @@ import { Ask } from '../../programs/Ask';
 type Mode = 'block' | 'warn' | 'off';
 interface Item { key: string; label: string; mode: Mode; ok: boolean; why: string | null; until: string | null; override: { reason: string; until: string; by: string } | null }
 interface Answer { needed: boolean; cleared: boolean; enforced: boolean; mayOverride: boolean; items: Item[] }
+
+/** Where each item is recorded, so that "Not on file" leads to the place that fixes it. */
+const WHERE: Record<string, string> = { hipaa: '?tab=training', oig: '/workforce/credentials?tab=screening', sam: '/workforce/credentials?tab=screening', medi_cal: '/workforce/credentials?tab=screening' };
 
 export function ClearanceCard({ userId }: { userId: string }) {
   const q = useQuery({ queryKey: ['staff-clearance', userId], queryFn: () => act<Answer>('get_staff_clearance', { user_id: userId }), retry: false });
@@ -29,6 +33,7 @@ export function ClearanceCard({ userId }: { userId: string }) {
               {i.ok ? <Status tone="good">{i.until ? `Until ${formatDate(i.until)}` : 'On file'}</Status> : i.override ? <Status tone="warn">{`Allowed until ${formatDate(i.override.until)}`}</Status>
                 : <Status tone={i.mode === 'block' ? 'bad' : 'warn'}>{i.why}</Status>}
               {i.override && <Typography.Text type="secondary">{i.override.by}: {i.override.reason}</Typography.Text>}
+              {!i.ok && !i.override && d.mayOverride && <Link to={WHERE[i.key] ?? '?tab=credentials'} aria-label={`Record: ${i.label}`}>Record</Link>}
               {!i.ok && !i.override && d.mayOverride && <Button type="link" size="small" onClick={() => setAllow(i)}>Allow for a time</Button>}
             </span>
           </li>

@@ -75,7 +75,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative }: InputProps<string | string[]> & { /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members }: InputProps<string | string[]> & { /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
@@ -91,7 +91,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
       placeholder={placeholder ?? "Select user"}
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
-      options={[...(relative ? [{ value: 'me', label: 'Me' }, ...(meta.membership.team_id || (Array.isArray(value) && value.includes('my_team')) ? [{ value: 'my_team', label: 'My team' }] : [])] : []), ...people.map((p) => ({ value: p.id, label: p.id === meta.user.id && !relative ? `${p.name} (me)` : p.name }))]}
+      options={[...(relative ? [{ value: 'me', label: 'Me' }, ...(meta.membership.team_id || (Array.isArray(value) && value.includes('my_team')) ? [{ value: 'my_team', label: 'My team' }] : [])] : []), ...people.map((p) => ({ value: p.id, label: `${p.id === meta.user.id && !relative ? `${p.name} (me)` : p.name}${members && p.not_cleared ? ' (not cleared)' : ''}`, disabled: members && p.not_cleared && p.id !== value }))]}
     />
   );
 }
@@ -173,7 +173,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, .
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} initialLabel={initialLabel} />;
-    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
+    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} members={['care_manager_id', 'backup_care_manager_id'].includes(field.key)} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     // A stored number (+18055550100) reads as people write it.
     case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
