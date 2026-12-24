@@ -1,7 +1,7 @@
 // Adds one fictional member who is NOT on Medi-Cal to the demonstration agency, with a private plan and three charges,
 // so member billing (self-pay, copay, receipts, the till) can be shown. Demo members are otherwise all Medi-Cal, and a
 // Medi-Cal member can never be billed. Everything is marked ZZTEST. It does not switch member billing on.
-// Safe to run again: it adds nothing when the member exists. It touches the demonstration agency only.
+// Safe to run again, also after seed-client-tour.ts gave these records ordinary names: it adds nothing when the member exists. It touches the demonstration agency only.
 // Usage: tsx --env-file-if-exists=.env src/scripts/seed-member-billing-demo.ts   (node dist/scripts/seed-member-billing-demo.js in production)
 import '../db/as-script.js';
 import '../objects/index.js';
@@ -25,11 +25,11 @@ const [agency] = await query<{ id: string }>(`select id from agency where slug =
 if (!agency) { console.log(`No agency ${slug}; run the demo seed first.`); await pool.end(); process.exit(0); }
 const ctx = await systemCtx(agency.id);
 const make = (object: string, data: Record<string, unknown>) => createRecord(ctx, object, { ...data, [SYSTEM]: true }, { system: true });
-const [existingPayer] = await query<{ id: string }>(`select id from o_payer where agency_id = $1 and deleted_at is null and name = 'ZZTEST Private Plan'`, [agency.id]);
+const [existingPayer] = await query<{ id: string }>(`select id from o_payer where agency_id = $1 and deleted_at is null and name in ('ZZTEST Private Plan', 'Shoreline Private Plan')`, [agency.id]);
 const payer = existingPayer ?? await make('payer', { name: 'ZZTEST Private Plan', short_name: 'ZZPrivate', type: 'commercial', status: 'active' });
-const [existingProgram] = await query<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null and name = 'ZZTEST Counseling (private pay)'`, [agency.id]);
+const [existingProgram] = await query<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null and name in ('ZZTEST Counseling (private pay)', 'Counseling (private pay)')`, [agency.id]);
 const program = existingProgram ?? await make('program', { name: 'ZZTEST Counseling (private pay)', code: 'ZZCOUNSEL', type: 'other', status: 'active' });
-const [existingMember] = await query<{ id: string; number: string }>(`select id, number from o_member where agency_id = $1 and deleted_at is null and last_name = 'Selfpay' and first_name = 'ZZTEST Bruno'`, [agency.id]);
+const [existingMember] = await query<{ id: string; number: string }>(`select id, number from o_member where agency_id = $1 and deleted_at is null and ((last_name = 'Selfpay' and first_name = 'ZZTEST Bruno') or (last_name = 'Keller' and first_name = 'Bruno'))`, [agency.id]);
 const member = existingMember ?? await make('member', { first_name: 'ZZTEST Bruno', last_name: 'Selfpay', date_of_birth: '1970-05-02', sex_at_birth: 'M', status: 'active', street: '5 Sample Road', city: 'Santa Maria', state: 'CA', zip: '93454', phone: '8055550142', ok_text: true });
 if (!existingMember) await make('coverage', { member_id: member.id, payer_id: payer.id, member_number_text: 'ZZPRIV0001', effective_date: `${today(ctx).slice(0, 4)}-01-01`, rank: 1, status: 'active' });
 // The code these charges use (a public HCPCS code), if the agency's code library does not have it yet.
