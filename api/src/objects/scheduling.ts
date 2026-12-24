@@ -382,7 +382,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'waitlist_entry', taggable: true, label: 'Waitlist entry', plural: 'Waitlist', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status', route: '/calendar/waitlist',
+  key: 'waitlist_entry', taggable: true, label: 'Waitlist entry', plural: 'Waitlist', items: 'Waitlist entries', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status', route: '/calendar/waitlist',
   description: 'Appointment waitlist',
   nameTemplate: '{status}',
   fields: [
@@ -405,7 +405,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'recall', taggable: true, label: 'Recall', plural: 'Recall list', group: 'scheduling', icon: 'notification', phi: true, route: '/calendar/recalls', stageField: 'status', dateField: 'due_date',
+  key: 'recall', taggable: true, label: 'Recall', plural: 'Recall list', items: 'Recalls', group: 'scheduling', icon: 'notification', phi: true, route: '/calendar/recalls', stageField: 'status', dateField: 'due_date',
   description: 'Follow-up recalls',
   nameTemplate: '{reason}',
   fields: [

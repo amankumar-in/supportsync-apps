@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import type { FieldDef, ObjectDef, RecordRow } from '../../lib/types';
+import { itemsOf } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { FieldValue } from '../../platform/FieldValue';
 import { Nothing, Notice } from '../../ui/Page';
@@ -96,8 +97,8 @@ export function MergeModal({ def, master, duplicateId, others = [], onClose }: {
   };
 
   return (
-    <Modal title={`Merge ${def.plural.toLowerCase()}`} open width={ids.length > 2 ? 1100 : 900} onCancel={() => onClose(false)} destroyOnHidden
-      onOk={() => void merge()} okText={`Merge ${def.plural.toLowerCase()}`} okButtonProps={{ loading: busy, disabled: !ready }}>
+    <Modal title={`Merge ${itemsOf(def)}`} open width={ids.length > 2 ? 1100 : 900} onCancel={() => onClose(false)} destroyOnHidden
+      onOk={() => void merge()} okText={`Merge ${itemsOf(def)}`} okButtonProps={{ loading: busy, disabled: !ready }}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <p>Select the record to keep. Notes, tasks, and files from the others move to it. You can undo the merge from that record.</p>
       {failed ? <Nothing title="A record could not load" /> : (

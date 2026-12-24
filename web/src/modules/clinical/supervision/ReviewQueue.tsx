@@ -282,7 +282,7 @@ export function ReviewQueue() {
           value={scope} onChange={(v) => { setScope(v); setSelectedId(null); }} aria-label="Scope"
           options={[...(supervisor ? [{ value: 'mine' as const, label: 'Assigned to me' }, { value: 'all' as const, label: 'All' }] : []), { value: 'sent' as const, label: 'Submitted by me' }]}
         />
-        <Select aria-label="Review type" allowClear placeholder={status === 'pending' && query.data ? `Review type (${query.data.total})` : 'Review type'} value={type} onChange={(v) => { setType(v); setSelectedId(null); }} options={typeOptions.map((o) => ({ ...o, label: status === 'pending' && counts[o.value] ? `${o.label} (${counts[o.value]})` : o.label }))} />
+        <Select aria-label="Review type" allowClear placeholder="Review type" value={type} onChange={(v) => { setType(v); setSelectedId(null); }} options={typeOptions.map((o) => ({ ...o, label: status === 'pending' && counts[o.value] ? `${o.label} (${counts[o.value]})` : o.label }))} />
         <Select aria-label="Status" value={status} onChange={(v) => { setStatus(v); setSelectedId(null); }} options={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'returned', label: 'Returned' }]} />
         {supervisor && wide && status === 'pending' && (
           <span className="sv-keys" aria-label="Keyboard shortcuts"><kbd className="ss-kbd">J</kbd><kbd className="ss-kbd">K</kbd> move <kbd className="ss-kbd">A</kbd> approve <kbd className="ss-kbd">R</kbd> return <kbd className="ss-kbd">Enter</kbd> open</span>
@@ -290,7 +290,7 @@ export function ReviewQueue() {
       </div>
       {query.error && !query.data ? <LoadError error={query.error} onRetry={() => void query.refetch()} />
         : query.isLoading ? <Skeleton active />
-          : items.length === 0 ? <Nothing title={status === 'pending' ? 'Nothing waits for review' : 'No review items'} />
+          : items.length === 0 ? <Nothing title={status === 'pending' ? 'No pending reviews' : 'No reviews'} />
             : wide ? (
               <div className="sv-split">
                 {list}

@@ -52,11 +52,11 @@ defineAction({
 });
 /** What was entered after one outage. Counts are of everything; the lines are only what this person may open. */
 async function entered(ctx: Ctx, o: Pick<Outage, 'started_at' | 'ended_at'>, lines = false) {
-  const out: Array<{ object: string; plural: string; count: number; rows: Array<{ id: string; number: string | null; took_place: Date; entered_at: Date; member: string | null }> }> = [];
+  const out: Array<{ object: string; plural: string; count: number; rows: Array<{ id: string; number: string | null; took_place: Date; /** False: only the day is on file. */ timed: boolean; entered_at: Date; member: string | null }> }> = [];
   for (const [key, w] of Object.entries(WHEN)) {
     const def = getObject(key); if (!def) continue; const where = `x.agency_id = $1 and x.deleted_at is null and ${w.to('x')} >= $2 and ${w.from('x')} <= $3 and x.created_at >= $3`; const p: unknown[] = [ctx.agency.id, o.started_at, o.ended_at];
-    const [n] = await query<{ n: number }>(`select count(*)::int as n from ${tableOf(def)} x where ${where}`, p); if (!n!.n) continue; let rows: Array<{ id: string; number: string | null; took_place: Date; entered_at: Date; member: string | null }> = [];
-    if (lines && ctx.can(`${key}.view`)) rows = await query(`select x.id, ${def.numberPrefix ? 'x.number' : 'null'} as number, ${w.from('x')} as took_place, x.created_at as entered_at, m.last_name || ', ' || m.first_name as member from ${tableOf(def)} x left join o_member m on m.id = x.member_id where ${where} and ${openSql(ctx, key, 'x.id', (v) => `$${p.push(v)}`)} order by 3 limit 200`, p);
+    const [n] = await query<{ n: number }>(`select count(*)::int as n from ${tableOf(def)} x where ${where}`, p); if (!n!.n) continue; let rows: Array<{ id: string; number: string | null; took_place: Date; /** False: only the day is on file. */ timed: boolean; entered_at: Date; member: string | null }> = [];
+    if (lines && ctx.can(`${key}.view`)) rows = await query(`select x.id, ${def.numberPrefix ? 'x.number' : 'null'} as number, ${w.from('x')} as took_place, ${key === 'note' ? 'x.start_time is not null' : 'true'} as timed, x.created_at as entered_at, m.last_name || ', ' || m.first_name as member from ${tableOf(def)} x left join o_member m on m.id = x.member_id where ${where} and ${openSql(ctx, key, 'x.id', (v) => `$${p.push(v)}`)} order by 3 limit 200`, p);
     out.push({ object: key, plural: def.plural, count: n!.n, rows });
   }
   return out;

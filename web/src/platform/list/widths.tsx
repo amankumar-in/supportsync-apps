@@ -16,7 +16,7 @@ export function HeadCell({ widths, children, ...th }: HeadProps) {
   const keys = (e: KeyboardEvent<HTMLSpanElement>) => { const by = e.key === 'ArrowRight' ? STEP : e.key === 'ArrowLeft' ? -STEP : 0; if (!by) return; e.preventDefault(); e.stopPropagation(); const all = drawnNow(cell.current!); widths.onChange({ ...all, [col]: Math.max(LEAST, all[col]! + by) }); };
   return (
     <th {...th} ref={cell}>{children}
-      <span className="ls-edge" role="separator" aria-orientation="vertical" aria-label={`Width of ${th['data-name'] ?? 'the column'}`} aria-valuenow={widths.of[col]} tabIndex={0} onPointerDown={down} onPointerMove={move} onPointerUp={() => { from.current = null; }} onPointerCancel={() => { from.current = null; }} onClick={(e) => e.stopPropagation()} onKeyDown={keys} />
+      <span className="ls-edge" role="separator" aria-orientation="vertical" aria-label={`Width of ${th['data-name'] ?? 'the column'}`} aria-valuemin={LEAST} aria-valuenow={widths.of[col] ?? LEAST} aria-valuetext={widths.of[col] ? `${widths.of[col]} pixels` : 'Automatic'} tabIndex={0} onPointerDown={down} onPointerMove={move} onPointerUp={() => { from.current = null; }} onPointerCancel={() => { from.current = null; }} onClick={(e) => e.stopPropagation()} onKeyDown={keys} />
     </th>
   );
 }

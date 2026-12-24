@@ -134,6 +134,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
       ...plain,
       label: config.label ?? own(def.label),
       plural: config.plural ?? own(def.plural),
+      items: config.plural || !def.items ? undefined : own(def.items),
       ...(def.description ? { description: own(def.description) } : {}),
       fields: visibleFields,
       sections,

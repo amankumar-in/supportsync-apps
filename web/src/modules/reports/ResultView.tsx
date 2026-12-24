@@ -126,7 +126,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
   const groupTitle = result.rowGroups.map((g) => g.label).join(' › ') || result.objectPlural;
 
   return (
-    <div className="ss-rt-wrap" tabIndex={0} role="region" aria-label="Report table">
+    <div className="ss-rt-wrap" tabIndex={0} role="region" aria-label={`${result.objectPlural} by ${groupTitle}`}>
       <table className={`ss-rt${heat ? ' ss-rt-heat' : ''}`}>
         <thead>
           {head.map((cells, level) => (

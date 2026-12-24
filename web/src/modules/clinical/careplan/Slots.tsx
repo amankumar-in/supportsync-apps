@@ -28,7 +28,7 @@ const GOAL_TONE: Record<string, Tone> = { met: 'good', in_progress: 'info', part
 const Down = () => <Icon name="down" size={12} />;
 /** A value that can be changed where it stands; plain text for everyone who may not. */
 function Chip({ label, children, on, menu }: { label: string; children: ReactNode; on: boolean; menu: MenuProps['items'] }) {
-  return on ? <Dropdown trigger={['click']} menu={{ items: menu }}><button type="button" className="pl-chip" aria-label={label}>{children}<Down /></button></Dropdown> : <span className="pl-value">{children}</span>;
+  return on ? <Dropdown trigger={['click']} menu={{ items: menu }}><button type="button" className="pl-chip"><span className="ss-sr-only">{`${label}: `}</span>{children}<Down /></button></Dropdown> : <span className="pl-value">{children}</span>;
 }
 function DateChip({ label, value, empty, on, late, save }: { label: string; value: string | null | undefined; empty: string; on: boolean; late?: boolean; save: (v: string | null) => void }) {
   const [open, setOpen] = useState(false); const words = <span className={late ? 'pl-late' : value ? undefined : 'pl-none'}>{late && <Icon name="late" label="Late" />}{value ? formatDate(value) : empty}</span>;
@@ -47,7 +47,7 @@ function GoalLine({ goal }: { goal: GoalRow }) {
       <Chip label="Care domain" on={t.edit} menu={list('care_domain', (domain) => set({ domain }))}>{label('care_domain', goal.domain)}</Chip>
       <span className="pl-pair"><span>Target</span><DateChip label="Target date" value={goal.target_date} empty="Not set" on={t.edit} late={late} save={(target_date) => set({ target_date })} /></span>
       {ai ? <span data-note={ai.key}><del className="dc-deletion">{label('goal_status', goal.status)}</del> <ins className="dc-insertion">{ai.status_label}</ins></span>
-        : t.edit ? <Chip label="Status" on menu={list('goal_status', (s) => set({ status: s }))}>{status}</Chip> : t.progress ? <button type="button" className="pl-chip" aria-label="Record progress" onClick={() => t.record(goal)}>{status}<Down /></button> : status}
+        : t.edit ? <Chip label="Status" on menu={list('goal_status', (s) => set({ status: s }))}>{status}</Chip> : t.progress ? <button type="button" className="pl-chip" onClick={() => t.record(goal)}><span className="ss-sr-only">Record progress: </span>{status}<Down /></button> : status}
       {pct > 0 && <span>{pct}%</span>}
       {goal.priority && goal.priority !== 'normal' && <Chip label="Priority" on={t.edit} menu={list('priority', (priority) => set({ priority }))}><Status tone="warn">{`${label('priority', goal.priority)} priority`}</Status></Chip>}
       {t.view.ecm && (goal.core_services ?? []).length === 0 && t.edit && open && <CoreServices goal={goal} />}
@@ -78,7 +78,7 @@ function ObjectiveLine({ id }: { id: string }) {
   return (
     <div className="pl-goal is-objective">
       <span className="pl-pair"><span>By</span><DateChip label="Date for this objective" value={o.target_date} empty="No date" on={t.edit} save={(target_date) => set({ target_date })} /></span>
-      {t.edit || t.progress ? <button type="button" className="pl-chip" aria-label="Rate this objective" onClick={() => t.rate(goal, i)}>{rated}<Down /></button> : <span className="pl-value">{rated}</span>}
+      {t.edit || t.progress ? <button type="button" className="pl-chip" onClick={() => t.rate(goal, i)}><span className="ss-sr-only">Rate this objective: </span>{rated}<Down /></button> : <span className="pl-value">{rated}</span>}
       {facts.map((f) => <span key={String(f)}>{f}</span>)}
       <More label={`More actions for objective ${i + 1}`} items={t.edit ? [{ key: 'e', label: 'Baseline, target and measure', onClick: () => t.goalForm(goal) }, { key: 'x', label: 'Remove objective', danger: true, onClick: () => t.remove({ goal, objective: i }) }] : []} />
     </div>

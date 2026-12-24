@@ -86,7 +86,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // every page at every width: it is a safety control.
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [pathname]);
-  const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || pathname.startsWith(`${x.to}/`))?.label; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
+  // Pages that no tab names. A form, a paper or a to-do is not named here: a tab title stays in the browser's history.
+  const pages: Record<string, string> = { '/my/privacy': t.privacyNotice, '/my/consents': t.consents, '/my/profile': t.profile, '/my/bills': t.bills };
+  const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || (x.to !== '/my' && pathname.startsWith(`${x.to}/`)))?.label ?? pages[pathname]; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
   const first = ['/my', '/my/messages', '/my/appointments', '/my/documents'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
   const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
   // Somebody who also works here, or runs SupportSync, goes back to that side from the same place as signing out.

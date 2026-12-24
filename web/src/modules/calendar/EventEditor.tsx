@@ -244,7 +244,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   }, [dirty, modal, onClose]);
   useEffect(() => { const h = () => close(); document.addEventListener('cal-editor-close', h); return () => document.removeEventListener('cal-editor-close', h); }, [close]);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } if (e.key === 'Escape' && !document.querySelector('.ant-modal-wrap, .ant-select-dropdown:not(.ant-select-dropdown-hidden), .ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')) close(); };
+    const h = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   });
@@ -513,7 +513,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
   const resourceIds = [v.room_id, ...v.resource_ids].filter(Boolean) as string[];
   return (
-    <div className="cal-editor" onKeyDown={(e) => e.stopPropagation()}>
+    <div className="cal-editor">
       <div className="cal-editor-head">
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={close} />
         <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />

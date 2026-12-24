@@ -336,7 +336,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', group: 'billing', icon: 'read', hidden: true, route: '/billing/playbook',
+  key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', items: 'Denial playbook entries', group: 'billing', icon: 'read', hidden: true, route: '/billing/playbook',
   description: 'Denial reason guidance',
   nameTemplate: '{reason_code}',
   fields: [
@@ -484,7 +484,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
+  key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', items: 'Fee schedule charges', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
   description: 'Agency standard charges',
   nameTemplate: '{service_code} {modifier_1} {amount}',
   fields: [
@@ -572,7 +572,7 @@ definePicklist('printed_form', 'Printed claim form', [o('not_confirmed', 'Not co
 definePicklist('route_stage', 'Step', [o('research', 'Research', 'default'), o('evidence', 'Evidence review', 'blue'), o('mapping', 'Mapping', 'blue'), o('test', 'Test with made-up data', 'blue'), o('acceptance', 'Payer acceptance', 'gold'), o('active', 'Activated', 'green')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
 defineObject({
-  key: 'billing_route', label: 'Route', plural: 'Route register', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
+  key: 'billing_route', label: 'Route', plural: 'Route register', items: 'Routes', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
   description: 'Payer connection by transaction type',
   nameField: 'number',
   fields: [

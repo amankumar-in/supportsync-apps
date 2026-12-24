@@ -323,7 +323,7 @@ p.vv-late { margin: 0; }
 /* Settings */
 .vv-needs { display: grid; gap: var(--ss-4); margin: 0 0 var(--ss-12); padding: 0; list-style: none; color: var(--ss-warn); }
 .vv-needs svg { margin-inline-end: var(--ss-8); vertical-align: -3px; }
-.vv-except { margin: 0 0 var(--ss-12); color: var(--ss-ink-2); }
+.vv-except { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
 .vv-piles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); gap: var(--ss-24); margin-top: var(--ss-16); }
 .vv-list-checks.ant-checkbox-group { display: grid; gap: var(--ss-8); }
 .vv-media { display: grid; gap: var(--ss-8); }

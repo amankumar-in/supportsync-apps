@@ -60,7 +60,7 @@ export function OfflinePage({ alone, more, decisions }: { alone?: boolean; more?
   const visit = state.visits.find((v) => v.id === at.get('visit')); const doing = at.get('do') as Doing | null; const here = window.location.pathname;
   const go = (v: string | null, d?: Doing | null) => { const q = new URLSearchParams({ ...(v ? { visit: v } : {}), ...(d ? { do: d } : {}) }).toString(); void navigate(q ? `${here}?${q}` : here); window.scrollTo(0, 0); };
   const remove = (id: string) => { const k = keptOf(state.visits.find((v) => v.id === id)!); const waits = state.waiting.some((w) => isOf(w, k)); modal.confirm({ title: 'Remove this visit from the device?', content: waits ? 'What you wrote stays and is sent.' : 'You need a connection to make it available again.', okText: 'Remove', onOk: async () => { await dropVisit(id); go(null); void message.success('Visit removed from this device'); } }); };
-  if (visit) return <Page className="of"><VisitView visit={visit} state={state} doing={doing} open={(d) => go(visit.id, d)} onBack={() => go(null)} onRemove={() => remove(visit.id)} /></Page>;
+  if (visit) return <Page className="of"><VisitView visit={visit} state={state} alone={Boolean(alone)} doing={doing} open={(d) => go(visit.id, d)} onBack={() => go(null)} onRemove={() => remove(visit.id)} /></Page>;
   return (
     <Page className="of">
       <Head title="Offline work" status={alone ? undefined : <Status tone={online ? 'good' : 'none'}>{online ? 'Connected' : 'No connection'}</Status>} actions={more} />
@@ -82,7 +82,7 @@ function Waits({ state, online, open }: { state: OfflineState; online: boolean; 
   return (
     <Section title="Not sent yet" count={state.waiting.length} extra={online && <Button size="small" loading={state.syncing} onClick={() => void send()}>Send now</Button>}>
       <ul className="of-rows">{state.waiting.map((w) => {
-        const to = place(w); const words = <><b>{KIND[w.kind]}{w.about ? `, ${w.about}` : ''}</b><span>{formatDateTime(w.madeAt)}{w.sending ? ', sending' : ''}</span></>;
+        const to = place(w); const words = <><b>{KIND[w.kind]}{w.about ? `, ${w.about}` : ''}</b><span>{formatDateTime(w.madeAt)}{w.sending && state.syncing ? ', sending' : ''}</span></>;
         return <li key={w.id}>{to ? <button type="button" onClick={() => open(...to)}>{words}</button> : <div>{words}</div>}{!w.sending && <Button type="text" size="small" onClick={() => drop(w)}>Delete</Button>}</li>;
       })}</ul>
     </Section>

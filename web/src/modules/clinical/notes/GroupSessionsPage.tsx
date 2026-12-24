@@ -50,10 +50,10 @@ export function GroupSessionsPage() {
       <Head title="Group sessions" back={{ to: '/notes', label: 'Notes' }} actions={can('calendar_event.create') && can('note.create') && <Button onClick={() => setRecording(true)}>Record a past session</Button>} />
       <Tabs activeKey={tab} onChange={(k) => setParams(k === 'open' ? {} : { tab: k }, { replace: true })} items={[{ key: 'open', label: <>To finish <Count n={todo.length} /></> }, { key: 'all', label: 'All sessions' }]} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : (
-        <DataTable<Session> rowKey="instance_id" loading={q.isLoading} opens={{ run: (s) => { if (s.notes_id) void navigate(`/notes/groups/${s.notes_id}`); else if (!s.over) void navigate(`/o/calendar_event/${s.instance_id.slice(0, 36)}`); else void start(s.instance_id); } }} dataSource={tab === 'all' ? all : todo} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: tab === 'all' ? 'No group sessions in the last 60 days' : 'No group sessions to finish' }} cards={['Status', 'Date', 'Came']}
+        <DataTable<Session> rowKey="instance_id" loading={q.isLoading} opens={{ run: (s) => { if (s.notes_id) void navigate(`/notes/groups/${s.notes_id}`); else if (!s.over) void navigate(`/o/calendar_event/${s.instance_id.slice(0, 36)}`); else void start(s.instance_id); } }} dataSource={tab === 'all' ? all : todo} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: tab === 'all' ? 'No group sessions in the last 60 days' : 'No group sessions to finish' }} cards={['Status', 'Date', 'Attendance']}
           columns={[
             { title: 'Group', key: 'g', render: (_, s) => <><b>{s.title}</b>{s.topic && <div className="nt-hint">{s.topic}</div>}</> }, { title: 'Date', key: 'd', render: (_, s) => `${formatDate(s.start_at)}, ${formatClock(s.start_at)}` }, { title: 'Led by', key: 'l', render: (_, s) => (s.staff_id ? personName(s.staff_id) : '') },
-            { title: 'Came', key: 'c', render: (_, s) => (s.marked ? `${s.came} of ${s.enrolled}` : `${s.enrolled} enrolled`) }, { title: 'Status', key: 's', render: (_, s) => state(s) },
+            { title: 'Attendance', key: 'c', render: (_, s) => (s.marked ? `${s.came} of ${s.enrolled}` : `${s.enrolled} enrolled`) }, { title: 'Status', key: 's', render: (_, s) => state(s) },
           ]} />
       )}
       {recording && <RecordSession onClose={() => setRecording(false)} onDone={(instance) => { setRecording(false); void start(instance); }} />}

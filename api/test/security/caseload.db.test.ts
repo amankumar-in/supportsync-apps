@@ -277,7 +277,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const q of askable) last.push(() => hear('POST', swap(q.path), q.route.includes(':object') ? q.path : q.route, JSON.parse(swap(JSON.stringify(q.body ?? {}))), q.route));
     for (const a of allActions()) if (a.effect === 'read') { const shape = a.input.shape as Record<string, any>; const input = Object.fromEntries(Object.keys(shape).flatMap((k) => { const v = /^(member|memberId|member_id)$/.test(k) ? second : seal[k.replace(/_?id$/i, '')] ?? (k === 'id' ? seal[getNoun(a.name)] : k === 'object' ? 'member' : k === 'record_id' ? second : undefined); return v && shape[k].safeParse(v).success ? [[k, v]] : []; })); for (const body of [{}, input]) last.push(() => hear('POST', `/api/actions/${a.name}`, `action ${a.name}`, body)); }
     await inParallel(last); expect({ told: [...new Set(told)].sort(), broken: [...new Set(broken)].sort(), named: [...named].sort(), spoken: [...spoken].sort() }).toEqual({ told: [], broken: [], named: [], spoken: [] });
-  }, 900_000);
+  }, Number(process.env.LONG_TEST_MINUTES ?? 15) * 60_000);
   other('lists waiting tasks and the note a task came from only for who may open them', async () => {
     await import('../../src/modules/tasks/actions.js');
     const blocked = await engine.createRecord(sys, 'task', { subject: `${MARK} waits`, member_id: ids.member, assignee_id: people.admin!.id, status: 'open', blocked_by_id: ids.task }, { system: true, skipHooks: true });

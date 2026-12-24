@@ -20,7 +20,7 @@ registerDdl(
 
 const field = (key: string, label: string, type: FieldDef['type'], more: Partial<FieldDef> = {}): FieldDef => ({ key, label, type, readOnly: true, ...more });
 const AUDIT: ObjectDef = {
-  key: 'audit_entry', label: 'Audit entry', plural: 'Audit trail', group: 'compliance', nameField: 'summary', ownAccessRule: true, hidden: true, listColumns: ['at', 'user_id', 'action', 'record_type', 'record_label', 'summary'], defaultSort: { field: 'at', dir: 'desc' },
+  key: 'audit_entry', label: 'Audit entry', plural: 'Audit trail', items: 'Audit entries', group: 'compliance', nameField: 'summary', ownAccessRule: true, hidden: true, listColumns: ['at', 'user_id', 'action', 'record_type', 'record_label', 'summary'], defaultSort: { field: 'at', dir: 'desc' },
   fields: [
     field('at', 'Date and time', 'datetime'), field('user_id', 'User', 'user'), field('user_name', 'User name at the time', 'text'), field('action', 'Action', 'picklist', { picklist: 'audit_action' }), field('record_type', 'Record type', 'picklist', { picklist: 'audit_object' }),
     field('record_label', 'Record', 'text'), field('member_id', 'Member', 'lookup', { ref: 'member' }), field('summary', 'Summary', 'text'), field('reason', 'Reason', 'text'), field('reason_given', 'Reason given', 'boolean'), field('ip', 'IP address', 'text'), field('refused', 'Refused', 'boolean'), field('role_name', 'Role at the time', 'text'),

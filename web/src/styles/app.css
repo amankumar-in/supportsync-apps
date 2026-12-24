@@ -15,6 +15,7 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 /* The icon changes under the pointer; the press belongs to the star around it. */
 .ant-rate-star .anticon { pointer-events: none; }
 .ss-rating { font-size: inherit; white-space: nowrap; }
+.ss-nowrap { white-space: nowrap; }
 .ss-empty { color: var(--ant-color-text-tertiary); }
 .ss-phone-note { color: var(--ss-bad); font-weight: 600; }
 .ss-field-note { color: var(--ss-warn); font-weight: 600; }
@@ -31,6 +32,13 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 :focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
 /* Ant Design draws focus with a pale tint that fails 3:1; every focus ring uses the strong focus color instead. */
 *:focus-visible { outline-color: var(--ss-focus) !important; }
+/* What takes the focus is never under the top bar, the bar at the bottom of a phone or a bar with Save (WCAG 2.4.11). */
+html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) calc(var(--ss-bottom) + 72px); }
+/* The library takes the ring off a head that sorts and off a text field with a form of its own. */
+.ant-table-cell:focus-visible, .ProseMirror:focus-visible { outline: 2px solid var(--ss-focus) !important; outline-offset: -2px; }
+/* A link in a sentence is known by its line, not by its color alone (WCAG 1.4.1). */
+:is(p, .ant-typography-secondary, .ant-alert-title, .ant-alert-description, .pg-notice li span, .ant-form-item-extra) > a:not(.ant-btn), .ant-form-item-extra div > a { text-decoration: underline; text-underline-offset: 2px; }
+.ant-alert-close-icon { min-width: 24px; min-height: 24px; justify-content: center; }
 
 /* Sign-in: the form on the left, the coast picture on the right. On a narrow screen the picture is a band above the form. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
@@ -688,7 +696,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-switch:not(.ant-switch-small) { height: var(--ss-32); line-height: var(--ss-32); min-width: calc(var(--ss-48) + var(--ss-16)); }
   .ant-switch:not(.ant-switch-small) .ant-switch-handle { width: calc(var(--ss-32) - var(--ss-4)); height: calc(var(--ss-32) - var(--ss-4)); }
   .ant-switch:not(.ant-switch-small) .ant-switch-handle::before { border-radius: 50%; }
-  .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-handle { inset-inline-start: calc(100% - var(--ss-32) + var(--ss-2, 2px)); }
+  .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-handle { inset-inline-start: calc(100% - var(--ss-32) + 2px); }
   .ant-switch:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-32) var(--ss-8); }
   .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-8) var(--ss-32); }
   .ant-switch .ant-switch-inner :is(.ant-switch-inner-checked, .ant-switch-inner-unchecked) { line-height: var(--ss-32); }
@@ -715,7 +723,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
 .ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) { display: inline; }
-.ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
+.ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span, small):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td :is(div, span, a, strong):not(.ant-btn *, .ant-tag, .pg-tag) { white-space: normal; text-overflow: clip; }
 .ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
 /* A lone menu stands level with the name. */

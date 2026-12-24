@@ -12,10 +12,10 @@ import { restrictedOpening } from '../restricted';
 import * as vault from './vault';
 
 export type Kind = 'outreach' | 'note' | 'form' | 'photo';
-export interface Waiting { id: string; kind: Kind; madeAt: string; sending: boolean; about: string | null; member: string | null; data: Record<string, unknown> }
+export interface Waiting { id: string; kind: Kind; madeAt: string; sending: boolean; about: string | null; member: string | null; data: Record<string, unknown>; /** The draft on the server, once it was sent. */ record_id?: string | null }
 export interface Visit { id: string; expiresAt: string; content: Record<string, unknown> }
 /** off: this person or browser keeps nothing. locked: there is a store, and it opens with a sign-in while there is a connection. open: ready. */
-export interface OfflineState { store: 'off' | 'locked' | 'open'; mayKeep: boolean; syncing: boolean; waiting: Waiting[]; visits: Visit[]; /** Sent, but somebody must look at them. */ toCheck: number; /** This device has its own password for work without a connection. */ password: boolean; /** Notes and forms sent since the page was opened: more words go to the same draft. */ sent: Waiting[]; problem: string | null }
+export interface OfflineState { store: 'off' | 'locked' | 'open'; mayKeep: boolean; syncing: boolean; waiting: Waiting[]; visits: Visit[]; /** Sent, but somebody must look at them. */ toCheck: number; /** This device has its own password for work without a connection. */ password: boolean; /** Notes and forms that were sent: more words go to the same draft. Kept with their visit, so that they are still known after the page was closed. */ sent: Waiting[]; problem: string | null }
 interface Sent { id: string; state: 'saved' | 'conflict' | 'refused' | 'held' | 'dropped'; reason: string | null; object: string | null; record_id: string | null }
 
 let state: OfflineState = { store: 'off', mayKeep: false, syncing: false, waiting: [], visits: [], toCheck: 0, password: false, sent: [], problem: null };
@@ -29,10 +29,12 @@ const ITEM = (id: string) => `supportsync-offline:${id}`; const SENDER = 'suppor
 const told = new BroadcastChannel('supportsync-offline'); told.onmessage = (e) => { if (e.data === 'left') { forget(); return; } void reload(); };
 const forget = () => { key = null; window.clearTimeout(timer); change({ store: device ? 'locked' : 'off', waiting: [], visits: [], sent: [] }); };
 
+const sentOf = (v: Visit): Waiting[] => (Array.isArray(v.content.sent) ? (v.content.sent as Waiting[]) : []);
+const isAbout = (w: Waiting, v: Visit) => v.content.event_id === w.data.event_id && (v.content.occurrence ?? null) === (w.data.occurrence ?? null);
 async function reload() {
   if (!key || !me) return; const [items, kept] = await Promise.all([vault.outbox(me.owner), vault.packs(me.owner)]); const k = key; const live = kept.filter((p) => Date.parse(p.expiresAt) > Date.now()); if (live.length < kept.length) await vault.dropPacks(kept.filter((p) => !live.includes(p)).map((p) => p.id));
   const waiting = await Promise.all(items.map(async (i) => { const box = await vault.readItem<{ about?: string | null; data: Record<string, unknown> }>(k, i); return { id: i.id, kind: i.kind as Kind, madeAt: i.madeAt, sending: i.sending, about: box.about ?? null, member: typeof box.data.member_id === 'string' ? box.data.member_id : null, data: box.data }; }));
-  const visits = await Promise.all(live.map(async (p) => ({ id: p.id, expiresAt: p.expiresAt, content: await vault.readPack<Record<string, unknown>>(k, p) }))); if (key === k) change({ waiting, visits });
+  const visits = await Promise.all(live.map(async (p) => ({ id: p.id, expiresAt: p.expiresAt, content: await vault.readPack<Record<string, unknown>>(k, p) }))); const before = visits.flatMap((v) => sentOf(v)); if (key === k) change({ waiting, visits, sent: [...state.sent.filter((x) => !before.some((y) => y.id === x.id || y.data.after_item === x.id)), ...before] });
   // A visit goes when its time is over, also while the page stays open.
   const next = Math.min(...live.map((p) => Date.parse(p.expiresAt) - Date.now())); window.clearTimeout(timer); if (Number.isFinite(next)) timer = window.setTimeout(() => void reload(), Math.min(next + 500, 3_600_000));
 }
@@ -94,11 +96,11 @@ export async function keepApp(): Promise<void> {
   // A new release: the files of the one before go.
   const had = await (await box.match('/index.html'))?.text(); const now = await fetch('/index.html', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : null), () => null); if (had && now && had !== now) for (const r of await box.keys()) await box.delete(r);
   const loaded = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(`${location.origin}/assets/`) || u.startsWith(`${location.origin}/brand/`)); const here = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src],link[href]')].map((x) => ('src' in x ? x.src : x.href)).filter((u) => u.startsWith(`${location.origin}/assets/`));
-  await Promise.all([...new Set(['/index.html', ...loaded, ...here])].map(async (u) => { if (u === '/index.html' || !(await box.match(u))) await box.add(u); })).catch(() => undefined);
+  await Promise.all([...new Set(['/index.html', ...loaded, ...here])].map(async (u) => { if (u === '/index.html' || !(await box.match(u, { ignoreVary: true }))) await box.add(u); })).catch(() => undefined);
 }
 export async function keepVisit(eventId: string, occurrence: string | null, formIds: string[] = []): Promise<void> {
-  const r = await act<{ id: string; expires_at: string; content: Record<string, unknown> }>('make_visit_available_offline', { ...token(), event_id: eventId, occurrence, form_ids: formIds }); const same = state.visits.filter((v) => v.content.event_id === eventId && (v.content.occurrence ?? null) === occurrence).map((v) => v.id); if (same.length) await vault.dropPacks(same);
-  await vault.putPack(key!, me!.owner, { id: r.id, expiresAt: r.expires_at }, r.content); await keepApp(); await changed();
+  const r = await act<{ id: string; expires_at: string; content: Record<string, unknown> }>('make_visit_available_offline', { ...token(), event_id: eventId, occurrence, form_ids: formIds }); const same = state.visits.filter((v) => v.content.event_id === eventId && (v.content.occurrence ?? null) === occurrence); const sent = same.flatMap(sentOf); if (same.length) await vault.dropPacks(same.map((v) => v.id));
+  await vault.putPack(key!, me!.owner, { id: r.id, expiresAt: r.expires_at }, sent.length ? { ...r.content, sent } : r.content); await keepApp(); await changed();
 }
 export async function dropVisit(id: string): Promise<void> { await vault.dropPacks([id]); await changed(); await act('end_offline_visits', { id }).catch(() => undefined); }
 
@@ -135,7 +137,9 @@ export async function send(): Promise<void> {
           if (!(e instanceof ApiError) || e.status < 500) throw e; retry = true; if (!alone && items.length > 1) { alone = true; continue; } skip.add(items[0]!.id); alone = true; continue;
         }
         await vault.dropItems(answers.map((a) => a.id)); sent += answers.length;
-        const drafts = state.waiting.filter((w) => (w.kind === 'note' || w.kind === 'form') && answers.some((a) => a.id === w.id && a.state === 'saved')); if (drafts.length) change({ sent: [...state.sent.filter((x) => !drafts.some((w) => w.data.after_item === x.id)), ...drafts] }); for (const a of answers) window.dispatchEvent(new CustomEvent<Sent>('supportsync:offline-sent', { detail: a })); await changed(); if (answers.length < items.length) break;
+        const drafts = state.waiting.filter((w) => (w.kind === 'note' || w.kind === 'form') && answers.some((a) => a.id === w.id && a.state === 'saved')).map((w) => ({ ...w, sending: false, record_id: answers.find((a) => a.id === w.id)?.record_id ?? null }));
+        const added = (had: Waiting[], more: Waiting[]) => [...had.filter((x) => !more.some((w) => w.data.after_item === x.id)), ...more];
+        if (drafts.length) { for (const v of state.visits) { const own = drafts.filter((w) => isAbout(w, v)); if (own.length) await vault.putPack(k, owner, { id: v.id, expiresAt: v.expiresAt }, { ...v.content, sent: added(sentOf(v), own) }); } change({ sent: added(state.sent, drafts) }); } for (const a of answers) window.dispatchEvent(new CustomEvent<Sent>('supportsync:offline-sent', { detail: a })); await changed(); if (answers.length < items.length) break;
       }
       if (retry) change({ problem: 'Some work could not be sent yet. It stays on this device and is tried again.' });
     } catch (e) { if (e instanceof ApiError && e.status === 404) { await sweep(); device = (await vault.deviceOf(owner)) ?? null; if (!device) forget(); } else if (!(e instanceof ApiError && (e.status === 0 || e.status === 401))) { retry = true; change({ problem: 'Some work could not be sent yet. It stays on this device and is tried again.' }); } }

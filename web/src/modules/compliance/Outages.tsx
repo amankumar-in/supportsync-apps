@@ -14,14 +14,14 @@ import { Ask } from '../programs/Ask';
 
 interface Outage { id: string; started_at: string; ended_at: string | null; cause: string; place: string | null; note: string | null; checked_at: string | null; checked_by_name: string | null; made_by_name: string; entered: number | null }
 interface Answer { outages: Outage[]; causes: Record<string, string>; measured: Array<{ from: string; to: string }> }
-interface Entered { object: string; plural: string; count: number; rows: Array<{ id: string; number: string | null; took_place: string; entered_at: string; member: string | null }> }
+interface Entered { object: string; plural: string; count: number; rows: Array<{ id: string; number: string | null; took_place: string; timed: boolean; entered_at: string; member: string | null }> }
 const over = (from: string, to: string | null) => (to ? `${formatDateTime(from)} to ${formatDate(from) === formatDate(to) ? formatClock(to) : formatDateTime(to)}` : `Since ${formatDateTime(from)}`);
 
 export function Outages() {
   const q = useQuery({ queryKey: ['compliance', 'outages'], queryFn: () => act<Answer>('list_outages', {}) }); const [asking, setAsking] = useState<Partial<Outage> | null>(null); const [open, setOpen] = useState<string | null>(null); const d = q.data;
   if (!d) return q.isError ? <p className="cp-quiet">Outages could not be loaded.</p> : <Skeleton active />;
   return (
-    <Section title="Outages" extra={<Button onClick={() => setAsking({ cause: 'system' })}>Record outage</Button>}>
+    <Section title="Outages" extra={<Button onClick={() => setAsking({})}>Record outage</Button>}>
       {d.measured.map((m) => <div key={m.from} className="cp-bar"><span>SupportSync did not answer from {formatDateTime(m.from)} to {formatDate(m.from) === formatDate(m.to) ? formatClock(m.to) : formatDateTime(m.to)}.</span><Button size="small" onClick={() => setAsking({ started_at: m.from, ended_at: m.to, cause: 'system' })}>Record this outage</Button></div>)}
       <DataTable<Outage> rowKey="id" dataSource={d.outages} opens={{ run: (o) => setOpen(o.id) }} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Cause', 'Entered after', 'Paper log']} locale={{ emptyText: 'No outages' }} columns={[
         { title: 'Outage', render: (_, o) => <strong>{over(o.started_at, o.ended_at)}</strong> }, { title: 'Cause', render: (_, o) => d.causes[o.cause] }, { title: 'Site', dataIndex: 'place' },
@@ -55,7 +55,7 @@ function Compare({ id, onClose, onEdit }: { id: string; onClose: () => void; onE
         {o.ended_at && d.entered.length === 0 && <p className="cp-quiet">No records from this time were entered after the outage.</p>}
         {d.entered.map((g) => <Section key={g.object} title={g.plural} count={g.count}>
           <DataTable rowKey="id" dataSource={g.rows} opens={{ to: (r) => (recordPath(g.object, r.id)) }} pagination={{ pageSize: 20, hideOnSinglePage: true }} cards={['Took place', 'Entered']} locale={{ emptyText: 'Your role cannot open these records' }} columns={[
-            { title: 'Member', render: (_, r) => <strong>{r.member ?? r.number}</strong> }, { title: 'Number', render: (_, r) => r.number }, { title: 'Took place', render: (_, r) => formatDateTime(r.took_place) }, { title: 'Entered', render: (_, r) => formatDateTime(r.entered_at) }]} />
+            { title: 'Member', render: (_, r) => <strong>{r.member ?? r.number}</strong> }, { title: 'Number', render: (_, r) => r.number }, { title: 'Took place', render: (_, r) => (r.timed ? formatDateTime(r.took_place) : `${formatDate(r.took_place)}, no time recorded`) }, { title: 'Entered', render: (_, r) => formatDateTime(r.entered_at) }]} />
         </Section>)}
         {d.entered.length > 0 && <LeftOut what="Restricted records are counted, but not listed." />}
       </>}

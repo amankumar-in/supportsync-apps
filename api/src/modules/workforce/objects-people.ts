@@ -165,7 +165,7 @@ defineObject({
 
 // ----- Personal contact details (WORK-001): one entry per person, read by HR and the person. -----
 defineObject({
-  key: 'staff_personal_contact', label: 'Personal contact', plural: 'Personal contact', group: 'workforce', icon: 'home', hidden: true,
+  key: 'staff_personal_contact', label: 'Personal contact', plural: 'Personal contact', items: 'Personal contacts', group: 'workforce', icon: 'home', hidden: true,
   description: 'Home address, personal phone and personal email of a staff member',
   nameTemplate: '{city}', rowFilter: hrOrSelf('personal_contact'),
   fields: [
@@ -379,7 +379,7 @@ defineObject({
 function dayText(value: unknown): unknown { return value instanceof Date ? value.toISOString().slice(0, 10) : value; }
 
 defineObject({
-  key: 'exclusion_screening', label: 'Exclusion check', plural: 'Exclusion screening log', group: 'workforce', icon: 'file-search', hidden: true, numberPrefix: 'EX', dateField: 'checked_on', route: '/workforce/credentials',
+  key: 'exclusion_screening', label: 'Exclusion check', plural: 'Exclusion screening log', items: 'Exclusion checks', group: 'workforce', icon: 'file-search', hidden: true, numberPrefix: 'EX', dateField: 'checked_on', route: '/workforce/credentials',
   description: 'Exclusion list screening',
   nameTemplate: '{number}',
   fields: [
@@ -406,7 +406,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'payer_enrollment', label: 'Payer enrollment', plural: 'Payer enrollment', group: 'workforce', icon: 'audit', hidden: true, numberPrefix: 'PE', stageField: 'status', dateField: 'follow_up_date', route: '/workforce/credentials',
+  key: 'payer_enrollment', label: 'Payer enrollment', plural: 'Payer enrollment', items: 'Payer enrollments', group: 'workforce', icon: 'audit', hidden: true, numberPrefix: 'PE', stageField: 'status', dateField: 'follow_up_date', route: '/workforce/credentials',
   description: 'Payer enrollment',
   nameTemplate: '{number}',
   fields: [
@@ -461,7 +461,7 @@ defineObject({
 
 // ----- Training -----
 defineObject({
-  key: 'training_course', label: 'Course', plural: 'Course catalog', group: 'workforce', icon: 'read', hidden: true, numberPrefix: 'TC', route: '/workforce/training',
+  key: 'training_course', label: 'Course', plural: 'Course catalog', items: 'Courses', group: 'workforce', icon: 'read', hidden: true, numberPrefix: 'TC', route: '/workforce/training',
   description: 'Training catalog',
   nameField: 'title',
   fields: [
@@ -649,7 +649,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'supervision_hours', label: 'Hours entry', plural: 'Hours and supervision log', group: 'workforce', icon: 'field-time', hidden: true, dateField: 'date', route: '/supervision',
+  key: 'supervision_hours', label: 'Hours entry', plural: 'Hours and supervision log', items: 'Hours entries', group: 'workforce', icon: 'field-time', hidden: true, dateField: 'date', route: '/supervision',
   description: 'Trainee hours',
   nameTemplate: '{date} {category}',
   fields: [

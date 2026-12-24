@@ -50,7 +50,7 @@ export function Back({ to, label, onBack }: { to?: string; label: string; onBack
   const steps = above.filter((s) => s.to !== pathname); const home = steps.some((s) => s.to === shown.to || s.label === shown.label);
   // Where the person came from is one of the parents: the arrow alone goes back, and the parents stand in their order.
   const arrow = home && steps.length > 1; const go = arrow && shown.to ? <Link to={shown.to} className="fr-back is-bare" onClick={onBack} aria-label={`Back to ${shown.label}`} title={`Back to ${shown.label}`}>{inside}</Link> : back;
-  return createPortal(<>{go}{steps.length > (home ? 1 : 0) && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.to}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
+  return createPortal(<>{go}{steps.length > (home ? 1 : 0) && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.label}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
 }
 
 const shown = (area: MenuArea) => area.pages.filter((p) => !p.own);
@@ -106,11 +106,11 @@ function Whereabouts({ menu }: { menu: Menu }) {
   const area = menu.areas.find((a) => a.key === menu.area);
   if (!area) return null;
   const page = area.pages.find((p) => p.key === menu.page);
-  const name = <span>{page && !page.own ? page.label : area.label}</span>;
+  const words = page && !page.own ? page.label : area.label; const name = <span>{words}</span>;
   if (area.pages.length < 2) return <span className="fr-where">{name}</span>;
   return (
     <Dropdown trigger={['click']} menu={{ selectedKeys: menu.page ? [menu.page] : [], items: area.pages.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}>
-      <button type="button" className="fr-where" aria-label={`${page && !page.own ? page.label : area.label}, other pages`}>{name}<Icon name="down" size={12} /></button>
+      <button type="button" className="fr-where" aria-label={`${words}, other pages`}>{name}<Icon name="down" size={12} /></button>
     </Dropdown>
   );
 }
@@ -139,7 +139,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
   return (
     <div className={['ss-shell fr', rail && 'is-rail', beside && 'has-assistant', className].filter(Boolean).join(' ')}>
       <a href={`#${mainId}`} className="ss-skip-link">Skip to main content</a>
-      <aside className="ss-sider fr-menu">
+      <aside className="ss-sider fr-menu" aria-label="Menu">
         <Link to={brand.to} className="fr-brand" aria-label={brand.label}><span className="fr-logo">{brand.full}</span><span className="fr-mark">{brand.mark}</span></Link>
         {brand.place && <div className="fr-place">{brand.place}</div>}
         <nav aria-label={menu.label} className="fr-nav"><MenuList menu={menu} /></nav>

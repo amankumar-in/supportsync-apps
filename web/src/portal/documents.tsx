@@ -117,7 +117,7 @@ export function PrivacyPage({ me }: { me: Me }) {
     <>
       <BackLink to="/my/documents" label={t.backDocuments} />
       <h1 className="pt-hello">{t.privacyNotice}</h1>
-      <Card>{me.privacy_notice ? <p className="pt-notice">{me.privacy_notice}</p> : <p className="pt-quiet">{t.privacyAsk}{me.agency?.phone ? ` ${formatPhone(me.agency.phone)}` : ''}</p>}</Card>
+      <Card>{me.privacy_notice ? <p className="pt-notice">{me.privacy_notice}</p> : <p className="pt-quiet">{t.privacyAsk}{me.agency?.phone && <> <a href={`tel:${me.agency.phone}`} className="ss-nowrap">{formatPhone(me.agency.phone)}</a></>}</p>}</Card>
     </>
   );
 }
