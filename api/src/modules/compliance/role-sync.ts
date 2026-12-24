@@ -7,7 +7,7 @@ import { inAgency } from '../../db/scope.js';
 import { roleTemplates } from '../../platform/default-roles.js';
 
 export const MODULE_SPECIAL_PERMISSIONS = [
-  'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
+  'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold', 'address.reveal', 'data.export_health', 'data.approve_export', 'data.approve_disposal',
   'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'rx.prepare', 'rx.prescribe', 'rx.manage', 'dv.roster', 'notes.approve_funds',
   'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'reports.run_as', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'automation.build', 'automation.activate', 'resources.manage', 'partners.manage', 'reports.approve',

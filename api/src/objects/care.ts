@@ -27,7 +27,8 @@ import { checkTaskLinks } from '../modules/tasks/rules.js';
 import { guardDraft } from '../modules/clinical/note-guard.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
-import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
+import { HOUSEHOLD, REVEAL } from '../platform/confidential-address.js';
+import { address, addressKeys, apart, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 defineObject({
   key: 'program', label: 'Program', plural: 'Programs', group: 'setup', icon: 'apartment',
@@ -153,7 +154,7 @@ defineObject({
     text('ssn', 'Social Security number', { format: 'ssn', sensitive: true, offByDefault: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
     phone('phone', 'Main phone', { searchable: true }), pick('phone_type', 'Main phone type', 'phone_type'), bool('phone_no_calls', 'Do not call the main phone'),
     phone('phone_alt', 'Alternate phone', { searchable: true }), pick('phone_alt_type', 'Alternate phone type', 'phone_type'), bool('phone_alt_no_calls', 'Do not call the alternate phone'), bool('phone_alt_ok_voicemail', 'OK to leave voicemail on the alternate phone'), bool('phone_alt_ok_text', 'OK to text the alternate phone'),
-    bool('self_pay', 'Self-pay, no health plan', { help: 'The person responsible for the bill is marked “Guarantor” under Family and helpers.' }), bool('confidential_phone', 'Confidential phone numbers'), text('confidential_reason', 'Why it is confidential', { requiredWhen: [{ field: 'confidential_address', in: [true] }, { field: 'confidential_phone', in: [true] }], maxLength: 300 }), user('confidential_by', 'Marked confidential by', { readOnly: true }), date('confidential_on', 'Marked confidential on', { readOnly: true }), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'), bool('discreet_notices', 'Discreet notifications'), bool('staff_assisted', 'No app: staff-assisted'), multi('notices_off', 'Notices turned off', 'notice_choice'),
+    bool('self_pay', 'Self-pay, no health plan', { help: 'The person responsible for the bill is marked “Guarantor” under Family and helpers.' }), bool('confidential_phone', 'Confidential phone numbers'), text('confidential_reason', 'Who asked for it', { help: 'Example: Asked by the member. Do not ask the member why.', requiredWhen: [{ field: 'confidential_address', in: [true] }, { field: 'confidential_phone', in: [true] }], maxLength: 300 }), user('confidential_by', 'Marked confidential by', { readOnly: true }), date('confidential_on', 'Marked confidential on', { readOnly: true }), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'), bool('discreet_notices', 'Discreet notifications'), bool('staff_assisted', 'No app: staff-assisted'), multi('notices_off', 'Notices turned off', 'notice_choice'),
     email('email', 'Email', { searchable: true, visibleWhen: { field: 'email_declined', in: [false, null] } }), bool('email_declined', 'Declined to give an email address'),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), text('best_time', 'Best time to contact'),
     /* No default: empty means nobody has asked, which is not the same as no. Sending needs a yes either way. */
@@ -161,14 +162,14 @@ defineObject({
     pick('reminder_channel', 'Reminder channel', 'reminder_channel', { }), bool('reminders_exempt', 'Reminders off', { default: false }),
     time('quiet_start', 'Quiet hours start'), time('quiet_end', 'Quiet hours end'),
     pick('spoken_language', 'Spoken language', 'language', { default: 'english' }), pick('written_language', 'Written language', 'language', { default: 'english' }), bool('interpreter_needed', 'Interpreter needed'), bool('transportation_needed', 'Transportation needed'),
-    ...address(), pick('county', 'County', 'county_ca'), date('mail_returned_on', 'Mail returned on', { help: 'Set when post comes back from this address. Cleared when the address changes.' }), bool('no_fixed_address', 'No fixed address'), text('location_notes', 'Location notes'), text('location_times', 'Days and times usually there'), text('location_ask_for', 'Who to ask for'),
+    ...apart('confidential_address', address()), pick('county', 'County', 'county_ca'), date('mail_returned_on', 'Mail returned on', { help: 'Set when post comes back from this address. Cleared when the address changes.' }), bool('no_fixed_address', 'No fixed address'), text('location_notes', 'Location notes', { apart: 'confidential_address' }), text('location_times', 'Days and times usually there', { apart: 'confidential_address' }), text('location_ask_for', 'Who to ask for', { apart: 'confidential_address' }),
     bool('statement_hold', 'Statement hold', { }), text('statement_hold_reason', 'Statement hold reason', { maxLength: 300 }), bool('no_email_statements', 'No emailed statements'),
     ...address('mailing'), bool('confidential_address', 'Confidential address', { }),
     pick('housing_status', 'Housing status', 'housing_status'), num('household_size', 'Household size'),
     multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), text('safety_hold_reason', 'Reason for the hold change', { requiredWhen: [{ field: 'safety_hold', in: [true] }], sensitive: true }), area('safety_notes', 'Safety notes', { sensitive: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
-    text('referring_provider', 'Referring provider', { maxLength: 160, offByDefault: true }), bool('signature_on_file', 'Signature on file for billing'), ref('photo_id', 'Photo', 'document'), pick('contact_checked', 'How you checked who asked for a new phone or email', 'identity_check_method', { help: 'Needed when the member uses the member website. It is recorded with the change and then cleared.' }), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), phone('employer_phone', 'Employer phone'), pick('school_status', 'School status', 'school_status'), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
+    text('referring_provider', 'Referring provider', { maxLength: 160, offByDefault: true }), bool('signature_on_file', 'Signature on file for billing'), ref('photo_id', 'Photo', 'document'), pick('contact_checked', 'How you checked who asked for a new phone or email', 'identity_check_method', { help: 'Needed when the member uses the member website. It is recorded with the change and then cleared.' }), text('old_contact_untold', 'Why the old phone or email is not told', { maxLength: 500, help: 'The old phone or email gets a short neutral notice. Fill this in only when the notice could put the member in danger. The reason is kept in the audit trail.' }), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), phone('employer_phone', 'Employer phone'), pick('school_status', 'School status', 'school_status'), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
     bool('is_minor_consent', 'Minor consent', { }),
     pick('minor_consent_law', 'Minor consent law relied on', 'minor_consent_law', { underAge: { field: 'date_of_birth', years: 18 }, help: 'Needed when “Minor consent” is ticked. It records the law; it does not decide whether the member qualifies.' }),
     // Facts about a minor, asked only for one. Emancipation: Family Code 7002. The other is not emancipation and covers medical, vision and dental care only: Family Code 6922.
@@ -183,7 +184,7 @@ defineObject({
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'transportation_needed', 'contact_checked'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'transportation_needed', 'contact_checked', 'old_contact_untold'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'mail_returned_on', 'no_fixed_address', 'location_notes', 'location_times', 'location_ask_for', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
@@ -224,17 +225,22 @@ defineObject({
       }
       // A phone number or email is how a member gets back into the member website, so staff who change one for a member with an
       // account record how they checked who asked (PORT-037). Each change needs its own check.
-      const changed = existing && !ctx.system && (['phone', 'email'] as const).some((k) => next[k] !== undefined && String(next[k] ?? '').trim().toLowerCase() !== String(existing[k] ?? '').trim().toLowerCase());
-      if (changed) {
+      const changes = existing && !ctx.system ? (['phone', 'email'] as const).filter((k) => next[k] !== undefined && String(next[k] ?? '').trim().toLowerCase() !== String(existing[k] ?? '').trim().toLowerCase()) : [];
+      if (existing && changes.length) {
         const [account] = await ctx.query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active'`, [ctx.agencyId, existing.id]);
         if (account) {
           if (!next.contact_checked) throw fieldError('contact_checked', 'This member uses the member website. Say how you checked who asked for this change.');
           await ctx.query(`insert into portal_event (agency_id, member_id, actor_kind, actor_name, action, detail, at) values ($1,$2,'staff',$3,'contact_changed_checked',$4,$5)`, [ctx.agencyId, existing.id, ctx.userName, JSON.stringify({ identity_method: next.contact_checked }), now()]);
-          // The old phone or email is told too (PORT-038). A change the member sent in is warned where staff verify it, which can also leave it untold for safety.
-          if (next.contact_checked !== 'member_sent_it') await (await import('../modules/portal/changes.js')).warnOldContact(ctx.agencyId, existing.id);
+        }
+        // The old phone or email is told too (PORT-038, COMP-164), unless staff write why that would put the member in danger. A change the member sent in is told where staff verify it.
+        const had = changes.filter((k) => existing[k]); const why = String(next.old_contact_untold ?? '').trim();
+        if (next.contact_checked !== 'member_sent_it' && had.length) {
+          if (why) await (await import('../platform/audit.js')).audit({ agencyId: ctx.agencyId, userId: ctx.userId, userName: ctx.userName, action: 'update', object: 'member', recordId: existing.id, summary: 'The old phone or email was not told of the change', reason: why });
+          else await (await import('../modules/portal/changes.js')).warnOldContact(ctx.agencyId, existing.id, had, Boolean(account));
         }
       }
       if (next.contact_checked !== undefined) next.contact_checked = null;
+      if (next.old_contact_untold !== undefined) next.old_contact_untold = null;
       // A safety hold turns discreet notifications on. Lifting it leaves them on until the member or staff turn them off.
       if (next.safety_hold === true && existing?.safety_hold !== true) next.discreet_notices = true;
       // A service a minor consented to alone names the law staff relied on (PORT-068). Asked of a person, when the tick or the law is set.
@@ -258,10 +264,12 @@ defineObject({
       // Placing or lifting a hold has a named user (the audit log) and a reason (MEMB-064).
       if (!ctx.system && Boolean(existing?.safety_hold) !== Boolean(next.safety_hold) && (!String(next.safety_hold_reason ?? '').trim() || next.safety_hold_reason === existing?.safety_hold_reason)) throw fieldError('safety_hold_reason', `Say why the safety hold is ${next.safety_hold ? 'placed' : 'lifted'}.`);
       if (existing?.safety_hold === true && next.safety_hold === false && !(next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')]) { const [may] = await ctx.query<{ ok: boolean }>(`select 'safety.lift_hold' = any(held_permissions(m.agency_id, m.user_id)) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]); if (!may?.ok) throw badRequest('Your role does not allow you to lift a safety hold. Ask a supervisor or the privacy officer.'); }
+      // Without the mark the address stands on the record for everybody, so taking the mark off needs the permission to see it.
+      if (!ctx.system && existing?.confidential_address === true && next.confidential_address !== undefined && next.confidential_address !== true) { const [may] = await ctx.query<{ ok: boolean }>(`select held_permissions(m.agency_id, m.user_id) && array[$3, '*'] as ok from membership m where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId, REVEAL]); if (!may?.ok) throw fieldError('confidential_address', 'Your role cannot take this mark off, because the address would show to everybody. Ask whoever may see confidential addresses.'); }
       // A confidential address or number says why, and keeps who marked it and when.
       const marks = (['confidential_address', 'confidential_phone'] as const).filter((k) => next[k] === true && existing?.[k] !== true);
       if (marks.length) {
-        if (!ctx.system && !String(next.confidential_reason ?? existing?.confidential_reason ?? '').trim()) throw fieldError('confidential_reason', 'Say why it is confidential.');
+        if (!ctx.system && !String(next.confidential_reason ?? existing?.confidential_reason ?? '').trim()) throw fieldError('confidential_reason', 'Say who asked for it to be confidential. Do not ask the member why.');
         next.confidential_by = ctx.system ? null : ctx.userId;
         next.confidential_on = await todayAt(ctx.query, ctx.agencyId);
       } else if ((next.confidential_address ?? existing?.confidential_address) !== true && (next.confidential_phone ?? existing?.confidential_phone) !== true && (existing?.confidential_address === true || existing?.confidential_phone === true)) {
@@ -301,7 +309,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('first_name', 'First name', { required: true }), text('last_name', 'Last name', { required: true }),
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
-    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_primary_guarantor', 'Primary guarantor', { visibleWhen: { field: 'is_guarantor', in: ['true'] } }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
+    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_primary_guarantor', 'Primary guarantor', { visibleWhen: { field: 'is_guarantor', in: ['true'] } }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...apart(HOUSEHOLD, address()),
     bool('may_discuss', 'May we talk with them about care?', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
     text('authority_basis', 'Authority basis', { }), pick('authority_covers', 'What the document covers', 'authority_covers', { help: 'For a power of attorney: read it in the document.' }), date('authority_verified_on', 'Authority checked on', { readOnly: true }), user('authority_verified_by', 'Checked by', { readOnly: true }),
     ref('authority_document_id', 'Document of the authority', 'document'), date('authority_document_on', 'Document date'),
@@ -338,7 +346,7 @@ defineObject({
   nameTemplate: '{contact_name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('contact_id', 'Family or helper', 'member_contact'), text('contact_name', 'Name of the person or place there', { maxLength: 160 }), pick('relationship', 'Relationship', 'relationship'),
-    ...address(), phone('phone', 'Phone'), bool('ok_call', 'OK to call'), bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_text', 'OK to text'), bool('confidential', 'Confidential'), date('used_from', 'Used from'), date('used_until', 'Used until'), area('notes', 'Notes'),
+    ...apart('confidential', address()), phone('phone', 'Phone'), bool('ok_call', 'OK to call'), bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_text', 'OK to text'), bool('confidential', 'Confidential'), date('used_from', 'Used from'), date('used_until', 'Used until'), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_voicemail', 'ok_text', 'confidential', 'used_from', 'used_until', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
   listColumns: ['contact_name', 'confidential', 'phone', 'ok_call', 'used_until', 'relationship', 'city'],

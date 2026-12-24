@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { REVEAL } from '../../platform/confidential-address.js';
 import { notTakingPart } from '../casework/engagement.js';
 import { memberReach } from '../members/contact-use.js';
 import { closeTask } from '../clinical/common.js';
@@ -315,7 +316,7 @@ async function buildOutreach(b: BuildContext): Promise<Built[]> {
     `select o.id, o.method, o.staff_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as attempted_on, e.id as episode_id, e.number as episode_number,
             m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, u.name as staff_name, coalesce(o.staff_classification, sa.staff_classification) as classification
        from o_outreach_attempt o join o_episode e on e.id = o.episode_id join o_program p on p.id = e.program_id join o_member m on m.id = o.member_id left join "user" u on u.id = o.staff_id left join staff_account sa on sa.user_id = o.staff_id and sa.agency_id = o.agency_id
-      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and ${isEcmSql('p')} and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent'
+      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and ${isEcmSql('p')} and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and coalesce(o.method, '') <> 'mass'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date
         and (e.enrolled_on is null or (o.attempted_at at time zone $5)::date <= e.enrolled_on)
         and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)
@@ -585,7 +586,8 @@ export async function decideProtectedContact(ctx: Ctx, rowId: string, input: { s
   const held = row.result?.held; if (!held) throw badRequest('Nothing on this row is protected.');
   if (!input.reason.trim()) throw badRequest('Reason is required.');
   // The person's own access to the member applies: whoever may not see the address may not decide to send it.
-  const m = await getRecord(ctx, 'member', String(row.member_id)); const facts = { ...m, member_id: m.id };
+  const seen = await getRecord(ctx, 'member', String(row.member_id)); if (seen.confidential_address === true && !ctx.can(REVEAL)) throw forbidden('This address is confidential. Whoever may see confidential addresses decides what the plan gets.');
+  const m = await getRecord(ctx, 'member', seen.id, { system: true, audit: false }); const facts = { ...m, member_id: m.id };
   const which = [[true, true], [true, false], [false, true]].find(([a, p]) => heldFingerprint(facts, a!, p!) === held);
   if (!which) throw conflict('The member’s record changed. Update the rows from the records, and then decide.');
   const [address, phone] = which; const mark = (value: string) => ({ value, reason: input.reason.trim(), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), fingerprint: held });

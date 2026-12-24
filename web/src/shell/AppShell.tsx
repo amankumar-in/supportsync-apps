@@ -1,6 +1,7 @@
 import { choosePlace, usePlaces } from '../lib/sign-in';
 import { useUnsavedNotice } from '../lib/unsaved';
 import { lockScreen } from '../lib/lock';
+import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
@@ -266,6 +267,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
           {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
           <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
+          <PrintedBy />
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>

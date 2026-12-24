@@ -8,6 +8,8 @@ export interface FieldDef {
   /** Also asked on the short form of a new record. */
   quickAdd?: boolean;
   offFilters?: boolean;
+  /** Part of an address that is confidential for some records. */
+  apart?: string;
   /** A list of people ('user') or of one record type, kept as json. */
   listOf?: string;
   /** For a person field: only people with these roles are offered. */
@@ -35,6 +37,7 @@ export interface Meta {
   user: { id: string; name: string; email: string };
   /** The agency's own nouns, null for the standard ones (lib/own-words.ts). */ words: OwnWords | null;
   agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoNamed?: boolean; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
+  /** Every record of this agency is made up. */ fictional?: boolean;
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: string };

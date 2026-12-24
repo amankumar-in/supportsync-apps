@@ -15,7 +15,7 @@ import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { MemberLink } from '../clinical/shared';
-import { saveCsv } from '../eligibility/shared';
+import { useSaveRows } from '../../platform/save-rows';
 import { STATE, StateTag, type State } from './AuthorizationHead';
 import { AuthorizationReminders } from './AuthorizationRenewal';
 import { PlanFileAuthorizations, usePlanFileAuthorizations } from './PlanFileAuthorizations';
@@ -46,7 +46,7 @@ export function AuthorizationsPage() {
     { title: 'Care manager', render: (_, r) => r.owner ?? <Status tone="warn">Unassigned</Status> },
   ];
   const assign = async (v: { subject: string; assignee_id?: string; due_on?: string }) => { setBusy(true); try { const r = await act<{ made: number }>('assign_authorization_work', { authorization_ids: picked, ...v }); void message.success(`${r.made} ${r.made === 1 ? 'task' : 'tasks'} added`); setPicked([]); setAssigning(false); void client.invalidateQueries({ queryKey: ['tasks'] }); } catch (e) { void message.error(said(e)); } finally { setBusy(false); } };
-  const save = () => { const name = `authorizations-${show}.csv`; if (show === 'outside') saveCsv(name, ['Member', 'Date of service', 'Charge', 'Payer', 'Reason', 'Care manager'], (d?.outside ?? []).filter(hit).map((r) => [r.member, r.on, r.charge, r.payer, option('auth_flag_why', r.why)?.label ?? r.why, r.owner])); else saveCsv(name, ['Member', 'Authorization', 'Plan number', 'Payer', 'Status', 'Start', 'End', 'Units approved', 'Units used', 'Due', 'Care manager'], rows.map((r) => [r.member, r.number, r.reference, r.payer, STATE[r.state]?.label ?? r.state, r.start, r.end, r.approved, r.used, r.due, r.owner])); };
+  const saveRows = useSaveRows(); const save = () => { if (!saveRows) return; const name = `authorizations-${show}.csv`; if (show === 'outside') saveRows(name, ['Member', 'Date of service', 'Charge', 'Payer', 'Reason', 'Care manager'], (d?.outside ?? []).filter(hit).map((r) => [r.member, r.on, r.charge, r.payer, option('auth_flag_why', r.why)?.label ?? r.why, r.owner])); else saveRows(name, ['Member', 'Authorization', 'Plan number', 'Payer', 'Status', 'Start', 'End', 'Units approved', 'Units used', 'Due', 'Care manager'], rows.map((r) => [r.member, r.number, r.reference, r.payer, STATE[r.state]?.label ?? r.state, r.start, r.end, r.approved, r.used, r.due, r.owner])); };
   const items = [{ key: 'all', label: <Link to="/o/authorization">All authorizations and saved views</Link> }, { key: 'flags', label: <Link to="/o/auth_flag">Services outside an authorization, settled ones too</Link> }, ...(can('payer.view') ? [{ key: 'arr', label: <Link to="/o/streamlined_arrangement">Streamlined arrangements</Link> }] : []), ...(can('data.export') && show !== 'file' ? [{ key: 'csv', label: 'Export this list', onClick: save }] : []), ...(can('setup.agency') ? [{ key: 'set', label: 'Reminders', onClick: () => setSettings(true) }] : [])];
   return (
     <Page>

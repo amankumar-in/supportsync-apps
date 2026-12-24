@@ -87,3 +87,7 @@
 .as-resize:hover, .as-resize:focus-visible { background: var(--ss-coral-tint); }
 @media (max-width: 600px) { .as-resize { display: none; } }
 @media print { .as-panel { display: none !important; } }
+
+/* The report behind an answer */
+.as-report { display: grid; gap: var(--ss-12); padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; overflow-x: auto; }
+.as-report footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); font-size: var(--ss-text-small); }

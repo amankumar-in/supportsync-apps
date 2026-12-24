@@ -131,7 +131,7 @@ function ReportPage({ id }: { id: string }) {
             <SaveView report={report} filters={filters} />
             <Button type="text" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
           </div>
-          {!report.totalsOnly && !outside && <AskBar definition={definition} value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
+          {!report.totalsOnly && !outside && <AskBar bar={report.dashboardFields} definition={definition} value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
           {needsReason(run.error) ? <ReasonToOpen onOpened={() => run.refetch()} /> : run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<><Button onClick={() => void run.refetch()}>Try again</Button>{(run.error as { code?: string }).code === 'report_too_slow' && can('data.export') && !outside && <Button onClick={() => setPanel('export')}>Run in the background</Button>}</>}>{(run.error as Error).message}</Nothing>
             : !result ? <Skeleton active paragraph={{ rows: 8 }} /> : result.missing ? <MissingModule result={result} /> : (
               <div className={run.isFetching ? 'rp-result ss-widget-loading' : 'rp-result'}>

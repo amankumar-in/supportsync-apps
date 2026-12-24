@@ -63,9 +63,12 @@ const PROTECTED: Record<string, string> = {
   'privacy.grant_sensitive': 'Only the privacy officer and the agency administrator approve who sees restricted records.',
   'privacy.access_review': 'Only the privacy officer and the agency administrator review who has access.',
   'compliance.legal_hold': 'Only the privacy officer and the agency administrator place and release legal holds.',
+  'data.approve_export': 'Only the privacy officer and the agency administrator approve an export of the agency’s data.',
+  'data.approve_disposal': 'Only the privacy officer and the agency administrator approve the disposal of records.',
+  'address.reveal': 'Only the safety administrator, the privacy officer and the agency administrator see confidential addresses.',
   'safety.lift_hold': 'Only a supervisor, the privacy officer and the agency administrator lift a safety hold.',
 };
-const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'episode.export_rows', 'lead.export_health', 'plan_form.attest', 'plan_form.finalize', 'notes.cosign', 'notes.approve_funds']);
+const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'data.export_health', 'episode.export_rows', 'lead.export_health', 'plan_form.attest', 'plan_form.finalize', 'notes.cosign', 'notes.approve_funds']);
 const kindOf = (role: { key: string; based_on?: string | null }) => role.based_on ?? role.key;
 /** A role that limits the person who holds it, so that it cannot stand beside another. */
 export const limitsOf = (role: { key: string; based_on?: string | null }): boolean => ['trainee', 'auditor'].includes(kindOf(role));
@@ -79,6 +82,7 @@ export function lockOf(role: { key: string; based_on?: string | null }, permissi
     if (TRAINEE_NEVER.has(permission)) return 'Somebody in training never exports, attests or approves.';
     if (permission.startsWith('billing.') || getObject(object)?.group === 'billing') return 'Somebody in training has no access to billing.';
   }
+  if (kind === 'auditor' && ['audit.view', 'reports.view'].includes(permission)) return 'An outside auditor reads the approved cases. Reports and the audit trail cover the whole agency.';
   if (kind === 'auditor' && action !== 'view') return 'An auditor only reads.';
   return null;
 }

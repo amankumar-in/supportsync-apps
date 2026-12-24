@@ -5,7 +5,7 @@ import { Icon } from '../../ui/Icon';
 import { ArrowUpOutlined, AudioOutlined, CheckOutlined, ClockCircleOutlined, CloseOutlined, EllipsisOutlined, LoadingOutlined, PaperClipOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Input, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import '../../styles/assistant.css';
 import { api, ApiError } from '../../lib/api';
@@ -18,6 +18,8 @@ import { complete, type Answer, type Ask as CardAsk, type Shown } from './browse
 import type { CardHere, CardStep, Chat, Item, Question, StepItem } from './useChat';
 import { Words } from './Words';
 import { AnswerReport } from './AnswerReport';
+
+const ReportAnswer = lazy(() => import('../reports/ReportAnswer').then((m) => ({ default: m.ReportAnswer })));
 
 export interface Overview { problem: string | null; dictation: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
 export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000 });
@@ -257,6 +259,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
                   if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="as-file"><PaperClipOutlined /> {f}</div>)}</div>;
                   if (x.kind === 'text') return <div key={b.key}><Words text={x.text} />{chat.id && !(chat.busy && i === blocks.length - 1) && <AnswerReport conversation={chat.id} text={x.text} />}</div>;
                   if (x.kind === 'open') return <p key={b.key} className="as-opened"><CheckOutlined /> Opened <Link to={x.path}>{x.title}</Link></p>;
+                  if (x.kind === 'report') return <Suspense key={b.key} fallback={<Skeleton active />}><ReportAnswer source={x} /></Suspense>;
                   if (x.kind === 'confirm') { const s = chat.steps[x.step_id]; return s ? <Card key={b.key} step={s} busy={chat.busy} here={chat.cards[s.id]} added={chat.added} onDecide={(yes) => void chat.decide(s.id, yes)} onTake={(given, ended) => void chat.take(s, given, ended)} /> : null; }
                   if (x.kind === 'ask') return <Ask key={b.key} questions={x.questions} open={x === last && !chat.busy} onAnswer={(t) => void chat.say(t)} />;
                   return <p key={b.key} className="as-error"><WarningOutlined /> {x.text}</p>;

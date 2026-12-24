@@ -29,4 +29,13 @@ describe('what reloads the page', () => {
   it('a save reloads, an autosave does not', () => {
     for (const [path, method, yes] of [['/api/o/task/1', 'PATCH', true], ['/api/clinical/notes/1/sign', 'POST', true], ['/api/clinical/notes/1/draft', 'PATCH', false], ['/api/o/task/query', 'POST', false], ['/api/o/task/1', 'GET', false]] as const) expect(reloads(path, method), `${method} ${path}`).toBe(yes);
   });
+  it('a question that fills a panel never reloads the page, also when it is sent as a POST; a save does', async () => {
+    for (const store of ['localStorage', 'sessionStorage']) vi.stubGlobal(store, { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }); vi.stubGlobal('fetch', async () => new Response('{}', { status: 200 }));
+    let listener = () => {}; let heard = 0; vi.stubGlobal('window', { dispatchEvent: () => { heard += 1; listener(); return true; }, addEventListener: (_: string, run: () => void) => { listener = run; }, setTimeout, clearTimeout });
+    const { QueryClient, QueryObserver } = await import('../../web/node_modules/@tanstack/react-query/build/modern/index.js'); const { api } = await import('../../web/src/lib/api.js'); const { refreshOnChange } = await import('../../web/src/lib/refresh.js');
+    const client = new QueryClient(); refreshOnChange(client); let asked = 0;
+    const panel = new QueryObserver(client, { queryKey: ['a panel'], queryFn: () => { asked += 1; return api('/api/some/question', { json: {} }); } }); const stop = panel.subscribe(() => undefined);
+    await expect.poll(() => asked).toBe(1); await new Promise((r) => setTimeout(r, 500)); expect([asked, heard]).toEqual([1, 0]);
+    await api('/api/some/save', { json: {} }); expect(heard).toBe(1); await expect.poll(() => asked).toBe(2); await new Promise((r) => setTimeout(r, 500)); expect(asked).toBe(2); stop(); client.clear();
+  });
 });

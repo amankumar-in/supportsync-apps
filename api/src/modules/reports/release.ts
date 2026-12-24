@@ -2,8 +2,8 @@
 // fingerprints, the definitions they were counted with and the agency's own list of what was left out. A second person decides on that copy, and only that copy
 // leaves. It never changes: corrected data makes a new copy beside it. The state's rule for small numbers is in suppress.ts. A copy that names members is a
 // disclosure: what it may hold and what it writes is in release-members.ts, and only somebody who manages compliance (the privacy officer) decides on it.
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
@@ -17,8 +17,9 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { RESTRICTED } from '../../platform/program-name.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, updateRecord, visibleNames } from '../../platform/engine.js';
-import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { createRecord, getRecord, updateRecord, visibleNames } from '../../platform/engine.js';
+import { keepBuffer, readBlob } from '../documents/storage.js';
+import { isFictionalOnly, mustBeFictional } from '../platform-console/tenant-info.js';
 import { assertTotals, totalsCtx } from './audience.js';
 import { CONTENT_TYPES, PHI_NOTE, toPdf, toXlsx, type ExportMeta } from './export.js';
 import { howCounted, metricVersions, type HowCounted } from './metrics.js';
@@ -46,14 +47,14 @@ export interface Copy {
   metrics: unknown[]; left_out: SuppressionEntry[]; cautions: string[]; pdf_path: string; pdf_sha256: string; data_path: string; data_sha256: string; practice: boolean; cutoff: string; built_by: string | null; members: SharedMember[] | null; kept_back: KeptBack[] | null;
 }
 const COPY = `release_id::text, report_id::text, report_version, name, description, object, definition, to_char(period_from, 'YYYY-MM-DD') as period_from, to_char(period_to, 'YYYY-MM-DD') as period_to, period_text, result, how, metrics, left_out, cautions, pdf_path, pdf_sha256, data_path, data_sha256, practice, cutoff, built_by, members, kept_back`;
-const ROW = `id::text, number, report_id, report_name, report_version, status, recipient, recipient_type, recipient_state, purpose, requested_by, requested_at, decided_by, decided_at, decision_note, to_char(expires_on, 'YYYY-MM-DD') as expires_on, coalesce(names_members, false) as names_members, disclosure_purpose, legal_basis, basis_detail, categories, member_count::int as member_count, disclosed_at`;
+const ROW = `id::text, number, report_id, report_name, report_version, status, recipient, recipient_type, recipient_state, recipient_organization_id::text, purpose, requested_by, requested_at, decided_by, decided_at, decision_note, to_char(expires_on, 'YYYY-MM-DD') as expires_on, coalesce(names_members, false) as names_members, disclosure_purpose, legal_basis, basis_detail, categories, member_count::int as member_count, disclosed_at`;
 interface ReleaseRow {
-  recipient_type: string | null; recipient_state: string | null; names_members: boolean; disclosure_purpose: MemberTerms['purpose'] | null; legal_basis: MemberTerms['basis'] | null; basis_detail: string | null; categories: string[] | null; member_count: number | null; disclosed_at: string | null;
+  recipient_type: string | null; recipient_state: string | null; recipient_organization_id: string | null; names_members: boolean; disclosure_purpose: MemberTerms['purpose'] | null; legal_basis: MemberTerms['basis'] | null; basis_detail: string | null; categories: string[] | null; member_count: number | null; disclosed_at: string | null;
   id: string; number: string; report_id: string; report_name: string; report_version: number; status: string; recipient: string; purpose: string; requested_by: string; requested_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null; expires_on: string | null;
 }
 /** Who decides: totals an approver of releases, names only somebody who manages compliance. */
 const decides = (ctx: Ctx, r: { names_members: boolean }) => (r.names_members ? ctx.can('compliance.manage') : ctx.can('report_release.edit'));
-const termsOf = (r: ReleaseRow): MemberTerms => ({ recipient: r.recipient, state: r.recipient_state, basis: r.legal_basis!, basisDetail: r.basis_detail, categories: r.categories ?? [], purpose: r.disclosure_purpose! });
+const termsOf = (r: ReleaseRow): MemberTerms => ({ recipient: r.recipient, organizationId: r.recipient_organization_id, state: r.recipient_state, basis: r.legal_basis!, basisDetail: r.basis_detail, categories: r.categories ?? [], purpose: r.disclosure_purpose! });
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 /** The agency says once, in writing, that and how it shares totals outside. Without it nothing is released. */
 const NEEDS_APPROVAL = 'Your agency has not recorded its written approval for sharing totals outside yet. An approver records it on the Outside sharing page of Reports.';
@@ -91,17 +92,21 @@ export async function buildCopy(ctx: Ctx, report: ReportRow, period: { from: str
   return { settings, result, how, cautions, left, metrics: await metricVersions(ctx.agency.id, def), practice: isFictionalOnly(ctx.agency) };
 }
 
-const folder = (agencyId: string) => path.resolve(env.UPLOAD_DIR, 'reports', agencyId, 'releases');
+const BLOB = 'blob:';
+/** Copies made before the files were kept encrypted stand in a folder of their own. */
+const readCopy = (agencyId: string, at: string) => (at.startsWith(BLOB) ? readBlob(agencyId, at.slice(BLOB.length)) : readFile(path.resolve(env.UPLOAD_DIR, at)));
 const howLines = (how: HowCounted): string[] => [
   `Counts: ${how.records}${how.period ? `, by ${how.period.toLowerCase()}` : ''}`, ...(how.only.length ? [`Only: ${how.only.join('; ')}`] : []),
   ...how.measures.flatMap((m) => [`${m.label}: ${m.what}${m.only.length ? ` (${m.only.join('; ')})` : ''}${m.metric ? `. ${m.metric.name}, version ${m.metric.version}, ${m.metric.basis_label}` : ''}`]), ...(how.left_out.length ? [`Not counted: ${how.left_out.join(' ')}`] : []),
 ];
 
-export interface ReleaseAsk { recipient: string; recipientType?: string | null; state?: string | null; purpose: string; date?: string | [string | null, string | null] | null; /** Set for a copy that names members. */ names?: { basis: MemberTerms['basis']; basisDetail?: string | null; categories: string[]; purpose: MemberTerms['purpose'] } | null }
+export interface ReleaseAsk { recipient: string; recipientType?: string | null; organizationId?: string | null; state?: string | null; purpose: string; date?: string | [string | null, string | null] | null; /** Set for a copy that names members. */ names?: { basis: MemberTerms['basis']; basisDetail?: string | null; categories: string[]; purpose: MemberTerms['purpose'] } | null }
 
 export async function requestRelease(ctx: Ctx, report: ReportRow, input: ReleaseAsk) {
-  const names: MemberTerms | null = input.names ? { recipient: input.recipient, state: input.state ?? null, basis: input.names.basis, basisDetail: input.names.basisDetail?.trim() || null, categories: input.names.categories, purpose: input.names.purpose } : null;
+  const names: MemberTerms | null = input.names ? { recipient: input.recipient, organizationId: input.organizationId ?? null, state: input.state ?? null, basis: input.names.basis, basisDetail: input.names.basisDetail?.trim() || null, categories: input.names.categories, purpose: input.names.purpose } : null;
   if (!names && report.audience !== 'outside') throw badRequest('Only reports for readers outside the agency need an approval.');
+  if (names?.basis === 'required_by_law' && !ctx.can('compliance.manage') && !ctx.can('phi.sensitive')) throw forbidden('A disclosure required by law is asked for by the privacy officer or a supervisor.');
+  if (input.organizationId) await getRecord(ctx, 'organization', input.organizationId);
   if (names && report.audience !== 'internal') throw badRequest('A report of totals is never shared with names.'); if (report.kind === 'pack') throw badRequest('Share the reports of a pack one by one.');
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   const pending = await query(`select 1 from o_report_release where agency_id = $1 and deleted_at is null and report_id = $2 and report_version = $3 and status = 'requested' and recipient = $4`, [ctx.agency.id, report.id, report.version, input.recipient]);
@@ -112,7 +117,7 @@ export async function requestRelease(ctx: Ctx, report: ReportRow, input: Release
   const period = { from: range?.[0] ?? null, to: range?.[1] ?? null, text: range ? periodText(ctx, [range[0], range[1]], settings.fiscalStart) : null };
   const built = names ? await buildNamed(ctx, report, period, names, settings.fiscalStart) : { ...(await buildCopy(ctx, report, period)), members: null, kept: null }; const def = names ? asList(report.definition) : report.definition;
   const record = await createRecord(ctx, 'report_release', {
-    report_id: report.id, report_name: report.name, report_version: report.version, status: 'requested', recipient: input.recipient, recipient_type: input.recipientType ?? null, recipient_state: input.state ?? null, purpose: input.purpose, threshold: names ? null : settings.suppressThreshold,
+    report_id: report.id, report_name: report.name, report_version: report.version, status: 'requested', recipient: input.recipient, recipient_type: input.recipientType ?? null, recipient_state: input.state ?? null, recipient_organization_id: input.organizationId ?? null, purpose: input.purpose, threshold: names ? null : settings.suppressThreshold,
     ...(names ? { names_members: true, disclosure_purpose: names.purpose, legal_basis: names.basis, basis_detail: names.basisDetail, categories: names.categories, member_count: built.members!.length } : {}), requested_by: ctx.user.id, requested_at: now().toISOString(), export_count: 0,
   }, { system: true });
   // The file says for whom it was made, so a copy that travels on can be traced.
@@ -121,8 +126,8 @@ export async function requestRelease(ctx: Ctx, report: ReportRow, input: Release
     notes: [...(built.practice ? ['Practice copy with fictional people. Not for use outside.'] : []), `Prepared for ${input.recipient}, ${String(record.number)}.`, ...(names ? [PHI_NOTE] : []), ...(built.result.hidden?.cells ? [NOT_SHOWN_NOTE] : []), ...howLines(built.how)],
   };
   const pdf = await toPdf([{ title: report.name, description: report.description, filters: meta.filters, notes: meta.notes, result: built.result, def }], meta); const data = await toXlsx(built.result, def, meta);
-  await mkdir(folder(ctx.agency.id), { recursive: true }); const file = randomUUID(); const paths = { pdf: path.join('reports', ctx.agency.id, 'releases', `${file}.pdf`), data: path.join('reports', ctx.agency.id, 'releases', `${file}.xlsx`) };
-  await writeFile(path.resolve(env.UPLOAD_DIR, paths.pdf), pdf); await writeFile(path.resolve(env.UPLOAD_DIR, paths.data), data);
+  // Kept like every other file with member information: encrypted, and named by its fingerprint.
+  const store = async (data: Buffer, type: string) => `${BLOB}${(await keepBuffer(ctx.agency.id, data, type)).sha256}`; const paths = { pdf: await store(pdf, CONTENT_TYPES.pdf), data: await store(data, CONTENT_TYPES.xlsx) };
   const [builder] = await query<{ saved_by: string | null }>(`select saved_by from report_version where agency_id = $1 and report_id = $2 and version = $3`, [ctx.agency.id, report.id, report.version]);
   await query(`insert into report_release_copy (agency_id, release_id, report_id, report_version, name, description, object, definition, period_from, period_to, period_text, result, how, metrics, left_out, cautions, pdf_path, pdf_sha256, data_path, data_sha256, practice, cutoff, built_by, created_at, members, kept_back)
     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$22,$24,$25)`,
@@ -169,11 +174,13 @@ const askAgain = async (ctx: Ctx, r: ReleaseRow, copy: Copy) => {
 };
 
 /** The approved copy, byte for byte. A file that no longer matches its fingerprint is not given out. The first time a copy with names leaves, each member in it gets an entry in the disclosure log. */
+/** A demo or practice agency holds invented people. Nothing of it may reach somebody outside who would take it for real. */
+const refuseDemo = (ctx: Ctx) => { if (mustBeFictional(ctx.agency)) throw badRequest('This agency has no real records, so its reports can’t be taken out to share.'); };
 export async function releasedFile(ctx: Ctx, id: string, format: 'pdf' | 'xlsx', route?: string | null): Promise<{ buffer: Buffer; fileName: string; contentType: string; rowCount: number; format: 'pdf' | 'xlsx' }> {
-  const r = await find(ctx, id); if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.'); const copy = await copyOf(ctx, id);
+  refuseDemo(ctx); const r = await find(ctx, id); if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.'); const copy = await copyOf(ctx, id);
   if (r.status !== 'approved' || !copy) throw forbidden('An approver has to approve this copy before it can be downloaded.');
   if (r.expires_on && r.expires_on < todayIn(ctx.agency.timezone, now())) throw forbidden('This approval has ended. Ask for a new one.');
-  const buffer = await readFile(path.resolve(env.UPLOAD_DIR, format === 'pdf' ? copy.pdf_path : copy.data_path)); const print = sha(buffer); if (print !== (format === 'pdf' ? copy.pdf_sha256 : copy.data_sha256)) throw badRequest('This file no longer matches the copy that was approved, so it can’t be used. Ask for a new release.');
+  const buffer = await readCopy(ctx.agency.id, format === 'pdf' ? copy.pdf_path : copy.data_path); const print = sha(buffer); if (print !== (format === 'pdf' ? copy.pdf_sha256 : copy.data_sha256)) throw badRequest('This file no longer matches the copy that was approved, so it can’t be used. Ask for a new release.');
   const fileName = `${r.report_name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report'}-${r.number.toLowerCase()}.${format}`; const at = now();
   if (r.names_members) {
     await askAgain(ctx, r, copy); if (!r.disclosed_at && !route) throw fieldError('route', 'Submission method is required.');

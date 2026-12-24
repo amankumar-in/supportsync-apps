@@ -44,7 +44,8 @@ registerDdl(
 export async function approvedTags(ctx: Ctx): Promise<SensitiveTag[]> {
   if (assistantScope()) return []; if (ctx.support) return ctx.support.tags;
   const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = any($3::uuid[]))`, [ctx.agency.id, ctx.user.id, heldIds(ctx), agencyToday(ctx)]);
-  return TAG_KEYS.filter((t) => { const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
+  // Substance use treatment records need the confirmation of a lawyer besides (modules/compliance/auditors.ts).
+  return TAG_KEYS.filter((t) => { if (t === 'part2' && ctx.auditor && !ctx.auditor.part2) return false; const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
 }
 
 /** The staff who may open a record with all these tags, by the same rules as `approvedTags`. For choosing who works on it and who hears of it, never for showing. */

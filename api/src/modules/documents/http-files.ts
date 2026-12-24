@@ -1,7 +1,9 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
 import { placeOf } from '../../platform/sensitive.js';
-import { exportFile, startExportJobs } from '../export/agency-export.js';
+import { publicFormat } from '../export/export-format.js';
+import { lockedFile, startExportJobs } from '../export/agency-export.js';
+import '../export/closing-agency.js';
 import { env } from '../../env.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -300,6 +302,8 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
       entries.push({ name: names[index]!, data: await readBlob(ctx.agency.id, doc.sha256) });
       await logAccess(ctx, doc, 'download', 'Downloaded in a zip file', body.reason?.trim());
     }
+    // The documents keep their bytes and their fingerprints, so who took them stands on a sheet beside them.
+    entries.unshift({ name: 'about these files.txt', data: Buffer.from([ctx.agency.name, `Downloaded by ${ctx.user.name}, ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'long', timeStyle: 'short' }).format(now())}`, 'Confidential: contains protected health information.', ''].join('\r\n'), 'utf8') });
     const zip = buildZip(entries, now());
     return reply.header('content-type', 'application/zip').header('content-disposition', disposition(`Documents ${agencyToday(ctx)}.zip`, false)).send(zip);
   });
@@ -315,7 +319,8 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
 
   // ----- The agency's data export -----
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startExportJobs(app.log); });
-  app.get<{ Params: { id: string; name: string } }>('/api/data-exports/:id/files/:name', async (request, reply) => { const { file, data } = await exportFile(await requireMember(request), z.string().uuid().parse(request.params.id), request.params.name, placeOf(request)); return reply.type(file.mime).header('content-disposition', `attachment; filename="${file.name}"`).header('cache-control', 'no-store').send(data); });
+  app.post<{ Params: { id: string; name: string } }>('/api/data-exports/:id/files/:name', async (request, reply) => { const { password } = z.object({ password: z.string().min(12, 'Use at least 12 characters.').max(128) }).parse(request.body ?? {}); const f = await lockedFile(await requireMember(request), z.string().uuid().parse(request.params.id), request.params.name, password, placeOf(request)); return reply.type('application/zip').header('content-disposition', `attachment; filename="${f.name}"`).header('cache-control', 'no-store').send(f.data); });
+  app.get('/api/public/export-format', async (_request, reply) => reply.header('cache-control', 'public, max-age=3600').send(publicFormat()));
 
   // ----- Folders -----
   const folderSchema = z.object({

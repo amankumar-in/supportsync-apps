@@ -27,7 +27,7 @@ export async function ensureStarterAppointmentTypes(): Promise<number> {
   for (const agency of named) await inAgency(agency.id, async () => {
     for (const t of STARTER) await query(`update o_appointment_type set name_es = $3 where agency_id = $1 and name = $2 and coalesce(name_es, '') = ''`, [agency.id, t.name, t.name_es]);
   });
-  const agencies = await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
+  const agencies = await query<{ id: string }>(`select a.id from agency a where a.status <> 'closed' and not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const ctx = await systemCtx(agency.id);
     for (const [position, type] of STARTER.entries()) await createRecord(ctx, 'appointment_type', { ...type, status: 'active', position, [SYSTEM]: true }, { system: true });

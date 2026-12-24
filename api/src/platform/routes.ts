@@ -26,6 +26,7 @@ import {
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
 import { permissionCatalog } from './permissions.js';
+import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
 import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
@@ -86,13 +87,15 @@ export async function platformRoutes(app: FastifyInstance) {
     return {
       user: ctx.user,
       agency: ctx.agency,
+      /** Every record here is made up: a demo, a practice agency, or one whose privacy agreement is not on record. */
+      fictional: isFictionalOnly(ctx.agency),
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
       role: ctx.role,
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
       notCleared: ctx.notCleared ?? null,
-      permissions: [...ctx.permissions, ...(isTrainee(ctx) ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
+      permissions: [...ctx.permissions, ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
       people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,

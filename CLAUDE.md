@@ -329,7 +329,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a
   name: list a new one in `platform/signatures.ts` and the engine fills or refuses it.
-- After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
+- After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies. What a `useQuery` asks never counts as a change, also as a POST.
 
 ## Actions and the assistant
 The assistant (`api/src/modules/assistant`) does in chat what the person could do by clicking: through the same routes, with their session,

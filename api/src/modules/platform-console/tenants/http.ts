@@ -243,7 +243,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
       try {
-        await runTenantEndDates(); await (await import('../sales/company.js')).runRenewals(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings();
+        await runTenantEndDates(); await (await import('../sales/company.js')).runRenewals(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings(); await (await import('./deletion.js')).runDeletions();
         const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now()));
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }
