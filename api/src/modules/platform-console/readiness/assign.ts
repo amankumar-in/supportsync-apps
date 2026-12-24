@@ -4,6 +4,7 @@
 import { query } from '../../../db/client.js';
 import { dayIn, DEFAULT_ZONE } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
+import { usDay } from '../../../lib/words.js';
 import { badRequest, notFound } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import type { AgencyRow } from '../../../lib/context.js';
@@ -16,6 +17,7 @@ import { checklist } from './golive.js';
 
 registerDdl(
   `create table if not exists pc_golive_assign (cell_id uuid not null references pc_cell(id) on delete cascade, item_id text not null, owner_id text not null, owner_name text not null, due_on date not null, set_by text not null, set_at timestamptz not null, primary key (cell_id, item_id))`,
+  `alter table pc_golive_assign add column if not exists reminded_on date`,
 );
 
 const taskKey = (cellId: string, itemId: string) => `golive:${cellId}:${itemId}`;
@@ -63,4 +65,20 @@ export async function assignItem(cellId: string, itemId: string, input: { userId
 /** Once an item is checked, the agency's task about it is done. */
 export async function itemChecked(cellId: string, itemId: string, agencyId: string): Promise<void> {
   const agency = await agencyRow(agencyId); if (agency) await closeTask(await systemCtxFor(agency), taskKey(cellId, itemId));
+}
+
+/** An Operator has no tasks in an agency, so an item of theirs is reminded by email: the day before it is due, and every week it stays overdue (CONS-116). */
+export async function remindOwners(): Promise<void> {
+  const today = dayIn(DEFAULT_ZONE);
+  const [company] = await query<{ id: string }>(`select id from agency where settings->'platform'->>'company' = 'true' limit 1`); if (!company) return;
+  const due = await query<{ cell_id: string; item_id: string; due_on: string; email: string }>(
+    `select a.cell_id, a.item_id, a.due_on::text, u.email from pc_golive_assign a join platform_admin p on p.user_id = a.owner_id join "user" u on u.id = a.owner_id
+       where a.due_on <= $1::date + 1 and (a.reminded_on is null or a.reminded_on <= $1::date - 7)
+         and not exists (select 1 from pc_golive_check c where c.cell_id = a.cell_id and c.item_id = a.item_id)`, [today]);
+  if (!due.length) return;
+  const { queueOutbox } = await import('../../scheduling/tables.js');
+  for (const d of due) {
+    await queueOutbox({ agencyId: company.id, channel: 'email', to: d.email, kind: 'operator_alert', meta: { staff: true }, at: now(), subject: `SupportSync: go-live item ${d.item_id} is due ${usDay(d.due_on)}`, body: 'Open the console, Readiness, Open items.' });
+    await query(`update pc_golive_assign set reminded_on = $3 where cell_id = $1 and item_id = $2`, [d.cell_id, d.item_id, today]);
+  }
 }

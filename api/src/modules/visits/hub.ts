@@ -283,6 +283,8 @@ async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
   const live = room.live; const run = room.recording.state === 'on' && room.recording.words ? room.recording : null;
   if ((!live && !run) || conn.seat.state !== 'admitted') return;
   if (pcm.length < PCM_BYTES_PER_SECOND * 0.3 || pcm.length > PCM_BYTES_PER_SECOND * 13) return;
+  // The emergency off switch of AI stops captions and transcripts too (TELE-252).
+  const { switchedOff } = await import('../platform-console/switches.js'); if (await switchedOff('ai', room.agencyId)) return;
   // At most two stretches from one person at a time: a slow answer must not pile up behind someone who keeps talking.
   const running = room.inFlight.get(conn.seat.id) ?? 0;
   if (running >= 2) return;

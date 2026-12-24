@@ -10,6 +10,7 @@ export interface Option { value: string; label: string }
 export interface Question { id: string; section: string; text: string; why: string; type: 'text' | 'list' | 'yes_no' | 'yes_no_unsure' | 'per_plan' | 'file' | 'number' | 'table'; required: boolean; blocksGoLive: boolean; options?: Option[]; columns?: Array<{ key: string; label: string }>; standard: boolean }
 export interface Answer { questionId: string; value: unknown; byName: string; via: string; at: string }
 export interface QuestionnaireView {
+  compliance: Array<{ key: string; label: string; questionId: string; answer: unknown; on: boolean; note: string }>;
   questions: Question[]; sections: string[]; selectedPlans: string[]; answers: Record<string, Answer>; assignments: Record<string, { name: string; email?: string | null } | null>;
   scorecard: { sections: Array<{ section: string; required: number; answered: number; percent: number }>; blockers: Array<{ questionId: string; question: string; reason: 'not_answered' | 'answered_no' | 'open_for_plans'; text: string }>; readyForGoLiveReview: boolean };
   plans: Option[]; programs: Option[];

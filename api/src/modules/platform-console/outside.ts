@@ -9,6 +9,8 @@ export type Door = 'text' | 'email' | 'call' | 'fax' | 'plan_files' | 'claims' |
 
 /** Read from the database each time: a caller may hold a row from before the agency changed. A question that fails is passed on, and nothing leaves. */
 export async function reachesOutside(agencyId: string, door: Door): Promise<boolean> {
+  // A development or staging server reaches nobody, whatever its agencies are marked (CONS-253). Set ENVIRONMENT on such a server.
+  if (process.env.ENVIRONMENT && process.env.ENVIRONMENT !== 'production') return false;
   const [agency] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]); if (!agency) return false;
   if (!isFictionalOnly(agency)) return true;
   // SupportSync's own workspace holds no members. It writes to the people who ask about the product.

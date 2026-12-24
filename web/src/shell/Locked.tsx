@@ -1,9 +1,9 @@
 // The page of a feature the agency's package does not hold (CONS-196). Precedents: Salesforce and HubSpot locked-feature pages.
 import { Button, Spin } from 'antd';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { api } from '../lib/api';
-import { Nothing, Page } from '../ui';
+import { Nothing, Page } from '../ui/Page';
 
 interface Locked { name: string; description: string; administrators: string[] }
 

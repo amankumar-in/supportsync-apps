@@ -235,6 +235,16 @@ function Questions({ id, manage }: { id: string; manage: boolean }) {
           </Card>
           <Blockers view={view} />
           <div className="ss-gap-bottom"><Button size="small" onClick={() => void fetchBytes(`/api/console/agencies/${id}/scorecard.csv`).then((f) => saveBytes(f.data, f.type, f.name || 'scorecard.csv'))}>Export scorecard</Button></div>
+          <Section title="Settings from the answers">
+            {/* Each setting with the question, the answer, the person and the date behind it (CONS-231). */}
+            <DataTable cards={['Setting', 'Answer']} rowKey="key" pagination={false} opens={null} dataSource={view.compliance} columns={[
+              { title: 'Setting', render: (_, c) => <><strong>{c.label}</strong><br /><Typography.Text type="secondary">{c.note}</Typography.Text></> },
+              { title: 'State', render: (_, c) => (c.on ? <Tag tone="info">On</Tag> : <Tag tone="none">Off</Tag>) },
+              { title: 'Question', render: (_, c) => `${c.questionId}: ${view.questions.find((q) => q.id === c.questionId)?.text ?? ''}` },
+              { title: 'Answer', render: (_, c) => (c.answer === null || c.answer === undefined || c.answer === '' ? 'Not answered' : String(c.answer)) },
+              { title: 'Answered by', render: (_, c) => { const a = view.answers[c.questionId]; return a ? `${a.byName}, ${formatDateTime(a.at)}` : ''; } },
+            ]} />
+          </Section>
           <Questionnaire view={view} readOnly={!manage} onAnswer={(q, value) => put(q, { value })} onPlans={(plans) => put('plans', { plans })} onHistory={setAsked} />
           <Modal open={Boolean(asked)} title={asked?.text} footer={null} onCancel={() => setAsked(null)}>
             {history.data?.history.map((h, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{h.byName ?? h.by_name}, {formatDateTime(h.at)}</Typography.Text><div className="ob-comment-body">{typeof h.value === 'string' || typeof h.value === 'number' ? String(h.value) : h.value === null ? 'Cleared' : JSON.stringify(h.value, null, 1)}</div></div>)}
