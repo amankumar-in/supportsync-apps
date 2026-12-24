@@ -81,7 +81,10 @@ export async function planWindow(o: Operator, i: { id?: string | null; title: st
   const v = [i.title.trim(), i.text?.trim() || null, from, to, i.closed]; let id = i.id ?? null;
   if (id) { const [x] = await query(`update pc_maintenance set title = $2, text = $3, starts_at = $4, ends_at = $5, closed = $6 where id = $1 and state = 'planned' returning id`, [id, ...v]); if (!x) throw notFound('Maintenance'); }
   else id = (await query<{ id: string }>(`insert into pc_maintenance (title, text, starts_at, ends_at, closed, made_by_name, made_at) values ($1,$2,$3,$4,$5,$6,$7) returning id`, [...v, o.user.name, now()]))[0]!.id;
-  forgetNotice(); await consoleAudit(o, { action: 'maintenance.plan', area: 'operations', target: id, summary: `Planned the maintenance "${i.title.trim()}"${i.closed ? ', during which the app is closed' : ''}.` }); return id;
+  forgetNotice(); const { tellAgencies } = await import('./operations.js');
+  await tellAgencies(null, (zone) => { const said = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    return { title: i.id ? 'Planned maintenance changed' : 'Planned maintenance', body: `${i.title.trim()}. ${said.format(from)} to ${said.format(to)}.${i.closed ? ' SupportSync is closed during this time.' : ''}${i.text?.trim() ? ` ${i.text.trim()}` : ''}` }; });
+  await consoleAudit(o, { action: 'maintenance.plan', area: 'operations', target: id, summary: `Planned the maintenance "${i.title.trim()}"${i.closed ? ', during which the app is closed' : ''}.` }); return id;
 }
 export async function endWindow(o: Operator, id: string, how: 'done' | 'cancelled'): Promise<void> { const at = now(); const [x] = await query<Window>(`update pc_maintenance set state = $2, ended_at = $3 where id = $1 and state = 'planned' returning *`, [id, how, at]); if (!x) throw notFound('Maintenance'); if (how === 'done' && new Date(x.starts_at) > at) await query(`update pc_maintenance set state = 'cancelled' where id = $1`, [id]); forgetNotice(); await consoleAudit(o, { action: `maintenance.${how}`, area: 'operations', target: id, summary: `${how === 'done' ? 'Ended' : 'Cancelled'} the maintenance "${x.title}".` }); }
 /** A window whose time is over has ended, whether or not somebody said so. */

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { reportBackup } from './health.js';
+import { reportBackup, reportUptime } from './health.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
@@ -57,6 +57,12 @@ export async function operationsRoutes(app: FastifyInstance) {
     const key = process.env.BACKUP_REPORT_TOKEN ?? ''; const sent = String(request.headers['x-backup-token'] ?? '');
     if (key.length < 24 || sent.length !== key.length || !timingSafeEqual(Buffer.from(sent), Buffer.from(key))) throw forbidden('This needs the server’s backup key.');
     await reportBackup(z.object({ kind: z.enum(['backup', 'restore_test']), ok: z.boolean(), detail: z.string().max(300).nullish() }).parse(request.body)); return { ok: true };
+  });
+  // An uptime monitor outside our servers reports here, with its own key (PLAT-205).
+  app.post('/api/public/ops/uptime', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request) => {
+    const key = process.env.UPTIME_REPORT_TOKEN ?? ''; const sent = String(request.headers['x-uptime-token'] ?? '');
+    if (key.length < 24 || sent.length !== key.length || !timingSafeEqual(Buffer.from(sent), Buffer.from(key))) throw forbidden('This needs the server’s monitor key.');
+    await reportUptime(z.object({ part: z.enum(keys(COMPONENTS)), ok: z.boolean() }).parse(request.body)); return { ok: true };
   });
   app.get('/api/status', async () => publicStatus());
   /** What the member website and the sign-in page show at their top. Small, and asked often. */

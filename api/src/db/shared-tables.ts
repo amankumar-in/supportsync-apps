@@ -46,6 +46,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_flag_rule: ['ways', 'Who has a feature flag'],
   pc_beat: ['ways', 'Which servers run'],
   pc_backup: ['ways', 'When the backups of the whole service last ran'],
+  pc_uptime: ['ways', 'What a monitor outside the service last found'],
   pc_maintenance: ['ways', 'Planned maintenance of the service'],
   pc_latency: ['ways', 'How fast the server answers, in counts'],
   pc_minute: ['ways', 'Minutes in which the service answered'],
