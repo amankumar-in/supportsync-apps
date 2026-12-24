@@ -238,7 +238,6 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
             </Routes>}
           </Suspense>
           </RouteBoundary>
-          <PrintedBy />
           </TraineeMark>
           </TitleMark>
           </AppearanceContext.Provider>
