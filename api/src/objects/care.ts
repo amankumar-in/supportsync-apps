@@ -471,7 +471,8 @@ defineObject({
     json('not_same_ids', 'Members marked as different people', { readOnly: true }), json('criteria_ticks', 'Eligibility ticks', { readOnly: true }), json('criteria_decisions', 'Eligibility decisions', { readOnly: true }), json('criteria_locked', 'Checklist locked', { readOnly: true }),
     json('criteria_history', 'Earlier reviews', { readOnly: true }), json('program_criteria', 'Program eligibility marks', { readOnly: true }), json('program_eligibility_override', 'Program eligibility override', { readOnly: true }), json('other_program_answers', 'Other program answers', { readOnly: true }),
     multi('populations_met', 'Populations met on the checklist', 'ecm_population', { readOnly: true }),
-    text('preferred_provider', 'ECM provider the member prefers'), pick('referrer_recommends_self', 'Referrer recommends itself as ECM provider', 'yes_no_unsure'),
+    text('preferred_provider', 'ECM provider the member prefers'), pick('service_key', 'Service', 'plan_service', { help: 'One referral is for one service, because the plan decides and follows each service on its own.' }), ref('same_request_id', 'Same request as', 'referral', { readOnly: true }), pick('referrer_contracted', 'Referrer has a contract with the plan', 'yes_no_unsure', { help: 'Some plans have one referral form for their contracted providers and another for everybody else.' }),
+    pick('referrer_recommends_self', 'Referrer recommends itself as ECM provider', 'yes_no_unsure'),
     pick('member_aware', 'Member aware', 'yes_no_unsure'), pick('guardian_consent', 'Guardian consent', 'yes_no_unsure'),
     user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledgment due', { readOnly: true }), datetime('acknowledged_at', 'Acknowledgment date'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('identity_confirmed_at', 'Identity confirmation date', { readOnly: true }), text('identity_confirmed_how', 'Identity confirmation method', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }),
     date('decision_due', 'Decision due'), datetime('decided_at', 'Decision date', { readOnly: true }), text('decline_reason', 'Decline reason', { visibleWhen: { field: 'status', in: ['declined'] } }), pick('decision_outcome', 'Decision', 'decision_outcome', { readOnly: true }), num('waitlist_priority', 'Waitlist priority', { min: 1, max: 100, readOnly: true }), date('waitlisted_on', 'Put on the waitlist', { readOnly: true }),
@@ -482,8 +483,8 @@ defineObject({
   ],
   sections: [
     { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'member_aware', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
-    { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'service_key', 'same_request_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
+    { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_contracted'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
     { key: 'loop', label: 'Referral status', columns: 3, fields: ['referral_type', 'referrer_kind', 'needs_authorization', 're_referral_of_id', 'loop_status', 'loop_status_date', 'loop_closure_reason', 'plan_reference', 'notes'] },
@@ -516,6 +517,11 @@ defineObject({
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
           if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);
         }
+      }
+      // A service of another program never lands on the referral; a program with one service needs no choice.
+      if (!existing || next.program_id !== undefined || next.service_key !== undefined) {
+        const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { planService, servicesOf } = await import('../modules/programs/services-list.js'); const list = servicesOf(p?.type); const has = next.service_key ?? (next.service_key === undefined ? existing?.service_key : null);
+        if (!has && list.length === 1) next.service_key = list[0]!.key; else if (has && planService(has)?.program !== p?.type) { if (next.service_key) throw fieldError('service_key', 'This service belongs to another program.'); next.service_key = null; }
       }
       const status = next.status ?? existing?.status;
       if (status === 'converted' && existing?.status !== 'converted') {

@@ -59,8 +59,8 @@ async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Ar
   // Somebody who has a restricted referral open also hears of another one to such a program about the same person. For an ordinary referral nothing is said.
   const closed = open.some((r) => r.sensitive_tags) ? (await restrictedReferrals(ctx)).filter((c) => isOpen(c.status)) : [];
   const [refs, members] = await Promise.all([
-    query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null; member_id: string | null }>(
-      `select id, number, person_first_name as first, person_last_name as last, upper(person_cin) as cin, to_char(person_dob, 'YYYY-MM-DD') as dob, member_id from o_referral
+    query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null; member_id: string | null; service: string | null }>(
+      `select id, number, service_key as service, person_first_name as first, person_last_name as last, upper(person_cin) as cin, to_char(person_dob, 'YYYY-MM-DD') as dob, member_id from o_referral
         where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and (upper(person_cin) = any($3::text[]) or lower(person_last_name) || '|' || to_char(person_dob, 'YYYY-MM-DD') = any($4::text[]))`,
       [ctx.agency.id, CLOSED, cins, keys]),
     query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null }>(
@@ -74,7 +74,8 @@ async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Ar
     const why = (c: string | null, d: string | null, l: string | null) => (cin && c === cin ? 'Same Medi-Cal ID' : key && `${String(l ?? '').toLowerCase()}|${d}` === key ? 'Same last name and birth date' : null);
     const found: Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }> = [];
     for (const o of refs) {
-      if (o.id === r.id) continue;
+      // Two services asked for in one request are two referrals, not one twice.
+      if (o.id === r.id || (r.service_key && o.service && o.service !== r.service_key)) continue;
       const w = why(o.cin, o.dob, o.last);
       if (w) found.push({ object: 'referral', id: o.id, number: o.number, name: [o.first, o.last].filter(Boolean).join(' '), why: w });
     }
@@ -254,6 +255,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   const missing = missingElements(r);
   if (missing.length) throw badRequest(`Before accepting, record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}. Or ask for the information.`);
+  if (!r.service_key && r.program_id && (await query(`select 1 from o_program where id = $1 and agency_id = $2 and type = 'cs'`, [r.program_id, ctx.agency.id])).length) throw badRequest('Service is required. Choose the Community Supports service on the referral first.');
   if (input.otherProgram === 'yes' && !input.otherProgramName?.trim()) throw badRequest('Name the other program.');
   if (input.careManagerId && input.careManagerId === input.backupCareManagerId) throw badRequest('The backup care manager must be a different person from the lead.');
   const eligibility = r.member_id ? await latestCheck(ctx, String(r.member_id)) : null;

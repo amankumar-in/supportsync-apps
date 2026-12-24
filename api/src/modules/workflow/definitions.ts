@@ -9,6 +9,7 @@ import { forgetAgencyWorkflows, idle, loadVersion, startInstance, withInstance, 
 import { compareInWords, asStates } from './describe.js';
 import { refusals } from './guard.js';
 import { recordSetupChange, sameState } from '../../platform/setup-history.js';
+import { forAnotherPlan } from './plan-copy.js';
 import { getTemplate, templates } from './templates/index.js';
 import { templateProblems } from './messages.js';
 import { messageProblems, validateBody, workflowBodySchema, type StepDef, type WorkflowBody } from './types.js';
@@ -160,6 +161,14 @@ async function refuseChange(definition: DefinitionRow, before: WorkflowBody, aft
   const refused = await refusedIn(definition, after); if (!refused.size) return;
   const old = await refusedIn(definition, before); const fresh = [...refused].filter(([id]) => !old.has(id)).map(([, text]) => text);
   if (fresh.length) throw badRequest([...new Set(fresh)].slice(0, 3).join(' '));
+}
+
+/** The steps of one workflow as the start of another. For another health plan only the structure travels (plan-copy.ts). */
+export async function copyFor(agencyId: string, fromId: string, toId: string, raw: unknown): Promise<unknown> {
+  const from = await getDefinition(agencyId, fromId); const to = await getDefinition(agencyId, toId); const written = from.template_key ? getTemplate(from.template_key)?.payerName ?? null : null;
+  const payer = async (id: string | null) => (id ? (await query<{ name: string; short_name: string | null }>(`select name, short_name from o_payer where agency_id = $1 and id = $2`, [agencyId, id]))[0] ?? null : null); const [a, b] = [await payer(from.payer_id), await payer(to.payer_id)];
+  const other = from.payer_id ? from.payer_id !== to.payer_id : Boolean(written && b && !b.name.includes(written) && !written.includes(b.name)); if (!other) return raw;
+  return forAnotherPlan(checkBody(raw).body, [a?.name, a?.short_name, written, ...(written ? [written.split(' ')[0]] : [])].filter((x): x is string => Boolean(x)));
 }
 
 export async function saveDraft(agencyId: string, definitionId: string, actor: Actor, raw: unknown, notes?: string | null, fromTemplate = false): Promise<{ version: number; problems: string[] }> {

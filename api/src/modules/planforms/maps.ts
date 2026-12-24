@@ -28,9 +28,12 @@ export interface Control {
   preset?: string;
 }
 
+export interface FormWhen { referrer?: 'contracted' | 'other'; counties?: string[]; service?: string; product?: string }
 export interface FormDef {
   id: string; title: string; number: string; language: string; url: string; sha256: string; pages: number; purpose: string;
   needsAuth: boolean; age?: [number, number]; step: string; phase: number; kind: 'referral' | 'screening' | 'assessment' | 'care_plan' | 'discontinuation' | 'consent'; channel: string;
+  /** Whom the edition is for, as the plan says: the referrer's standing with the plan, the member's county, one service, one product line. Each is met by a recorded value only. */
+  when?: FormWhen;
   /** Signed by hand even though the file has no signature control. */
   signed?: boolean;
   /** For a consent form: the consent it records, and which controls hold each of the member's answers. */

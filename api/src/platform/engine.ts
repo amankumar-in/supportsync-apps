@@ -1090,12 +1090,14 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     let customChanged = false;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
 
+    // An agency's field that shows only for some answers, or some programs, is not asked for elsewhere.
+    const asked = (f: FieldDef) => { const w = f.custom ? f.visibleWhen : undefined; if (!w) return true; const on = object.fieldMap.get(w.field); const v = next[w.field] !== undefined ? next[w.field] : on ? currentValue(on) : null; return w.in.includes(v ?? null) || w.in.includes(String(v)); };
     for (const field of object.fields) {
       if (field.type === 'autonumber') { if (field.custom && !existing) custom[field.key] = await nextOf(q, ctx.agency.id, `${def.key}.${field.key}`, field.numbering?.prefix ?? '', field.numbering?.digits ?? 4); continue; }
       if (field.sql) continue;
       const raw = next[field.key];
       if (raw === undefined) {
-        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
+        if (!existing && field.required && !options.incomplete && asked(field)) issues.push({ path: field.key, message: `${field.label} is required.` });
         continue;
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
@@ -1106,7 +1108,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
-      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      if (empty && field.required && !options.incomplete && asked(field)) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
       const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
       const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
       if (existing && sameValue(comparableBefore, value)) continue;

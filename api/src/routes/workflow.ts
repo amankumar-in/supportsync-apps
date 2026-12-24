@@ -13,7 +13,7 @@ import { getObject } from '../platform/registry.js';
 import { decide, getProcess, getRequest, installStarterApprovals, isFixed, mayReassign, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
 import { deleteRule, describeTrigger, getRule, installStarterRules, saveRule, switchRule, testRule } from '../modules/workflow/automation.js';
 import { addCalendarDays, dateInZone } from '../modules/workflow/calendar.js';
-import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, lockedClocks, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
+import { applyVersion, checkBody, copyFor, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, lockedClocks, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
 import { publishAlone, withdrawFor } from '../modules/workflow/draft-check.js';
 import { compareInWords } from '../modules/workflow/describe.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';
@@ -158,8 +158,8 @@ export async function workflowRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/api/workflow/definitions/:id/draft', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = z.object({ body: z.unknown(), notes: z.string().max(1000).nullable().optional() }).parse(request.body);
-    const saved = await saveDraft(ctx.agency.id, request.params.id, actorOf(ctx), body.body, body.notes);
+    const body = z.object({ body: z.unknown(), notes: z.string().max(1000).nullable().optional(), copiedFrom: z.uuid().nullable().optional() }).parse(request.body);
+    const saved = await saveDraft(ctx.agency.id, request.params.id, actorOf(ctx), body.copiedFrom ? await copyFor(ctx.agency.id, body.copiedFrom, request.params.id, body.body) : body.body, body.notes);
     await withdrawFor(ctx, request.params.id, true);
     return saved;
   });

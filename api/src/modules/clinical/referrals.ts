@@ -76,7 +76,7 @@ async function readyToSend(ctx: Ctx, r: Row, how: Sending): Promise<{ patch: Row
 }
 /** What follows from sending: the disclosure in the log, the first status, the follow-up task. */
 async function afterSending(ctx: Ctx, referral: RecordRow, how: Sending): Promise<RecordRow> {
-  const categories = how.shared_categories ?? []; const patch: Row = { shared_kinds: categories }; const on = toDay(referral.sent_on) ?? todayOf(ctx);
+  const categories = how.shared_categories ?? []; const patch: Row = { shared_kinds: categories, ...(await caseManagementTeam(ctx, referral)) }; const on = toDay(referral.sent_on) ?? todayOf(ctx);
   if (categories.length && ctx.can('disclosure.create')) {
     const logged = await logDisclosure(ctx, { memberId: String(referral.member_id), episodeId: referral.episode_id as string | null, recipientName: String(referral.organization_name ?? 'Receiving organization'), recipientOrganizationId: referral.organization_id as string | null, purpose: 'care_coordination', purposeDetail: `Referral ${referral.number}`, categories, description: String(referral.what_was_sent ?? `Referral for ${referral.service}`), route: referral.route as string | null, referralOutId: referral.id, part2Notice: how.part2_notice === true, place: 'Outgoing referral' });
     patch.disclosure_id = logged.disclosure.id;
@@ -113,7 +113,7 @@ export async function createReferralOut(ctx: Ctx, input: Row & Sending) {
   const { shared_categories, part2_notice, screening_response_id, ...fields } = input; const how = { shared_categories, part2_notice };
   const screened = async (r: RecordRow) => (typeof screening_response_id === 'string' ? (await import('./forms.js')).attachToReferral(ctx, screening_response_id, r.id) : r);
   if (fields.sent_on === null) return { referral: await screened(await sysUpdate(ctx, 'referral_out', (await createRecord(ctx, 'referral_out', { ...fields, need_id: (await needOf(ctx, fields))?.id ?? null, sent_by: null })).id, { shared_kinds: shared_categories ?? [] })), sharingCheck: [] };
-  await handoverReady(ctx, fields); const { patch, decisions } = await readyToSend(ctx, fields, how); Object.assign(patch, await caseManagementTeam(ctx, fields));
+  await handoverReady(ctx, fields); await caseManagementTeam(ctx, fields); const { patch, decisions } = await readyToSend(ctx, fields, how);
   return { referral: await screened(await afterSending(ctx, await createRecord(ctx, 'referral_out', sys({ ...fields, sent_on: fields.sent_on ?? todayOf(ctx), sent_by: ctx.user.id, ...patch })), how)), sharingCheck: decisions };
 }
 /** Changes a draft, with what is meant to be shared. Nothing is checked for sending yet. */

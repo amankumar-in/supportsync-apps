@@ -33,7 +33,7 @@ export async function planFormRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/plan-forms/options', async (request) => forms.options(await requireMember(request), subject.extend({ kind: z.string().max(120).regex(/^[a-z_,]+$/).optional() }).parse(request.query)));
-  app.post('/api/plan-forms', async (request) => forms.start(await requireMember(request), subject.extend({ formId: z.string().min(1).max(40) }).parse(request.body)));
+  app.post('/api/plan-forms', async (request) => forms.start(await requireMember(request), subject.extend({ formId: z.string().min(1).max(40), reason: z.string().max(500).nullish() }).parse(request.body)));
   app.post('/api/plan-forms/blanks', async (request) => {
     const ctx = await requireMember(request);
     if (!request.isMultipart()) throw badRequest('Choose the blank PDF.');

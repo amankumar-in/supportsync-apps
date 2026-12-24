@@ -30,6 +30,7 @@ import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
 import { Criteria } from './Criteria';
 import { ProgramCriteria } from './ProgramCriteria';
+import { AddServices, RequestServices, useProgramNames } from './RequestServices';
 import { Original } from './Original';
 import '../../styles/intake.css';
 
@@ -50,7 +51,7 @@ interface Detail {
 // The research's sections for the referral form (CM-S04).
 const SECTIONS: Array<{ key: string; label: string; fields: string[] }> = [
   { key: 'member', label: 'Member information', fields: ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'guardian_consent'] },
-  { key: 'source', label: 'Referral source', fields: ['origin', 'arrived_by', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'] },
+  { key: 'source', label: 'Referral source', fields: ['origin', 'arrived_by', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'service_key', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'referrer_contracted', 'needs_authorization', 'plan_reference'] },
   { key: 'eligibility', label: 'Eligibility', fields: ['populations', 'member_aware', 'preferred_provider', 'referrer_recommends_self', 'reason', 'needs'] },
   { key: 'other', label: 'Other programs', fields: ['other_programs'] },
   { key: 'comments', label: 'Comments', fields: ['notes'] },
@@ -61,7 +62,7 @@ const STEPS: Array<{ title: string; sections: string[] }> = [
 ];
 const CLOSED = ['converted', 'declined', 'duplicate'];
 // Who referred the member can still be completed after acceptance: the plan's referral form prints it.
-const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'];
+const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referral_type', 'referrer_kind', 'referrer_contracted', 'needs_authorization', 'plan_reference'];
 
 export function ReferralPage() {
   const { id = '' } = useParams();
@@ -71,13 +72,13 @@ export function ReferralPage() {
   const client = useQueryClient();
   const def = object('referral');
   const q = useQuery({ queryKey: ['intake', 'referral', id], queryFn: () => api<Detail>(`/api/intake/referrals/${id}`) });
-  const [form] = Form.useForm();
+  const [form] = Form.useForm(); const programs = useProgramNames(); const chosen = Form.useWatch('program_id', form) as string | undefined; const services = programs.data?.programs.find((p) => p.id === (chosen ?? q.data?.referral.program_id))?.services ?? [];
   const [dirty, setDirty] = useState(false);
   const [params, setParams] = useSearchParams();
   const step = params.has('step') ? Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step')) || 0)) : null;
   const goStep = (n: number | null) => setParams(n === null ? {} : { step: String(n) }, { replace: true });
   const [saving, setSaving] = useState(false);
-  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept' | 'status' | 'waitlist' | 'unlist'>(null);
+  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept' | 'status' | 'waitlist' | 'unlist' | 'services'>(null);
   const [onward, setOnward] = useState(false); const [letter, setLetter] = useState(false); const [priority, setPriority] = useState<number | null>(50); const [outcome, setOutcome] = useState('declined');
   const [text, setText] = useState('');
   const [due, setDue] = useState<string | undefined>();
@@ -133,6 +134,7 @@ export function ReferralPage() {
     { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
     r.status !== 'waitlisted' && { key: 'waitlist', label: 'Put on the waitlist', onClick: () => setDialog('waitlist') },
     r.status === 'waitlisted' && { key: 'unlist', label: 'Take off the waitlist', onClick: () => setDialog('unlist') },
+    Boolean(r.service_key) && services.length > 1 && can('referral.create') && { key: 'services', label: 'Add other services', onClick: () => setDialog('services') },
     { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
     ...sensitive.items,
     { key: 'decline', label: 'Decline', danger: true, onClick: () => setDialog('decline') },
@@ -206,6 +208,8 @@ export function ReferralPage() {
       </div>}>
         <div className="ri-left">
         {r.direction !== 'out' && step === null && <StatusHistory referralId={id} memberId={d.member?.id ?? null} />}
+        {step === null && Boolean(r.service_key) && <RequestServices referralId={id} />}
+        {dialog === 'services' && <AddServices referralId={id} service={String(r.service_key)} services={services} onClose={() => setDialog(null)} />}
         <Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
@@ -213,14 +217,14 @@ export function ReferralPage() {
               <section key={s.key} className="ri-section" aria-label={s.label}>
                 <Typography.Title level={5}>{s.label}</Typography.Title>
                 <div className="ri-grid">
-                  {s.fields.filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).map((key) => {
+                  {s.fields.filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).filter((key) => key !== 'service_key' || services.length > 1 || Boolean(r.service_key)).map((key) => {
                     const f = field('referral', key);
                     if (!f) return null;
                     const planned = d.planValues[key];
                     return (
                       <Form.Item key={key} name={key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{key === 'payer_id' && d.planVerified === false && <Tag color="orange" variant="outlined" className="ri-chip">Plan not verified</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
                         extra={f.help}>
-                        <FieldInput field={f} disabled={!editable && !(accepted && AFTER.includes(key))} />
+                        <FieldInput field={f} among={key === 'service_key' ? services.map((s) => s.key) : undefined} disabled={!editable && !(accepted && AFTER.includes(key))} />
                       </Form.Item>
                     );
                   })}

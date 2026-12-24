@@ -13,7 +13,7 @@ import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord as engineCreate, getRecord, picklistOptions, recordHistory, updateRecord as engineUpdate, type WriteOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -26,6 +26,7 @@ import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
 import { blankTasks } from '../clinical/assessment-tasks.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
+import { choicesOf, familyOf, ONE_OF, syncChoices } from './choice.js';
 import { BY_HAND, blanksOf, HAND_KINDS, isByHand, viewByHand } from './hand.js';
 import { internal } from './internal.js';
 import { ruleFor } from '../programs/rules.js';
@@ -245,7 +246,11 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   });
   // Of the editions of one form, the one in the member's language comes first. No form is ever translated here.
   const speaks = String(subject.member?.written_language ?? subject.member?.spoken_language ?? '').toLowerCase(); const inLanguage = (l: string) => Boolean(speaks) && l.toLowerCase().includes(speaks); forms.sort((a, b) => (a.set === b.set && a.kind === b.kind && a.number === b.number ? Number(inLanguage(b.language)) - Number(inLanguage(a.language)) : 0));
+  // One form of a kind is the plan's form. When none or several fit, a named person has a task to settle it.
+  const choices = choicesOf(subject, ref.kind ? f_kinds(ref.kind) : ONE_OF); const live = (kind: string) => existing.some((r) => r.form_kind === kind && !['superseded', 'cancelled'].includes(String(r.status)));
+  if (ctx.can('plan_form.edit')) await syncChoices(ctx, subject, choices, live);
   return {
+    choices: choices.filter((c) => c.state !== 'one' && !live(c.kind) && (c.kind !== 'discontinuation' || subject.episode?.stage === 'closing') && (c.kind !== 'authorization' || subject.episode)),
     plan: subject.set?.plan ?? subject.sets[0]?.plan ?? null, accepted: subject.set?.accepted ?? false, acceptanceNote: subject.set?.acceptanceNote ?? null, retrieved: subject.set?.retrieved ?? null,
     payer: subject.payer ? { id: subject.payer.id, name: subject.payer.name } : null,
     member: subject.member ? { id: subject.member.id, name: `${String(subject.member.first_name)} ${String(subject.member.last_name)}` } : null,
@@ -263,7 +268,7 @@ async function editionProblem(ctx: Ctx, subject: Subject, form: FormDef): Promis
 }
 
 /** Opens the working draft of a form for a case, making it when there is none. */
-export async function start(ctx: Ctx, input: { formId: string; memberId?: string | null; referralId?: string | null; episodeId?: string | null }) {
+export async function start(ctx: Ctx, input: { formId: string; /** Why this one, when more than one form of the plan fits. */ reason?: string | null; memberId?: string | null; referralId?: string | null; episodeId?: string | null }) {
   need(ctx, 'edit');
   const subject = await loadSubject(ctx, input);
   const set = subject.sets.find((x) => x.forms.some((f) => f.id === input.formId)) ?? null;
@@ -274,13 +279,15 @@ export async function start(ctx: Ctx, input: { formId: string; memberId?: string
   const open = (await chainFor(ctx, { memberId: subject.member ? String(subject.member.id) : null, referralId: subject.referral ? String(subject.referral.id) : null, episodeId: subject.episode ? String(subject.episode.id) : null }))
     .filter((r) => r.form_set === set.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form) && !['superseded', 'cancelled'].includes(String(r.status)));
   if (open[0]) return { id: String(open[0].id), created: false };
+  const several = set.planId ? choicesOf(subject, [form.kind]).find((c) => c.state === 'several' && c.forms.includes(form.id)) : undefined; if (several && !input.reason?.trim()) throw new HttpError(409, 'choose_form', `${several.why} Say why it is this one.`);
   await blank(set, form);
   const record = await createRecord(ctx, 'plan_form', internal({
+    choice_reason: several ? input.reason!.trim().slice(0, 500) : null,
     form_set: set.key, form_id: form.id, form_title: form.title, form_number: form.number || null, form_kind: form.kind,
     member_id: subject.member?.id ?? null, referral_id: subject.referral?.id ?? null, episode_id: subject.episode?.id ?? null, payer_id: subject.payer!.id, authorization_id: form.needsAuth ? subject.authorization?.id ?? null : null,
     version: 1, status: 'draft', entries: emptyEntries(), blank_sha256: form.sha256, form_map_id: form.mapId ?? null, form_map_version: form.mapVersion ?? 1,
   }));
-  await askForHelper(ctx, subject, form);
+  await askForHelper(ctx, subject, form); await syncChoices(ctx, subject, choicesOf(subject, [form.kind]), () => true);
   return { id: String(record.id), created: true };
 }
 

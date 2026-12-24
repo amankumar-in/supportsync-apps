@@ -53,7 +53,9 @@ const day = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{
 const todayIn = agencyToday;
 const maxDay = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
 
-async function openEpisodes(ctx: Ctx, memberId: string, programId?: string | null) {
+async function openEpisodes(ctx: Ctx, memberId: string, programId?: string | null, service?: string | null) {
+  // Each Community Supports service is a case of its own: a referral for meals never joins the case for housing (PROG-136).
+  if (service && programId) return query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') = any($3::text[]) and program_id = $4 and (service_key = $5 or (service_key is null and stage = 'referral')) order by (service_key is null), created_at desc`, [ctx.agency.id, memberId, OPEN_STAGES, programId, service]);
   return query<{ id: string }>(
     `select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') = any($3::text[]) ${programId ? 'and program_id = $4' : ''} order by created_at desc`,
     programId ? [ctx.agency.id, memberId, OPEN_STAGES, programId] : [ctx.agency.id, memberId, OPEN_STAGES]);
@@ -147,9 +149,9 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
   if (changes.status?.to !== 'converted') return;
   const patch: Record<string, unknown> = {};
   if (typeof referral.member_id === 'string' && !referral.episode_id) {
-    const open = await openEpisodes(ctx, referral.member_id, typeof referral.program_id === 'string' ? referral.program_id : null);
+    const open = await openEpisodes(ctx, referral.member_id, typeof referral.program_id === 'string' ? referral.program_id : null, referral.service_key as string | null);
     const episodeId = open[0]?.id ?? (await createRecord(ctx, 'episode', {
-      member_id: referral.member_id, program_id: referral.program_id ?? null, payer_id: referral.payer_id ?? null, referral_id: referral.id, stage: 'referral', engagement_status: 'pending',
+      member_id: referral.member_id, program_id: referral.program_id ?? null, payer_id: referral.payer_id ?? null, service_key: referral.service_key ?? null, referral_id: referral.id, stage: 'referral', engagement_status: 'pending',
       prior_episode_id: await lastClosedEpisode(ctx, referral.member_id), // a new referral after a closed episode links the two (MEMB-140)
       // The care manager is whoever already leads the member's care; otherwise a supervisor assigns one (the workflow's assignment step).
       // The referral's owner is the person handling intake, not necessarily the care manager.

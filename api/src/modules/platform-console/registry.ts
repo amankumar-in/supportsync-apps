@@ -50,6 +50,8 @@ const ECM_PARTS = ['A2_ECM_REFERRAL', 'A3_ECM_FILES', 'A4_CODES', 'A5_CLR', 'A7_
 export const PROGRAMS: ProgramEntry[] = [
   { key: 'ECM', name: 'Enhanced Care Management', recordType: 'ecm', statewide: ECM_PARTS },
   { key: 'CS', name: 'Community Supports', recordType: 'cs', statewide: ['A3_CS_FILES', 'A4_CODES', 'A5_CLR', 'A7_ASCMI'] },
+  { key: 'BH', name: 'Behavioral health', recordType: 'bh', statewide: null },
+  { key: 'FOSTER', name: 'Foster care', recordType: 'foster', statewide: null },
   { key: 'MH_SCREENING', name: 'Mental health screening and transition tools', recordType: 'bh', statewide: ['A6_MH_TOOLS'] },
   { key: 'CHW', name: 'Community health worker services', recordType: 'chw', statewide: null },
   { key: 'DOULA', name: 'Doula services', recordType: 'doula', statewide: null },
