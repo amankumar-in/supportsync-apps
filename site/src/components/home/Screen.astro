@@ -1,0 +1,15 @@
+---
+/** A product screen: the desktop page on wide windows, the phone page on phones, so that its words can be read on both. */
+import { getImage } from 'astro:assets';
+interface Props { wide: ImageMetadata; phone: ImageMetadata; alt: string }
+const { wide, phone, alt } = Astro.props;
+const set = async (src: ImageMetadata, widths: number[], format: 'avif' | 'webp') => (await getImage({ src, widths, format, quality: 78 })).srcSet.attribute;
+const small = [390, 780, phone.width]; const large = [900, 1400, wide.width];
+const fallback = await getImage({ src: wide, width: 1400, format: 'webp', quality: 78 });
+---
+<picture>
+  <source media="(max-width: 40rem)" type="image/avif" srcset={await set(phone, small, 'avif')} sizes="21rem" />
+  <source media="(max-width: 40rem)" type="image/webp" srcset={await set(phone, small, 'webp')} sizes="21rem" />
+  <source type="image/avif" srcset={await set(wide, large, 'avif')} sizes="(max-width: 80rem) 90vw, 73rem" />
+  <img src={fallback.src} srcset={await set(wide, large, 'webp')} sizes="(max-width: 80rem) 90vw, 73rem" width={wide.width} height={wide.height} loading="lazy" decoding="async" alt={alt} />
+</picture>

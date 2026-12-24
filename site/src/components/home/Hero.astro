@@ -1,0 +1,37 @@
+---
+import { getImage } from 'astro:assets';
+import day from '../../assets/art/coast-day.png';
+import phone from '../../assets/art/coast-day-phone.png';
+import { DEMO } from '../../content/navigation';
+const set = async (src: ImageMetadata, widths: number[], format: 'avif' | 'webp') => (await getImage({ src, widths, format, quality: format === 'avif' ? 60 : 82 })).srcSet.attribute;
+const fallback = await getImage({ src: day, width: 1600, format: 'webp' });
+const wide = [1100, 1600, 2200, day.width]; const tall = [420, 780, 1170, phone.width];
+---
+<section class="hero">
+  <div class="wrap words">
+    <h1>The EHR for Medi-Cal community providers</h1>
+    <p class="lead">Care management, clinical documentation, scheduling and billing in one system for agencies serving Medi-Cal and Medicare members.</p>
+    <p class="act"><a class="button" href={DEMO}>Book a demo</a><a class="button plain" href="#product">See the product</a></p>
+  </div>
+  <picture>
+    <source media="(max-width: 47rem)" type="image/avif" srcset={await set(phone, tall, 'avif')} sizes="100vw" width={phone.width} height={phone.height} />
+    <source media="(max-width: 47rem)" type="image/webp" srcset={await set(phone, tall, 'webp')} sizes="100vw" width={phone.width} height={phone.height} />
+    <source type="image/avif" srcset={await set(day, wide, 'avif')} sizes="100vw" />
+    <img src={fallback.src} srcset={await set(day, wide, 'webp')} sizes="100vw" width={day.width} height={day.height} fetchpriority="high" alt="Illustration: a community health worker and an older woman walk toward a small coastal town through hills of orange poppies and blue lupine." />
+  </picture>
+</section>
+<style>
+  .hero { position: relative; background: var(--sky); overflow: hidden; }
+  .words { position: relative; z-index: 1; padding-top: clamp(2rem, 4.4vw, 4.5rem); }
+  h1 { max-width: 11.5em; }
+  .lead { max-width: 35rem; margin-top: 1.5rem; color: #24344c; }
+  .act { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
+  picture { display: block; margin-top: calc(2.5rem - 28.4vw); }
+  img { width: 100%; height: auto; }
+  @media (min-width: 100rem) { .words { padding-top: calc(4.5rem + (100vw - 100rem) * .22); } }
+  @media (max-width: 47rem) {
+    .words { padding-top: 1.75rem; }
+    .act .button { flex: 1 1 auto; }
+    picture { margin-top: -7rem; }
+  }
+</style>

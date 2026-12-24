@@ -1,0 +1,75 @@
+---
+import Screen from './Screen.astro';
+import member from '../../assets/screens/member.png';
+import plan from '../../assets/screens/plan.png';
+import calendar from '../../assets/screens/cal.png';
+import claim from '../../assets/screens/claim.png';
+import memberPhone from '../../assets/screens/member-phone.png';
+import planPhone from '../../assets/screens/plan-phone.png';
+import calendarPhone from '../../assets/screens/cal-phone.png';
+import claimPhone from '../../assets/screens/claim-phone.png';
+const tabs = [
+  { key: 'members', tab: 'Members', title: 'A complete member record', text: 'Coverage, case status, contact log, documents and claims in one place.', href: '/product/care-management/', link: 'Explore care management', image: member, phone: memberPhone, alt: 'Member page with case stages, coverage, the next appointment and recent activity.' },
+  { key: 'plans', tab: 'Care plans', title: 'Assessments and care plans', text: 'Assessments, goals and interventions, with approvals and e-signature.', href: '/product/clinical-documentation/', link: 'Explore clinical documentation', image: plan, phone: planPhone, alt: 'Care plan document with the member’s own words, a summary and preferences.' },
+  { key: 'calendar', tab: 'Calendar', title: 'Scheduling and telehealth', text: 'One team calendar for home, office, phone and video visits.', href: '/product/scheduling-telehealth/', link: 'Explore scheduling', image: calendar, phone: calendarPhone, alt: 'Team calendar for a week, with visits for three staff members in different colors.' },
+  { key: 'claims', tab: 'Claims', title: 'Billing and claims', text: 'Eligibility, claims from signed visit notes, remittances and denials.', href: '/product/billing-claims/', link: 'Explore billing', image: claim, phone: claimPhone, alt: 'Claim page with its status, two services, amounts and payer details.' },
+];
+---
+<section class="product" id="product">
+  <div class="wrap">
+    <h2>One system for your whole agency</h2>
+    <div class="tabs" role="tablist" aria-label="Product screens">
+      {tabs.map((t, i) => <button type="button" role="tab" id={`tab-${t.key}`} aria-controls={`panel-${t.key}`} aria-selected={i === 0} tabindex={i === 0 ? 0 : -1}>{t.tab}</button>)}
+    </div>
+    {tabs.map((t, i) => (
+      <div class:list={['panel', { off: i > 0 }]} role="tabpanel" id={`panel-${t.key}`} aria-labelledby={`tab-${t.key}`}>
+        <div class="about"><h3>{t.title}</h3><div><p>{t.text}</p><a class="link" href={t.href}>{t.link}</a></div></div>
+        <div class:list={['screen', { page: t.key === 'plans' }]}><Screen wide={t.image} phone={t.phone} alt={t.alt} /></div>
+      </div>
+    ))}
+  </div>
+</section>
+<style>
+  .product { padding-block: var(--gap-section); scroll-margin-top: 4rem; }
+  .tabs { display: flex; gap: .4rem; margin-top: 2.25rem; overflow-x: auto; scrollbar-width: none; padding: .25rem; margin-inline: -.25rem; }
+  .tabs button { flex: none; min-height: 3rem; padding: 0 1.35rem; border-radius: 999px; font-weight: 640; color: var(--navy); }
+  .tabs button:hover { background: var(--mist); }
+  .tabs button[aria-selected='true'] { background: var(--navy); color: var(--white); }
+  .panel { margin-top: 1.75rem; padding: 2.75rem 3.5rem 0; background: var(--sky); border-radius: var(--round); overflow: hidden; }
+  .panel.off { display: none; }
+  .about { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem 3rem; align-items: start; }
+  h3 { font-size: clamp(1.5rem, 1.2rem + 1.1vw, 2.125rem); letter-spacing: -.025em; line-height: 1.12; }
+  .about p { margin-bottom: .6rem; }
+  .screen { margin-top: 2.25rem; aspect-ratio: 1.665; }
+  .screen :global(img) { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; border-radius: .75rem .75rem 0 0; box-shadow: 0 0 0 1px rgb(11 31 58 / .08), 0 1.5rem 3rem rgb(11 31 58 / .16); }
+  .screen.page { max-width: 52rem; margin-inline: auto; aspect-ratio: 1.206; }
+  @media (max-width: 60rem) { .panel { padding: 2rem 2rem 0; } .about { grid-template-columns: 1fr; } }
+  @media (max-width: 40rem) {
+    .tabs { margin-inline: calc(-1 * var(--edge)); padding-inline: var(--edge); }
+    .tabs { gap: 0; }
+    .tabs button { padding-inline: .72rem; font-size: 1rem; }
+    .panel { margin-inline: calc(-1 * var(--edge)); border-radius: 0; padding: 1.75rem var(--edge) 0; }
+    .screen, .screen.page { margin: 1.5rem auto 0; max-width: 21rem; aspect-ratio: 1170 / 2010; }
+    .screen :global(img) { border-radius: 1.75rem 1.75rem 0 0; }
+  }
+</style>
+<script>
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+  const choose = (tab: HTMLButtonElement, focus = false) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')!)!.classList.toggle('off', !on);
+    }
+    if (focus) tab.focus();
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => choose(tab));
+    tab.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); choose(tabs[to % tabs.length]!, true);
+    });
+  });
+</script>

@@ -1,0 +1,32 @@
+---
+import { Picture } from 'astro:assets';
+import authorizations from '../../assets/screens/authorizations.png';
+import Icon from '../Icon.astro';
+const items = [
+  { icon: 'tray-arrow-down', name: 'Member Information Files', text: 'Import assigned members and authorizations from each health plan.' },
+  { icon: 'arrows-clockwise', name: 'Return Transmission Files', text: 'Monthly ECM reporting, checked for errors before you send it.' },
+  { icon: 'clipboard-text', name: 'Health plan forms', text: 'The plan’s own PDF forms, filled from the member record.' },
+  { icon: 'seal-check', name: 'Authorizations', text: 'Units used, end dates and renewals.' },
+  { icon: 'arrows-left-right', name: 'Closed-loop referrals', text: 'Referral status, from receipt to outcome.' },
+  { icon: 'umbrella', name: 'Medicare and other coverage', text: 'Primary and secondary payers for each member.' },
+];
+---
+<section class="dark">
+  <div class="wrap">
+    <div class="top"><h2>Built for Medi-Cal managed care</h2><a class="button plain" href="/product/health-plan-reporting/">Health plan reporting</a></div>
+    <div class="screen"><Picture src={authorizations} alt="List of active authorizations with units used, end date and care manager for six members." formats={['avif', 'webp']} widths={[640, 960, 1400, authorizations.width]} sizes="(max-width: 60rem) 92vw, 48rem" quality={78} /></div>
+    <ul>{items.map((i) => <li><Icon name={i.icon} size="2rem" /><h3>{i.name}</h3><p>{i.text}</p></li>)}</ul>
+  </div>
+</section>
+<style>
+  section { background: var(--coral-deep); color: #fff; padding-block: var(--gap-section); }
+  .wrap { display: grid; grid-template-columns: 5fr 8fr; gap: 4.5rem 4rem; align-items: center; }
+  h2, h3 { color: #fff; }
+  .top .button { margin-top: 2rem; }
+  .screen :global(img) { width: 100%; border-radius: .75rem; box-shadow: 0 1.5rem 3.5rem rgb(70 10 0 / .35); }
+  ul { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.75rem 3.5rem; }
+  h3 { margin-top: .75rem; }
+  p { margin-top: .3rem; }
+  @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; gap: 3rem; } ul { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 40rem) { ul { grid-template-columns: 1fr; gap: 1.75rem; } .screen { overflow: hidden; margin-right: calc(-1 * var(--edge)); } .screen :global(img) { width: 42rem; max-width: none; border-radius: .75rem 0 0 .75rem; box-shadow: none; } li { display: grid; grid-template-columns: 2rem 1fr; gap: 0 1.1rem; } h3 { margin-top: .1rem; } p { grid-column: 2; } }
+</style>

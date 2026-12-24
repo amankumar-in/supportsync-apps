@@ -1,0 +1,63 @@
+/* The look of the public site. A page goes from morning (pale sky) to evening (deep blue) on California's Central Coast.
+   Coral belongs to the brand and the pictures, blue to what can be pressed. */
+:root {
+  --navy: #0b1f3a;
+  --evening: #184080;
+  --blue: #2a62d6;
+  --blue-deep: #1f51bb;
+  --coral: #d4472f;
+  --coral-deep: #b93a24;
+  --gold: #f2b33d;
+  --sky: #dbe7fa;
+  --mist: #f1f6fd;
+  --white: #fff;
+  --body: #3b4a61;
+  --line: #cfdbec;
+  --font: 'Hanken Grotesk Variable', system-ui, sans-serif;
+  --wide: 80rem;
+  --edge: clamp(1.25rem, 4vw, 3rem);
+  --gap-section: clamp(4.5rem, 9vw, 8.5rem);
+  --round: 1.25rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 400 1.125rem/1.55 var(--font); color: var(--body); background: var(--white); -webkit-font-smoothing: antialiased; }
+img, svg { display: block; max-width: 100%; }
+img { height: auto; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+a { color: inherit; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+h1, h2, h3 { color: var(--navy); text-wrap: balance; }
+h1 { font-size: clamp(2.875rem, 1.6rem + 5.2vw, 5.75rem); line-height: .98; font-weight: 750; letter-spacing: -.04em; }
+h2 { font-size: clamp(2.125rem, 1.4rem + 2.9vw, 3.75rem); line-height: 1.04; font-weight: 720; letter-spacing: -.033em; }
+h3 { font-size: 1.375rem; line-height: 1.25; font-weight: 680; letter-spacing: -.015em; }
+p { text-wrap: pretty; }
+
+.wrap { width: 100%; max-width: calc(var(--wide) + 2 * var(--edge)); margin-inline: auto; padding-inline: var(--edge); }
+.lead { font-size: clamp(1.1875rem, 1.08rem + .45vw, 1.4375rem); line-height: 1.45; }
+
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: .5rem 1.625rem; border-radius: 999px; font-weight: 650; font-size: 1.0625rem; line-height: 1.2; text-decoration: none; white-space: nowrap; color: var(--white); background: var(--blue); transition: background-color .15s; }
+.button:hover { background: var(--blue-deep); }
+.button.small { min-height: 2.75rem; padding-inline: 1.25rem; font-size: 1rem; }
+.button.plain { color: var(--navy); background: var(--white); }
+.button.plain:hover { background: var(--mist); }
+
+.link { color: var(--blue-deep); font-weight: 650; text-decoration: underline; text-decoration-thickness: .1em; text-underline-offset: .22em; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
+.link:hover { text-decoration-color: currentColor; }
+
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: .25rem; }
+.button:focus-visible { border-radius: 999px; }
+.dark :focus-visible { outline-color: var(--gold); }
+/* "Medi-Cal" stays on one line (src/middleware.ts). */
+.nb { white-space: nowrap; }
+
+.skip { position: absolute; left: 1rem; top: -5rem; z-index: 50; }
+.skip:focus { top: 1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import Closing from '../components/Closing.astro';
+---
+<Base title="Page not found | SupportSync" description="This page does not exist or has moved.">
+  <section class="wrap">
+    <h1>Page not found</h1>
+    <p class="lead">The address may be wrong, or the page has moved.</p>
+    <p><a class="button" href="/">Go to the homepage</a></p>
+  </section>
+  <Closing />
+</Base>
+<style>
+  section { padding-block: clamp(3rem, 8vw, 7rem); }
+  .lead { margin: 1.5rem 0 2rem; }
+</style>

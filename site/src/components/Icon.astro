@@ -1,0 +1,10 @@
+---
+/** One line icon of the Phosphor set, drawn into the page. Always beside words, so screen readers skip it. */
+interface Props { name: string; size?: string }
+const { name, size = '1.5rem' } = Astro.props;
+const all = import.meta.glob<string>('/node_modules/@phosphor-icons/core/assets/regular/*.svg', { query: '?raw', import: 'default' });
+const load = all[`/node_modules/@phosphor-icons/core/assets/regular/${name}.svg`];
+if (!load) throw new Error(`There is no icon named ${name}.`);
+const svg = (await load()).replace('<svg ', `<svg width="${size}" height="${size}" aria-hidden="true" `);
+---
+<Fragment set:html={svg} />

@@ -1,0 +1,121 @@
+---
+import logo from '../assets/logo.svg?url';
+import Icon from './Icon.astro';
+import { APP_URL } from '../settings';
+import { DEMO, PLAIN, PRODUCT, PROGRAMS } from '../content/navigation';
+
+const { sky } = Astro.props;
+const here = Astro.url.pathname;
+---
+<header class:list={['head', { sky }]}>
+  <div class="wrap bar">
+    <a class="home" href="/"><img src={logo} alt="SupportSync home" width="327" height="48" /></a>
+    <nav class="menu" aria-label="Main">
+      {[PRODUCT, PROGRAMS].map((group) => (
+        <div class="group" data-menu>
+          <button type="button" aria-expanded="false" aria-controls={`menu-${group.href.replaceAll('/', '')}`}>{group.label}<Icon name="caret-down" size="0.9rem" /></button>
+          <div class:list={['drop', { short: group === PROGRAMS }]} id={`menu-${group.href.replaceAll('/', '')}`} hidden>
+            <ul>
+              {group.pages.map((p) => <li><a href={p.href} aria-current={here === p.href ? 'page' : undefined}><b>{p.label}</b>{p.about && <span>{p.about}</span>}</a></li>)}
+            </ul>
+          </div>
+        </div>
+      ))}
+      {PLAIN.map((p) => <a href={p.href} aria-current={here === p.href ? 'page' : undefined}>{p.label}</a>)}
+    </nav>
+    <div class="side">
+      <a class="sign" href={`${APP_URL}/sign-in`}>Sign in</a>
+      <a class="button small" href={DEMO}>Book a demo</a>
+      <button class="open" type="button" aria-expanded="false" aria-controls="phone-menu" aria-label="Menu"><span class="closed"><Icon name="list" size="1.75rem" /></span><span class="opened"><Icon name="x" size="1.75rem" /></span></button>
+    </div>
+  </div>
+  <nav class="phone" id="phone-menu" aria-label="Main" hidden>
+    <div class="wrap">
+      {[PRODUCT, PROGRAMS].map((group) => (
+        <details>
+          <summary>{group.label}<Icon name="caret-down" size="1.1rem" /></summary>
+          <ul>{group.pages.map((p) => <li><a href={p.href}>{p.label}</a></li>)}</ul>
+        </details>
+      ))}
+      {PLAIN.map((p) => <a class="row" href={p.href}>{p.label}</a>)}
+      <a class="row" href={`${APP_URL}/sign-in`}>Sign in</a>
+      <a class="button" href={DEMO}>Book a demo</a>
+    </div>
+  </nav>
+</header>
+
+<style>
+  .head { position: sticky; top: 0; z-index: 20; background: var(--white); }
+  .head.sky { background: var(--sky); }
+  .bar { display: flex; align-items: center; gap: 2.25rem; min-height: 5rem; }
+  .home { flex: none; }
+  .home img { width: 11.25rem; }
+  .menu { display: flex; align-items: center; gap: .25rem; margin-right: auto; }
+  .menu > a, .group > button { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.75rem; padding: 0 .8rem; border-radius: 999px; font-size: 1.0313rem; font-weight: 580; white-space: nowrap; color: var(--navy); text-decoration: none; }
+  .menu > a:hover, .group > button:hover, .group > button[aria-expanded='true'] { background: color-mix(in srgb, var(--blue) 11%, transparent); }
+  .group { position: relative; }
+  .group > button :global(svg) { transition: transform .15s; }
+  .group > button[aria-expanded='true'] :global(svg) { transform: rotate(180deg); }
+  .drop { position: absolute; top: calc(100% + .5rem); left: 0; width: 40rem; padding: .75rem; background: var(--white); border-radius: 1rem; box-shadow: 0 1.25rem 3rem rgb(11 31 58 / .18); }
+  .drop.short { width: 19rem; }
+  .drop ul { display: grid; grid-template-columns: 1fr 1fr; }
+  .drop.short ul { grid-template-columns: 1fr; }
+  .drop a { display: block; padding: .7rem .85rem; border-radius: .6rem; text-decoration: none; font-size: .9688rem; line-height: 1.4; }
+  .drop a:hover { background: var(--mist); }
+  .drop b { display: block; font-weight: 650; color: var(--navy); font-size: 1.0313rem; }
+  .side { display: flex; align-items: center; gap: 1.25rem; }
+  .sign { font-size: 1.0313rem; font-weight: 580; color: var(--navy); text-decoration: none; white-space: nowrap; }
+  .sign:hover { text-decoration: underline; text-underline-offset: .25em; }
+  .open { display: none; width: 2.75rem; height: 2.75rem; place-items: center; color: var(--navy); margin-right: -.5rem; }
+  .open .opened, .open[aria-expanded='true'] .closed { display: none; }
+  .open[aria-expanded='true'] .opened { display: block; }
+  .phone { position: absolute; inset: 100% 0 auto; height: calc(100dvh - 100%); overflow: auto; background: var(--white); padding-block: 1rem 3rem; }
+  .phone summary, .phone .row { display: flex; align-items: center; justify-content: space-between; padding: 1.05rem 0; font-size: 1.375rem; font-weight: 650; letter-spacing: -.01em; color: var(--navy); text-decoration: none; border-bottom: 1px solid var(--line); cursor: pointer; list-style: none; }
+  .phone summary::-webkit-details-marker { display: none; }
+  .phone details[open] summary :global(svg) { transform: rotate(180deg); }
+  .phone ul { padding: .5rem 0 1rem; border-bottom: 1px solid var(--line); }
+  .phone details[open] summary { border-bottom: 0; }
+  .phone li a { display: block; padding: .65rem 0; text-decoration: none; font-size: 1.125rem; }
+  .phone .button { width: 100%; margin-top: 1.75rem; }
+
+  @media (max-width: 78rem) { .bar { gap: 1.25rem; } .menu { gap: 0; } .menu > a, .group > button { padding-inline: .6rem; } }
+  @media (max-width: 68rem) {
+    .menu, .sign { display: none; }
+    .bar { justify-content: space-between; min-height: 4.25rem; gap: 1rem; }
+    .open { display: grid; }
+    .home img { width: 10rem; }
+    .phone { top: 4.25rem; height: calc(100dvh - 4.25rem); }
+  }
+  @media (max-width: 26rem) { .side { gap: .4rem; } .side .button { padding-inline: 1rem; } .home img { width: 8.75rem; } }
+  @media (max-width: 21rem) { .side .button { display: none; } }
+</style>
+
+<script>
+  const groups = [...document.querySelectorAll<HTMLElement>('[data-menu]')];
+  const show = (group: HTMLElement, open: boolean) => {
+    group.querySelector('button')!.setAttribute('aria-expanded', String(open));
+    group.querySelector<HTMLElement>('.drop')!.hidden = !open;
+  };
+  const closeAll = (except?: HTMLElement) => groups.forEach((g) => { if (g !== except) show(g, false); });
+  for (const group of groups) {
+    const button = group.querySelector('button')!;
+    button.addEventListener('click', () => { closeAll(group); show(group, button.getAttribute('aria-expanded') !== 'true'); });
+    group.addEventListener('focusout', (e) => { if (!group.contains(e.relatedTarget as Node | null)) show(group, false); });
+    group.addEventListener('keydown', (e) => { if (e.key === 'Escape' && button.getAttribute('aria-expanded') === 'true') { show(group, false); button.focus(); } });
+  }
+  document.addEventListener('click', (e) => { if (!(e.target as Element).closest('[data-menu]')) closeAll(); });
+
+  const opener = document.querySelector<HTMLButtonElement>('.open')!;
+  const phone = document.querySelector<HTMLElement>('#phone-menu')!;
+  const rest = [document.querySelector<HTMLElement>('main')!, document.querySelector<HTMLElement>('footer')!];
+  const showPhone = (open: boolean) => {
+    opener.setAttribute('aria-expanded', String(open));
+    opener.setAttribute('aria-label', open ? 'Close menu' : 'Menu');
+    phone.hidden = !open;
+    document.documentElement.style.overflow = open ? 'hidden' : '';
+    rest.forEach((part) => { part.inert = open; });
+  };
+  opener.addEventListener('click', () => showPhone(!!phone.hidden));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !phone.hidden) { showPhone(false); opener.focus(); } });
+  matchMedia('(min-width: 68.01rem)').addEventListener('change', (e) => { if (e.matches) showPhone(false); });
+</script>

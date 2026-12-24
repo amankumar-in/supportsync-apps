@@ -1,0 +1,21 @@
+---
+/** The end of a page: the coast in the evening, and the way to a demo. */
+import { Picture } from 'astro:assets';
+import evening from '../assets/art/coast-evening.png';
+import { DEMO } from '../content/navigation';
+const { title = 'See SupportSync in action' } = Astro.props;
+---
+<section class="dark">
+  <div class="wrap words"><h2>{title}</h2><a class="button plain" href={DEMO}>Book a demo</a></div>
+  <Picture src={evening} alt="" formats={['avif', 'webp']} widths={[800, 1300, 1900, evening.width]} sizes="(max-width: 47rem) 170vw, 100vw" quality={64} />
+</section>
+<style>
+  section { position: relative; background: var(--evening); overflow: hidden; }
+  .words { position: relative; z-index: 1; padding-top: clamp(4rem, 7vw, 6.5rem); text-align: center; }
+  h2 { color: #fff; }
+  .button { margin-top: 2rem; }
+  section :global(picture) { display: block; margin-top: clamp(-20rem, -17vw, -6rem); }
+  section :global(img) { width: 100%; }
+  @media (min-width: 100rem) { section :global(img) { max-height: 58rem; object-fit: cover; object-position: 50% 100%; } }
+  @media (max-width: 47rem) { section :global(img) { width: 170%; max-width: none; margin-left: -32%; } }
+</style>

@@ -1,0 +1,58 @@
+---
+import { Image } from 'astro:assets';
+import referral from '../../assets/art/stop-referral.png';
+import outreach from '../../assets/art/stop-outreach.png';
+import consent from '../../assets/art/stop-consent.png';
+import assessment from '../../assets/art/stop-assessment.png';
+import carePlan from '../../assets/art/stop-care-plan.png';
+import visit from '../../assets/art/stop-visit.png';
+import claim from '../../assets/art/stop-claim.png';
+import payment from '../../assets/art/stop-payment.png';
+const stops = [
+  { name: 'Referral', text: 'Health plan files, partners and web forms', image: referral },
+  { name: 'Outreach', text: 'Eligibility checks, calls and visits', image: outreach },
+  { name: 'Consent', text: 'English and Spanish forms with e-signature', image: consent },
+  { name: 'Assessment', text: 'Health plan forms and authorizations', image: assessment },
+  { name: 'Care plan', text: 'Goals and interventions', image: carePlan },
+  { name: 'Visit', text: 'Home, office, phone or video', image: visit },
+  { name: 'Claim', text: '837 claims from signed notes', image: claim },
+  { name: 'Payment', text: 'Remittances and denials', image: payment },
+];
+---
+<section>
+  <div class="wrap">
+    <h2>From referral to payment</h2>
+    <div class="trail">
+      <svg class="road" viewBox="0 0 1600 120" preserveAspectRatio="none" aria-hidden="true"><path d="M-300 100 C -150 100 -50 30 100 30 S 200 90 300 90 S 400 30 500 30 S 600 90 700 90 S 800 30 900 30 S 1000 90 1100 90 S 1200 30 1300 30 S 1400 90 1500 90 S 1750 20 1900 20" /></svg>
+      <ol>
+        {stops.map((s) => <li><Image src={s.image} alt="" width={280} height={280} /><div><h3>{s.name}</h3><p>{s.text}</p></div></li>)}
+      </ol>
+    </div>
+  </div>
+</section>
+<style>
+  section { background: var(--sky); padding-block: var(--gap-section); overflow: hidden; }
+  .trail { position: relative; margin-top: 3.5rem; --size: 8.25rem; }
+  .road { position: absolute; left: 0; top: calc(var(--size) - 2.25rem); width: 100%; height: 5rem; overflow: visible; }
+  .road path { fill: none; stroke: var(--white); stroke-width: 26; vector-effect: non-scaling-stroke; }
+  ol { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); }
+  li { padding-right: .75rem; text-align: center; padding-left: .75rem; }
+  li:nth-child(even) { padding-top: 2.5rem; }
+  li:nth-child(odd) div { padding-top: 2.5rem; }
+  li img { width: var(--size); height: var(--size); max-width: 100%; object-fit: contain; object-position: 50% 100%; margin-inline: auto; }
+  li div { padding-top: 2.5rem; }
+  p { font-size: 1rem; line-height: 1.4; margin-top: .2rem; }
+  @media (max-width: 68rem) {
+    .road { display: none; }
+    ol { grid-template-columns: repeat(4, 1fr); gap: 3rem 0; }
+    li:nth-child(n) { padding-top: 0; }
+    li:nth-child(n) div { padding-top: 1rem; }
+  }
+  @media (max-width: 47rem) {
+    .trail { margin-top: 2rem; --size: 5.75rem; }
+    ol { grid-template-columns: 1fr; gap: 1.5rem; }
+    ol::before { content: ''; position: absolute; left: calc(var(--size) / 2 - .5rem); top: 3rem; bottom: 3rem; width: 1rem; border-radius: 1rem; background: var(--white); }
+    li { display: grid; grid-template-columns: var(--size) 1fr; gap: 1.25rem; align-items: center; text-align: left; padding: 0; position: relative; }
+    li:nth-child(n) div { padding: 0; }
+  }
+</style>

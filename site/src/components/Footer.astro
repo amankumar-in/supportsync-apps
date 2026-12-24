@@ -1,0 +1,45 @@
+---
+import logo from '../assets/logo-reversed.svg?url';
+import { APP_URL } from '../settings';
+import { COMPANY, DEMO, LEGAL, PRODUCT, PROGRAMS } from '../content/navigation';
+const columns = [PRODUCT, PROGRAMS, { label: 'Company', pages: COMPANY }];
+---
+<footer class="dark">
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">
+        <a href="/"><img src={logo} alt="SupportSync home" width="327" height="48" loading="lazy" /></a>
+        <p>EHR, CRM and claims software for Medi-Cal community providers.</p>
+        <p class="go"><a href={DEMO}>Book a demo</a><a href={`${APP_URL}/sign-in`}>Sign in</a></p>
+      </div>
+      {columns.map((c) => (
+        <nav aria-label={c.label}>
+          <h2>{c.label}</h2>
+          <ul>{c.pages.map((p) => <li><a href={p.href}>{p.label}</a></li>)}</ul>
+        </nav>
+      ))}
+    </div>
+    <div class="end">
+      <p>© {new Date().getFullYear()} SupportSync</p>
+      <ul>{LEGAL.map((p) => <li><a href={p.href}>{p.label}</a></li>)}</ul>
+      <p class="note">Photos and illustrations are AI-generated. Product screens show sample data.</p>
+    </div>
+  </div>
+</footer>
+<style>
+  footer { background: var(--navy); color: #c3d0e4; padding-block: 4.5rem 2.5rem; font-size: 1rem; }
+  .top { display: grid; grid-template-columns: 1.5fr 1.15fr 1.25fr .8fr; gap: 3rem 2rem; }
+  .brand img { width: 12.5rem; }
+  .brand p { margin-top: 1.25rem; max-width: 17rem; }
+  .go { display: flex; gap: 1.5rem; }
+  .go a { color: var(--white); font-weight: 650; text-underline-offset: .25em; }
+  h2 { font-size: 1rem; font-weight: 650; letter-spacing: 0; line-height: 1.5; color: var(--white); }
+  nav ul { margin-top: .75rem; }
+  nav a, .end a { display: inline-block; padding-block: .32rem; text-decoration: none; }
+  nav a:hover, .end a:hover { color: var(--white); text-decoration: underline; text-underline-offset: .25em; }
+  .end { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 2rem; margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid rgb(255 255 255 / .16); font-size: .9375rem; }
+  .end ul { display: flex; gap: 1.5rem; }
+  .note { margin-left: auto; }
+  @media (max-width: 60rem) { .top { grid-template-columns: 1fr 1fr; } .brand { grid-column: 1 / -1; } .note { margin-left: 0; } }
+  @media (max-width: 30rem) { .top { gap: 2.25rem 1.25rem; } }
+</style>
