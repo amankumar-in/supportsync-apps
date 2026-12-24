@@ -4,7 +4,8 @@ import type { FieldDef } from '../../src/platform/types.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string): Promise<{ all: Record<string, string[]>; failed: string[] }> {
   const { allObjects, getObject: find, getPicklist } = await import('../../src/platform/registry.js'); const getObject = (key: string) => find(key)!; const picklistFor = (key: string) => getPicklist(key)?.options; const { createRecord } = await import('../../src/platform/engine.js');
-  const all: Record<string, string[]> = {}; const failed: string[] = []; const today = new Date().toISOString(); const FORMATS: Record<string, string> = { npi: '1234567893' };
+  const all: Record<string, string[]> = {}; const failed: string[] = []; const { dayIn } = await import('../../src/lib/agency-date.js'); const today = `${dayIn(sys.agency.timezone)}T12:00:00.000Z`; // The agency's day: in the evening the UTC day is already tomorrow.
+  const FORMATS: Record<string, string> = { npi: '1234567893' };
   const ofMember = (key: string) => (getObject(key).fields as FieldDef[]).some((f) => f.type === 'lookup' && f.ref === 'member');
   const value = async (object: string, f: FieldDef, depth: number): Promise<unknown> => {
     if (f.type === 'lookup') return f.ref === 'member' ? known.member : f.ref ? await one(f.ref, depth + 1) : undefined;

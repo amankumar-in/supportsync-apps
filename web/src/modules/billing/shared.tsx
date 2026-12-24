@@ -181,7 +181,9 @@ export function FormDialog<T extends object>({ open = true, title, ok, danger, w
     </Modal>
   );
 }
-export const required = (what: string) => ({ required: true, whitespace: true, message: `${what} is required.` });
+const isEmpty = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
+/** A needed answer of any kind. (Ant's own `whitespace` takes every value for text and refuses a number or a list that is filled in.) */
+export const required = (what: string) => ({ required: true, validator: (_: unknown, v: unknown) => (isEmpty(v) ? Promise.reject(new Error(`${what} is required.`)) : Promise.resolve()) });
 export const ReasonField = ({ name = 'reason', label: text = 'Reason', optional, placeholder }: { name?: string; label?: string; optional?: boolean; placeholder?: string }) => (
   <Form.Item name={name} label={text} rules={optional ? undefined : [required(text), { min: 3, message: `${text} is too short.` }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={300} placeholder={placeholder} /></Form.Item>
 );

@@ -38,6 +38,7 @@ export const TAG_WAYS = {
   messages: 'A reply, a STOP or a delivery report from outside reaches a tagged conversation too; whoever sent it learns nothing of it',
   keeping: 'Legal holds, retention, deletion and merging must reach every record',
   export: 'The agency’s own complete export, which holds tagged records apart',
+  partner: 'A receiving organization opens the one referral it was sent by secure link: after its code, while the member’s consent for that organization, the agreement and the link are good, and each opening is logged. No tag or program is named (modules/partners/links.ts)',
   'own records': 'The member themselves on the member website, never a helper',
 } as const;
 export type TagWay = keyof typeof TAG_WAYS;

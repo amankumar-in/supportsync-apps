@@ -23,7 +23,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Organization name', { required: true, searchable: true }),
-    pick('type', 'Type', 'org_type'),
+    pick('type', 'Type', 'org_type'), /** Inactive: no longer offered in pickers, and its partner users and secure links stop working (modules/partners/access.ts). */ pick('status', 'Status', 'active_status', { default: 'active' }),
     multi('relationships', 'Relationship', 'org_relationship'),
     pick('tier', 'Tier', 'org_tier'),
     ref('parent_id', 'Parent organization', 'organization'),
@@ -41,7 +41,7 @@ defineObject({
     area('notes', 'Notes'), tags('tags', 'Tags'),
   ],
   sections: [
-    { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'relationships', 'tier', 'parent_id', 'owner_id'] },
+    { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'status', 'relationships', 'tier', 'parent_id', 'owner_id'] },
     { key: 'contact', label: 'Contact details', columns: 2, fields: ['phone', 'fax', 'email', 'website', ...addressKeys(), 'county', 'service_area'] },
     { key: 'partner', label: 'Partnership', columns: 2, fields: ['programs', 'baa_on_file', 'baa_expires', 'mou_on_file', 'mou_expires', 'visit_every_days', 'last_contact_date', 'next_follow_up', 'referral_volume'] },
     { key: 'ids', label: 'Identifiers', columns: 2, fields: ['npi', 'tax_id'] },
@@ -49,6 +49,7 @@ defineObject({
   ],
   listColumns: ['name', 'type', 'relationships', 'phone', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'],
   related: [
+    { object: 'resource', field: 'organization_id', label: 'Programs' },
     { object: 'contact', field: 'organization_id', label: 'Contacts' }, { object: 'calendar_event', field: 'organization_id', label: 'Meetings' },
     { object: 'opportunity', field: 'organization_id' },
     { object: 'referral', field: 'source_organization_id', label: 'Inbound referrals' },
@@ -56,6 +57,7 @@ defineObject({
     { object: 'crm_request', field: 'organization_id', label: 'Requests' }, { object: 'crm_gift', field: 'organization_id', label: 'Gifts' },
     { object: 'task', field: 'organization_id' }, { object: 'referral_out', field: 'organization_id', label: 'Outbound referrals' }, { object: 'member', field: 'pcp_organization_id', label: 'Members (primary care)' },
   ],
+  outOfUse: { field: 'status', values: ['inactive'] },
   defaultSort: { field: 'name', dir: 'asc' },
 });
 

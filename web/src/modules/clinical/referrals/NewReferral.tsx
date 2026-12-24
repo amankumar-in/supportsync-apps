@@ -56,7 +56,7 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
   const askMember = async () => {
     setBusy('ask'); try { await cPost('/referrals-out/consent-task', { memberId, episodeId: form.getFieldValue('episode_id') ?? null, categories: blocked.map((d) => d.category), recipientName: orgName?.trim() || null }); drop(); message.success('Task created: ask the member for consent'); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   };
-  const kinds = route && !tracked && !network ? routes?.kinds[route] ?? null : null; const confirmed = kinds ? routes?.routes.filter((r) => kinds.includes(r.kind)) ?? [] : []; const wired = Boolean(route && !tracked && !network && org && routes?.electronic.includes(route)); const refused = wired ? routes?.problem ?? null : null;
+  const kinds = route && !tracked && !network ? routes?.kinds[route] ?? null : null; const confirmed = kinds ? routes?.routes.filter((r) => kinds.includes(r.kind)) ?? [] : []; const wired = Boolean(route && !tracked && !network && org && routes?.electronic.includes(route)); const byLink = route === 'secure_link' && !network; const refused = byLink && tracked ? 'A referral the health plan tracks goes the plan’s own way' : wired ? (byLink ? routes?.link_problem : routes?.problem) ?? null : null;
   const close = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   // What went wrong is never below the edge of the panel.
   useEffect(() => { if (error) document.querySelector('.cr-panel .bl-form-error')?.scrollIntoView({ block: 'center' }); }, [error]);
@@ -70,15 +70,15 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
     try {
       let out: { referral: RecordRow };
       if (how === 'draft') out = draft ? await act<{ referral: RecordRow }>('save_referral_draft', { referral_id: draft.id, fields: values, shared_categories: share.shared_categories }) : await cPost('/referrals-out', { ...values, ...start, ...share, sent_on: null });
-      else { const { sent_on } = v; out = draft ? await cPost(`/referrals-out/${draft.id}/send`, { ...values, ...share, sent_on }) : await cPost('/referrals-out', { ...values, ...start, ...share, sent_on }); }
-      refresh(); message.success(how === 'draft' ? 'Draft saved' : 'Referral recorded as sent'); onClose(); if (onCreated) onCreated(out.referral); else if (!draft) navigate(`/referrals-out/${out.referral.id}`);
+      else { const sent_on = byLink ? agencyToday() : v.sent_on; out = draft ? await cPost(`/referrals-out/${draft.id}/send`, { ...values, ...share, sent_on }) : await cPost('/referrals-out', { ...values, ...start, ...share, sent_on }); }
+      refresh(); message.success(how === 'draft' ? 'Draft saved' : byLink ? 'Secure link sent' : 'Referral recorded as sent'); onClose(); if (onCreated) onCreated(out.referral); else if (!draft) navigate(`/referrals-out/${out.referral.id}`);
     } catch (e) { setError(placeError(form as never, e)); } finally { setBusy(null); }
   };
   const must = (key: string, words: string) => (asked.includes(key) ? [required(words)] : undefined);
   const categories = (picklist('disclosure_category')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
     <Drawer open size={640} onClose={close} title={draft ? `Send referral ${String(draft.number ?? '')}` : 'New referral'} rootClassName="bl-phone-drawer cr-panel" destroyOnHidden
-      footer={<div className="bl-dialog-foot"><span><Button loading={busy === 'draft'} onClick={() => void save('draft')}>Save draft</Button></span><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={Boolean(refused)} onClick={() => void save('send')}>Record as sent</Button></div>}>
+      footer={<div className="bl-dialog-foot"><span><Button loading={busy === 'draft'} onClick={() => void save('draft')}>Save draft</Button></span><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={Boolean(refused)} onClick={() => void save('send')}>{byLink ? 'Send link' : 'Record as sent'}</Button></div>}>
       <Form<Values> form={form} layout="vertical" requiredMark="optional" initialValues={initial} className="cr-form">
         <Section title="Need">
           {!draft && !member && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" onPick={() => form.setFieldValue('episode_id', undefined)} /></Form.Item>}
@@ -107,12 +107,12 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
         <Section title="Sending">
           <Form.Item name="via" label="Sent" rules={[required('Sent')]}><Choose options={[{ value: 'direct', label: 'To the organization' }, { value: 'network', label: 'In a referral network' }]} /></Form.Item>
           {network ? <div className="bl-form-row"><Form.Item name="external_network" label="Network" rules={[required('Network')]}><PicklistInput picklist="referral_network" /></Form.Item><Form.Item name="external_reference" label="Reference number" rules={[required('Reference number')]}><Input maxLength={100} /></Form.Item></div>
-            : <Form.Item name="route" label="Submission method" rules={[required('Submission method')]}><PicklistInput picklist="share_route" /></Form.Item>}
+            : <Form.Item name="route" label="Submission method" extra={byLink && !refused ? 'The organization gets an email with a link. After a code it sees the member’s name, date of birth and phone, the service, the reason, the screening result and what you wrote under documents and details.' : undefined} rules={[required('Submission method')]}><PicklistInput picklist="share_route" /></Form.Item>}
           {org && !routes && kinds === null && route && !network && !tracked && <Skeleton active title={false} paragraph={{ rows: 1 }} />}
-          {refused ? <Notice of={[{ tone: 'bad', title: refused, action: can('partners.manage') && <Link to={`/o/organization/${org}?tab=agreements`}><Button size="small">Agreements</Button></Link> }]} />
+          {refused ? <Notice of={[{ tone: 'bad', title: refused, action: org && !tracked && can('partners.manage') && <Link to={`/o/organization/${org}?tab=agreements`}><Button size="small">Agreements</Button></Link> }]} />
             : kinds && confirmed.length > 0 ? <Form.Item name="route_id" label="Confirmed address or number" initialValue={confirmed.length === 1 ? confirmed[0]!.id : undefined} rules={[required('Confirmed address or number')]}><Select placeholder="Select" options={confirmed.map((r) => ({ value: r.id, label: `${r.kind === 'fax' ? formatPhone(r.value) : r.value}, confirmed ${formatDate(r.confirmed_on)} with ${r.confirmed_with}` }))} /></Form.Item>
               : kinds && routes ? <Notice of={[{ tone: 'warn', title: 'No confirmed address or number for this method is on file', why: 'Confirm it with the organization, or choose another method. The draft can be saved.', action: can('partners.manage') && <Link to={`/o/organization/${org}?tab=agreements`}><Button size="small">Add route</Button></Link> }]} /> : null}
-          <div className="bl-form-row"><Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="follow_up_date" label="Follow-up date" extra={days ? `${days} ${days === 1 ? 'day' : 'days'} after the date sent when left empty.` : undefined} rules={must('follow_up_date', 'Follow-up date')}><DateInput /></Form.Item></div>
+          <div className="bl-form-row">{!byLink && <Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={future} /></Form.Item>}<Form.Item name="follow_up_date" label="Follow-up date" extra={days ? `${days} ${days === 1 ? 'day' : 'days'} after the date sent when left empty.` : undefined} rules={must('follow_up_date', 'Follow-up date')}><DateInput /></Form.Item></div>
           <Form.Item name="follow_up_owner_id" label="Follow-up owner" rules={[required('Follow-up owner')]}><UserInput /></Form.Item>
         </Section>
       </Form>

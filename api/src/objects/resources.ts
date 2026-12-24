@@ -31,7 +31,7 @@ defineObject({
 /** Facts of a listing that a staff member may suggest to change. */
 export const LISTING_FACTS = ['name', 'needs', 'description', 'eligibility', 'groups', 'documents_needed', 'hours', 'hours_note', 'phone', 'email', 'website', 'street', 'unit', 'city', 'state', 'zip', 'county', 'service_area', 'languages', 'cost', 'cost_note', 'accepting', 'how_to_apply'] as const;
 defineObject({
-  key: 'resource', label: 'Directory listing', plural: 'Resource directory', group: 'crm', icon: 'environment', writePermission: 'resources.manage', route: '/directory', dateField: 'verified_on',
+  key: 'resource', label: 'Directory listing', plural: 'Directory listings', group: 'crm', icon: 'environment', writePermission: 'resources.manage', route: '/directory', dateField: 'verified_on',
   description: 'Community programs members can be sent to',
   nameField: 'name',
   fields: [

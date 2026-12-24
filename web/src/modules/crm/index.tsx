@@ -8,6 +8,7 @@ import { leadHead } from './LeadHead';
 import { useDealNext, useLeadNext } from './next-activity';
 import { LeadEligibility } from './LeadSide';
 import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam } from './PartnerTabs';
+import { PartnerAgreements } from '../partners/AgreementsTab';
 import { Relationships } from './Relationships';
 
 registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
@@ -15,11 +16,11 @@ registerRecordExtras('organization', (record) => ({
   actions: <SendToCareTeam organizationId={record.id} organizationName={String(record._name ?? '')} />,
   tabs: [
     { key: 'people', label: 'People', children: <PartnerPeople record={record} /> }, { key: 'referrals', label: 'Referrals', children: <PartnerReferrals record={record} /> },
-    { key: 'requests', label: 'Requests', children: <PartnerRequests record={record} /> }, { key: 'hierarchy', label: 'Hierarchy', children: <PartnerBranches record={record} /> },
+    { key: 'agreements', label: 'Agreements', children: <PartnerAgreements record={record} /> }, { key: 'requests', label: 'Requests', children: <PartnerRequests record={record} /> }, { key: 'hierarchy', label: 'Hierarchy', children: <PartnerBranches record={record} /> },
   ],
 }));
 registerRecordLayout('organization', [
-  { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'people', label: 'People', tabs: ['people'] }, { key: 'referrals', label: 'Referrals', tabs: ['referrals'] }, { key: 'rel-opportunity-organization_id', label: 'Opportunities', tabs: ['rel-opportunity-organization_id'] },
+  { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'people', label: 'People', tabs: ['people'] }, { key: 'referrals', label: 'Referrals', tabs: ['referrals'] }, { key: 'rel-resource-organization_id', label: 'Programs', tabs: ['rel-resource-organization_id'] }, { key: 'agreements', label: 'Agreements', tabs: ['agreements'] }, { key: 'rel-opportunity-organization_id', label: 'Opportunities', tabs: ['rel-opportunity-organization_id'] },
   { key: 'requests', label: 'Requests', tabs: ['requests'] }, { key: 'hierarchy', label: 'Hierarchy', tabs: ['hierarchy'] }, { key: 'rel-task-organization_id', label: 'Tasks', tabs: ['rel-task-organization_id'] }, { key: 'messages', label: 'Messages', tabs: ['messages'] }, { key: 'workflow', label: 'Workflow', tabs: ['workflow'] }, { key: 'files', label: 'Files', tabs: ['files'] }, { key: 'history', label: 'History', tabs: ['history'] },
 ]);
 registerRecordExtras('contact', (record) => ({
