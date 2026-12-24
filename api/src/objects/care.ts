@@ -86,7 +86,7 @@ defineObject({
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: { beforeSave: async (ctx, next, existing) => {
     const [main] = await ctx.query<{ id: string }>(`select id from o_site where agency_id = $1 and is_primary and deleted_at is null and id is distinct from $2 limit 1`, [ctx.agencyId, existing?.id ?? null]);
-    const active = (next.status ?? existing?.status ?? 'active') !== 'inactive'; if (!existing && !main && active && next.is_primary === undefined) next.is_primary = true;
+    const active = (next.status ?? existing?.status ?? 'active') !== 'inactive'; if (!existing && !main && active) next.is_primary = true;
     const is = next.is_primary ?? existing?.is_primary ?? false; if (!is) return; if (!active) throw fieldError('status', 'This is the main site. Make another site the main one first.');
     if (main) await ctx.query(`update o_site set is_primary = false where agency_id = $1 and is_primary and id is distinct from $2`, [ctx.agencyId, existing?.id ?? null]);
   } },

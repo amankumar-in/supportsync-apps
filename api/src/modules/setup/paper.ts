@@ -19,13 +19,13 @@ const words = (max: number, what: string) => z.string().trim().max(max, `Use ${m
 const head = z.object({ name: words(120, 'The name on paper; empty for the agency’s name.'), logo_url: words(500, 'Address of the uploaded logo; empty for the agency’s logo.'), line: words(200, 'The line under the name; empty for the address, phone and fax.'), footer: words(300, 'Text at the foot of every page; empty for the agency’s footer.'), site_id: z.uuid().nullable().default(null).describe('For a program: the site whose address, phone and fax are printed. Empty: the agency’s.') });
 type Head = z.infer<typeof head>;
 
-const read = async (ctx: Ctx, place: 'site' | 'program', id: string) => { const record = await getRecord(ctx, place, id); if (place === 'program' && record.sensitive_tag) throw badRequest('Papers of a restricted program carry the agency’s letterhead, so that they do not give the program away.'); return record; };
+const read = async (ctx: Ctx, place: 'site' | 'program', id: string) => { const record = await getRecord(ctx, place, id); if (place === 'program' && record.record_tag) throw badRequest('Papers of a restricted program carry the agency’s letterhead, so that they do not give the program away.'); return record; };
 const shown = (h: PlaceHead | null): Head | null => (h ? { name: h.name, logo_url: h.logo_url, line: h.line, footer: h.footer, site_id: h.site_id } : null);
 function checked(h: Head, place: 'site' | 'program'): Head { if (h.logo_url && !uploaded(h.logo_url)) throw fieldError('logo_url', 'Upload the logo as a file.'); return place === 'site' ? { ...h, site_id: null } : h; }
 
 defineAction({
   name: 'get_place_letterhead', title: 'Letterhead of a site or program', effect: 'read', permission: PERMISSION, description: 'The letterhead a site or a program has of its own, or null when it uses the agency’s.', input: z.object(target),
-  run: async (ctx, i) => { const record = await getRecord(ctx, i.place, i.place_id); return { letterhead: shown(await headOfPlace(ctx.agency.id, i.place, i.place_id)), restricted: i.place === 'program' && Boolean(record.sensitive_tag), agency_logo: ((ctx.agency.branding ?? {}) as { logoUrl?: string }).logoUrl || null }; },
+  run: async (ctx, i) => { const record = await getRecord(ctx, i.place, i.place_id); return { letterhead: shown(await headOfPlace(ctx.agency.id, i.place, i.place_id)), restricted: i.place === 'program' && Boolean(record.record_tag), agency_logo: ((ctx.agency.branding ?? {}) as { logoUrl?: string }).logoUrl || null }; },
 });
 defineAction({
   name: 'save_place_letterhead', title: 'Save the letterhead of a site or program', effect: 'final', permission: PERMISSION, description: 'Gives a site or a program a letterhead of its own, or takes it away. New letters and copies use it; those already made stay as they are.',

@@ -61,7 +61,7 @@ function Trial({ draft, ruleId, problem }: { draft: Draft; ruleId?: string; prob
       </Side>
       <Side title="Records it takes in now"><Button loading={busy === 'list'} onClick={() => void go('list')}>Show records</Button></Side>
       {result && <Drawer open size={640} title="Test result" onClose={() => setResult(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setResult(null)}>Close</Button></div>}>
-        <Notice of={[!result.conditionsMet && { tone: 'info', title: 'The conditions are not met, so nothing would run' }, result.unseen?.length && { tone: 'info', title: 'Your role hides some values, so the real result can differ', why: result.unseen.join(', ') }]} />
+        <Notice of={[!result.conditionsMet && { tone: 'info', title: 'The conditions are not met, so nothing would run' }, Boolean(result.unseen?.length) && { tone: 'info', title: 'Your role hides some values, so the real result can differ', why: result.unseen?.join(', ') }]} />
         {result.conditions.length > 0 && <Section title="Conditions"><ConditionResults object={draft.object} result={result} /></Section>}
         {result.conditionsMet && <Section title="Actions" className="au-gap"><ActionResults steps={result.results} /></Section>}
       </Drawer>}

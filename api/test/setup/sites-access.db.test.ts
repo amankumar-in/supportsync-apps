@@ -40,7 +40,7 @@ describe.skipIf(!url)('sites and access', () => {
 
   it('holds a charge of a payer or a person that the site does not have, and lets it go when the list changes', async () => {
     const [a, b] = [await make('payer', { name: 'ZZTEST Plan A', type: 'commercial' }), await make('payer', { name: 'ZZTEST Plan B', type: 'commercial' })];
-    const line = await make('service_line', { member_id: mine.id, service_date: '2026-12-01', service_code: 'H0004', units: 1, charge: 10, payer_id: b.id, site_id: main.id, rendering_user_id: cm.user.id, status: 'ready' });
+    const line = await make('service_line', { member_id: mine.id, service_date: '2026-12-01', service_code: 'H0004', units: 1, charge: 10, payer_id: b.id, site_id: main.id, rendering_user_id: cm.user.id, status: 'ready', [Symbol.for('supportsync.system_write')]: true });
     const codes = async () => { const [r] = await at.db.query<any>(`select check_results->'findings' as f from o_service_line where id = $1`, [line.id]); return ((r.f ?? []) as any[]).map((f) => f.code); };
     await expect(at.act(cm, 'save_place_limit', { site_id: main.id, payer_ids: [a.id], user_ids: [] })).rejects.toThrow();
     const saved = await at.act(admin, 'save_place_limit', { site_id: main.id, payer_ids: [a.id], user_ids: [admin.user.id] }); expect(saved.checked).toBeGreaterThan(0); expect(await codes()).toEqual(expect.arrayContaining(['payer_not_at_place', 'staff_not_at_place']));
@@ -54,7 +54,7 @@ describe.skipIf(!url)('sites and access', () => {
     expect((await letterheadOf(agency, about)).name).toBe(agency.name); await at.act(admin, 'save_place_letterhead', { place: 'site', place_id: main.id, letterhead: { footer: 'ZZTEST site footer' } });
     expect(await letterheadOf(agency, about)).toMatchObject({ name: agency.name, line: '1 Example Ave, Santa Maria, CA 93454 · Phone (805) 555-0101', footer: 'ZZTEST site footer' });
     const open = await make('program', { name: 'ZZTEST Open', code: `O${Date.now() % 1e6}`, type: 'ecm', status: 'active' }); await at.act(admin, 'save_place_letterhead', { place: 'program', place_id: open.id, letterhead: { name: 'ZZTEST Program Paper' } });
-    expect(await letterheadOf(agency, { ...about, programId: open.id })).toMatchObject({ name: 'ZZTEST Program Paper', footer: 'ZZTEST site footer' }); await at.db.query(`update o_program set sensitive_tag = 'minor_consent' where id = $1`, [open.id]);
+    expect(await letterheadOf(agency, { ...about, programId: open.id })).toMatchObject({ name: 'ZZTEST Program Paper', footer: 'ZZTEST site footer' }); await at.db.query(`update o_program set record_tag = 'minor_consent' where id = $1`, [open.id]);
     expect((await letterheadOf(agency, { ...about, programId: open.id })).name).toBe(agency.name); await expect(at.act(admin, 'save_place_letterhead', { place: 'program', place_id: open.id, letterhead: { name: 'x' } })).rejects.toThrow('restricted program');
     await expect(at.act(admin, 'save_paper_addresses', { addresses: { letter: 'mailing' } })).rejects.toThrow('mailing address'); await at.act(admin, 'save_paper_addresses', { addresses: { letter: 'street' } }); expect((await letterheadOf((await again(admin)).agency, about)).line).not.toContain('1 Example Ave');
     const sample = await at.act(admin, 'preview_place_letterhead', { place: 'site', place_id: main.id, letterhead: { name: 'ZZTEST Try' } }); expect(Buffer.from(sample.pdf, 'base64').subarray(0, 4).toString()).toBe('%PDF');
@@ -79,7 +79,7 @@ describe.skipIf(!url)('sites and access', () => {
     expect(who.can('claim.view')).toBe(true); const { MODULE_CATALOG } = await import('../../src/modules/platform-console/entitlements.js'); const modules = Object.fromEntries(MODULE_CATALOG.filter((m) => m.key !== 'billing').map((m) => [m.key, { on: true }]));
     await at.db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{entitlements}', $2::jsonb) where id = $1`, [at.agency.id, JSON.stringify({ modules })]); who = await again(made); expect(who.can('claim.view')).toBe(false); await at.db.query(`update agency set settings = settings - 'entitlements' where id = $1`, [at.agency.id]);
     // Another agency, and going live: neither asks for a role.
-    who = await again(made); const other = await setupAgency('Sites Other'); const stranger = await other.person('Dana Reed', 'agency_admin'); const far = await other.engine.createRecord(stranger, 'member', { first_name: 'Zztest', last_name: 'Far', date_of_birth: '1980-01-01', care_manager_id: who.user.id }, { system: true }); expect(await opens(far.id)).toBe(false);
+    who = await again(made); const other = await setupAgency('Sites Other'); const stranger = await other.person('Dana Reed', 'agency_admin'); const far = await other.engine.createRecord(stranger, 'member', { first_name: 'Zztest', last_name: 'Far', date_of_birth: '1980-01-01' }, { system: true }); expect(await opens(far.id)).toBe(false);
     const { sendGate } = await import('../../src/modules/platform-console/send-gate.js'); expect((await sendGate(who.agency, { what: 'claims' })).go).toBe('simulate');
   });
 

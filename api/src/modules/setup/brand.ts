@@ -76,7 +76,7 @@ async function headsFor(agencyId: string, o: PaperAbout): Promise<PlaceHead[]> {
   if (o.head) return [o.head]; let { siteId, programId } = o;
   if (o.episodeId && !(siteId && programId)) { const [e] = await query<{ site_id: string | null; program_id: string | null }>(`select site_id, program_id from o_episode where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, o.episodeId]); siteId ??= e?.site_id; programId ??= e?.program_id; }
   if (o.memberId && !siteId) siteId = (await query<{ site_id: string | null }>(`select site_id from o_member where agency_id = $1 and id = $2`, [agencyId, o.memberId]))[0]?.site_id;
-  if (programId && !(await query(`select 1 from o_program where agency_id = $1 and id = $2 and sensitive_tag is null`, [agencyId, programId])).length) programId = null;
+  if (programId && !(await query(`select 1 from o_program where agency_id = $1 and id = $2 and record_tag is null`, [agencyId, programId])).length) programId = null;
   return (await Promise.all([programId ? headOfPlace(agencyId, 'program', programId) : null, siteId ? headOfPlace(agencyId, 'site', siteId) : null])).filter((h) => h !== null);
 }
 const reachLine = (address: string, phone: string | null | undefined, fax: string | null | undefined) => [address, phone && `Phone ${phoneText(phone)}`, fax && `Fax ${phoneText(fax)}`].filter(Boolean).join(' · ');

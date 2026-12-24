@@ -23,7 +23,7 @@ describe.skipIf(!url)('what an agency chooses in billing', () => {
 
   it('refuses a code outside its dates and takes it inside them', async () => {
     const { createCharge } = await import('../../src/modules/billing/lines.js'); const charge = (date: string, over = {}) => createCharge(admin, { member_id: member.id, service_date: date, service_code: 'H0004', units: 1, ...over } as any);
-    await expect(charge('2026-07-02')).rejects.toThrow('H0004 ended on 06/30/2026'); await expect(charge('2025-12-30')).rejects.toThrow('H0004 starts on 01/01/2026'); expect((await charge('2026-06-30')).service_code).toBe('H0004');
+    await expect(charge('2026-07-02')).rejects.toThrow('H0004 ended on Jun 30, 2026'); await expect(charge('2025-12-30')).rejects.toThrow('H0004 starts on Jan 1, 2026'); expect((await charge('2026-06-30')).service_code).toBe('H0004');
     await expect(charge('2026-06-30', { diagnoses: ['ZZ9'] })).rejects.toThrow('ZZ9 is not an ICD-10-CM code');
   });
   it('points each service of a template to its own diagnoses, and saves nothing when one is missing', async () => {
@@ -40,7 +40,7 @@ describe.skipIf(!url)('what an agency chooses in billing', () => {
     await act('hide_code', { set: 'place_of_service', code: '04', hidden: false }); expect((await searchCodes(admin, 'place_of_service', '04')).codes.some((c) => c.code === '04')).toBe(true);
   });
   it('refuses an entry in a closed month, or moves it to the open one', async () => {
-    const { assertPeriodOpen } = await import('../../src/modules/billing/posting.js'); await engine.createRecord(admin, 'billing_period', { period: '2026-10', status: 'closed' }, { system: true });
+    const { assertPeriodOpen } = await import('../../src/modules/billing/posting.js'); await engine.createRecord(admin, 'billing_period', { period: '2026-10', status: 'closed', [Symbol.for('supportsync.system_write')]: true }, { system: true });
     expect(await assertPeriodOpen(admin, '2026-11-05')).toBe('2026-11-05'); await expect(assertPeriodOpen(admin, '2026-10-05')).rejects.toThrow();
     await act('save_financial_year', { first_month: 7, late_entries: 'move' }); expect(await assertPeriodOpen(admin, '2026-10-05')).toBe('2026-11-01'); expect(await assertPeriodOpen(admin, '2026-03-05')).toBe('2026-11-01');
     const months = await act('list_billing_months'); expect(months.months.find((m: any) => m.period === '2026-10')).toMatchObject({ year: '2026-27', number: 4 });
