@@ -52,7 +52,7 @@ describe('the doors', () => {
   // A door that hands the file on names the file that checks it.
   const HANDS_ON: Record<string, string> = {
     'modules/forms/routes.ts': 'modules/documents/http-files.ts', 'modules/offline/kinds.ts': 'modules/documents/http-files.ts', 'routes/portal.ts': 'modules/documents/http-files.ts',
-    'routes/health-exchange.ts': 'modules/health-exchange/receive.ts', 'routes/migration.ts': 'modules/migration/files.ts', 'routes/time.ts': 'modules/time/expenses.ts',
+    'routes/health-exchange.ts': 'modules/health-exchange/receive.ts', 'routes/migration.ts': 'modules/migration/files.ts', 'routes/time.ts': 'modules/time/expenses.ts', 'routes/reports.ts': 'modules/reports/boards.ts',
   };
   const CHECKS = /\b(assertClean|keepUpload|keepBlob|whyLeftOut|scanBytes)\(/; const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : e.name.endsWith('.ts') ? [`${d}/${e.name}`] : []));
   it('all lead past the check', () => {
