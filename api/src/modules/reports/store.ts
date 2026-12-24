@@ -257,11 +257,14 @@ export async function listDashboards(ctx: Ctx) {
             d.archived_at, d.official_at,
             exists (select 1 from report_favorite f where f.agency_id = d.agency_id and f.user_id = $2 and f.kind = 'dashboard' and f.item_id = d.id) as favorite,
             (select at from report_recent x where x.agency_id = d.agency_id and x.user_id = $2 and x.kind = 'dashboard' and x.item_id = d.id) as opened_at,
-            exists (select 1 from report_home h where h.agency_id = d.agency_id and h.user_id = $2 and h.dashboard_id = d.id) as is_home
+            exists (select 1 from report_home h where h.agency_id = d.agency_id and h.user_id = $2 and h.dashboard_id = d.id) as is_home,
+            (select array_agg(distinct coalesce(w->'definition'->>'object', r.definition->>'object')) from jsonb_array_elements(coalesce(d.definition->'widgets', '[]'::jsonb)) w left join report r on r.id::text = w->>'reportId' and r.agency_id = d.agency_id) as objects
        from dashboard d left join "user" u on u.id = d.owner_id
       where d.agency_id = $1 and d.deleted_at is null and ${visible} order by lower(d.name)`,
     params,
-  ))).map((d) => ({ ...d, folder_level: d.folder_id ? levels.get(d.folder_id) ?? null : 'manage' }));
+  // A board over records of which this person may read none (billing, for a role without it) is not offered. One with texts only names no records and stays.
+  ))).filter(({ objects, owner_id }) => { const read = (objects as Array<string | null> | null ?? []).filter((o): o is string => Boolean(o)); return owner_id === ctx.user.id || !read.length || read.some((o) => mayRead(ctx, o)); })
+    .map(({ objects: _objects, ...rest }) => rest as typeof rest & Record<string, unknown>).map((d) => ({ ...d, folder_level: d.folder_id ? levels.get(d.folder_id) ?? null : 'manage' }));
 }
 
 export async function getDashboard(ctx: Ctx, id: string): Promise<DashboardRow> {

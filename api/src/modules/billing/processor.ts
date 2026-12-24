@@ -448,7 +448,7 @@ async function runEveryAgency(): Promise<number> {
   for (const a of agencies) await inAgency(a.id, async () => {
     const base = await systemCtx(a.id);
     const ctx = { ...base, can: () => true } as Ctx;
-    try { taken += (await runDuePlans(ctx)).taken; } catch (e) { console.error(`Automatic payments for agency ${a.id} failed: ${(e as Error).message}`); }
+    try { taken += (await runDuePlans(ctx)).taken; } catch (e) { console.error('Automatic payments failed', a.id, e); }
   });
   return taken;
 }

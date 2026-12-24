@@ -17,7 +17,7 @@ interface Totals { working: number | null; away: number | null; available: numbe
 interface Row extends Totals { user_id: string; name: string; job_title: string | null; site: string | null }
 interface Booked { rows: Row[]; total: Totals; no_hours: number; may_see_all: boolean }
 const PERIODS = ['this_week', 'next_week', 'last_month', 'this_month', 'next_month', 'last_quarter', 'this_quarter'];
-const h = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', { maximumFractionDigits: 1 })); const pct = (v: number | null) => (v === null ? '' : `${v.toLocaleString('en-US')}%`); const n = (v: number) => (v || <span className="ss-quiet">0</span>);
+const h = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', { maximumFractionDigits: 1 })); const pct = (v: number | null) => (v === null ? <span className="ss-quiet">n/a</span> : `${v.toLocaleString('en-US')}%`); const n = (v: number) => (v || <span className="ss-quiet">0</span>);
 
 export function BookedTimePage() {
   const { can } = useMeta(); const { message } = App.useApp(); const options = useFilterOptions(); const [range, setRange] = useState<Range>(() => daysOf('this_month')); const [site, setSite] = useState<string>(); const [team, setTeam] = useState<string>();
@@ -42,10 +42,10 @@ export function BookedTimePage() {
           opens={{ to: (r) => (r.sum ? null : `/workforce/staff/${r.user_id}`), when: (r) => !r.sum }} columns={[
             { title: 'Staff member', key: 'name', render: (_, r) => <><strong>{r.name}</strong>{(r.job_title || r.site) && <small className="qm-id">{[r.job_title, r.site].filter(Boolean).join(', ')}</small>}</> },
             { title: 'Working hours', key: 'w', align: 'right', render: (_, r) => (r.working === null ? r.sum ? '' : <span className="ss-quiet">Not set</span> : h(r.working)) }, { title: 'Time off and holidays', key: 'a', align: 'right', render: (_, r) => (r.away ? h(r.away) : '') },
-            { title: 'Available hours', key: 'v', align: 'right', render: (_, r) => h(r.available) }, { title: 'Booked hours', key: 'b', align: 'right', render: (_, r) => h(r.booked) || '0' }, { title: 'Share booked', key: 's', align: 'right', render: (_, r) => <b>{pct(r.share)}</b> },
+            { title: 'Available hours', key: 'v', align: 'right', render: (_, r) => h(r.available) }, { title: 'Booked hours', key: 'b', align: 'right', render: (_, r) => h(r.booked) || '0' }, { title: 'Share booked', key: 's', align: 'right', render: (_, r) => r.share === null ? pct(null) : <b>{pct(r.share)}</b> },
             { title: 'Appointments', key: 'n', align: 'right', render: (_, r) => n(r.appointments) }, { title: 'Kept', key: 'k', align: 'right', render: (_, r) => n(r.kept) }, { title: 'Missed', key: 'm', align: 'right', render: (_, r) => n(r.missed) }, { title: 'Canceled', key: 'c', align: 'right', render: (_, r) => n(r.canceled) },
           ]} />
-        <p className="rp-note">Available hours leave out holidays and approved time off. Overlapping appointments count once.{d && d.no_hours > 0 && <> {d.no_hours === 1 ? '1 person has' : `${d.no_hours} people have`} no working hours, so their booked hours are not in the total share. {can('scheduling.manage_others') && <Link to="/calendar/availability">Set working hours</Link>}</>}</p>
+        <p className="rp-note">Available hours leave out holidays and approved time off. Overlapping appointments count once.{d && d.rows.length > 1 && d.no_hours > 0 && <> {d.no_hours === 1 ? '1 person has' : `${d.no_hours} people have`} no working hours, so their booked hours are not in the total share. {can('scheduling.manage_others') && <Link to="/calendar/availability">Set working hours</Link>}</>}</p>
       </>}
     </Page>
   );

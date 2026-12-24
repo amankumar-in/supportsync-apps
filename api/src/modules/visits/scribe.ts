@@ -140,7 +140,7 @@ async function run(ctx: Ctx, d: DraftRow, visit: VisitRow | null, words: () => P
     if (visit) { await writeLog(visit, { kind: 'draft_made', label: 'System' }); await markSession(visit, 'draft_ready'); }
     const { notify } = await import('../messaging/notify.js'); await notify(ctx.agency.id, d.owner_id, { event: 'visit.draft', kind: 'task', title: 'A note draft is ready', body: 'Read it, change what needs changing, and approve it.', link: visit ? `/visits/${visit.id}?tab=note` : `/dictations/${d.dictation_id}` });
   } catch (e) {
-    const text = e instanceof HttpError ? e.message : 'The draft couldn’t be created. The recording is saved. Try again, or write the note by hand.'; if (!(e instanceof HttpError)) console.error('Note draft:', e instanceof Error ? e.message : e);
+    const text = e instanceof HttpError ? e.message : 'The draft couldn’t be created. The recording is saved. Try again, or write the note by hand.'; if (!(e instanceof HttpError)) console.error('Note draft:', e);
     await query(`update visit_scribe set status = 'failed', stage = null, problem = $2 where id = $1 and status = 'making'`, [d.id, text]);
   }
 }
@@ -325,5 +325,5 @@ export async function tendDrafts(): Promise<void> {
 }
 /** Sessions of the last day that ended without a draft, for example because the sound came late. */
 export async function draftsDue(): Promise<void> {
-  for (const v of await query<{ id: string }>(`select v.id from video_visit v where v.status = 'ended' and v.ended_at between $1::timestamptz - interval '1 day' and $1::timestamptz - interval '10 minutes' and exists (select 1 from visit_capture c where c.visit_id = v.id) and not exists (select 1 from visit_scribe s where s.visit_id = v.id) limit 50`, [now()])) await afterSession(v.id).catch((e) => console.error('Note draft after a session:', (e as Error).message));
+  for (const v of await query<{ id: string }>(`select v.id from video_visit v where v.status = 'ended' and v.ended_at between $1::timestamptz - interval '1 day' and $1::timestamptz - interval '10 minutes' and exists (select 1 from visit_capture c where c.visit_id = v.id) and not exists (select 1 from visit_scribe s where s.visit_id = v.id) limit 50`, [now()])) await afterSession(v.id).catch((e) => console.error('Note draft after a session:', e));
 }

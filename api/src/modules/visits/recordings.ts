@@ -67,7 +67,7 @@ export async function saveRecording(ctx: Ctx, id: string, input: { audio: Buffer
   await writeLog(visit, { kind: 'recording_saved', label: ctx.user.name, userId: ctx.user.id, detail: { seconds: input.seconds } });
   // Where the gate allows it, the words are made at once, so the draft of the note is ready when the visit is over.
   const gate = await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id));
-  if (!gate.transcription.length && !(await waitsForMember({ capture_id: run.id, visit_id: visit.id }))) await transcribe(ctx, id, row!.id).catch((e) => { console.error('Transcript of a new recording:', (e as Error).message); });
+  if (!gate.transcription.length && !(await waitsForMember({ capture_id: run.id, visit_id: visit.id }))) await transcribe(ctx, id, row!.id).catch((e) => { console.error('Transcript of a new recording:', e); });
   return { id: row!.id, discarded: false };
 }
 
@@ -141,7 +141,7 @@ export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
       await addVersion(rec, adapter.key, segments, null);
       await query(`update visit_recording set transcript_status = 'done' where id = $1`, [rec.id]);
       await writeLog(visit, { kind: 'transcript_made', label: user.name, userId: user.id, detail: { source: adapter.label } });
-      await import('./scribe.js').then((m) => m.afterSession(visit.id)).catch((e) => console.error('Note draft after a transcript:', (e as Error).message));
+      await import('./scribe.js').then((m) => m.afterSession(visit.id)).catch((e) => console.error('Note draft after a transcript:', e));
     } catch (error) {
       await query(`update visit_recording set transcript_status = 'failed', transcript_error = $2 where id = $1`, [rec.id, (error instanceof Error ? error.message : 'The transcript could not be made.').slice(0, 300)]);
     }

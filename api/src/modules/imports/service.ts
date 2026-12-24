@@ -218,7 +218,7 @@ export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'iss
   }
 }
 function issuesOf(w: Work, error: unknown): RowIssue[] {
-  if (!(error instanceof HttpError)) { console.error('Import row failed', w.b.id, (error as Error).message); return [{ field: null, column: null, message: 'This row could not be saved.', level: 'error' }]; }
+  if (!(error instanceof HttpError)) { console.error('Import row failed', w.b.id, error); return [{ field: null, column: null, message: 'This row could not be saved.', level: 'error' }]; }
   const fields = (error as HttpError & { fields?: Array<{ path: string; message: string }> }).fields;
   return fields?.length ? fields.map((x) => ({ field: x.path, column: w.b.mapping.find((m) => m.field === x.path)?.column ?? null, message: x.message, level: 'error' as const })) : [{ field: null, column: null, message: error.message, level: 'error' }];
 }
@@ -367,7 +367,7 @@ async function partOf(b: Batch): Promise<boolean> {
     const c = await recount(b.id); if (rows.length === CHUNK) return true;
     if (b.status === 'checking') { await repeated(w); await recount(b.id); await query(`update import_batch set status = 'ready' where id = $1 and status = 'checking'`, [b.id]); }
     else if (b.status === 'running') await finish(b, 'done', null, undoUntil(w.ctx)); else { await query(`update import_batch set undo_result = $2 where id = $1`, [b.id, JSON.stringify({ undone: c.undone ?? 0, kept: c.kept ?? 0 })]); await finish(b, 'undone', null); }
-  } catch (error) { console.error('Import stopped', b.id, (error as Error).message); await finish(b, 'failed', 'The import stopped before it was finished.'); } finally { await query(`update import_batch set lease_until = null where id = $1`, [b.id]); }
+  } catch (error) { console.error('Import stopped', b.id, error); await finish(b, 'failed', 'The import stopped before it was finished.'); } finally { await query(`update import_batch set lease_until = null where id = $1`, [b.id]); }
   return true;
 }
 export async function finish(b: Batch, status: Status, problem: string | null, until: Date | null = null): Promise<void> {
@@ -379,7 +379,7 @@ export async function finish(b: Batch, status: Status, problem: string | null, u
 }
 let busy = false; let timer: NodeJS.Timeout | null = null;
 export async function drainImports(): Promise<void> { if (busy) return; busy = true; try { while (await importStep()); } finally { busy = false; } }
-const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainImports().catch((e: Error) => console.error('Imports failed', e.message))); };
+const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainImports().catch((e: Error) => console.error('Imports failed', e))); };
 export function startImportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = setInterval(() => void drainImports().then(forgetRows).catch((e: Error) => log.error({ error: e.message }, 'Imports failed')), 5_000); timer.unref(); }
 /** The rows of a file hold what people wrote about members. They are needed for the undo and are removed after it; the counts stay. */
 export async function forgetRows(): Promise<void> {

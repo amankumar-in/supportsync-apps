@@ -98,7 +98,7 @@ async function row(w: W, u: Unit, i: number): Promise<Result> {
   if (cells.every((c) => !c.trim())) return done(out('skipped', { reason: 'empty', detail: 'The row is empty.' })); if (!ext) return done(out('failed', { reason: 'no_id', detail: 'ID in prior system is empty.' }));
   const key = `${object}|${ext}`; if (w.seen.has(key)) return done(out('skipped', { reason: 'duplicate_row', detail: 'The same ID is in the export twice.' }));
   let o: Outcome;
-  try { o = await step(w, u, i, ext, { cell, special }); } catch (e) { if (e instanceof Stop) o = e.outcome; else if (e instanceof HttpError) o = out('failed', { reason: 'refused', detail: e.message.slice(0, 500) }); else { console.error('Migration row failed', w.run.id, object, (e as Error).message); o = out('failed', { reason: 'error', detail: 'This row could not be saved.' }); } }
+  try { o = await step(w, u, i, ext, { cell, special }); } catch (e) { if (e instanceof Stop) o = e.outcome; else if (e instanceof HttpError) o = out('failed', { reason: 'refused', detail: e.message.slice(0, 500) }); else { console.error('Migration row failed', w.run.id, object, e); o = out('failed', { reason: 'error', detail: 'This row could not be saved.' }); } }
   w.seen.set(key, o.state); return done(o);
 }
 
@@ -326,7 +326,7 @@ async function partOf(run: Run): Promise<boolean> {
     if (run.status === 'undoing') { await undo(run); return true; }
     if (run.mode === 'dry') { await query(`delete from mig_result where run_id = $1`, [run.id]); const w = await prepare({ ...run, cursor: {} }); w.seen.clear(); if ((await rehearse(() => workThrough(w))) === 'done') await close(w); }
     else { const w = await prepare(run); if ((await workThrough(w)) === 'done') await close(w); }
-  } catch (e) { console.error('Migration run stopped', run.id, (e as Error).message); await query(`update mig_run set status = 'failed', problem = $2, finished_at = $3, lease_until = null where id = $1`, [run.id, e instanceof HttpError ? e.message : 'The run stopped before it was finished.', now()]); const ctx = await systemCtx(run.agency_id); await warnPrivacy(ctx, await loadProject(run.agency_id, run.project_id), `Migration run ${run.number} stopped`); }
+  } catch (e) { console.error('Migration run stopped', run.id, e); await query(`update mig_run set status = 'failed', problem = $2, finished_at = $3, lease_until = null where id = $1`, [run.id, e instanceof HttpError ? e.message : 'The run stopped before it was finished.', now()]); const ctx = await systemCtx(run.agency_id); await warnPrivacy(ctx, await loadProject(run.agency_id, run.project_id), `Migration run ${run.number} stopped`); }
   return true;
 }
 
@@ -366,7 +366,7 @@ async function undo(run: Run): Promise<void> {
 
 let busy = false; let timer: NodeJS.Timeout | null = null;
 export async function drainMigrations(): Promise<void> { if (busy) return; busy = true; try { while (await migrationStep()); } finally { busy = false; } }
-const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainMigrations().catch((e: Error) => console.error('Migrations failed', e.message))); };
+const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainMigrations().catch((e: Error) => console.error('Migrations failed', e))); };
 export function startMigrationJobs(log_: { error: (o: object, m: string) => void }, daily: () => Promise<unknown>): void { if (timer) return; let last = 0; timer = setInterval(() => void drainMigrations().then(async () => { if (now().getTime() - last > 3_600_000) { last = now().getTime(); await daily(); } }).catch((e: Error) => log_.error({ error: e.message }, 'Migrations failed')), 5_000); timer.unref(); }
 /** What a rollback takes back, and what a loaded full export leaves behind: setup, messages and history have no undo of their own. */
 export async function rollbackPreview(ctx: Ctx, projectId: string, runId: string): Promise<{ removes: number; restores: number; stays: Array<{ label: string; n: number }> }> {

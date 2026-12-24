@@ -522,6 +522,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort] { color: var(--ant-color-text); }
+.ant-table-wrapper .ant-table-thead > tr > th:last-child .ant-table-filter-trigger { margin-inline-end: 0; }
 .ant-table-wrapper .ant-table-thead th.ant-table-column-sort { background: transparent; }
 .ant-table-wrapper .ant-table-tbody td.ant-table-column-sort { background: transparent; }
 

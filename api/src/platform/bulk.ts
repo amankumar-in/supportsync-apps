@@ -63,7 +63,7 @@ defineAction({
     if (i.action === 'update' && !Object.keys(i.patch ?? {}).length) throw badRequest('Choose what to change.');
     const [open] = await query<{ n: number }>(`select count(*)::int as n from bulk_change where agency_id = $1 and user_id = $2 and state = 'running'`, [ctx.agency.id, ctx.user.id]); if (open!.n >= 3) throw badRequest('Three bulk changes are running already. Wait for one to finish.');
     const at = now(); const [b] = await query<Row>(`insert into bulk_change (agency_id, user_id, object, action, patch, ids, beat, started_at) values ($1,$2,$3,$4,$5,$6::uuid[],$7,$7) returning *`, [ctx.agency.id, ctx.user.id, object.key, i.action, i.patch ? JSON.stringify(i.patch) : null, [...new Set(i.ids)], at]);
-    const agency = ctx.agency.id; setTimeout(() => { void runBulk(agency, b!.id).catch((e: unknown) => console.error('A bulk change stopped', (e as Error).message)); }, 0);
+    const agency = ctx.agency.id; setTimeout(() => { void runBulk(agency, b!.id).catch((e: unknown) => console.error('A bulk change stopped', e)); }, 0);
     return view(ctx, b!);
   },
 });

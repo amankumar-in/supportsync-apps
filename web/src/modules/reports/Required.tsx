@@ -26,7 +26,7 @@ interface Listed { id: string | null; name: string; goes_to: string; every: stri
 interface Answer { today: string; due: Line[]; sent: Line[]; reports: Listed[]; can_edit: boolean; figures: Array<{ key: string; label: string; rows: Array<{ key: string; label: string }> }> }
 const TONE: Record<State['tone'], Tone> = { warn: 'warn', info: 'info', plain: 'none', done: 'good' };
 export const StateTag = ({ s }: { s: State }) => <Status tone={TONE[s.tone]}>{s.text}</Status>;
-const EVERY = [{ value: 'month', label: 'Every month' }, { value: 'quarter', label: 'Every quarter' }, { value: 'year', label: 'Every year' }, { value: 'once', label: 'Once' }];
+const EVERY = [{ value: 'month', label: 'Monthly' }, { value: 'quarter', label: 'Quarterly' }, { value: 'year', label: 'Yearly' }, { value: 'once', label: 'Once' }];
 const DUE = [{ value: 'days_after', label: 'A number of days after the period' }, { value: 'last_business_day', label: 'Last business day of the period' }, { value: 'last_business_day_next_month', label: 'Last business day of the next month' }];
 /** Names the research lists without a due date. The agency sets the date, and the schedule says that it is not confirmed. */
 const IDEAS: Array<{ name: string; goes_to: string; every: string; figures?: string; sections: string[] }> = [

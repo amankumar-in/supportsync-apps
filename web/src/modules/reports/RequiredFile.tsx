@@ -45,7 +45,7 @@ export function ChecksInput({ rows }: { rows: Row[] }) {
 }
 
 export function LayoutInput({ rows, sections }: { rows: Row[]; sections: string[] }) {
-  const form = Form.useFormInstance(); const file = Form.useWatch('file') as LayoutShown | undefined; const perFigure = file?.rows === 'figure';
+  const form = Form.useFormInstance(); const file = Form.useWatch('file', { form, preserve: true }) as LayoutShown | undefined; const perFigure = file?.rows === 'figure';
   const holds = [
     { label: 'Report', options: [['agency', 'Agency name'], ['npi', 'Agency NPI'], ['tax_id', 'Tax ID'], ['recipient', 'Recipient'], ['report', 'Report name'], ['period_start', 'Period start'], ['period_end', 'Period end'], ['due_on', 'Due date'], ['prepared_by', 'Prepared by'], ['approved_by', 'Approved by'], ['approved_on', 'Date approved'], ['text', 'Fixed text']].map(([value, label]) => ({ value, label })) },
     ...(perFigure ? [{ label: 'Figure of the row', options: [{ value: 'figure_name', label: 'Figure name' }, { value: 'figure_value', label: 'Figure' }, { value: 'figure_before', label: 'Figure, period before' }] }] : []),
@@ -61,8 +61,8 @@ export function LayoutInput({ rows, sections }: { rows: Row[]; sections: string[
       {file?.format && <div className="rq-file">
         <Form.Item name={['file', 'format']} hidden><Input /></Form.Item>
         <div className="rp-pair">
-          <Form.Item name={['file', 'rows']} label="Rows"><Select showSearch={false} options={[{ value: 'report', label: 'One row' }, ...(rows.length ? [{ value: 'figure', label: 'One row for each figure' }] : [])]} /></Form.Item>
-          <Form.Item name={['file', 'dates']} label="Dates"><Select showSearch={false} options={['YYYY-MM-DD', 'MM/DD/YYYY', 'YYYYMMDD'].map((v) => ({ value: v, label: v }))} /></Form.Item>
+          <Form.Item name={['file', 'rows']} label="Rows" rules={[{ required: true, message: 'Rows are required.' }]}><Select showSearch={false} options={[{ value: 'report', label: 'One row' }, ...(rows.length ? [{ value: 'figure', label: 'One row for each figure' }] : [])]} /></Form.Item>
+          <Form.Item name={['file', 'dates']} label="Date format" rules={[{ required: true, message: 'Date format is required.' }]}><Select showSearch={false} options={['YYYY-MM-DD', 'MM/DD/YYYY', 'YYYYMMDD'].map((v) => ({ value: v, label: v }))} /></Form.Item>
         </div>
         <Form.Item name={['file', 'name']} label="File name" extra="{period} and {agency} are filled in."><Input maxLength={120} placeholder="ECM_outreach_{period}" /></Form.Item>
         <Form.List name={['file', 'columns']} rules={[{ validator: async (_, v: unknown[] | undefined) => { if (!v?.length) throw new Error('Add at least one column.'); } }]}>{(fields, { add, remove, move }, { errors }) => (

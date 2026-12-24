@@ -283,7 +283,7 @@ export async function sendWithRetry(transport: EligibilityTransport, base: Omit<
       if (!options.shouldRetryReply?.(response.x12)) return last;
     } catch (error) {
       const failure = error instanceof TransportError ? error : new TransportError('unreadable', undefined, false);
-      if (!(error instanceof TransportError)) console.error('Eligibility transport failed', transport.name, (error as Error).message);
+      if (!(error instanceof TransportError)) console.error('Eligibility transport failed', transport.name, error);
       last = { response: null, error: failure, attempts: attempt };
       if (!failure.retryable) return last;
     }

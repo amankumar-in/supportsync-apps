@@ -408,7 +408,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         }
         result.pulled++;
       } catch (error) {
-        console.error('Calendar sync: couldn’t import an outside event', adapter.provider, (error as Error).message);
+        console.error('Calendar sync: couldn’t import an outside event', adapter.provider, error);
         result.skipped++;
       }
     }
@@ -478,7 +478,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         }
         result.pushed++;
       } catch (error) {
-        console.error('Calendar sync: couldn’t export an event', adapter.provider, (error as Error).message);
+        console.error('Calendar sync: couldn’t export an event', adapter.provider, error);
         result.skipped++;
       }
     }
@@ -493,7 +493,7 @@ const signInRefused = (error: unknown) => error instanceof ProviderError && (err
 async function recordFailure(connection: ConnectionRow, error: unknown): Promise<string> {
   const signIn = signInRefused(error); const name = providerName(connection.provider);
   const message = signIn ? `${name} refused the sign-in. Sign in again.` : error instanceof ProviderError ? `${name} did not answer as expected (${error.status}).` : `${name} could not be reached.`;
-  console.error('Calendar sync failed', connection.provider, (error as Error).message);
+  console.error('Calendar sync failed', connection.provider, error);
   const minutes = Math.min(360, 2 ** (Number(connection.failures) + 1));
   await query(`update calendar_connection set last_error = $2, failures = failures + 1, retry_at = $3, needs_sign_in = $4, updated_at = $5 where id = $1`, [connection.id, message, new Date(now().getTime() + minutes * 60_000), signIn || connection.needs_sign_in, now()]);
   if (signIn && !connection.needs_sign_in) await notifyUsers(connection.agency_id, [connection.user_id], { event: 'calendar.outside', title: `Sign in to ${name} again`, body: 'Your calendars have stopped syncing.', link: '/settings/accounts' });

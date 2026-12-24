@@ -444,7 +444,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
     if (!practice && !input.leadId) try {
       taskId = await applyAnswer(ctx, member, coverage, payer, { check: saved, status: summary.status, summary, changes, differences, source: 'payer', serviceDate, fallbackAssigneeId: settings.fallbackAssigneeId });
       if (taskId) saved = await updateRecord(ctx, 'eligibility_check', saved.id, { task_id: taskId }, { system: true });
-    } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
+    } catch (error) { console.error('The eligibility answer could not be applied', error); }
     return { check: saved, summary, changes, duplicate: false, taskId };
   } catch (error) {
     // Never leave a check stuck on "Checking…".
@@ -476,7 +476,7 @@ async function connectionProblem(ctx: Ctx, payerId: string, payerName: string, w
   try {
     const { createTask } = await import('../clinical/common.js'); const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
     if (admin) await createTask(ctx, { subject: `Fix the eligibility connection to ${payerName}`, description: why, assignee_id: admin.user_id, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: `eligibility_connection:${payerId}` });
-  } catch (error) { console.error('Couldn’t send the alert about the connection problem', (error as Error).message); }
+  } catch (error) { console.error('Couldn’t send the alert about the connection problem', error); }
 }
 
 /** Staff looked the member up on the payer's portal (or by phone) and record what they saw. */
@@ -530,7 +530,7 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
   try {
     taskId = await applyAnswer(ctx, member, coverage, payer, { check, status: input.result, summary: summaryLike, changes, differences: [], source: 'portal', serviceDate: prepared.serviceDate, fallbackAssigneeId: prepared.settings.fallbackAssigneeId });
     if (taskId) check = await updateRecord(ctx, 'eligibility_check', check.id, { task_id: taskId }, { system: true });
-  } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
+  } catch (error) { console.error('The eligibility answer could not be applied', error); }
   return { check, summary: null, changes, duplicate: false, taskId };
 }
 
@@ -693,7 +693,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
           const expected = error instanceof HttpError && error.statusCode < 500;
           next.state = expected ? 'skipped' : 'failed';
           next.message = expected ? (manual ? 'No electronic check for this payer.' : (error as Error).message) : 'Couldn’t check this member.';
-          if (expected) counts.skipped = 1; else { counts.failed = 1; console.error('Eligibility batch item failed', batchId, (error as Error).message); }
+          if (expected) counts.skipped = 1; else { counts.failed = 1; console.error('Eligibility batch item failed', batchId, error); }
         }
         items[index] = next;
         await query(
@@ -711,7 +711,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
     await updateRecord(ctx, 'eligibility_batch', batchId, { status: problems ? 'completed_with_problems' : 'completed', finished_at: now().toISOString() }, { system: true });
     await tellAboutRun(ctx, batch, items);
   } catch (error) {
-    console.error('Eligibility batch stopped', batchId, (error as Error).message);
+    console.error('Eligibility batch stopped', batchId, error);
   } finally {
     running.delete(batchId);
   }
@@ -790,7 +790,7 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
       started.push(batch.id);
     } catch (error) {
       // "No members to check" is normal for a new agency.
-      if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Monthly eligibility re-check failed for agency', agency.id, (error as Error).message);
+      if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Monthly eligibility re-check failed for agency', agency.id, error);
     }
   });
   return started;
@@ -822,7 +822,7 @@ export async function askForStaleRechecks(at: Date = now(), options: { agencyIds
         await createTask(ctx, { subject: `Check eligibility again with ${row.payer}`, assignee_id: assignee, member_id: row.member_id, episode_id: row.episode_id, due_date: today, source: 'Eligibility', source_key: `eligibility:${row.coverage_id}:stale:${row.verified}` });
         made += 1;
       }
-    } catch (error) { console.error('Re-check tasks failed for agency', agency.id, (error as Error).message); }
+    } catch (error) { console.error('Re-check tasks failed for agency', agency.id, error); }
   });
   return made;
 }
@@ -872,7 +872,7 @@ export async function runRecheckRules(at: Date = now(), deps: ServiceDeps = {}, 
           const batch = await createBatch(ctx, { kind: 'members', memberIds: ids, serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Scheduled: ${payer.name}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
           started.push(batch.id);
         }
-      } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Scheduled eligibility check failed for agency', agency.id, (error as Error).message); }
+      } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Scheduled eligibility check failed for agency', agency.id, error); }
     }
   });
   return started;
@@ -903,7 +903,7 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
           started.push(batch.id);
         }
       }
-    } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, (error as Error).message); }
+    } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, error); }
   });
   return started;
 }

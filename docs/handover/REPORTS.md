@@ -9,17 +9,15 @@ Owner: builder 22. Branch `area/reports`. Rows REPT-001 to 265 in `docs/requirem
 - Required reports: counted figures, guide and edition, second approval, proof of sending.
 - Reports of the front desk, the biller, the supervisor and the auditor. Charts in the answers of the assistant.
 - Somebody without `rate.view` gets the counts of a money report; the amounts are left out by name.
+- Required reports: checks that hold a report back, and a file with the receiver's own columns (`required-file.ts`). Quality results as FHIR or CSV (`quality/submission.ts`).
+- Booked time beside open time (`BookedTime.tsx`), and the Practice management dashboard. A dashboard is offered only to people who may read at least one of its reports.
 
 ## Left
 | Row | What is missing |
 | --- | --- |
-| REPT-205 | Time booked beside time available. The open hours are in `scheduling/availability.ts`; a report needs them as a fact per person and week. |
-| REPT-211 | The CenCal member referral file. Belongs to plan files. |
-| REPT-220, 252 | Validation per template and the file format of a receiving program. |
-| REPT-120 | The content security policy names no allowed addresses yet (`web/server/site.conf`). |
+| REPT-211 | The CenCal member referral file. The same file was cut in plan files (EXCH-017), and no published layout was found. |
 | REPT-146 | Separate marks for hidden numbers. They would tell a reader which number was small; `suppress.ts` hides that on purpose. |
-| REPT-149 | Required reports go to the plan with exact figures and do not pass through the small-number rule. |
-| REPT-116 | The event catalog it names is cut. |
+| REPT-149 | Required reports go to the plan with exact figures, on purpose, and do not pass through the small-number rule. |
 
 ## Not looked at
 - In a browser: access of a folder, sharing with names, the answer of a plan form, versions of a dashboard, and the phone after the last change of the filters.

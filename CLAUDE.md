@@ -132,6 +132,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Rows of a plan's data file name everybody in it: only people who work on plan files read them.
 - **Part 2 mode** (`modules/security/part2-mode.ts`, Compliance settings) is on at an agency with a substance use treatment program: only then does the Part 2 tag exist, every text and email to a member or helper is discreet, and the
   database rewrites a notification that names such treatment or opens a tagged record. With real records it needs the clause in the agreement register (`agreements` in `platform-console/tenant-info.ts`, set on the agency's page in the console).
+- **What a page may load** (`contentPolicy` in `web/vite.config.ts`): our own files and our own server, nothing else. No analytics, advertising or session replay, ever. A new outside address is added there with its reason; look at the built app
+  (`vite build`, then `vite preview`), because the policy does not stand in the development server.
+- **The server's log** (`lib/safe-log.ts`) holds the pattern of an address and the kind, code and place of an error: never an address, a search, a network address or a value. Log the error itself (`console.error('What failed', error)`), never its `message`.
 - **Work without a connection** (`modules/offline`): one store, one outbox and one list of received items for the whole product; no module keeps its own copy on a device. What can be made offline is a kind (`registerOfflineKind` in `offline/kinds.ts`)
   that runs the function of its screen inside one transaction with its line in the list, so each item counts exactly once. What cannot be saved is never dropped: changed meanwhile goes to its author, no longer allowed goes to a supervisor. A device keeps only a visit the person
   chose, for 24 hours, and never a tagged record, a confidential address or a safety hold (`offline/pack.ts`). The role needs `offline.use`, which no role has by itself; a trainee never. Whatever ends a person's access calls `removeDevices`. Signatures and care tasks need a connection.
@@ -287,6 +290,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   after the plan's decision. Work on file only suggests the next one. `loop_status` on the referral is a copy of the last entry; nothing else writes it.
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
   What counts as a contact with the member, and which ECM cases make one row, is `exchange/contacts.ts`, for the file and for its comparison with billing.
+- **What waits for a person** on Home is one line per kind of work in `modules/home/waiting.ts`: its count, asked with the person's own access, and the list it opens. A new kind of waiting work is one line there. Every home shows it.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Open balances** are defined once (`billing/open-balance.ts`): only what a payer has, or what is billed to the member. **The next step** of a member is `lead` of the case overview, on the page and in the assistant.
@@ -349,6 +353,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A person's own view keeps only the filter bar (`views.ts`) and always counts like its report.
 - **Required reports** (`modules/reports/required.ts`): what the agency must send to a plan, the state or the federal government, by period, with counted figures, text whose
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
+  A report can have checks that its figures must pass and a file with the receiver's own columns (`required-file.ts`), both set on its form; the approved version keeps the file layout it was approved with.
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a
   name: list a new one in `platform/signatures.ts` and the engine fills or refuses it.
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies. What a `useQuery` asks never counts as a change, also as a POST.

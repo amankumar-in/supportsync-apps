@@ -29,7 +29,7 @@ export async function endAccessAfterLastDay(options: { agencyIds?: string[] } = 
         await afterLeaving(agency.id, person.user_id, person.supervisor_id);
         ended += 1;
       }
-    } catch (error) { console.error('Access after the last day could not be ended', agency.id, (error as Error).message); }
+    } catch (error) { console.error('Access after the last day could not be ended', agency.id, error); }
   });
   return ended;
 }

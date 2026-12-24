@@ -52,7 +52,7 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
         const m = await closedToAi(() => kind.make(readerOf(ctx), f)); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
         await query(`update ai_draft set status = 'replaced', decided_at = $5 where agency_id = $1 and kind = $2 and record_type = $3 and record_id = $4 and status = 'ready'`, [agency.id, key, f.record_type, f.record_id, now()]);
         await query(`update ai_draft set status = 'ready', title = $2, made_from = $3, content = $4, made_at = $5 where id = $1`, [row.id, m.title, m.made_from, JSON.stringify(m.content), now()]); made += 1;
-      } catch (e) { await query(`update ai_draft set status = 'failed' where id = $1`, [row.id]); console.error('AI drafts:', key, e instanceof Error ? e.message : e); }
+      } catch (e) { await query(`update ai_draft set status = 'failed' where id = $1`, [row.id]); console.error('AI drafts:', key, e); }
     }
   }
   return made;

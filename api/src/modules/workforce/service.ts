@@ -994,7 +994,7 @@ export async function runWorkforceReminders(): Promise<number> {
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const settings = await loadWorkforceSettings(agency.id);
     const today = todayIn(settings.timezone);
-    await moveWaiting(agency.id, today).catch((e: Error) => console.error('Waiting reviews could not be moved', agency.id, e.message));
+    await moveWaiting(agency.id, today).catch((e: Error) => console.error('Waiting reviews could not be moved', agency.id, e));
     const lead = settings.reminderDays;
     const maxLead = Math.max(...normalizeLeadDays(lead));
     const creds = await query<Record<string, unknown>>(
@@ -1041,7 +1041,7 @@ export async function runWorkforceReminders(): Promise<number> {
       }
     }
     // Hires and role changes made elsewhere (the Access tab, an import) get their training here at the latest (WORK-079).
-    await syncAssignments(await (await import('../workflow/store.js')).systemCtx(agency.id)).catch((e: Error) => console.error('Training assignments could not be updated', agency.id, e.message));
+    await syncAssignments(await (await import('../workflow/store.js')).systemCtx(agency.id)).catch((e: Error) => console.error('Training assignments could not be updated', agency.id, e));
     // A contract is coming to its end or to the last day to give notice: its owner hears at each lead time (WORK-331).
     const ends = await query<{ id: string; name: string; owner_id: string; day: string }>(
       `select id, name, owner_id, to_char(end_date - coalesce(notice_days, 0)::int, 'YYYY-MM-DD') as day from o_agency_contract where agency_id = $1 and deleted_at is null and end_date is not null and end_date - coalesce(notice_days, 0)::int between $2::date and $3::date`, [agency.id, today, addDays(today, maxLead)]);

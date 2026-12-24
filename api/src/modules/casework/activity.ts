@@ -32,7 +32,7 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
     if (!row.at) return; text = usDays(text);
     out.push({ id: `${kind}:${row.id}:${verb}`, type: 'related', subject: null, body: null, pinned: false, occurred_at: row.at, user_id: null, user_name: row.by, created_at: row.at, updated_at: row.at, meta: { related: true, kind, verb, text, link, ...extra } });
   };
-  const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error instanceof Error ? error.message : error); return [] as T[]; }) : []);
+  const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error); return [] as T[]; }) : []);
 
   if (object === 'episode') {
     for (const r of await read<Found & { method: string; outcome: string; outcome_own: string | null; minutes: number | null }>('outreach_attempt.view',
