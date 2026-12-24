@@ -15,7 +15,7 @@ import { Facts, Fold, Folds, MoreActions, Notice, Section } from '../../ui/Page'
 import { useFundingFlag } from '../workforce/funding/flagNotice';
 import { act } from '../cards/data';
 import { Service } from './Service';
-import { ChargeFunding } from './ChargeFunding';
+import { ChargeCostCode, ChargeFunding } from './ChargeFunding';
 import { useCorrection } from './ChargeForm';
 import { BillMemberDialog, BillPayerDialog, blocking, ChargeStepDialog, CopayDialog, diagnosesOf, DisclosureDialog, DrugDialog, findingSituation, isOpen, takesDrug, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
 import { fixFor } from './fixes';
@@ -45,7 +45,7 @@ function Correcting({ charge, field, onBack }: { charge: Charge; field: string |
 }
 
 function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClose: () => void; onBuild?: (ids: string[]) => void; onCorrect: (field: string | null) => void }) {
-  const { can, meta } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings(); const twice = useFundingFlag({ service: charge.id });
+  const { can, meta, picklist } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings(); const twice = useFundingFlag({ service: charge.id });
   const [ask, setAsk] = useState<Ask | null>(null); const [finding, setFinding] = useState<Finding | null>(null); const [busy, setBusy] = useState(false);
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const open = isOpen(charge); const canEdit = can('service_line.edit'); const canCorrect = canEdit && (open || (charge.status === 'on_claim' && Boolean(charge.claim_id))); const mayDecide = can('billing.submit'); const toApprove = open && charge.status !== 'held' && Boolean(settings.data?.settings.chargeApproval) && !charge.approved_at;
@@ -101,7 +101,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
       </Section>
       <Section title="Payer">
         <Facts items={[
-          ['Payer', link('payer', 'payer_id') ?? 'None'], charge.coverage_id && ['Coverage', link('coverage', 'coverage_id')], ['Authorization', link('authorization', 'authorization_id') ?? 'None'], ['Paid for by', charge.self_pay ? 'The member' : <ChargeFunding key="f" charge={charge} canEdit={canEdit} />], charge.program_id && ['Program', link('program', 'program_id')], charge.episode_id && ['Case', link('episode', 'episode_id')],
+          ['Payer', link('payer', 'payer_id') ?? 'None'], charge.coverage_id && ['Coverage', link('coverage', 'coverage_id')], ['Authorization', link('authorization', 'authorization_id') ?? 'None'], ['Paid for by', charge.self_pay ? 'The member' : <ChargeFunding key="f" charge={charge} canEdit={canEdit} />], (picklist('wf_cost_code')?.options.some((o) => o.active !== false) || charge.cost_code) && ['Cost code', <ChargeCostCode key="cc" charge={charge} canEdit={canEdit} />], charge.program_id && ['Program', link('program', 'program_id')], charge.episode_id && ['Case', link('episode', 'episode_id')],
           charge.contract_id && ['Contract', <Link key="c" to={paths.setupAt('contracts', String(charge.contract_id))}>{label(charge, 'contract_id', 'Open')}</Link>], charge.claim_id && ['Claim', <Link key="cl" to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open')}</Link>], ...(charge.claim_id || !charge.filing_deadline ? [] : steps.length > 1 ? steps.map((s): [string, React.ReactNode] => [s.reduce_percent ? `Paid ${s.reduce_percent}% less if sent by` : 'Paid in full if sent by', <DeadlineTag key={s.until} date={s.until} />]) : [['Filing deadline', <DeadlineTag key="d" date={charge.filing_deadline} />] as [string, React.ReactNode]]),
         ]} />
       </Section>

@@ -7,7 +7,8 @@
 // 4. What was filled in is checked when the field is left. A field left empty is only named when the form is saved.
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
-import { App as Whole, Form as Library, InputNumber as Numbers, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+// 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
+import { App as Whole, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 
 export * from 'antd';
@@ -89,3 +90,6 @@ function OneNumber<T extends string | number = string | number>(props: InputNumb
   return <Numbers<T> parser={plain as never} {...(props.prefix === '$' ? { formatter: ((v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`; }) as never } : {})} {...(props as object)} />;
 }
 export const InputNumber = OneNumber as unknown as typeof Numbers;
+
+const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
+export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;

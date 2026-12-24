@@ -8,6 +8,7 @@ export interface FilingState { state?: string; deadline?: string | null; final_d
 export interface CheckResults { verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
 
 export interface Charge extends RecordRow {
+  cost_code?: string | null;
   approved_at?: string | null; held_at?: string | null; service_to?: string | null; line_note?: string | null; claim_form?: string | null; start_time?: string | null; end_time?: string | null; non_billable_at?: string | null; charge_label?: string | null; site_id?: string | null; referring_provider_id?: string | null; outreach_attempt_id?: string | null;
   ndc?: string | null; ndc_quantity?: number | null; ndc_unit?: string | null; manual_hold?: { reason: string; label: string; note: string | null; by_name: string } | null;
   self_pay?: boolean | null; financial_class?: string | null; copay_due?: number | null; supervising_user_id?: string | null;

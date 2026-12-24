@@ -9,8 +9,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
+import { getRecord } from '../../platform/engine.js';
 import { audit } from '../../platform/audit.js';
 import { addStaffMember, cancelInvitation, newJoinCode, renewInvitation, staffAccess } from './access.js';
+import './training-actions.js';
+import { rosterChoice, rosterFile } from './enrollment.js';
 import * as people from './service.js';
 import { LICENSE_TYPES, SCOPE_LEVELS } from './license.js';
 import * as supervision from './supervision.js';
@@ -44,7 +47,10 @@ export async function peopleRoutes(app: FastifyInstance) {
   // One person: the profile, and the work that hangs off them elsewhere in the product.
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId', async (request) => people.staffProfile(await requireMember(request), userParam.parse(request.params).userId));
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/work', async (request) => staffWork(await requireMember(request), userParam.parse(request.params).userId));
-  app.get<{ Querystring: { programId?: string } }>('/api/workforce/assignable', async (request) => assignable(await requireMember(request), z.string().uuid().nullish().parse(request.query.programId || null) ?? null));
+  app.get<{ Querystring: { programId?: string; memberId?: string } }>('/api/workforce/assignable', async (request) => {
+    const ctx = await requireMember(request); const q = z.object({ programId: z.uuid().optional(), memberId: z.uuid().optional() }).parse(request.query); if (q.memberId) await getRecord(ctx, 'member', q.memberId);
+    return assignable(ctx, q.programId ?? null, q.memberId ?? null);
+  });
   app.post<{ Params: { userId: string } }>('/api/workforce/staff/:userId/programs', async (request) =>
     people.setPrograms(await requireMember(request), userParam.parse(request.params).userId, z.object({ programIds: z.array(z.string().uuid()).max(50) }).parse(request.body).programIds));
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/departure-warnings', async (request) => {
@@ -100,6 +106,9 @@ export async function peopleRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/workforce/training/requirements/:id/verify-source', async (request) => people.verifyRequirementSource(await requireMember(request), idParam.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/workforce/training/requirements/:id/gate', async (request) =>
     people.approveGate(await requireMember(request), idParam.parse(request.params).id, z.object({ approve: z.boolean() }).parse(request.body).approve));
+  app.post('/api/workforce/rosters/file', async (request, reply) => {
+    const file = await rosterFile(await requireMember(request), rosterChoice.parse(request.body)); return reply.header('content-type', file.type).header('content-disposition', `attachment; filename="${file.name}"`).send(file.body);
+  });
   app.get('/api/workforce/training/packs', async (request) => { await requireMember(request); return { packs: people.TRAINING_PACKS }; });
   app.post<{ Params: { key: string } }>('/api/workforce/training/packs/:key', async (request) => people.installPack(await requireMember(request), z.object({ key: z.string().max(60) }).parse(request.params).key));
   app.get<{ Params: { userId: string }; Querystring: { format?: string } }>('/api/workforce/training/transcript/:userId', async (request, reply) => {

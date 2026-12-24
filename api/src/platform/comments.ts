@@ -83,6 +83,6 @@ defineAction({
   },
 });
 defineAction({
-  name: 'list_note_versions', title: 'Earlier wording of a note', effect: 'read', permission: [], description: 'What a note or a reply said before it was changed, newest first.', input: z.object(one),
+  name: 'list_wording_versions', title: 'Earlier wording of a note', effect: 'read', permission: [], description: 'What a note or a reply said before it was changed, newest first.', input: z.object(one),
   run: async (ctx, i) => { const { entry } = await entryFor(ctx, i.entry_id); return { versions: await query(`select id, subject, body, replaced_at from activity_version where agency_id = $1 and activity_id = $2 order by replaced_at desc`, [ctx.agency.id, entry.id]) }; },
 });

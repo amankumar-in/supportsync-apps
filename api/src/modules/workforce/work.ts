@@ -59,10 +59,11 @@ export async function staffWork(ctx: Ctx, userId: string) {
  * whether a credential or training rule would refuse them. A picker shows this beside each name, so the person
  * assigning sees it before they choose, and the save refuses what the rules refuse.
  */
-export async function assignable(ctx: Ctx, programId: string | null) {
+export async function assignable(ctx: Ctx, programId: string | null, memberId: string | null = null) {
   const { loadStaff, isActive } = await import('./service.js');
   const { credentialGate, trainingGate } = await import('./checks.js');
   const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id)]);
+  const payers = memberId ? (await query<{ payer_id: string }>(`select distinct payer_id from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(end_date, 'infinity'::date) >= $3::date`, [ctx.agency.id, memberId, agencyToday(ctx)])).map((r) => r.payer_id) : [];
   const roles = new Set(['care_manager', 'clinician', 'trainee', 'supervisor']);
   const today = agencyToday(ctx);
   const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]);
@@ -71,7 +72,7 @@ export async function assignable(ctx: Ctx, programId: string | null) {
   const days = new Map<string, Set<string>>(); for (const h of hours) for (const [day, blocks] of Object.entries(h.hours ?? {})) if (Array.isArray(blocks) && blocks.length) days.set(h.staff_id, (days.get(h.staff_id) ?? new Set()).add(day));
   const people = [];
   for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
-    const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId)]);
+    const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId, payers)]);
     const { led: caseload, backup } = loads.get(p.user_id) ?? NO_CASES;
     const blocked = credential.allowed ? null : credential.message;
     people.push({

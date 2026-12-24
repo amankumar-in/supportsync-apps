@@ -63,7 +63,7 @@ const AREAS: AreaDef[] = [
     { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
     { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true },
     { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office', more: true },
-    { label: 'Contracts', path: '/o/agency_contract', permission: 'workforce.manage', keywords: 'agency contracts renewal notice deliverables duties reports', more: true },
+    { label: 'Contracts', path: '/o/agency_contract', permission: 'contracts.manage', keywords: 'agency contracts renewal notice deliverables duties reports', more: true },
     { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates', more: true },
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
   ] },
@@ -103,6 +103,7 @@ const ADMIN: AdminGroupDef[] = [
   ] },
   { key: 'staff', label: 'Staff', icon: 'staff', description: 'Credential rules, training, supervision and time off settings', pages: [
     { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },
+    { label: 'Funding sources and cost codes', path: '/funding/sources', permission: 'funding.manage', keywords: 'funding source cost code GL code program code default allocation' },
     { label: 'Time card settings', path: '/admin/time-cards', permission: 'time.manage', keywords: 'time clock pay period overtime rule meal period payroll codes mileage rate waiver exempt' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: 'shield', description: 'Security, audit log, disclosure log', pages: [

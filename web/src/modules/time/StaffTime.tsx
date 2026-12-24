@@ -1,5 +1,6 @@
 // Staff time for a week: a row per activity and funding source, a column per day. Follows Harvest's weekly timesheet, with one day at
 // a time on a phone. The clocked hours of each day stand under the totals, so a difference is seen before the week is saved.
+import { CostCodeField, usualCode } from './CostCode';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Dropdown, Empty, Form, Grid, Input, Modal, Segmented, Select, Typography } from 'antd';
 import dayjs from 'dayjs';
@@ -29,7 +30,7 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
   const save = async () => { setBusy(true); setProblem(null); try { await api('/api/time/staff-time', { method: 'PUT', json: { week: view.days[0], rows: rows.filter((r) => total([r]) > 0) } }); setDirty(false); void act.message.success('Staff time saved'); } catch (e) { setProblem(errorText(e)); setBusy(false); } };
   const shown = narrow ? [day] : view.days; const source = (id: string) => view.sources.find((s) => s.id === id)?.name ?? 'Funding source'; const program = (id: string | null) => view.programs.find((p) => p.id === id)?.name;
   const label = (r: GridRow, i: number) => (
-    <button type="button" className="tm-row-name" onClick={() => setEdit(i)}><strong>{pick('staff_activity', r.activity)}</strong><span>{[source(r.funding_source_id), program(r.program_id), r.cost_code].filter(Boolean).join(' · ')}</span>{r.note && <span>{r.note}</span>}</button>
+    <button type="button" className="tm-row-name" onClick={() => setEdit(i)}><strong>{pick('staff_activity', r.activity)}</strong><span>{[source(r.funding_source_id), program(r.program_id), pick('wf_cost_code', r.cost_code)].filter(Boolean).join(' · ')}</span>{r.note && <span>{r.note}</span>}</button>
   );
   return (
     <div className="tm-stack">
@@ -82,11 +83,11 @@ function RowDialog({ view, row, taken, onClose, onSave }: { view: WeekView; row:
   const done = (v: { activity: string; funding_source_id: string; program_id?: string; cost_code?: string; note?: string }) => { const next: GridRow = { activity: v.activity, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: v.cost_code?.trim() || null, note: v.note?.trim() || null, minutes: row?.minutes ?? {} }; if (taken.includes(keyOf(next))) setProblem('This row is already in the week.'); else onSave(next); };
   return (
     <Modal open title={row ? 'Edit row' : 'Add row'} okText={row ? 'Done' : 'Add'} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={{ ...start, program_id: start.program_id ?? undefined }} onFinish={(v) => done(v as never)} onValuesChange={(c: { funding_source_id?: string }) => { if (c.funding_source_id) form.setFieldValue('cost_code', sources.find((s) => s.id === c.funding_source_id)?.cost_code ?? undefined); }}>
+      <Form form={form} layout="vertical" initialValues={{ ...start, program_id: start.program_id ?? undefined }} onFinish={(v) => done(v as never)} onValuesChange={(c: { funding_source_id?: string; program_id?: string }) => { if ('funding_source_id' in c || 'program_id' in c) form.setFieldValue('cost_code', usualCode(view.cost_defaults, sources.find((s) => s.id === form.getFieldValue('funding_source_id')), form.getFieldValue('program_id') as string | undefined)); }}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form.Item name="activity" label="Activity" rules={[{ required: true, message: 'Activity is required.' }]}><PicklistInput picklist="staff_activity" /></Form.Item>
         <Form.Item name="funding_source_id" label="Funding source" rules={[{ required: true, message: 'Funding source is required.' }]}><Select showSearch optionFilterProp="label" options={sources.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
-        <div className="cp-two"><Form.Item name="program_id" label="Program"><Select allowClear showSearch optionFilterProp="label" options={view.programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item><Form.Item name="cost_code" label="Cost code"><Input maxLength={40} /></Form.Item></div>
+        <div className="cp-two"><Form.Item name="program_id" label="Program"><Select allowClear showSearch optionFilterProp="label" options={view.programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item><CostCodeField codes={view.cost_codes} current={row?.cost_code} /></div>
         <Form.Item name="note" label="Note" extra="Leave out member names."><Input maxLength={300} /></Form.Item>
       </Form>
       {row && <Typography.Text type="secondary">{hm(total([row]))} this week</Typography.Text>}

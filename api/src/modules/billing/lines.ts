@@ -1129,6 +1129,13 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
         await refreshFilingDeadlines(ctx, { contractId: record.id });
       }
       break;
+    case 'payer_enrollment':
+      // A provider's enrollment with a payer holds or frees that provider's charges to it (WORK-056). A group enrollment covers everybody.
+      if (record.payer_id && (type === 'created' || ['status', 'effective_date', 'end_date', 'payer_id', 'user_id', 'kind'].some((k) => changes[k]))) {
+        const payers = [...new Set([record.payer_id, changes.payer_id?.from].filter(Boolean))]; const everyone = record.kind !== 'individual' || changes.kind || changes.user_id;
+        await recheckWhere(ctx, `t.payer_id = any($2::uuid[])${everyone ? '' : ' and t.rendering_user_id = $3'}`, everyone ? [payers] : [payers, record.user_id]);
+      }
+      break;
     case 'payer_coding_rule':
       if (record.payer_id) await recheckWhere(ctx, `t.payer_id = $2`, [record.payer_id]);
       break;

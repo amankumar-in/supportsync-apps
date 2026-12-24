@@ -38,7 +38,7 @@ export function useNotTold(): (names: string[] | undefined) => void {
 
 /** What wording a note had before, newest first. */
 export function Versions({ id, noun, onClose }: { id: string; noun: string; onClose: () => void }) {
-  const { data, error } = useQuery({ queryKey: ['note-versions', id], queryFn: () => act<{ versions: Array<{ id: string; subject: string | null; body: string | null; replaced_at: string }> }>('list_note_versions', { entry_id: id }) });
+  const { data, error } = useQuery({ queryKey: ['note-versions', id], queryFn: () => act<{ versions: Array<{ id: string; subject: string | null; body: string | null; replaced_at: string }> }>('list_wording_versions', { entry_id: id }) });
   return (
     <Modal open title={`Earlier versions of this ${noun}`} footer={<Button type="primary" onClick={onClose}>Close</Button>} onCancel={onClose} width={560}>
       {error ? <Nothing title={errorText(error)} /> : !data ? <Skeleton active /> : !data.versions.length ? <p className="ss-quiet">No earlier versions</p> : <ol className="at-thread">{data.versions.map((v) => <li key={v.id}><div className="at-by">Until {formatDateTime(v.replaced_at)}</div>{v.subject && <b>{v.subject}</b>}<div className="ss-longtext">{(v.body ?? '').replace(tokens, '@$1')}</div></li>)}</ol>}

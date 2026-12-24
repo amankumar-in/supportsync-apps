@@ -1,11 +1,13 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { agencyToday } from '../lib/agency-date.js';
 import { reachOf } from './staff-roles.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
+import { heldFromTraineeSql, isTraineeRole } from './trainee-grants.js';
 import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
@@ -425,6 +427,12 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 }
 
 function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
+  const reach = reachSql(ctx, sql, def); if (!def || !isTraineeRole(ctx.role)) return reach;
+  // A member with a safety hold is closed to a trainee until the supervisor grants it, whatever else opens the record.
+  if (!heldFromTraineeSql(def, 't', '', '', '')) return reach; const held = heldFromTraineeSql(def, 't', sql.p(ctx.agency.id), sql.p(ctx.user.id), sql.p(agencyToday(ctx)))!;
+  return reach ? `(${reach} and ${held})` : held;
+}
+function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
   const sees = def ? reachOf(ctx, def.key) : ctx.role.record_access; if (sees === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
   if (ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `t.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);

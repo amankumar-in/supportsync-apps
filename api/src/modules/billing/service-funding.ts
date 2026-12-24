@@ -9,6 +9,7 @@ import { defineAction, fieldError } from './access.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, supervisorOf, todayOf } from '../clinical/common.js';
+import { checkCostCode, costCodes } from '../time/cost-codes.js';
 import { sources } from '../time/funding.js';
 import { restoreBillable, setNonBillable } from './lines.js';
 import { needSecond } from './second-person.js';
@@ -61,4 +62,10 @@ defineAction({
     if (!i.approve && !i.note) throw fieldError('note', 'Say why it is returned.'); if (i.approve) { const { live } = await claimState(ctx, line); if (live) throw conflict(`This charge is on claim ${live} again. Void the claim first.`); await apply(ctx, line, r.shares, `${r.reason} Asked for by ${r.by_name}.`); } else await update(ctx, 'service_line', line.id, { funding_request: null }, `Funding change returned: ${i.note}`);
     await closeTask(ctx, `service_line:${line.id}:funding`); return { approved: i.approve };
   },
+});
+
+defineAction({
+  name: 'set_charge_cost_code', title: 'Set the cost code of a charge', effect: 'change', permission: ['service_line.edit'], description: 'Codes a charge to one of the agency’s cost codes, or to none. A retired code is not offered. The claim does not change.',
+  input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), cost_code: z.string().max(80).nullable().describe('A cost code of the agency, or null for none.') }),
+  run: async (ctx, i) => { const line = await getRecord(ctx, 'service_line', i.charge_id); const code = checkCostCode(await costCodes(ctx.agency.id), i.cost_code, line.cost_code as string | null); await update(ctx, 'service_line', line.id, { cost_code: code }, 'Cost code changed'); return { cost_code: code }; },
 });

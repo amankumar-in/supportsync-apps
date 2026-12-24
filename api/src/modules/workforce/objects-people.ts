@@ -25,6 +25,8 @@ const merged = (next: Record<string, unknown>, existing: Record<string, unknown>
 const supervised = (ctx: Ctx, param: (value: unknown) => string, part: SupervisorSees) => (supervisorReads(ctx.agency, part) ? ` or t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null)` : '');
 /** HR-only rows: people with the HR permission, plus the person the row is about, plus their supervisor where the agency chose that. */
 const hrOrSelf = (part: SupervisorSees) => (ctx: Ctx, param: (value: unknown) => string) => (ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)}${supervised(ctx, param, part)})`);
+/** Training records: the person, their supervisor where the agency lets supervisors read training, and the people who manage or audit training. */
+const ownTraining = (ctx: Ctx, param: (value: unknown) => string) => (['training.manage', 'workforce.manage', 'workforce.hr', 'compliance.manage', 'credentialing.read'].some((p) => ctx.can(p)) ? null : `(t.user_id = ${param(ctx.user.id)}${supervised(ctx, param, 'training')})`);
 /** What HR keeps about a person is changed by HR and by the person: a supervisor who may read it does not write it. */
 const hrOrSelfWrites = async (ctx: HookContext, next: Record<string, unknown>, existing: Record<string, unknown> | null, what: string) => {
   if (existing && next.user_id !== undefined && next.user_id !== existing.user_id) throw badRequest(`${what} stay with the person they were entered for.`);
@@ -36,7 +38,7 @@ const hrOrSelfWrites = async (ctx: HookContext, next: Record<string, unknown>, e
 // ----- Dropdown lists -----
 list('wf_role', 'Role', [
   c('agency_admin', 'Agency Admin'), c('supervisor', 'Supervisor'), c('care_manager', 'Care Manager'), c('intake_coordinator', 'Intake Coordinator'), c('clinician', 'Clinician'),
-  c('billing_specialist', 'Billing Specialist'), c('privacy_officer', 'Privacy Officer'), c('trainee', 'Trainee'), c('auditor', 'Auditor (read-only)'), c('outreach_marketing', 'Community Relations'),
+  c('billing_specialist', 'Billing Specialist'), c('privacy_officer', 'Privacy Officer'), c('trainee', 'Trainee'), c('auditor', 'Auditor (read-only)'), c('outreach_marketing', 'Community Relations'), c('executive_director', 'Executive Director'), c('grants_manager', 'Grants Manager'),
 ]);
 list('wf_employment_type', 'Employment type', ['Full time', 'Part time', 'Per diem', 'Contractor', 'Intern or trainee', 'Volunteer']);
 list('wf_staff_classification', 'Staff classification', [c('clinical', 'Clinical'), c('non_clinical', 'Non-clinical')], true);
@@ -102,7 +104,7 @@ defineObject({
     text('credential_suffix', 'Credential suffix', { }), text('npi', 'NPI', { format: 'npi' }), text('taxonomy_code', 'Taxonomy code', { maxLength: 20 }),
     pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), bool('own_computer', 'Uses their own computer'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
     multi('languages', 'Languages', 'language'), tags('specialties', 'Specialties'), tags('populations', 'Populations served'), text('availability_note', 'Availability'),
-    json('program_ids', 'Programs', { readOnly: true }),
+    json('program_ids', 'Programs', { readOnly: true }), json('payer_ids', 'Health plans', { listOf: 'payer', help: 'Decides which plan training is assigned, beside the plans of the person’s open cases.' }),
     phone('work_phone', 'Work phone'), text('work_phone_extension', 'Extension', { maxLength: 10 }), email('work_email', 'Work email'), url('photo_url', 'Photo URL'), area('about', 'About'),
     num('caseload_capacity', 'Caseload capacity', { min: 0, max: 1000 }), num('fte', 'FTE', { min: 0, max: 1 }),
     text('caqh_id', 'CAQH ID', { maxLength: 20 }), date('caqh_last_attested', 'CAQH last attested'), date('caqh_next_due', 'CAQH attestation due date', { }),
@@ -110,7 +112,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Job', columns: 3, fields: ['user_id', 'legal_name', 'preferred_name', 'pronouns', 'job_title', 'department', 'site_id', 'employment_type', 'status', 'start_date', 'end_date', 'fte', 'is_external', 'external_organization', 'own_computer'] },
-    { key: 'team', label: 'Supervisor and team', columns: 3, fields: ['supervisor_id', 'can_supervise', 'supervising_license', 'caseload_capacity'] },
+    { key: 'team', label: 'Supervisor and team', columns: 3, fields: ['supervisor_id', 'can_supervise', 'supervising_license', 'caseload_capacity', 'payer_ids'] },
     { key: 'skills', label: 'Credentials and languages', columns: 3, fields: ['credential_suffix', 'staff_classification', 'npi', 'taxonomy_code', 'languages', 'specialties', 'populations', 'availability_note'] },
     { key: 'contact', label: 'Work contact', columns: 3, fields: ['work_phone', 'work_phone_extension', 'work_email', 'photo_url', 'about'] },
     { key: 'caqh', label: 'CAQH profile', columns: 3, fields: ['caqh_id', 'caqh_last_attested', 'caqh_next_due', 'recredential_due'] },
@@ -189,7 +191,7 @@ defineObject({
 const contractsOnly = (ctx: Ctx) => (ctx.can('workforce.manage') || ctx.can('compliance.manage') ? null : 'false');
 list('wf_contract_duty_type', 'Contract duty type', [c('deliverable', 'Deliverable'), c('report', 'Report')]);
 defineObject({
-  key: 'agency_contract', label: 'Contract', plural: 'Contracts', group: 'workforce', icon: 'file-protect', numberPrefix: 'AC', everyoneViews: true, writePermission: 'workforce.manage', dateField: 'end_date',
+  key: 'agency_contract', label: 'Contract', plural: 'Contracts', group: 'workforce', icon: 'file-protect', numberPrefix: 'AC', everyoneViews: true, writePermission: 'contracts.manage', dateField: 'end_date',
   description: 'A contract of the agency, its end and notice dates and its duties',
   nameField: 'name', rowFilter: contractsOnly,
   fields: [
@@ -203,7 +205,7 @@ defineObject({
   defaultSort: { field: 'end_date', dir: 'asc' },
 });
 defineObject({
-  key: 'contract_duty', label: 'Contract duty', plural: 'Contract duties', group: 'workforce', icon: 'check-square', hidden: true, everyoneViews: true, writePermission: 'workforce.manage', dateField: 'due_date', route: '/o/agency_contract',
+  key: 'contract_duty', label: 'Contract duty', plural: 'Contract duties', group: 'workforce', icon: 'check-square', hidden: true, everyoneViews: true, writePermission: 'contracts.manage', dateField: 'due_date', route: '/o/agency_contract',
   description: 'A deliverable or report a contract asks for',
   nameField: 'title', rowFilter: contractsOnly,
   fields: [
@@ -361,6 +363,20 @@ defineObject({
   },
 });
 
+// The layout of a payer's provider roster, taken from the payer's own document (enrollment.ts builds the file).
+list('wf_roster_file', 'File type', [c('xlsx', 'Excel (.xlsx)'), c('csv', 'CSV')], true);
+list('wf_roster_dates', 'Dates in the file', [c('us', '12/31/2026'), c('iso', '2026-12-31'), c('compact', '20261231')], true);
+defineObject({
+  key: 'roster_template', label: 'Roster template', plural: 'Roster templates', group: 'workforce', icon: 'table', hidden: true, addOnly: true, kept: true,
+  description: 'Columns a payer asks for in a provider roster', nameField: 'name', rowFilter: (ctx) => (['credentialing.manage', 'credentialing.read', 'workforce.manage'].some((p) => ctx.can(p)) ? null : 'false'),
+  fields: [
+    text('name', 'Name', { required: true, searchable: true }), ref('payer_id', 'Payer', 'payer', { required: true }), text('source_title', 'Payer document', { required: true }), url('source_url', 'Link'), date('source_checked_on', 'Document read on'),
+    pick('file_type', 'File type', 'wf_roster_file', { default: 'xlsx' }), pick('date_style', 'Dates in the file', 'wf_roster_dates', { default: 'us' }), json('columns', 'Columns'), datetime('last_made_at', 'Last made', { readOnly: true }), text('last_made_by', 'Last made by', { readOnly: true }), bool('retired', 'Out of use'),
+  ],
+  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'payer_id', 'source_title', 'source_url', 'source_checked_on', 'file_type', 'date_style'] }],
+  listColumns: ['name', 'payer_id', 'source_title', 'source_checked_on', 'last_made_at'], hooks: { beforeSave: (_ctx, next) => { takeInternal(next); } },
+});
+
 // ----- Training -----
 defineObject({
   key: 'training_course', label: 'Course', plural: 'Course catalog', group: 'workforce', icon: 'read', hidden: true, numberPrefix: 'TC', route: '/workforce/training',
@@ -370,24 +386,27 @@ defineObject({
     text('title', 'Title', { required: true, searchable: true }), text('issuer', 'Issuer', { searchable: true }),
     pick('owner_type', 'Owner type', 'wf_training_owner', { default: 'internal' }), pick('category', 'Category', 'wf_training_category'), pick('format', 'Format', 'wf_training_format', { default: 'self_paced' }),
     url('link', 'Link', { }), pick('language', 'Language', 'language', { default: 'english' }),
-    num('hours', 'Duration (hours)', { min: 0, max: 200 }), num('recurrence_months', 'Recurrence (months)', { min: 0, max: 120 }),
+    num('hours', 'Duration (hours)', { min: 0, max: 200 }), num('credit_hours', 'Credit hours', { min: 0, max: 200, help: 'As printed by the issuer.' }), num('recurrence_months', 'Recurrence (months)', { min: 0, max: 120 }),
     text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Tick when saving a new version that everyone must take again.' }),
     pick('status', 'Status', 'wf_course_status', { default: 'active', required: true }), area('description', 'Description'),
     ref('quiz_form_id', 'Quiz', 'form_definition', { }), num('pass_mark', 'Passing score (%)', { min: 0, max: 100 }), num('attempt_limit', 'Attempt limit', { min: 1, max: 20 }),
     text('pack', 'Training pack', { }), text('note', 'Learner note'), json('versions', 'Version history', { readOnly: true }),
     area('attestation_text', 'Attestation text', { }),
+    ref('document_id', 'Course file', 'document'), text('permission_reference', 'Written permission of the plan', { maxLength: 200, visibleWhen: { field: 'owner_type', in: ['plan'] }, help: 'Letter, email or contract section that allows a copy.' }), date('permission_on', 'Permission date', { visibleWhen: { field: 'owner_type', in: ['plan'] } }),
   ],
   sections: [
-    { key: 'main', label: 'Course', columns: 3, fields: ['number', 'title', 'issuer', 'owner_type', 'category', 'format', 'link', 'language', 'hours', 'recurrence_months', 'status', 'pack'] },
+    { key: 'main', label: 'Course', columns: 3, fields: ['number', 'title', 'issuer', 'owner_type', 'category', 'format', 'link', 'language', 'hours', 'credit_hours', 'recurrence_months', 'status', 'pack', 'document_id', 'permission_reference', 'permission_on'] },
     { key: 'version', label: 'Version', columns: 3, fields: ['version', 'material_change'] },
     { key: 'text', label: 'Description', columns: 1, fields: ['description', 'note', 'attestation_text'] },
   ],
-  listColumns: ['title', 'issuer', 'owner_type', 'category', 'format', 'hours', 'recurrence_months', 'version', 'status'],
+  listColumns: ['title', 'issuer', 'owner_type', 'category', 'format', 'hours', 'credit_hours', 'recurrence_months', 'version', 'status'],
   related: [{ object: 'training_requirement', field: 'course_id', label: 'Who it is required for' }, { object: 'training_completion', field: 'course_id', label: 'Completions' }],
   defaultSort: { field: 'title', dir: 'asc' },
   hooks: {
     beforeSave: (ctx, next, existing) => {
-      takeInternal(next);
+      takeInternal(next); const value = merged(next, existing);
+      // A plan's own material is linked, not copied, unless the plan allowed the copy in writing (WORK-071).
+      if (value('owner_type') === 'plan' && value('document_id') && !(String(value('permission_reference') ?? '').trim() && value('permission_on'))) throw fieldError(String(value('permission_reference') ?? '').trim() ? 'permission_on' : 'permission_reference', 'A copy of a health plan’s material needs the plan’s written permission and its date. Without it, use the link.');
       if (existing && next.version !== undefined && String(next.version) !== String(existing.version ?? '')) {
         const history = Array.isArray(existing.versions) ? [...(existing.versions as unknown[])] : [];
         history.push({ version: existing.version ?? null, until: now().toISOString(), changed_by: ctx.userName, material: Boolean(next.material_change ?? existing.material_change) });
@@ -408,8 +427,8 @@ defineObject({
   fields: [
     ref('course_id', 'Course', 'training_course', { required: true }), pick('label', 'Requirement', 'wf_requirement_label', { required: true, default: 'recommended' }),
     bool('candidate_required', 'Proposed requirement', { }),
-    multi('roles', 'Roles', 'wf_role', { }), ref('program_id', 'Program', 'program'), ref('payer_id', 'Payer', 'payer'),
-    num('due_days', 'Due after start (days)', { min: 0, max: 730 }), bool('due_before_first_contact', 'Due before first member contact'),
+    multi('roles', 'Roles', 'wf_role', { }), ref('program_id', 'Program', 'program'), ref('payer_id', 'Health plan', 'payer'),
+    num('due_days', 'Due after start (days)', { min: 0, max: 730 }), num('recurrence_months', 'Repeats every (months)', { min: 1, max: 120, help: 'Leave empty to follow the course.' }), multi('proof_types', 'Accepted proof', 'wf_proof_type', { help: 'Leave empty to accept any.' }), bool('due_before_first_contact', 'Due before first member contact'),
     bool('gate_blocking', 'Needed before a case is assigned', { help: 'Whoever assigns a case is told when it is missing. Only for a requirement with a confirmed source.' }),
     user('gate_approved_by', 'Blocking approved by', { readOnly: true }), datetime('gate_approved_at', 'Blocking approval date', { readOnly: true }),
     pick('source_type', 'Source type', 'wf_source_type'), text('source_title', 'Source title'), text('source_section', 'Source section'), text('source_url', 'Source reference'),
@@ -418,7 +437,7 @@ defineObject({
     pick('status', 'Source status', 'wf_requirement_status', { readOnly: true }), bool('active', 'Active', { default: true }), text('note', 'Note'),
   ],
   sections: [
-    { key: 'main', label: 'Requirement', columns: 3, fields: ['number', 'course_id', 'label', 'candidate_required', 'roles', 'program_id', 'payer_id', 'due_days', 'due_before_first_contact', 'active', 'note'] },
+    { key: 'main', label: 'Requirement', columns: 3, fields: ['number', 'course_id', 'label', 'candidate_required', 'roles', 'program_id', 'payer_id', 'due_days', 'recurrence_months', 'proof_types', 'due_before_first_contact', 'active', 'note'] },
     { key: 'source', label: 'Source', columns: 3, fields: ['source_type', 'source_title', 'source_section', 'source_url', 'source_checked_on', 'source_checked_by', 'source_verified_by', 'source_verified_on', 'source_changed', 'status'] },
     { key: 'gate', label: 'Before work with members', columns: 3, fields: ['gate_blocking'] },
   ],
@@ -458,7 +477,7 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Assignment', columns: 3, fields: ['user_id', 'course_id', 'requirement_id', 'label', 'assigned_on', 'due_date', 'due_rule', 'status', 'completion_id', 'closed_reason', 'assigned_by', 'accommodation'] }],
   listColumns: ['user_id', 'course_id', 'label', 'due_date', 'status', 'assigned_on'],
-  defaultSort: { field: 'due_date', dir: 'asc' },
+  defaultSort: { field: 'due_date', dir: 'asc' }, rowFilter: ownTraining,
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       takeInternal(next);
@@ -490,7 +509,7 @@ defineObject({
     { key: 'verify', label: 'Verification', columns: 3, fields: ['status', 'verified_by', 'verified_on', 'verify_note', 'corrects_id', 'correction_reason', 'recorded_by'] },
   ],
   listColumns: ['number', 'user_id', 'course_title', 'course_version', 'completed_on', 'proof_type', 'status', 'expires_on'],
-  defaultSort: { field: 'completed_on', dir: 'desc' },
+  defaultSort: { field: 'completed_on', dir: 'desc' }, rowFilter: ownTraining,
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       const own = takeInternal(next);

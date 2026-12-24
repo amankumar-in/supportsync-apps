@@ -36,7 +36,7 @@ const FILTERS: Array<[Trait, string]> = [['languages', 'Language'], ['specialtie
 function AssignModal({ episode, onClose }: { episode: RecordRow; onClose: () => void }) {
   const { message } = App.useApp();
   const invalidate = useInvalidateRecords();
-  const list = useWorkforce<{ people: Assignable[] }>(`assignable${episode.program_id ? `?programId=${String(episode.program_id)}` : ''}`);
+  const list = useWorkforce<{ people: Assignable[] }>(`assignable?${new URLSearchParams({ ...(episode.program_id ? { programId: String(episode.program_id) } : {}), ...(episode.member_id ? { memberId: String(episode.member_id) } : {}) }).toString()}`);
   const [find, setFind] = useState<Record<Trait, string[]>>({ languages: [], specialties: [], populations: [], days: [] });
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

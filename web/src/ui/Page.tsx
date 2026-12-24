@@ -32,7 +32,7 @@ export function Head({ title: given, status, about, actions, back, photo, tab }:
       <div className="pg-head-main">
         {photo}
         <div className="pg-head-words">
-          <h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}
+          <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}</div>
           {about && <div className="pg-about">{about}</div>}
         </div>
       </div>

@@ -3,6 +3,8 @@
 .pg-head-main { display: flex; gap: 14px; flex: 1 1 300px; min-width: 0; }
 .pg-head-main > :first-child:not(.pg-head-words) { flex: none; align-self: flex-start; }
 .pg-head-words { min-width: 0; }
+.pg-title { display: flex; align-items: center; gap: var(--ss-4); }
+.pg-title > :not(h1) { flex: none; }
 .pg-status { display: inline-block; margin-inline-start: var(--ss-12); vertical-align: 4px; letter-spacing: 0; line-height: 1; }
 .pg-about, .pg-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-16); min-height: 24px; color: var(--ant-color-text-secondary); }
 .pg-who a { font-weight: 600; }
