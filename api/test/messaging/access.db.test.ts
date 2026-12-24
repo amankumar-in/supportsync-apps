@@ -136,6 +136,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const email = `zz.secure.${Date.now()}@example.test`;
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Secure', date_of_birth: '1981-01-01', status: 'active', email, ok_email: true });
     await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, email, member.id]);
+    const clock = await import('../../src/lib/clock.js'); clock.setClockOffset(new Date('2027-01-12T20:00:00Z').getTime() - Date.now()); // noon: no quiet hours
     const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST secure' });
     const sent = await svc.sendMessage(admin, thread.id, { channel: 'email', subject: 'ZZTEST results', body: 'Your diabetes result is here.', secure: { days: 7, password: 'harbor-42' } });
     expect(sent.reasons).toEqual([]);

@@ -61,7 +61,7 @@ function Loaded({ d }: { d: Settings }) {
       <Section title="Booking" extra={<a href={d.url} target="_blank" rel="noreferrer">Open the booking page</a>}>
         <Problem error={problem} />
         <Form form={form} layout="vertical" onFinish={submit} initialValues={{ ...d, types: d.types.map((t) => ({ id: t.id, minutes: t.default_duration, offered: t.offered })) }}>
-          <Form.Item name="open" label="Visitors can book" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="open" label="Visitors can book" valuePropName="checked" required><Switch /></Form.Item>
           <Form.Item name="hosts" label="Who gives demos" rules={[{ required: true, message: 'Choose who gives demos.' }]}><Select mode="multiple" options={d.people.map((p) => ({ value: p.id, label: p.name }))} optionFilterProp="label" /></Form.Item>
           <div className="demo-fields">
             <Form.Item name="notice_hours" label="Notice in hours" rules={[{ required: true, message: 'Notice is required.' }]}><InputNumber min={0} max={720} /></Form.Item>
@@ -142,7 +142,7 @@ function DayOff({ people, onClose }: { people: Person[]; onClose: () => void }) 
       <Problem error={problem} />
       <Form form={form} layout="vertical" preserve={false} initialValues={{ staff_id: '' }} onFinish={async (v: { date: string; staff_id: string; name?: string }) => { if (await save('/api/console/demo-hours/days-off', 'POST', { date: v.date, staff_id: v.staff_id || null, name: v.name || null }, 'Day off added')) onClose(); }}>
         <Form.Item name="date" label="Day" rules={[{ required: true, message: 'Day is required.' }]}><DayInput /></Form.Item>
-        <Form.Item name="staff_id" label="Who"><Select options={[{ value: '', label: 'Everyone' }, ...people.map((p) => ({ value: p.id, label: p.name }))]} /></Form.Item>
+        <Form.Item name="staff_id" label="Who" required><Select options={[{ value: '', label: 'Everyone' }, ...people.map((p) => ({ value: p.id, label: p.name }))]} /></Form.Item>
         <Form.Item name="name" label="Why"><Input maxLength={120} /></Form.Item>
       </Form>
     </Modal>

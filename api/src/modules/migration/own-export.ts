@@ -12,13 +12,19 @@ import type { FieldDef } from '../../platform/types.js';
 import { loadLink, loadMessage, loadParticipant, MESSAGE_HEADS, type MessageLoad } from '../messaging/transfer.js';
 import { loadPart, loadSetting, SETTINGS_HEAD, partKey, partOf, PARTS_MORE, type PartLoad } from '../export/setup-tables.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
+import { INDEX_HEAD, publicFormat } from '../export/export-format.js';
 import type { FileRow } from './tables.js';
 
 export const OWN_EXPORT = 'own';
-const HEAD = ['File,What it holds,Rows', 'Not included,About']; const SECRET = /(hash|secret|token)/; // The same columns the export leaves out.
+const HEAD = ['File,What it holds,Rows', INDEX_HEAD.join(), 'Not included,About']; const SECRET = /(hash|secret|token)/; // The same columns the export leaves out.
 /** Which record type a file of our export holds: its key, "activity", or null for a file that is not of ours. */
 export function ownKind(name: string, headers: string[]): string | null {
   const key = name.split('/').at(-1)!.replace(/\.csv$/i, ''); if (HEAD.includes(headers.join())) return 'index'; if (headers.join() === SETTINGS_HEAD.join() && key === 'settings') return 'settings'; const part = partOf(name); if (part && headers.includes(part.noId ? part.same[0]! : 'id')) return `part_${part.table}`; if (key === 'activity' && headers[0] === 'Entry ID') return 'activity'; for (const k of ['people', 'messages', 'links'] as const) if (headers.join() === MESSAGE_HEADS[k].join()) return `msg_${k}`; return headers[0] === 'Record ID' && headers.includes('Created by ID') && getObject(key) ? key : null;
+}
+/** The papers beside our export (what is in it, what each column is, who made it) describe the records and are none: they are not taken in. */
+export function describesExport(name: string, data: Buffer): boolean {
+  if (name === 'about this export.txt') return data.toString('utf8').includes('This export holds protected health information.');
+  return (name === 'manifest.json' || name === 'format.json') && data.subarray(0, 300).toString('utf8').includes(`"name": "${publicFormat().name}"`);
 }
 export interface OwnTable { file: FileRow; kind: string; headers: string[]; rows: string[][] }
 interface Column { field: FieldDef | null; key: string; at: number; label?: number }
