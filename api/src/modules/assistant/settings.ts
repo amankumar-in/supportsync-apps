@@ -22,7 +22,7 @@ export async function assistantProblem(ctx: Ctx): Promise<string | null> {
   const s = assistantSettings(ctx.agency);
   if (!providerReady()) return 'The assistant is off.'; if (!s.on) return 'Your agency has turned the assistant off.'; if (s.roles_off.includes(ctx.role.key)) return 'The assistant is off for your role.';
   // Real member data goes only to a provider with an agreement for it. Every other agency holds fictional records.
-  if (!processor().approvedForMemberData && !isFictionalOnly(ctx.agency)) return 'The assistant is off: its AI provider has no agreement for member data.';
+  if (!processor().approvedForMemberData && !isFictionalOnly(ctx.agency)) return 'The assistant is off until it is approved for member data. Ask your administrator.';
   if (await usedTokens(ctx.agency.id, monthStart()) >= s.monthly_tokens) return 'Your agency has reached its monthly limit for the assistant. An administrator can raise it.';
   if (await usedTokens(ctx.agency.id, new Date(now().getTime() - 86_400_000), ctx.user.id) >= DAILY_TOKENS_PER_PERSON) return 'You have reached today’s limit for the assistant.';
   return null;

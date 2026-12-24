@@ -1,4 +1,3 @@
 // Assistant catalog: Data export files (/api/data-exports).
-import { skip } from '../catalog.js';
-
-skip('file download', 'GET /api/data-exports/:id/files/:name');
+import { card } from '../catalog.js';
+card('GET /api/data-exports/:id/files/:name', 'download_data_export', 'Download a file of a data export', 'One file of a finished export of the agency’s records. id: the export; name: the file, as list_data_exports gives it.', { does: 'file', button: 'Download' });

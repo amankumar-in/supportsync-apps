@@ -39,4 +39,4 @@ route('POST /api/workflow/steps/:id/reassign', 'reassign_workflow_step', 'Reassi
 route('POST /api/workflow/steps/:id/due-date', 'change_step_due_date', 'Change a step\'s due date', 'change', 'Sets or clears an open step\'s due date, with a reason; supervisors only. id: the step.', { input: { type: 'object', required: ['dueDate', 'reason'], properties: { dueDate: { type: ['string', 'null'], description: 'YYYY-MM-DD' }, reason: { type: 'string' } } } });
 route('GET /api/workflow/work', 'list_workflow_work', 'List workflow steps to do', 'read', 'Lists open steps for me, a person, a team or everyone, as access allows.', { fields: { userId: 'staff user id', teamId: 'team id', object: 'record type', days: 'days ahead for due soon' } });
 route('GET /api/workflow/summary', 'get_workflow_summary', 'Get workflow workload summary', 'read', 'Returns open and overdue steps by person, phase and workflow.');
-skip('worker job run by the system', 'POST /api/workflow/jobs/run');
+skip('worker', 'POST /api/workflow/jobs/run');

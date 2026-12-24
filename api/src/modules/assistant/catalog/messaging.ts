@@ -1,5 +1,5 @@
 // Assistant catalog: inbox, sending and notification routes (/api/messaging).
-import { route, skip } from '../catalog.js';
+import { FILE, YES, actionCard, card, route, skip, takes } from '../catalog.js';
 
 route('GET /api/messaging/bootstrap', 'get_inbox_setup', 'Get inbox queues and templates', 'read', 'Returns inbox counts, queues, message templates, tags, settings and which channels are connected.');
 route('GET /api/messaging/counts', 'get_unread_message_counts', 'Count unread conversations', 'read', 'Returns inbox view counts and unread staff chat.');
@@ -10,7 +10,7 @@ route('POST /api/messaging/compose/options', 'get_contact_channels', 'Check how 
 route('GET /api/messaging/threads/:id', 'get_conversation', 'Get a conversation', 'read', 'Returns a conversation with its messages and participants. id: the conversation.');
 route('PATCH /api/messaging/threads/:id', 'update_conversation', 'Change a conversation', 'change', 'Changes status, assignee, queue, priority, tags, snooze, subject or whether replies are on. id: the conversation.');
 route('POST /api/messaging/threads/bulk', 'bulk_update_conversations', 'Change many conversations', 'change', 'Applies the same change to several conversations.', { fields: { ids: 'conversation ids', patch: 'what to change' } });
-route('POST /api/messaging/threads/:id/messages', 'send_message', 'Send or add a message', 'final', 'Sends a message on a conversation, or adds an internal note with channel note. Sending rules can block it; dryRun only checks. id: the conversation.', { contacts: true, fields: { participantId: 'id of the participant to send to', scheduledAt: 'send later, ISO date and time', urgentReason: 'why it must go in quiet hours', dryRun: 'check without sending' } });
+route('POST /api/messaging/threads/:id/messages', 'send_message', 'Send a message', 'final', 'Sends a message on a conversation, or adds an internal note with channel note. Sending rules can block it; dryRun only checks. id: the conversation.', { contacts: true, fields: { participantId: 'id of the participant to send to', scheduledAt: 'send later, ISO date and time', urgentReason: 'why it must go in quiet hours', dryRun: 'check without sending', secure: 'only for a secure email to somebody outside: days it can be opened; the person types its password on the card' }, cardWith: 'secure', card: { does: 'secret', button: 'Send secure email', note: 'Tell them the password by phone, not by email.', asks: [{ key: 'secure.password', label: 'New password for the recipient', kind: 'secret' }] } });
 route('POST /api/messaging/threads/:id/participants', 'add_conversation_participant', 'Add someone to a conversation', 'final', 'Adds a person to a conversation so they are part of it. id: the conversation.', { fields: { object: 'record type of the person', id: 'record id of the person', userId: 'staff user id' } });
 route('DELETE /api/messaging/threads/:id/participants/:pid', 'remove_conversation_participant', 'Remove someone from a conversation', 'final', 'Removes a participant. id: the conversation. pid: the participant.');
 route('POST /api/messaging/threads/:id/links', 'link_conversation_to_record', 'Link a conversation to a record', 'change', 'Links a conversation to a record. id: the conversation.', { fields: { object: 'record type', id: 'record id' } });
@@ -44,11 +44,16 @@ route('GET /api/messaging/broadcasts/:id', 'get_broadcast', 'Get a bulk message\
 route('POST /api/messaging/broadcasts/preview', 'get_broadcast_preview', 'Preview a bulk message', 'read', 'Shows who would get a bulk message and who would be skipped. Sends nothing.', { fields: { templateId: 'id of the template', audience: 'member, contact or lead' } });
 route('POST /api/messaging/broadcasts', 'send_broadcast', 'Send a bulk message', 'final', 'Starts sending a template to many people by text or email, now or at scheduledAt. Preview first.', { contacts: true, fields: { templateId: 'id of the template', audience: 'member, contact or lead', filters: 'record filters choosing people' } });
 route('POST /api/messaging/broadcasts/:id/cancel', 'cancel_broadcast', 'Stop a bulk message', 'final', 'Cancels a broadcast so the remaining messages are not sent. id: the broadcast.');
-
-skip('file upload', 'POST /api/messaging/files');
-skip('file download', 'GET /api/messaging/files/:id', 'GET /api/messaging/files/:id/view', 'GET /api/messaging/messages/:id/file');
-skip('read receipts and screen state', 'GET /api/messaging/presence', 'POST /api/messaging/threads/:id/read', 'POST /api/messaging/threads/:id/presence', 'POST /api/messaging/notifications/update');
-skip('registers this browser\'s notification key', 'POST /api/messaging/push/subscribe', 'POST /api/messaging/push/unsubscribe');
-skip('development only', 'POST /api/messaging/dev/inbound', 'POST /api/messaging/dev/deliver');
-skip('signed link opened by the recipient', 'GET /api/messaging/unsubscribe/:token', 'POST /api/messaging/unsubscribe/:token');
+card('POST /api/messaging/files', 'attach_message_file', 'Attach a file to a message', 'The person chooses a file for a conversation or team chat. Then send the message with the file’s id. scope: conversation or chat; recordId: the conversation or channel.', { does: 'upload', button: 'Attach', asks: [FILE()], tell: ['id'] }, { input: takes({ scope: 'conversation or chat', recordId: 'The conversation or channel.' }) });
+card('GET /api/messaging/files/:id', 'download_message_file', 'Download a file from a message', 'id: the attachment.', { does: 'file', button: 'Download' });
+skip('own_way', 'GET /api/messaging/files/:id/view');
+card('GET /api/messaging/messages/:id/file', 'download_message', 'Download an email', 'An email as it arrived. id: the message.', { does: 'file', button: 'Download' });
+skip('live', 'GET /api/messaging/presence', 'POST /api/messaging/threads/:id/presence');
+route('POST /api/messaging/threads/:id/read', 'mark_conversation_read', 'Mark a conversation as read or unread', 'change', 'For the signed-in person only. id: the conversation; read: false marks it unread.');
+route('POST /api/messaging/notifications/update', 'update_my_notifications', 'Sort my notifications', 'change', 'Marks the person’s own notifications read or unread, archives, bookmarks or snoozes them. ids, or all: true.');
+card('POST /api/messaging/push/subscribe', 'turn_on_browser_notifications', 'Turn on notifications in this browser', 'This browser shows notifications from now on. The browser asks the person to allow it.', { does: 'go', button: 'Turn on', browser: 'push_on' }, { input: takes({}) });
+card('POST /api/messaging/push/unsubscribe', 'turn_off_browser_notifications', 'Turn off notifications in this browser', 'This browser no longer shows notifications.', { does: 'go', button: 'Turn off', browser: 'push_off' }, { input: takes({}) });
+skip('development', 'POST /api/messaging/dev/inbound', 'POST /api/messaging/dev/deliver');
+skip('recipient', 'GET /api/messaging/unsubscribe/:token', 'POST /api/messaging/unsubscribe/:token');
 skip('webhook', 'POST /api/messaging/webhooks/twilio/inbound', 'POST /api/messaging/webhooks/twilio/status', 'POST /api/messaging/webhooks/resend/inbound');
+actionCard('send_outside_summary', { does: 'secret', button: 'Send summary', note: 'Tell them the password by phone, not by email.', asks: [YES('address_confirmed', 'I have confirmed this email address with them'), { key: 'password', label: 'New password for the recipient', kind: 'secret' }] });

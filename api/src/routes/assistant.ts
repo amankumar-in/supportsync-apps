@@ -9,7 +9,7 @@ import { badRequest, HttpError } from '../lib/errors.js';
 import { getRecord } from '../platform/engine.js';
 import '../modules/assistant/activity.js';
 import '../modules/assistant/filled.js';
-import { decide, isRunning, publicStep, say, stopRun, type Event } from '../modules/assistant/run.js';
+import { decide, isRunning, publicStep, reportCard, say, stopRun, takeCard, type Event } from '../modules/assistant/run.js';
 import { assertAssistant, assistantProblem } from '../modules/assistant/settings.js';
 import { speechHealth, SpeechBusy, transcribeLive } from '../modules/visits/speech.js';
 import { conversationOf, shownOf, type Conversation, type Step } from '../modules/assistant/store.js';
@@ -33,7 +33,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     return { problem, dictation: problem ? false : (await speechHealth()).ok, conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
   });
   app.get('/api/assistant/conversations/:id', async (request) => {
-    const ctx = await requireMember(request); const c = await conversationOf(ctx, id.parse(request.params).id); const steps = await query<Step>(`select * from assistant_step where conversation_id = $1 and effect = 'final' order by created_at`, [c.id]);
+    const ctx = await requireMember(request); const c = await conversationOf(ctx, id.parse(request.params).id); const steps = await query<Step>(`select * from assistant_step where conversation_id = $1 and (effect = 'final' or card is not null) order by created_at`, [c.id]);
     return { id: c.id, title: c.title, running: isRunning(c.id), items: await shownOf(c.id), steps: steps.map(publicStep) };
   });
   app.post('/api/assistant/say', async (request, reply) => {
@@ -54,6 +54,12 @@ export async function assistantRoutes(app: FastifyInstance) {
   app.post('/api/assistant/steps/:id', async (request, reply) => {
     const ctx = await requireMember(request); const b = z.object({ confirm: z.boolean() }).parse(request.body); const step = id.parse(request.params).id;
     return stream(request, reply, (emit) => decide({ app, headers: passed(request), ctx }, step, b.confirm, emit));
+  });
+  // A card that the person's own browser runs: it takes the request here, sends it itself, and tells how it ended (run.ts).
+  app.post('/api/assistant/steps/:id/take', async (request) => { const ctx = await requireMember(request); const b = z.object({ again: z.boolean().default(false) }).parse(request.body ?? {}); return takeCard(ctx, id.parse(request.params).id, b.again); });
+  app.post('/api/assistant/steps/:id/report', async (request, reply) => {
+    const ctx = await requireMember(request); const b = z.object({ ok: z.boolean(), told: z.record(z.string().max(60), z.unknown()).default({}) }).parse(request.body); const step = id.parse(request.params).id;
+    return stream(request, reply, (emit) => reportCard({ app, headers: passed(request), ctx }, step, b.ok, b.told, emit));
   });
   app.post('/api/assistant/conversations/:id/stop', async (request) => { const c = await conversationOf(await requireMember(request), id.parse(request.params).id); return { stopped: stopRun(c.id) }; });
   app.patch('/api/assistant/conversations/:id', async (request) => { const c = await conversationOf(await requireMember(request), id.parse(request.params).id); const b = z.object({ title: z.string().trim().min(1, 'Name is required.').max(120) }).parse(request.body); await query(`update assistant_conversation set title = $2 where id = $1`, [c.id, b.title]); return { ok: true }; });
