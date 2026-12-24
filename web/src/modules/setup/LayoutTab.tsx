@@ -16,15 +16,18 @@ import { TYPE_LABEL, type FieldsData, type SetupField } from './field-model';
 
 export interface RecordTypeData {
   key: string; standard: Look; now: Look; changed: string[]; version: number; changed_by: string | null; page: { version: number; changed_by: string | null };
-  draft: { sections: SectionDef[]; saved_at: string; saved_by: string | null; outdated: boolean } | null;
+  draft: { sections: SectionDef[]; saved_at: string; saved_by: string | null; outdated: boolean } | null; roles: RolePage[];
 }
+/** The page as one role has it, where it has its own. */
+type RolePage = { role_id: string; sections: SectionDef[]; version: number };
 interface Look { label: string; plural: string; sections: SectionDef[]; listColumns: string[] }
 const OFF = 'off-page';
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeData; fields: FieldsData; reload: () => Promise<unknown>; onDirty: (dirty: boolean) => void }) {
-  const { refresh } = useMeta(); const { message, modal } = App.useApp(); const start = data.draft?.sections ?? data.now.sections; const [sections, setSections] = useState(start); const [busy, setBusy] = useState(''); const [dragged, setDragged] = useState<string | null>(null); const [named, setNamed] = useState<SectionDef | null>(null); const [problem, setProblem] = useState<string | null>(null); const [q, setQ] = useState('');
-  const dirty = !same(sections, start); useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]); useEffect(() => { setSections(data.draft?.sections ?? data.now.sections); }, [data]);
+  const { meta, refresh } = useMeta(); const { message, modal } = App.useApp(); const [role, setRole] = useState<string | null>(null); const own = data.roles.find((r) => r.role_id === role); const roleName = meta.roles.find((r) => r.id === role)?.name;
+  const start = role ? (own?.sections ?? data.now.sections) : (data.draft?.sections ?? data.now.sections); const [sections, setSections] = useState(start); const [busy, setBusy] = useState(''); const [dragged, setDragged] = useState<string | null>(null); const [named, setNamed] = useState<SectionDef | null>(null); const [problem, setProblem] = useState<string | null>(null); const [q, setQ] = useState('');
+  const dirty = !same(sections, start); useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]); useEffect(() => { setSections(start); }, [data, role]); // eslint-disable-line react-hooks/exhaustive-deps
   const usable = fields.fields.filter((f) => f.state !== 'deleted'); const of = new Map(usable.map((f) => [f.key, f])); const placed = new Set(sections.flatMap((s) => s.fields)); const rest = usable.filter((f) => !placed.has(f.key) && f.shown).map((f) => f.key); const label = (key: string) => of.get(key)?.label ?? sections.find((s) => `section:${s.key}` === key)?.label ?? key;
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const home = (id: string, list = sections) => (id.startsWith('box:') ? id.slice(4) : list.find((s) => s.fields.includes(id))?.key ?? (rest.includes(id) || id === OFF ? OFF : null));
@@ -47,27 +50,34 @@ export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeD
   };
   const edit = (key: string, part: Partial<SectionDef>) => setSections((all) => all.map((s) => (s.key === key ? { ...s, ...part } : s))); const step = (list: string[], key: string, by: number) => arrayMove(list, list.indexOf(key), list.indexOf(key) + by);
   /** A mark stands with its field and goes with it to another section. */
-  const marked = (k: 'required' | 'locked', key: string) => sections.some((s) => s[k]?.includes(key));
+  const marked = (k: 'required' | 'locked', key: string) => (role ? data.now.sections : sections).some((s) => s[k]?.includes(key));
+  const forRole = (next: string | null) => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: () => setRole(next) }) : setRole(next));
+  const saveRole = (next: SectionDef[] | null, said: string) => run(next ? 'publish' : 'everyone', () => act('change_role_layout', { object, role_id: role, sections: next, version: own?.version ?? null }), said);
   const mark = (k: 'required' | 'locked', key: string) => { const on = !marked(k, key); setSections((all) => all.map((s) => { const { [k]: had, ...rest } = s; const next = [...(had ?? []).filter((f) => f !== key), ...(on && s.fields.includes(key) ? [key] : [])]; return next.length ? { ...rest, [k]: next } : rest; })); };
   const fixed = (key: string) => { const f = of.get(key); return !f || f.set_by_product || Boolean(f.settings.formula ?? f.settings.rollup ?? f.settings.numbering); };
   const removeSection = (s: SectionDef) => setSections((all) => all.filter((x) => x.key !== s.key));
   const fieldItems = (s: SectionDef | null, key: string) => [
     ...(s ? [{ key: 'up', label: 'Move up', disabled: s.fields[0] === key, onClick: () => edit(s.key, { fields: step(s.fields, key, -1) }) }, { key: 'down', label: 'Move down', disabled: s.fields.at(-1) === key, onClick: () => edit(s.key, { fields: step(s.fields, key, 1) }) }] : []),
     { key: 'to', label: s ? 'Move to' : 'Add to', children: sections.filter((x) => x.key !== s?.key).map((x) => ({ key: `to:${x.key}`, label: x.label, onClick: () => place(key, x.key) })) },
-    ...(s && !fixed(key) ? [{ type: 'divider' as const }, { key: 'required', label: marked('required', key) ? 'Make optional' : 'Make required', disabled: Boolean(of.get(key)?.required) || marked('locked', key), onClick: () => mark('required', key) }, { key: 'locked', label: marked('locked', key) ? 'Allow changes' : 'Make read-only', disabled: marked('required', key), onClick: () => mark('locked', key) }] : []),
+    ...(s && !role && !fixed(key) ? [{ type: 'divider' as const }, { key: 'required', label: marked('required', key) ? 'Make optional' : 'Make required', disabled: Boolean(of.get(key)?.required) || marked('locked', key), onClick: () => mark('required', key) }, { key: 'locked', label: marked('locked', key) ? 'Allow changes' : 'Make read-only', disabled: marked('required', key), onClick: () => mark('locked', key) }] : []),
     ...(s ? [{ type: 'divider' as const }, { key: 'off', label: 'Remove from page', disabled: Boolean(of.get(key)?.required), onClick: () => edit(s.key, { fields: s.fields.filter((f) => f !== key) }) }] : []),
   ];
   const found = rest.filter((k) => label(k).toLowerCase().includes(q.trim().toLowerCase()));
   return <>
-    <Notice of={[problem && { tone: 'bad', title: problem }, data.draft?.outdated && { tone: 'warn', title: 'The page changed after this draft was started', why: `${data.page.changed_by ?? 'Someone'} changed it. Publishing the draft replaces that change.` }]} />
+    <Notice of={[problem && { tone: 'bad', title: problem }, !role && data.draft?.outdated && { tone: 'warn', title: 'The page changed after this draft was started', why: `${data.page.changed_by ?? 'Someone'} changed it. Publishing the draft replaces that change.` }]} />
     <div className="ss-list-toolbar">
-      {data.draft ? <span className="fs-draft"><Status tone="info">Draft</Status> {data.draft.saved_by}, {formatDateTime(data.draft.saved_at)}</span> : dirty ? <span className="fs-draft">Not saved</span> : null}<span className="ss-toolbar-spacer" />
-      <MoreActions items={[
+      <Select aria-label="Page for" popupMatchSelectWidth={false} showSearch={{ optionFilterProp: 'label' }} value={role ?? ''} onChange={(v) => forRole(v || null)}
+        options={[{ value: '', label: 'Everyone’s page' }, ...meta.roles.map((r) => ({ value: r.id, label: data.roles.some((x) => x.role_id === r.id) ? `${r.name} (own page)` : r.name }))]} />
+      {!role && data.draft ? <span className="fs-draft"><Status tone="info">Draft</Status> {data.draft.saved_by}, {formatDateTime(data.draft.saved_at)}</span> : dirty ? <span className="fs-draft">Not saved</span> : null}<span className="ss-toolbar-spacer" />
+      {role ? <>
+        <MoreActions items={[{ key: 'undo', label: 'Undo changes', disabled: !dirty, onClick: () => setSections(start) }, ...(own ? [{ key: 'everyone', label: 'Use everyone’s page', onClick: () => modal.confirm({ title: `Give ${roleName} everyone’s page?`, content: 'The role’s own arrangement is removed. It stays in the setup history.', okText: 'Use everyone’s page', onOk: () => saveRole(null, 'The role has everyone’s page') }) }] : [])]} />
+        <Button type="primary" loading={busy === 'publish'} disabled={!dirty} onClick={() => void saveRole(sections, `Page saved for ${roleName}`)}>Save for this role</Button>
+      </> : <><MoreActions items={[
         { key: 'undo', label: 'Undo changes', disabled: !dirty, onClick: () => setSections(start) },
         ...(data.draft ? [{ key: 'discard', label: 'Discard draft', onClick: () => modal.confirm({ title: 'Discard this draft?', content: 'The page in use stays as it is.', okText: 'Discard', okButtonProps: { danger: true }, onOk: () => run('discard', () => act('discard_layout_draft', { object }), 'Draft discarded') }) }] : []),
         { key: 'standard', label: 'Start from the standard page', disabled: same(sections, data.standard.sections), onClick: () => setSections(data.standard.sections) },
       ]}><Button loading={busy === 'draft'} disabled={!dirty} onClick={() => void run('draft', keep, 'Draft saved')}>Save draft</Button></MoreActions>
-      <Button type="primary" loading={busy === 'publish'} disabled={!dirty && !data.draft} onClick={() => void publish()}>Publish</Button>
+      <Button type="primary" loading={busy === 'publish'} disabled={!dirty && !data.draft} onClick={() => void publish()}>Publish</Button></>}
     </div>
     <DndContext sensors={sensors} collisionDetection={near} onDragStart={(e) => setDragged(String(e.active.id))} onDragOver={over} onDragEnd={drop} onDragCancel={() => setDragged(null)} accessibility={{ announcements: { onDragStart: ({ active }) => `${label(String(active.id))} picked up.`, onDragOver: ({ active, over: at }) => (at ? `${label(String(active.id))} is over ${label(String(at.id))}.` : ''), onDragEnd: ({ active }) => `${label(String(active.id))} dropped.`, onDragCancel: ({ active }) => `${label(String(active.id))} put back.` } }}>
       <div className="fs-layout">
