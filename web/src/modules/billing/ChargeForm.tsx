@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { agencyToday, formatDate, formatMoney } from '../../lib/format';
 import { listRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
-import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../platform/FieldInput';
+import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput, DateSince } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Fold, Notice } from '../../ui/Page';
 import { act } from '../cards/data';
@@ -80,7 +80,7 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
     <Form form={form} layout="vertical" requiredMark="optional" initialValues={first} className="bl-form">
       <div className="bl-form-row">
         <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>
-        <Form.Item name="service_to" label="End date (if multiple days)"><DateInput /></Form.Item>
+        <Form.Item name="service_to" label="End date (if multiple days)"><DateSince since="service_date" what="End date (if multiple days)" /></Form.Item>
       </div>
       <div className="bl-form-row">
         <Form.Item name="service_code" required label="Procedure code" dependencies={['revenue_code']} rules={[codeRule(form as unknown as FormInstance)]}><Input maxLength={5} className="bl-mono" /></Form.Item>
@@ -226,7 +226,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
         </div>
         {!many && <Fold title="More" summary="Last day, site, amount, line note, claim type, revenue code">
           <div className="bl-form-row">
-            <Form.Item name="service_to" label="End date (if multiple days)"><DateInput /></Form.Item><Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={d?.names.site ?? undefined} /></Form.Item>
+            <Form.Item name="service_to" label="End date (if multiple days)"><DateSince since="service_date" what="End date (if multiple days)" /></Form.Item><Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={d?.names.site ?? undefined} /></Form.Item>
             <Form.Item name="charge" label="Charge amount"><InputNumber min={0} precision={2} prefix="$" className="ss-full" placeholder="From the contract" /></Form.Item><Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item>
           </div>
           <Form.Item name="claim_form" required label="Claim type"><Choose options={[{ value: '837p', label: 'Professional' }, { value: '837i', label: 'Institutional' }]} /></Form.Item>

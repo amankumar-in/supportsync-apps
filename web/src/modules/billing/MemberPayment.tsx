@@ -11,7 +11,7 @@ import { Choose } from '../../ui/Choose';
 import { Facts, MoreActions, Nothing, Notice, Section } from '../../ui/Page';
 import { useBilling } from './data';
 import { changeReceipt, giveReceipt, HOW_LABEL, takePayment, voidReceipt, type Account, type OwedLine, type Receipt, type Receipts } from './memberData';
-import { DateRange, future, openPaper, PickFilter, SearchBox, Toolbar, useDone, type Filters } from './memberShared';
+import { DateRange, openPaper, PickFilter, SearchBox, Toolbar, useDone, type Filters } from './memberShared';
 import { count, errorText, FormDialog, FormError, LoadError, Money, money, paths, PickTag, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -31,7 +31,7 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
       }}>
       {(form) => <>
         {!receipt && !memberId && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" /></Form.Item>}
-        <div className="bl-form-row"><Form.Item name="amount" label="Amount received" rules={[{ required: true, message: 'Amount received is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item><Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput disabledDate={future} /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="amount" label="Amount received" rules={[{ required: true, message: 'Amount received is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item><Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput what="Date received" max="today" /></Form.Item></div>
         <Form.Item name="method" label="Payment method" rules={[required('Payment method')]}><Choose options={METHODS} /></Form.Item>
         <Form.Item noStyle dependencies={['method']}>{(f) => { const m = f.getFieldValue('method') as string; if (m === 'cash') return null; const words = m === 'money_order' ? 'Money order number' : m === 'check' ? 'Check number' : 'Reference'; return <Form.Item name="reference" label={words} rules={m === 'other' ? undefined : [required(words)]}><Input maxLength={60} /></Form.Item>; }}</Form.Item>
         <div className="bl-form-row"><Form.Item name="payment_for" label="Payment for"><PicklistInput picklist="receipt_for" /></Form.Item><Form.Item name="provider_id" label="Provider"><UserInput /></Form.Item></div>

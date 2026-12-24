@@ -8,7 +8,7 @@ import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Facts, Nothing, Notice, Section } from '../../ui/Page';
 import { billingPost, useAlone, useBilling } from './data';
 import type { Till } from './memberData';
-import { future, useDone, type Filters } from './memberShared';
+import { useDone, type Filters } from './memberShared';
 import { useSecondPerson } from './SecondPerson';
 import { count, FormDialog, LoadError, Money, money, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 
@@ -21,7 +21,7 @@ export function TillTab({ filters, canTake }: { filters: Filters; canTake: boole
   const c = t.count; const mustOther = Boolean(c) && t.user_id === meta.user.id && !alone; const reopen = () => setReason({ title: 'Reopen till', okText: 'Reopen till', about: 'Receipts for this day can be added or corrected again. Then count the till again.', onSubmit: (why) => done(billingPost(`/till/${c!.id}/reopen`, { reason: why }), 'Till reopened') });
   return (
     <>
-      <div className="ss-list-toolbar"><div className="bl-filter"><DateInput value={t.day} disabledDate={future} onChange={(d) => filters.set({ day: (d as string | null) ?? null })} /></div>{t.can_choose && <div className="bl-filter"><UserInput value={t.user_id} onChange={(v) => filters.set({ user: (v as string | null) ?? null })} /></div>}
+      <div className="ss-list-toolbar"><div className="bl-filter"><DateInput value={t.day} max="today" onChange={(d) => filters.set({ day: (d as string | null) ?? null })} /></div>{t.can_choose && <div className="bl-filter"><UserInput value={t.user_id} onChange={(v) => filters.set({ user: (v as string | null) ?? null })} /></div>}
         {c ? t.can_reopen && !mustOther && <Button onClick={reopen}>Reopen till</Button> : canTake && t.user_id === meta.user.id && <Button onClick={() => setClosing(true)}>Count and close</Button>}</div>
       <Notice of={[nobody, !c && t.reopened.length > 0 && { tone: 'info', title: 'This till was reopened', why: t.reopened.map((r) => r.explanation).filter(Boolean).join(' ') || undefined }]} />
       <div className="bl-totals"><Facts items={[['Expected', <b key="e">{money(t.expected_total)}</b>], ['Cash', money(t.expected.cash)], ['Checks', money(t.expected.check)], ['Money orders', money(t.expected.money_order)]]} /></div>

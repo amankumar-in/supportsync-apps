@@ -8,7 +8,7 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput } from '../../platform/FieldInput';
+import { DateInput, DateSince } from '../../platform/FieldInput';
 import { Count, Nothing, Notice } from '../../ui/Page';
 import { useAll, useSettings } from './data';
 import { count, LoadError, Money, paths, required } from './shared';
@@ -49,7 +49,7 @@ export function SetupFeeSchedule() {
         <div className="bl-form-row"><Form.Item name="service_code" label="Code" rules={[required('Code'), CODE_RULE]}><Input maxLength={7} className="bl-code" /></Form.Item><Form.Item name="modifiers" label="Modifiers" rules={[MODIFIERS_RULE]}><Input className="bl-code" placeholder="U1 GQ" /></Form.Item></div>
         <Form.Item name="description" label="Service"><Input maxLength={200} /></Form.Item>
         <Form.Item name="amount" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><InputNumber className="ss-full" min={0.01} precision={2} prefix="$" /></Form.Item>
-        <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateSince since="effective_from" what="To" /></Form.Item></div>
         <SourceField />
       </PanelForm>}
     </SetupPage>

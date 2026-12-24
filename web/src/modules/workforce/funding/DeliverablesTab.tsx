@@ -1,6 +1,5 @@
 // What the grant owes the funder: reports, targets and other duties with an owner and a due date. A report whose figures changed after it went out stays on top until the corrected figures are sent.
 import { App, Button, Drawer, Form, Input } from 'antd';
-import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -68,16 +67,16 @@ const ASK: Record<Ask, { title: string; ok: string; done: string; danger?: boole
   reopen: { title: 'Reopen deliverable', ok: 'Reopen', done: 'Deliverable reopened' }, correct: { title: 'Record correction', ok: 'Record correction', done: 'Correction recorded' },
 };
 function Step({ what, r, onClose }: { what: Ask; r: RecordRow; onClose: () => void }) {
-  const { message } = App.useApp(); const refresh = useFundingRefresh(); const words = ASK[what]; const past = (d: dayjs.Dayjs) => d.isAfter(dayjs(agencyToday()), 'day'); const none = (v?: string) => v?.trim() || null;
+  const { message } = App.useApp(); const refresh = useFundingRefresh(); const words = ASK[what]; const none = (v?: string) => v?.trim() || null;
   const save = async (v: Values) => {
     const body = what === 'complete' ? { evidence: none(v.evidence), delivered_on: v.delivered_on ?? null, delivery_method: none(v.delivery_method) } : what === 'extend' ? { due_date: v.due_date, reason: v.reason, approval: v.approval } : what === 'correct' ? { sent_on: v.sent_on, method: v.method, note: none(v.note) } : { reason: v.reason };
     await fundingPost(`/deliverables/${r.id}/${what === 'correct' ? 'correction' : what}`, body); message.success(words.done); refresh();
   };
   return (
     <FormDialog<Values> title={words.title} ok={words.ok} danger={words.danger} about={String(r.title)} initial={what === 'complete' ? { delivered_on: agencyToday() } : what === 'correct' ? { sent_on: agencyToday() } : {}} onClose={onClose} onSave={save}>
-      {what === 'complete' && <><Form.Item name="delivered_on" label="Delivery date" rules={[required('Delivery date')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="delivery_method" label="Submission method"><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="evidence" label="Evidence" optional /></>}
+      {what === 'complete' && <><Form.Item name="delivered_on" label="Delivery date" rules={[required('Delivery date')]}><DateInput what="Delivery date" max="today" /></Form.Item><Form.Item name="delivery_method" label="Submission method"><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="evidence" label="Evidence" optional /></>}
       {what === 'extend' && <><Form.Item name="due_date" label="New due date" rules={[required('New due date')]}><DateInput /></Form.Item><Form.Item name="approval" label="Approval of the funder" extra="Approver and date." rules={[required('Approval of the funder')]}><Input maxLength={500} /></Form.Item><ReasonField /></>}
-      {what === 'correct' && <><Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="method" label="Submission method" rules={[required('Submission method')]}><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="note" label="Note" optional /></>}
+      {what === 'correct' && <><Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput what="Date sent" max="today" /></Form.Item><Form.Item name="method" label="Submission method" rules={[required('Submission method')]}><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="note" label="Note" optional /></>}
       {(what === 'waive' || what === 'reopen') && <ReasonField />}
     </FormDialog>
   );

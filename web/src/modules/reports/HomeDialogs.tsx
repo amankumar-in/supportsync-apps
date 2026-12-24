@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { act } from '../../lib/act';
 import { api } from '../../lib/api';
-import { agencyToday, formatDate } from '../../lib/format';
+import { formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
@@ -62,7 +62,7 @@ export function OutsideDialog({ open, home, onClose }: { open: boolean; home: Re
       <p className="rp-means">A report leaves the agency only with the agency’s written approval.{now && <> Recorded by {now.recorded_by} on {formatDate(now.recorded_at)}.</>}</p>
       <Form form={form} layout="vertical" initialValues={now ? { ...now } : { method: 'small_numbers' }} onFinish={(v) => void record(v)}>
         <Form.Item name="approved_by" label="Signed by" rules={[{ required: true, whitespace: true, message: 'Signed by is required.' }]}><Input maxLength={120} /></Form.Item>
-        <Form.Item name="approved_on" label="Approval date" rules={[{ required: true, message: 'Approval date is required.' }]}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') > agencyToday()} /></Form.Item>
+        <Form.Item name="approved_on" label="Approval date" rules={[{ required: true, message: 'Approval date is required.' }]}><DateInput what="Approval date" max="today" /></Form.Item>
         <Form.Item name="method" label="Privacy protections" rules={[{ required: true, message: 'Privacy protections are required.' }]}><Choose options={METHODS} /></Form.Item>
         <Form.Item name="note" label="Signed document location"><Input maxLength={300} /></Form.Item>
       </Form>

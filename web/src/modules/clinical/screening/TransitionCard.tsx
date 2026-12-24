@@ -56,7 +56,7 @@ export function TransitionCard({ memberId, deciding, onDecided }: { memberId: st
       </Modal>
       <Modal open={Boolean(connect)} title="Record connected" okText="Record connected" onCancel={close} destroyOnHidden onOk={async () => { const v = await form.validateFields(); await run('record_transition_connection', { decision_id: connect, ...v }, 'Connection recorded'); }}>
         <Form form={form} layout="vertical" requiredMark={false} initialValues={{ connected_on: agencyToday() }}>
-          <Form.Item name="connected_on" label="Connected date" rules={[{ required: true, message: 'Connected date is required.' }]}><DateInput /></Form.Item>
+          <Form.Item name="connected_on" label="Connected date" rules={[{ required: true, message: 'Connected date is required.' }]}><DateInput what="Connected date" max="today" /></Form.Item>
           <Form.Item name="provider" label="New provider" rules={[{ required: true, message: 'New provider is required.' }]}><Input maxLength={200} /></Form.Item>
           <Form.Item name="note" label="Comments"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>
         </Form>

@@ -70,7 +70,7 @@ export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: 
           <Form.Item name="recipient" label="Recipient" rules={need('Recipient')}><Input maxLength={250} /></Form.Item>
           <Form.Item name="organization" label="Organization"><LookupInput object="organization" placeholder="Search organizations" onPick={(name) => { if (name && !form.getFieldValue('recipient')) form.setFieldValue('recipient', name); }} /></Form.Item>
           <Form.Item name="state" label="Recipient state" rules={pick('Recipient state')}><PicklistInput picklist="us_state" /></Form.Item>
-          <Form.Item name="at" label="Date and time" rules={pick('Date and time')}><DateInput showTime /></Form.Item>
+          <Form.Item name="at" label="Date and time" rules={pick('Date and time')}><DateInput what="Date and time" max="today" showTime /></Form.Item>
           <Form.Item name="route" label="Submission method"><PicklistInput picklist="share_route" /></Form.Item>
           <Form.Item name="purpose" label="Purpose" rules={pick('Purpose')}><PicklistInput picklist="disclosure_purpose" /></Form.Item>
           <Form.Item name="purposeDetail" label="Purpose details"><Input maxLength={500} /></Form.Item>

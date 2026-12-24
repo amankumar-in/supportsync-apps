@@ -56,7 +56,7 @@ export function CaseWork({ episodeId }: { episodeId: string }) {
       <Remediation d={d} />
       {!live && <Amendments episodeId={d.episode.id} memberId={d.episode.member_id} rows={d.amendments} />}
       {ask === 'transfer' && <RequestTransfer d={d} onClose={() => setAsk(null)} />}
-      {ask === 'answer' && p?.transfer && <TransferAnswer t={p.transfer} from={p.name} today={d.today} onClose={() => setAsk(null)} />}
+      {ask === 'answer' && p?.transfer && <TransferAnswer t={p.transfer} from={p.name} onClose={() => setAsk(null)} />}
       {ask === 'custody' && <StayPanel stay={null} d={d} onClose={() => setAsk(null)} />}
     </div>
   );

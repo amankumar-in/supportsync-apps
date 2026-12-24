@@ -64,7 +64,7 @@ export function RequiredReportPage() {
       <Modal open={step === 'approve'} title={`Approve ${nameOf(d)}?`} okText="Approve" confirmLoading={busy} onCancel={() => setStep(null)} onOk={() => void run('decide_required_report', { approve: true }, 'Report approved')}>The figures and the text no longer change after approval.</Modal>
       <Modal open={Boolean(asks)} title={asks ? TITLE[asks] : ''} okText={asks === 'return' ? 'Return' : 'Save'} confirmLoading={busy} onCancel={() => setStep(null)} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false} onFinish={send}>
-          {asks === 'sent' ? <><Form.Item name="sent_on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput /></Form.Item><Form.Item name="how" label="Sent by" rules={[{ required: true, message: 'Sent by is required.' }]}><Select options={HOW} showSearch={false} /></Form.Item><ProofFields max={300} /></>
+          {asks === 'sent' ? <><Form.Item name="sent_on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput what="Date sent" max="today" /></Form.Item><Form.Item name="how" label="Sent by" rules={[{ required: true, message: 'Sent by is required.' }]}><Select options={HOW} showSearch={false} /></Form.Item><ProofFields max={300} /></>
             : <Form.Item name="note" label={asks === 'format' ? 'Confirmation details' : 'Reason'} rules={[{ required: true, whitespace: true, min: asks === 'format' ? 5 : 3, message: asks === 'format' ? 'Confirmed by is required.' : 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
         </Form>
       </Modal>

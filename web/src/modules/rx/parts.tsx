@@ -57,7 +57,7 @@ export function RequestDialog({ member, prescribers, onClose }: { member?: strin
         <Form.Item name="medication_id" label="Medication" rules={need('Medication')}><Select showSearch={searchBox(meds.data?.records.length ?? 0)} options={(meds.data?.records ?? []).map((m) => ({ value: m.id, label: [m.name, m.dose].filter(Boolean).join(', ') }))} notFoundContent="No current medications" /></Form.Item>
         <Form.Item name="kind" label="Request type" rules={need('Request type')}><PicklistInput picklist="rx_request_kind" /></Form.Item>
         <Form.Item name="prescriber_id" label="Prescriber" rules={need('Prescriber')}><Select options={prescribers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-        <Form.Item name="received_on" label="Received" rules={need('Received')}><DateInput /></Form.Item>
+        <Form.Item name="received_on" label="Received" rules={need('Received')}><DateInput what="Received" max="today" /></Form.Item>
         <Form.Item name="received_how" label="Received by" rules={need('Received by')}><Select options={[{ value: 'phone', label: 'Phone' }, { value: 'fax', label: 'Fax' }, { value: 'mail', label: 'Mail' }]} /></Form.Item>
         <Form.Item name="message" label="Pharmacy request" validateStatus={failed ? 'error' : undefined} help={failed ?? undefined} rules={need('Pharmacy request')}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
       </Form>

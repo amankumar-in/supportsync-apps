@@ -29,7 +29,7 @@ export function TraineeDisclosure({ memberId }: { memberId: string }) {
           <Form.Item name="answer" label="Answer" rules={[{ required: true, message: 'Answer is required.' }]}>
             <Radio.Group options={[{ value: 'accepts', label: 'Agrees to work with a trainee' }, { value: 'prefers_not', label: 'Prefers someone else' }]} />
           </Form.Item>
-          <Form.Item name="disclosed_on" label="Date told" rules={[{ required: true, message: 'Date told is required.' }]}><DateInput /></Form.Item>
+          <Form.Item name="disclosed_on" label="Date told" rules={[{ required: true, message: 'Date told is required.' }]}><DateInput what="Date told" max="today" /></Form.Item>
         </Form>
       </Modal>
     </>

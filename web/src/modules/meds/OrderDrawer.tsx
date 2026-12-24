@@ -43,7 +43,7 @@ export function OrderDrawer({ member, start = {}, onClose, onSaved }: { member?:
           <Form.Item name="reason" label="Reason for the order"><Input maxLength={500} /></Form.Item>
           <div className="md-two">
             <Form.Item name="who" label="Ordering provider" rules={need('Ordering provider')}><Select showSearch={searchBox(d.prescribers.length + 1)} options={[...d.prescribers.map((p) => ({ value: p.id, label: p.name })), { value: 'outside', label: 'Provider outside the agency' }]} /></Form.Item>{v.who === 'outside' && <Form.Item name="ordering_name" label="Provider name" rules={need('Provider name')}><Input maxLength={160} /></Form.Item>}
-            <Form.Item name="ordered_on" label="Order date" rules={need('Order date')}><DateInput /></Form.Item><Form.Item name="responsible_id" label="Responsible staff" rules={need('Responsible staff')}><UserInput /></Form.Item>
+            <Form.Item name="ordered_on" label="Order date" rules={need('Order date')}><DateInput what="Order date" max="today" /></Form.Item><Form.Item name="responsible_id" label="Responsible staff" rules={need('Responsible staff')}><UserInput /></Form.Item>
             {type !== 'point_of_care' && <Form.Item name="organization_id" label="Lab or supplier"><LookupInput object="organization" onPick={setOrg} /></Form.Item>}{type !== 'point_of_care' && !v.organization_id && <Form.Item name="performer_name" label="Name, if not in the list"><Input maxLength={160} /></Form.Item>}
             <Form.Item name="due_on" label={result ? 'Result due' : 'Due'}><DateInput /></Form.Item>
           </div>

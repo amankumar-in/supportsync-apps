@@ -7,7 +7,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput } from '../../platform/FieldInput';
+import { DateInput, DateSince } from '../../platform/FieldInput';
 import { Facts, Fold, Folds, Nothing, Notice, Section, Status, type Tone } from '../../ui/Page';
 import { billingPost } from './data';
 import { useDone } from './memberShared';
@@ -27,7 +27,7 @@ export function AuthRequestButton({ authorization: a }: { authorization: RecordR
       {open && <FormDialog<Values> wide title={more ? 'Request more units' : 'Request authorization'} ok="Send request" about="Sent to the plan electronically (278)." onClose={() => setOpen(false)}
         initial={{ units: (a.units_requested ?? a.units_authorized ?? undefined) as number, startDate: start.format('YYYY-MM-DD'), endDate: start.add(6, 'month').subtract(1, 'day').format('YYYY-MM-DD'), serviceCode: (a.service_code as string) ?? undefined, diagnosis: (a.diagnosis_code as string) ?? undefined }}
         onSave={async (v) => { const r = await done(billingPost<{ summary: string }>(`/authorizations/${a.id}/request`, { units: v.units, startDate: v.startDate, endDate: v.endDate, serviceCode: v.serviceCode?.trim().toUpperCase() || null, diagnosis: v.diagnosis?.trim().toUpperCase() || null, note: v.note?.trim() || null }), 'Plan response'); setAnswer(r.summary); }}>
-        <div className="bl-form-row"><Form.Item name="startDate" label="Start date" rules={[required('Start date')]}><DateInput /></Form.Item><Form.Item name="endDate" label="End date" rules={[required('End date')]}><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="startDate" label="Start date" rules={[required('Start date')]}><DateInput /></Form.Item><Form.Item name="endDate" label="End date" rules={[required('End date')]}><DateSince since="startDate" what="End date" /></Form.Item></div>
         <div className="bl-form-row"><Form.Item name="units" label="Units requested" rules={[required('Units requested')]}><InputNumber min={1} max={10000} className="ss-full" /></Form.Item><Form.Item name="serviceCode" label="Procedure code" rules={[{ pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} placeholder="G9008" /></Form.Item></div>
         <Form.Item name="diagnosis" label="Diagnosis"><Input maxLength={8} className="bl-filter" placeholder="Z59.00" /></Form.Item>
         <Form.Item name="note" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>

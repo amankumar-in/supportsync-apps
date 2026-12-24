@@ -21,7 +21,6 @@ import '../../styles/partners.css';
 
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 const of = (id: string) => ({ filters: [{ field: 'organization_id', op: 'eq' as const, value: id }], pageSize: 200 });
-const inFuture = (d: { format: (f: string) => string }) => d.format('YYYY-MM-DD') > agencyToday();
 
 function stateOf(a: RecordRow, today: string, days: number): { tone: 'good' | 'warn' | 'bad' | 'none'; words: string } {
   const ends = day(a.expires_on); const early = day(a.ended_on); const starts = day(a.starts_on) ?? day(a.signed_on)!;
@@ -43,8 +42,8 @@ function AgreementPanel({ org, agreement, onClose }: { org: RecordRow; agreement
       <Form form={form} layout="vertical" initialValues={start}>
         <Form.Item name="type" label="Agreement" rules={[required('Agreement')]}><PicklistInput picklist="partner_agreement_type" /></Form.Item>
         <Form.Item name="title" label="Title"><Input maxLength={200} /></Form.Item>
-        <div className="bl-form-row"><Form.Item name="signed_on" label="Signed date" rules={[required('Signed date')]}><DateInput disabledDate={inFuture} /></Form.Item><Form.Item name="starts_on" label="Start date, if later"><DateInput /></Form.Item></div>
-        <div className="bl-form-row"><Form.Item name="expires_on" label="Expiration date" extra="Empty when it has no end date"><DateInput /></Form.Item>{agreement && <Form.Item name="ended_on" label="Ended early on"><DateInput disabledDate={inFuture} /></Form.Item>}</div>
+        <div className="bl-form-row"><Form.Item name="signed_on" label="Signed date" rules={[required('Signed date')]}><DateInput what="Signed date" max="today" /></Form.Item><Form.Item name="starts_on" label="Start date, if later"><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="expires_on" label="Expiration date" extra="Empty when it has no end date"><DateInput /></Form.Item>{agreement && <Form.Item name="ended_on" label="Ended early on"><DateInput what="Ended early on" max="today" /></Form.Item>}</div>
         <Form.Item name="file" label="Signed agreement"><FileField object="organization" record={org.id} label={agreement?.document_id ? 'Replace file' : 'Select file'} /></Form.Item>
         <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} /></Form.Item>
       </Form>

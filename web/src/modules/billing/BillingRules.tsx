@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput, PicklistInput } from '../../platform/FieldInput';
+import { DateInput, PicklistInput, DateSince } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Facts, Head, Nothing, Notice, Section, Status } from '../../ui/Page';
@@ -135,7 +135,7 @@ function DraftPanel({ rule, names, canEdit, onSaved, onClose, onPublished }: { r
         <Form.Item name="message" label={level === 'set' ? 'Why' : 'What to fix'} rules={[required(level === 'set' ? 'Why' : 'What to fix')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={300} /></Form.Item>
         <Form.Item name="owner" required label="Who fixes it" hidden={level === 'set'}><Select options={OWNERS} /></Form.Item>
         <h3>Dates of service</h3>
-        <div className="bl-form-row"><Form.Item name="effective_from" label="First day"><DateInput /></Form.Item><Form.Item name="effective_to" label="Last day, if known"><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="effective_from" label="First day"><DateInput /></Form.Item><Form.Item name="effective_to" label="Last day, if known"><DateSince since="effective_from" what="Last day, if known" /></Form.Item></div>
       </Form>
       {tried && <TestResult of={tried} />}
       {!tried && rule?.tested && <p className="ss-quiet">{`Tested ${formatDateTime(rule.tested.at)} by ${rule.tested.by}: ${rule.tested.met.toLocaleString()} of ${count(rule.tested.tried, 'charge')} met the conditions.`}{tested ? '' : ' The conditions changed since.'}</p>}

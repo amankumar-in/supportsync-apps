@@ -14,7 +14,6 @@ import { coded, enrolledIn, loopLabel, type OutReferral, type Task, type View } 
 type P = { d: View; onClose: () => void };
 const at = (d: View, path: string, json: Record<string, unknown> = {}) => api(`/api/closings/${d.closing!.id}/${path}`, { json });
 const words = (label: string, min = 10) => [{ required: true, whitespace: true, message: `${label} is required.` }, { min, message: `${label} needs a sentence.` }];
-const after = (today: string) => (x: { format: (f: string) => string }) => x.format('YYYY-MM-DD') > today;
 
 export function DecideDialog({ d, onClose }: P) {
   const on = enrolledIn(d); const [ends, setEnds] = useState<boolean | null>(null);
@@ -50,7 +49,7 @@ export function DiscussionDialog({ d, onClose }: P) {
     <Ask title="Discussion with the member" ok="Save discussion" done="Discussion saved" onClose={onClose} initial={{ discussed: talked === null ? undefined : talked ? 'yes' : 'no', on: c.discussed_on ?? undefined, note: c.discussion_note ?? '', whyNot: c.no_discussion_reason ?? '' }}
       run={(v) => at(d, 'discussion', { discussed: v.discussed === 'yes', on: v.discussed === 'yes' ? v.on : null, note: v.discussed === 'yes' ? v.note : null, whyNot: v.discussed === 'no' ? v.whyNot : null })}>
       <Form.Item name="discussed" label="Was the closing discussed with the member?" rules={need('Answer')}><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} onChange={(x) => setTalked(x === 'yes')} /></Form.Item>
-      {talked === true && <><Form.Item name="on" label="Date" rules={need('Date')}><DateInput disabledDate={after(d.today)} /></Form.Item><Form.Item name="note" label="What was said" rules={words('What was said')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item></>}
+      {talked === true && <><Form.Item name="on" label="Date" rules={need('Date')}><DateInput what="Date" max={d.today} /></Form.Item><Form.Item name="note" label="What was said" rules={words('What was said')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item></>}
       {talked === false && <Form.Item name="whyNot" label="Why not" rules={words('Reason')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>}
       <Again d={d} />
     </Ask>
@@ -119,7 +118,7 @@ export function ResponseDialog({ d, onClose }: P) {
     <Ask title="Record the plan’s response" ok="Save response" done="Response saved" onClose={onClose} initial={{ on: d.today }} run={(v) => (v.response === 'none' ? at(d, 'no-response', { reason: v.why }) : at(d, 'plan-response', { response: v.response, on: v.on, source: v.source, note: v.note || null }))}>
       <Form.Item name="response" label="Response" rules={need('Response')}><Select placeholder="Select" onChange={(x) => setNone(x === 'none')} options={[{ value: 'accepted', label: 'Accepted' }, { value: 'asked_for_more', label: 'More information requested' }, { value: 'not_accepted', label: 'Not accepted' }, { value: 'none', label: 'No response, close without it' }]} /></Form.Item>
       {none ? <Form.Item name="why" label="Reason for closing without it" rules={words('Reason')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item> : (
-        <><Form.Item name="on" label="Response date" rules={need('Response date')}><DateInput disabledDate={after(d.today)} /></Form.Item><Form.Item name="source" label="How it came" rules={words('How it came', 3)}><Input maxLength={300} placeholder="Letter, portal message or call, with a name" /></Form.Item><Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} maxLength={2000} /></Form.Item></>
+        <><Form.Item name="on" label="Response date" rules={need('Response date')}><DateInput what="Response date" max={d.today} /></Form.Item><Form.Item name="source" label="How it came" rules={words('How it came', 3)}><Input maxLength={300} placeholder="Letter, portal message or call, with a name" /></Form.Item><Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} maxLength={2000} /></Form.Item></>
       )}
     </Ask>
   );
@@ -127,5 +126,5 @@ export function ResponseDialog({ d, onClose }: P) {
 /** The plan, not the agency, sends the formal notice with appeal rights. Staff only record the day they learn of it. */
 export function PlanNoticeDialog({ d, onClose }: P) {
   const save = useSaveRecord('episode');
-  return <Ask title="Plan’s notice to the member" ok="Save date" done="Date saved" onClose={onClose} initial={{ on: d.plan_notice.learned_on ?? d.today }} run={(v) => save.mutateAsync({ id: d.episode.id, values: { plan_notice_learned_on: v.on } })}><Form.Item name="on" label="Day you learned that it was sent" rules={need('Date')}><DateInput disabledDate={after(d.today)} /></Form.Item></Ask>;
+  return <Ask title="Plan’s notice to the member" ok="Save date" done="Date saved" onClose={onClose} initial={{ on: d.plan_notice.learned_on ?? d.today }} run={(v) => save.mutateAsync({ id: d.episode.id, values: { plan_notice_learned_on: v.on } })}><Form.Item name="on" label="Day you learned that it was sent" rules={need('Date')}><DateInput what="Day you learned that it was sent" max={d.today} /></Form.Item></Ask>;
 }

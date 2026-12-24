@@ -11,7 +11,7 @@ import { Choose } from '../../ui/Choose';
 import { Facts, MoreActions, Nothing, Notice } from '../../ui/Page';
 import { act } from '../cards/data';
 import { listRefunds, type MemberRefund, type MemberRefunds } from './memberData';
-import { Amount, future, useDone, type Filters } from './memberShared';
+import { Amount, useDone, type Filters } from './memberShared';
 import { SecondPerson, useSecondPerson } from './SecondPerson';
 import { count, FormDialog, LoadError, Money, money, paths, PickTag, ReasonField, required, usePickLabel } from './shared';
 
@@ -63,7 +63,7 @@ export function RefundDialog({ ask: { kind, refund: r }, onClose }: { ask: Refun
   );
   return (
     <FormDialog<Record<string, string>> title="Record refund" ok="Record refund" about={`${money(r.amount)} was paid to ${r.member_name}.`} initial={{ method: r.method, sent_on: agencyToday() }} onClose={onClose} onSave={(v) => done(act('record_member_refund', { member_refund_id: r.id, ...v }), 'Refund recorded')}>
-      <Form.Item name="method" label="Refund method" rules={[required('Refund method')]}><Choose options={METHODS} /></Form.Item><Form.Item name="sent_on" label="Date paid" rules={[required('Date paid')]}><DateInput disabledDate={future} /></Form.Item>
+      <Form.Item name="method" label="Refund method" rules={[required('Refund method')]}><Choose options={METHODS} /></Form.Item><Form.Item name="sent_on" label="Date paid" rules={[required('Date paid')]}><DateInput what="Date paid" max="today" /></Form.Item>
       <Form.Item noStyle dependencies={['method']}>{(f) => { const words = f.getFieldValue('method') === 'cash' ? 'Cash received by' : f.getFieldValue('method') === 'bank' ? 'Transfer number' : 'Check number'; return <Form.Item name="proof" label={words} rules={[required(words)]}><Input maxLength={300} /></Form.Item>; }}</Form.Item>
     </FormDialog>
   );
