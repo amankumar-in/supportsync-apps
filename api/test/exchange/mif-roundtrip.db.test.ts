@@ -140,7 +140,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const referrals = await recordsOf('o_referral', felix.id);
     expect(referrals.map((r) => r.id)).toEqual([hospitalReferral.id]);
     expect(referrals[0]).toMatchObject({ payer_id: payer.id, person_cin: '91000006F' });
-    const tasks = await db.query<{ assignee_id: string | null; owner_id: string | null }>(`select assignee_id, owner_id from o_task where agency_id = $1 and source = 'Plan data files'`, [admin.agency.id]);
+    const tasks = await db.query<{ assignee_id: string | null; owner_id: string | null }>(`select assignee_id, owner_id from o_task where agency_id = $1 and source = 'Plan data files' and subject not like '% plan file EXF-%'`, [admin.agency.id]); // work on the file itself stays with whoever applied it
     expect(tasks.length).toBeGreaterThan(0);
     expect(tasks.filter((t) => t.assignee_id === admin.user.id)).toEqual([]);
     expect(tasks.every((t) => t.assignee_id !== null)).toBe(true);

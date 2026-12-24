@@ -17,7 +17,7 @@ definePicklist('exchange_file_kind', 'File kind', [
 ], true);
 definePicklist('exchange_direction', 'Direction', [c('inbound', 'Received'), c('outbound', 'Sent')], true);
 definePicklist('exchange_file_status', 'File status', [
-  c('received', 'Received, not checked', 'default'), c('checked', 'Checked, ready to apply', 'blue'), c('blocked', 'Cannot be read', 'red'), c('applied', 'Applied', 'green', true),
+  c('received', 'Received', 'default'), c('checked', 'Checked', 'blue'), c('blocked', 'Cannot be read', 'red'), c('applied', 'Applied', 'green', true),
   c('draft', 'Being prepared', 'default'), c('awaiting_approval', 'Pending approval', 'gold'), c('approved', 'Approved', 'blue'), c('generated', 'File made, not sent', 'cyan'),
   c('simulated', 'Simulated, not sent', 'purple', true), c('recorded', 'Recorded manually', 'green', true),
   c('sent', 'Sent', 'green'), c('acknowledged', 'Plan confirmed receipt', 'green', true), c('accepted', 'Accepted by the plan', 'green', true), c('rejected', 'Rejected by the plan', 'red'), c('replaced', 'Replaced by a corrected file', 'default', true), c('cancelled', 'Canceled', 'default', true),

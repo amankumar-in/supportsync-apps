@@ -55,7 +55,7 @@ export function Grid({ fileId, file }: { fileId: string; file: FileRow }) {
   return <Loaded query={query} title="Could not load the values">{(d) => <>
     <div className="ss-list-toolbar"><Button loading={busy} disabled={!d.total} onClick={() => void copy()}>Copy values</Button></div>
     <DataTable<DataRow> rowKey="id" opens={null} size="small" dataSource={d.rows} scroll={{ x: 'max-content' }} pagination={{ current: page, pageSize: 25, total: d.total, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No rows" /> }}
-      columns={[{ title: 'Row', key: 'n', fixed: 'left', render: (_, r) => <><b>{r.row_index + 1}</b>{r.excluded && <span className="bl-under">Excluded</span>}</> }, ...d.columns.map((c) => ({ title: c.label, key: c.id, render: (_: unknown, r: DataRow) => { const v = file.direction === 'inbound' ? r.values[c.id] ?? '' : value(r, c.id); const l = d.labels[c.id]?.[v]; return <><span className="bl-nowrap">{v}</span>{l && <span className="bl-under">{l}</span>}</>; } }))]} />
+      columns={[{ title: 'Row', key: 'n', fixed: 'left', render: (_, r) => <><b>{r.row_index + 1}</b>{r.excluded && <span className="bl-under">Excluded</span>}</> }, ...d.columns.map((c) => ({ title: c.label, key: c.id, render: (_: unknown, r: DataRow) => { const v = file.direction === 'inbound' ? r.values[c.id] ?? '' : value(r, c.id); const l = d.labels[c.id]?.[v]; return <><span className="bl-nowrap">{v}</span>{l && l !== v && <span className="bl-under">{l}</span>}</>; } }))]} />
   </>}</Loaded>;
 }
 
