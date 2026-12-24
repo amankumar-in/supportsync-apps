@@ -212,7 +212,6 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <TitleMark value={mark}>
           {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
           <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
-          <PrintedBy />
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
@@ -226,6 +225,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
             </Routes>}
           </Suspense>
           </RouteBoundary>
+          <PrintedBy />
           </TraineeMark>
           </TitleMark>
           </AppearanceContext.Provider>

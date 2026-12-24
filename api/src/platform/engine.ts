@@ -523,6 +523,8 @@ function setSql(object: ResolvedObject, set: Pick<ListOptions, 'filters' | 'matc
 /** Every filter of a list, also those in brackets. */
 export const allFilters = (set: Pick<ListOptions, 'filters' | 'within'>): NonNullable<ListOptions['filters']> => [...(set.filters ?? []), ...(set.within ?? []).flatMap(allFilters)];
 
+/** A name of several parts (Maria Elena, Lopez-Ruiz) is known by each of them. */
+const partsOf = (col: string) => `string_to_array(translate(${col}, '-', ' '), ' ')`;
 const BORN = /^(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(\d{4})-(\d{2})-(\d{2}))$/;
 /** Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
  *  Words in quotes stand together. A phone number is found however it is written, and a date of birth as it is written on a card (03/14/1961). */
@@ -544,8 +546,8 @@ function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<Lis
     if (options.how && /^[\p{L}'’-]{3,}$/u.test(word)) {
       const low = word.toLowerCase(); const called = nicknames(low);
       if (people.length) {
-        if (called.length) { const c = sql.p(called); any.push(...people.filter((f) => f.first).map((f) => `split_part(${f.col}, ' ', 1) = any(${c}::text[])`)); }
-        const one = sql.p(low); any.push(...people.map((f) => `(${f.col} <> '' and dmetaphone(${f.col}) = dmetaphone(${one}::text))`));
+        if (called.length) { const c = sql.p(called); any.push(...people.filter((f) => f.first).map((f) => `${partsOf(f.col)} && ${c}::text[]`)); }
+        const one = sql.p(low); any.push(...people.map((f) => `exists (select 1 from unnest(${partsOf(f.col)}) w where w <> '' and dmetaphone(w) = dmetaphone(${one}::text))`));
         if (options.how === 'near') any.push(...people.map((f) => `similarity(${f.col}, ${one}::text) > 0.35`));
       } else if (options.how === 'near') any.push(`word_similarity(${sql.p(low)}::text, lower(${nameExpr(object.base)})) > 0.45`);
     }

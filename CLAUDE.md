@@ -39,6 +39,9 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
+- A page that is closed, missing, not loaded or without a connection is `platform/Stopped.tsx` (`StoppedPage` outside an agency), never Ant's `Result` with words of its own. A crash shows an error number that support finds in System health.
+- Every `Modal` and `Drawer` asks before typed words are lost (`ui/antd.tsx`, 8). A panel with a way of its own carries `ss-asks`. The line that stays under the top bar while scrolling is `Kept` (`ui/Frame.tsx`).
+- `e2e/overflow.mjs` measures every page at six widths; run it after a change to shared styles. What goes on paper is decided once, in `@media print` of `styles/frame.css`.
 - The browser tab names the page and never a person (`lib/title.ts`).
 
 ## Tables and lists
@@ -67,6 +70,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
   clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
 - In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
+- What is typed in a record form is kept on the server, and while there is no connection locked on the device for a day (`lib/form-draft.ts`, `lib/device-drafts.ts`): never of a restricted record, a phone number or an address.
+- A download goes through `lib/api.ts`, so that a slow one shows its progress and can be canceled (`lib/waiting.ts`).
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -83,7 +88,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - "Today" is the agency's day: `agencyToday(ctx)`, `dayIn(zone, at)`, `addDays` in `lib/agency-date.ts`; in SQL `agency_day(…)`;
   on the web `agencyToday()` in `lib/format.ts`. A test refuses UTC shortcuts.
 - Business days and holidays come from the agency's one calendar (`addBusinessDays`, `agencySetup(id).calendar`).
-- A moment is shown in the agency's time zone, on the web with `formatDateTime`, `formatClock` or `zoned(value)`; `dayjs(value).format(…)` alone shows the computer's clock.
+- A moment is shown in the person's own time zone when they chose one, else in the agency's (`clockZone`); a day is always the agency's. On the web with `formatDateTime`, `formatClock` or `zoned(value)`; `dayjs(value).format(…)` alone shows the computer's clock.
 - A date is shown as "Dec 22, 2026" and typed as MM/DD/YYYY (`DateInput`, with `showTime` for a moment; `console/DayInput` outside an agency). Other pickers come from `platform/pickers.tsx`: lint refuses Ant's own, with which a typed date can be lost. Never a native date input, a two-digit year or a time without AM or PM in a format list.
 - A deadline that counts from a decision needs that decision's date on file. Without it the date stays empty; it is not guessed.
 - Counted words: `count(n, 'day')` in `lib/words.ts`.

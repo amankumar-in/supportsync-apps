@@ -129,6 +129,8 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
   const titles = (drawn ?? []).map((c) => (typeof c.title === 'string' ? c.title : '')).join('|');
   useLayoutEffect(() => {
     const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || all) return;
+    // A cell being changed is wider for a moment: no column goes away under the hand.
+    if (box.querySelector('.rd-edit')) return;
     const changed = Math.abs(box.clientWidth - width.current) > 24 || titles !== drawnAs.current;
     if (changed) { width.current = box.clientWidth; drawnAs.current = titles; if (away.length) { setAway([]); return; } }
     const over = box.scrollWidth - box.clientWidth; const left = foldable.filter((i) => !put.has(i));
