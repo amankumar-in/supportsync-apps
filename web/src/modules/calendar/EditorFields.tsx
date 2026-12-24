@@ -13,8 +13,11 @@ export function useEditorFields() {
   // Copay and self-pay mean nothing where the agency does not bill members.
   const bills = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const shown = new Set(def?.sections.flatMap((s) => s.fields) ?? []);
-  const billing = BILLING_FIELDS.map((k) => def?.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && shown.has(f!.key) && (bills || !['self_pay', 'copay'].includes(f!.key)));
-  const custom = (def?.fields ?? []).filter((f) => f.custom && !f.readOnly && f.type !== 'autonumber');
+  // The order the agency set under Admin, Fields (SCHD-247); a field the layout does not name keeps its place at the end.
+  const layout = def?.sections.flatMap((s) => s.fields) ?? [];
+  const byLayout = (x: FieldDef, y: FieldDef) => (layout.indexOf(x.key) + 1 || layout.length + 1) - (layout.indexOf(y.key) + 1 || layout.length + 1);
+  const billing = BILLING_FIELDS.map((k) => def?.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && shown.has(f!.key) && (bills || !['self_pay', 'copay'].includes(f!.key))).sort(byLayout);
+  const custom = (def?.fields ?? []).filter((f) => f.custom && !f.readOnly && f.type !== 'autonumber').sort(byLayout);
   // Fields the editor draws in their own places still take the agency's label, "required" and "hidden".
   const field = (key: string) => def?.fields.find((f) => f.key === key);
   const hidden = (key: string) => shown.size > 0 && !shown.has(key);
