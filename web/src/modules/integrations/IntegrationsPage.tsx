@@ -16,7 +16,7 @@ import '../../styles/integrations.css';
 import { errorText } from '../visits/Ask';
 
 type State = 'connected' | 'test' | 'missing' | 'off' | 'paused' | 'trouble';
-interface Row { key: string; name: string; group: string; group_name: string; does: string; shares: string; state: State; note: string; provider: string | null; needs: string[]; facts: Array<[string, string]>; by: 'agency' | 'supportsync' | 'person'; setup: { label: string; to: string } | null; good: string | null; simulated: string | null; failed: number; waiting: number; logs: boolean; testable: boolean; checked: { at: string; ok: boolean; message: string; by: string | null } | null }
+interface Row { key: string; name: string; group: string; group_name: string; agreement: string; does: string; shares: string; state: State; note: string; provider: string | null; needs: string[]; facts: Array<[string, string]>; by: 'agency' | 'supportsync' | 'person'; setup: { label: string; to: string } | null; good: string | null; simulated: string | null; failed: number; waiting: number; logs: boolean; testable: boolean; checked: { at: string; ok: boolean; message: string; by: string | null } | null }
 interface Exchange { at: string; ok: boolean | null; simulated: boolean; what: string; why: string | null }
 
 const STATE: Record<State, [string, Tone]> = { trouble: ['Not working', 'bad'], connected: ['Connected', 'good'], test: ['Test only', 'info'], missing: ['Not connected', 'none'], paused: ['Paused', 'warn'], off: ['Off', 'none'] };
@@ -63,7 +63,7 @@ function Details({ id, close }: { id: string | null; close: () => void }) {
         <Notice of={[r.state === 'trouble' && { tone: 'bad', title: 'Not working', why: r.note }, r.state === 'paused' && { tone: 'warn', title: 'Paused', why: r.note }]} />
         <p>{r.does}{!['trouble', 'paused'].includes(r.state) && ` ${r.note}`}</p>
         {r.needs.length > 0 && <Section title="Needed"><ul className="ig-needs">{r.needs.map((x) => <li key={x}>{x}</li>)}</ul></Section>}
-        <Facts items={[['Provider', r.provider ?? 'None'], ['Set up by', BY[r.by]], ['Data shared', r.shares], ...r.facts, r.logs && ['Last exchange', last(r)], r.logs && ['Failed in 24 hours', String(r.failed)], r.logs && ['Waiting', String(r.waiting)],
+        <Facts items={[['Provider', r.provider ?? 'None'], ['Set up by', BY[r.by]], ['Data shared', r.shares], r.agreement && ['Agreement', r.agreement], ...r.facts, r.logs && ['Last exchange', last(r)], r.logs && ['Failed in 24 hours', String(r.failed)], r.logs && ['Waiting', String(r.waiting)],
           r.checked && ['Last check', <>{r.checked.message} <span className="ig-does">{formatDateTime(r.checked.at)}{r.checked.by && `, ${r.checked.by}`}</span></>]]} />
         {r.logs && <Section title="Exchanges" extra={<Choose label="Which exchanges" value={failed ? 'failed' : 'all'} onChange={(v) => setFailed(v === 'failed')} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />}>
           <DataTable<Exchange> opens={null} rowKey={(x) => `${x.at}${x.what}${x.why ?? ''}`} dataSource={r.exchanges} pagination={false} locale={{ emptyText: failed ? 'No failures in the last 90 days' : 'No exchanges in the last 90 days' }} cards={['Result', 'Time']}

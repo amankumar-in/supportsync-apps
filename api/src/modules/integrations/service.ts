@@ -13,6 +13,8 @@ import { testConnection } from '../exchange/sftp.js';
 import { testRegistry } from '../immunizations/registry.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { holding } from '../platform-console/holdings.js';
+import { approvalProblem, listProcessors } from '../platform-console/processors.js';
+import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { speechHealth } from '../visits/speech.js';
 import { connectors, GROUPS, stateOf, type Connector, type Group, type State } from './catalog.js';
@@ -24,17 +26,25 @@ registerNotificationEvent({ key: 'integration.trouble', group: 'Administration',
 export type Shown = State | 'trouble';
 interface Checked { at: Date; ok: boolean; message: string; by: string | null }
 export interface Integration {
-  key: string; name: string; group: Group; group_name: string; does: string; shares: string; state: Shown; note: string; provider: string | null; needs: string[]; facts: Array<[string, string]>; by: Connector['by'];
+  key: string; name: string; group: Group; group_name: string; agreement: string; does: string; shares: string; state: Shown; note: string; provider: string | null; needs: string[]; facts: Array<[string, string]>; by: Connector['by'];
   setup: { label: string; to: string } | null; good: Date | null; simulated: Date | null; failed: number; waiting: number; logs: boolean; testable: boolean; checked: Checked | null;
 }
 type Use = Pick<LinkRow, 'good' | 'simulated' | 'last_failed' | 'failed' | 'worked' | 'waiting'>; const NONE: Use = { good: null, simulated: null, last_failed: null, failed: 0, worked: 0, waiting: 0 };
+
+/** What is on record about the agreement with whoever stands behind a connection (PLAT-229); empty where there is none to sign. */
+async function agreementOf(agency: Ctx['agency'], c: Connector): Promise<string> {
+  if (c.signed) return c.signed; if (!c.service) return '';
+  const on = (await listProcessors()).filter((p) => p.service === c.service && p.approved_at && !approvalProblem(p, dayIn(DEFAULT_ZONE)));
+  if (on.length) return `Approved: ${on.map((p) => p.name).join(', ')}`;
+  return isFictionalOnly(agency) ? 'None on record. Not needed for made-up records.' : 'None on record. No member information goes to this service without it.';
+}
 
 async function view(ctx: Ctx, c: Connector, use: Use, saved: Map<string, Checked>): Promise<Integration> {
   const s = await stateOf(ctx, c); const checked = await checkedOf(ctx, c, saved); let state: Shown = s.state; let note = s.note;
   // A check made after the last failure settles it either way; without one, the exchanges decide.
   const badCheck = Boolean(checked && !checked.ok && (c.test === 'speech' || !isFictionalOnly(ctx.agency)) && (!use.good || checked.at > use.good)); const badUse = failing(use, isRare(c.link ?? '')) && !(checked?.ok && use.last_failed && checked.at > use.last_failed);
   if (['connected', 'test'].includes(s.state) && (badCheck || badUse)) { state = 'trouble'; note = badCheck ? `The last check failed: ${checked!.message}` : use.failed >= TOO_MANY ? `${use.failed} of ${count(use.failed + use.worked, 'exchange')} failed in the last 24 hours.` : 'The last try failed.'; }
-  return { key: c.key, name: c.name, group: c.group, group_name: GROUPS[c.group], does: c.does, shares: c.shares, state, note, provider: s.provider ?? null, needs: s.needs ?? [], facts: s.facts ?? [], by: c.by, setup: c.setup && ctx.can(c.setup.permission) ? { label: c.setup.label, to: c.setup.to } : null, good: use.good, simulated: use.simulated, failed: use.failed, waiting: use.waiting, logs: Boolean(c.link), testable: Boolean(c.test) && ['connected', 'test', 'missing'].includes(s.state), checked };
+  return { key: c.key, agreement: await agreementOf(ctx.agency, c), name: c.name, group: c.group, group_name: GROUPS[c.group], does: c.does, shares: c.shares, state, note, provider: s.provider ?? null, needs: s.needs ?? [], facts: s.facts ?? [], by: c.by, setup: c.setup && ctx.can(c.setup.permission) ? { label: c.setup.label, to: c.setup.to } : null, good: use.good, simulated: use.simulated, failed: use.failed, waiting: use.waiting, logs: Boolean(c.link), testable: Boolean(c.test) && ['connected', 'test', 'missing'].includes(s.state), checked };
 }
 /** A trading partner connection keeps its last check on its own record, where its page shows it too. */
 async function checkedOf(ctx: Ctx, c: Connector, saved: Map<string, Checked>): Promise<Checked | null> {
