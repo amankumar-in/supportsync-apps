@@ -43,7 +43,7 @@ defineAction({
     const asker = i.asked_by ?? ctx.user.id; const on = needed(ctx, i.step); const others = on ? await holders(ctx, i.step, asker) : []; const right = labelOf(STEPS[i.step][0]); const canGive = ctx.can('setup.roles');
     const people = on && !others.length && canGive ? await query<{ user_id: string; name: string; role: string; also: string[] }>(
       `select m.user_id, u.name, r.name as role, array(select x.name from membership y join "user" x on x.id = y.user_id where y.agency_id = m.agency_id and y.role_id = m.role_id and y.status = 'active' and y.user_id <> m.user_id order by x.name) as also
-         from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and not (${SEAT_OUT}) and m.user_id <> $2 and r.key <> 'trainee' and m.is_external is not true order by u.name`, [ctx.agency.id, asker]) : [];
+         from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and not (${SEAT_OUT}) and m.user_id <> $2 and coalesce(r.based_on, r.key) <> 'trainee' and m.is_external is not true order by u.name`, [ctx.agency.id, asker]) : [];
     return { needed: on, others: others.map((o) => o.name), right, can_give: canGive, people };
   },
 });
@@ -52,7 +52,7 @@ defineAction({
   input: z.object({ step: STEP, user_id: z.string({ error: 'Person is required.' }).min(1, 'Person is required.').max(100).describe('The person.') }),
   run: async (ctx, i) => {
     if (i.user_id === ctx.user.id) throw fieldError('user_id', 'Choose someone other than yourself.');
-    const [who] = await query<{ id: string; key: string; role: string; name: string; permissions: string[] }>(`select r.id, r.key, r.name as role, u.name, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
+    const [who] = await query<{ id: string; key: string; role: string; name: string; permissions: string[] }>(`select r.id, coalesce(r.based_on, r.key) as key, r.name as role, u.name, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
     if (!who) throw fieldError('user_id', 'This person no longer works here.'); if (who.key === 'trainee') throw fieldError('user_id', 'A trainee cannot approve this.');
     const right = STEPS[i.step][0]; const permissions = [...new Set([...who.permissions, right])]; checkRole(ctx, who, permissions); const before = await roleNow(ctx, who.id);
     await query(`update role set permissions = $3, updated_at = $4 where id = $1 and agency_id = $2`, [who.id, ctx.agency.id, permissions, now()]); await roleChanged(ctx, who.id, before);

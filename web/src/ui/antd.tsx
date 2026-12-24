@@ -9,6 +9,7 @@
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
 import { App as Whole, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { waitsForSave } from './required-rule';
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 
 export * from 'antd';
@@ -64,7 +65,7 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
 }
 /** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left. */
 function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
-  return <Library.Item<Values> {...rest} rules={rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? { ...r, validateTrigger: 'onChange' } : r))} />;
+  return <Library.Item<Values> {...rest} rules={rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? (waitsForSave(r as never) as typeof r) : r))} />;
 }
 const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
 export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;

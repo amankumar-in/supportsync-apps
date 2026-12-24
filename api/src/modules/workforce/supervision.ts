@@ -38,7 +38,7 @@ export const holderOn = async (agencyId: string, superviseeId: string, day: stri
 /** What a trainee wrote is approved by their supervisor of record or the substitute of that day, and by nobody else. Other staff follow the agency's own reviewers. */
 export async function assertSupervises(ctx: Ctx, superviseeId: string | null | undefined, reviewerId = ctx.user.id): Promise<void> {
   if (!superviseeId) return;
-  const [m] = await query<{ key: string }>(`select r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, superviseeId]); if (m?.key !== 'trainee') return;
+  const [m] = await query<{ key: string }>(`select coalesce(r.based_on, r.key) as key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, superviseeId]); if (m?.key !== 'trainee') return;
   const current = await supervisorsOn(ctx.agency.id, superviseeId, agencyToday(ctx));
   const allowed = current.length ? current.map((a) => a.supervisor_id) : (await query<{ id: string | null }>(`select supervisor_user_id as id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, superviseeId])).map((r) => r.id);
   if (!allowed.includes(reviewerId)) throw forbidden('Only the trainee’s supervisor of record, or a substitute recorded for today, can approve this.');

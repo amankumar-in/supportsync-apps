@@ -10,13 +10,13 @@ function referenceIn(headers: Headers, body: string): string | null {
   for (const name of ['x-correlation-id', 'x-request-id', 'x-tracking-id']) { const v = headers.get(name); if (v) return v.slice(0, 200); }
   const found = /"?(?:confirmation(?:_?number|_?id)?|tracking_?(?:number|id)|transaction_?id|reference(?:_?number)?|id)"?\s*[:=>]\s*"?([A-Za-z0-9._-]{4,80})/i.exec(body); return found?.[1] ?? null;
 }
-export async function uploadFile(c: RecordRow, file: { name: string; text: string }, door: Door, fetchImpl: typeof fetch = fetch): Promise<Uploaded> {
+export async function uploadFile(c: RecordRow, file: { name: string; text?: string; data?: Buffer }, door: Door, fetchImpl: typeof fetch = fetch): Promise<Uploaded> {
   const secret = await secretOf(c); if (!secret) return { ok: false, reference: null, message: 'No password or token is saved for this connection. Nothing was sent.' };
   let url: URL; try { url = new URL(String(c.endpoint_url)); } catch { return { ok: false, reference: null, message: 'The web address of this connection is not valid. Nothing was sent.' }; }
   if (url.protocol !== 'https:') return { ok: false, reference: null, message: 'The web address must start with https://. Nothing was sent.' };
   const name = file.name.replace(/[^\w.-]+/g, '_'); const user = String(c.username ?? '').trim(); const headers: Record<string, string> = { Authorization: user ? `Basic ${Buffer.from(`${user}:${secret}`, 'utf8').toString('base64')}` : `Bearer ${secret}` };
-  let method = 'POST'; let body: string | FormData;
-  if (c.upload_way === 'form') { const form = new FormData(); form.set(String(c.upload_field ?? '').trim() || 'file', new Blob([file.text], { type: 'application/octet-stream' }), name); body = form; } else { method = 'PUT'; url.pathname = `${url.pathname.replace(/\/+$/, '')}/${encodeURIComponent(name)}`; headers['Content-Type'] = 'application/octet-stream'; body = file.text; }
+  let method = 'POST'; let body: Uint8Array<ArrayBuffer> | FormData;
+  if (c.upload_way === 'form') { const form = new FormData(); form.set(String(c.upload_field ?? '').trim() || 'file', new Blob([new Uint8Array(file.data ?? Buffer.from(file.text ?? '', 'utf8'))], { type: 'application/octet-stream' }), name); body = form; } else { method = 'PUT'; url.pathname = `${url.pathname.replace(/\/+$/, '')}/${encodeURIComponent(name)}`; headers['Content-Type'] = 'application/octet-stream'; body = new Uint8Array(file.data ?? Buffer.from(file.text ?? '', 'utf8')); }
   await beforeLeaving(String(c.agency_id), door);
   let response: Response;
   // A redirect could carry the password to another server.

@@ -25,7 +25,10 @@ export const copyClause = (ctx: Pick<Ctx, 'can' | 'user' | 'role' | 'membership'
   // A certificate or license of a staff member opens to that person, their supervisor, and the people who keep, protect or audit staff records (WORK-085).
   if (!['workforce.manage', 'workforce.hr', 'credentialing.manage', 'credentialing.read', 'privacy.grant_sensitive'].some((k) => ctx.can(k))) {
     const me = p(ctx.user.id); const theirs = `sf.user_id is not null and sf.user_id <> ${me} and not exists (select 1 from o_staff_profile sp where sp.agency_id = ${alias}.agency_id and sp.user_id = sf.user_id and sp.supervisor_id = ${me} and sp.deleted_at is null)`;
-    for (const table of ['o_training_completion', 'o_staff_credential']) parts.push(`not exists (select 1 from ${table} sf where sf.document_id = ${alias}.id and sf.agency_id = ${alias}.agency_id and ${theirs})`);
+    for (const table of ['o_training_completion', 'o_staff_credential', 'o_exclusion_screening', 'o_staff_document']) parts.push(`not exists (select 1 from ${table} sf where sf.document_id = ${alias}.id and sf.agency_id = ${alias}.agency_id and ${theirs})`);
   }
+  // What only HR and the person read stays with them, whoever else manages staff. The agency's own contracts open to the people who may read them.
+  if (!ctx.can('workforce.hr')) parts.push(`not exists (select 1 from o_staff_document hd where hd.document_id = ${alias}.id and hd.agency_id = ${alias}.agency_id and hd.hr_only and hd.user_id <> ${p(ctx.user.id)})`);
+  if (!ctx.can('workforce.manage') && !ctx.can('compliance.manage')) parts.push(`not exists (select 1 from o_agency_contract ac where ac.document_id = ${alias}.id and ac.agency_id = ${alias}.agency_id)`, `not exists (select 1 from o_supervision_assignment sa where sa.agreement_document_id = ${alias}.id and sa.agency_id = ${alias}.agency_id and ${p(ctx.user.id)} not in (sa.supervisee_id, sa.supervisor_id))`);
   return parts.length ? `(${parts.join(' and ')})` : null;
 };

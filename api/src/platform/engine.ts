@@ -1006,6 +1006,8 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
     }
     case 'user': {
       const id = raw === 'me' ? ctx.user.id : String(raw);
+      // The product itself is nobody: work it does at night leaves "assigned by" and the like empty.
+      if (id === ctx.user.id && personId(ctx) === null && !field.required) return null;
       const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
       if (!found.length) return fail('choose a staff member.');
       return id;

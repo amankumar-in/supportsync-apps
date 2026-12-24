@@ -187,12 +187,13 @@ export async function setupRoutes(app: FastifyInstance) {
       [target.id, body.roleId ?? target.role_id, body.teamId === undefined ? target.team_id : body.teamId, body.status ?? target.status, now()]);
     // The main role is not also an additional one. Somebody who is let in again starts without the old last day.
     if (body.roleId) await query(`delete from staff_role where agency_id = $1 and user_id = $2 and role_id = $3`, [ctx.agency.id, target.user_id, body.roleId]);
-    if (body.status === 'active' && target.status !== 'active') await query(`update membership set access_ends_on = null where id = $1 and access_ends_on < agency_day(agency_id, $2)`, [target.id, now()]);
+    if (body.status === 'active' && target.status !== 'active') { await query(`update membership set access_ends_on = null where id = $1 and access_ends_on < agency_day(agency_id, $2)`, [target.id, now()]); await query(`update o_staff_profile set status = 'active', end_date = case when end_date < agency_day($1, $3) then null else end_date end, updated_at = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, target.user_id, now()]); }
     // Everything else about the person is on their staff profile.
     await saveStaffFacts(ctx, target.user_id, { supervisor_id: body.supervisorUserId, job_title: body.title, credential_suffix: body.credentials, npi: body.npi, work_phone: body.phone, languages: body.languages, staff_classification: body.staffClassification });
     if (body.status === 'deactivated') {
       await (await import('../modules/workforce/leaving.js')).endAccess(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
     }
+    if (body.roleId || (body.status === 'active' && target.status !== 'active')) await (await import('../modules/workforce/duties.js')).settleDuties(ctx, String(target.user_id));
     // Charges held only because this person's staff type was missing are checked again now that it is known.
     if (body.staffClassification !== undefined || (body.npi !== undefined && body.npi !== target.npi)) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
     const changes = accessDiff(was, await accessNow(ctx, target.user_id));
