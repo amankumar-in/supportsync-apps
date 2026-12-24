@@ -8,6 +8,7 @@ import { openTags } from '../db/scope.js';
 import { readNote } from '../platform/notes.js';
 import { inOwnWords, picklistOptions } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
+import { fieldErrors } from '../lib/errors.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { authorizationListFields, caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
@@ -798,11 +799,11 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('renews_id', 'Renews', 'authorization', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'),
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
-    text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs', withProgram: true }), text('modifiers', 'Modifiers', { withProgram: true }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10', withProgram: true }),
+    text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs', withProgram: true, help: 'One code. Modifiers go in Modifiers.' }), text('modifiers', 'Modifiers', { withProgram: true }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10', withProgram: true }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
     num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), ...authorizationListFields, text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider', { withProgram: true }), ref('coverage_id', 'Coverage', 'coverage'),
     pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Leave blank to use the agency setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true, withProgram: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true, withProgram: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
-    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('requested_time', 'Time submitted', { maxLength: 5 }), text('submitted_by_name', 'Submitted by', { readOnly: true }), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
+    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('requested_time', 'Time submitted', { maxLength: 8, help: 'For example 2:30 PM or 14:30.' }), text('submitted_by_name', 'Submitted by', { readOnly: true }), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
     area('info_requested', 'Information requested', { withProgram: true }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
     datetime('decision_overdue_flagged_at', 'Overdue decision flag date', { readOnly: true }), date('coverage_ended_on', 'Coverage ended: review', { readOnly: true }),
@@ -823,19 +824,34 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // The assessment and care plan deadlines run from the plan's decision date, so it is asked for and never assumed.
       const decided = (r: Record<string, unknown> | null | undefined) => ['approved', 'partial', 'denied'].includes(String(r?.status ?? ''));
-      if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) throw badRequest('Enter the date of the plan’s decision.');
+      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
+      // Everything an answer from the plan needs is asked for at once, not one refusal at a time.
+      const missing: Array<{ path: string; message: string }> = []; const said: string[] = [];
+      if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) { said.push('Enter the date of the plan’s decision.'); missing.push({ path: 'decision_on', message: 'Enter the date of the plan’s decision.' }); }
       // An approval says where it was seen, and has the plan's number or its notice behind it (ELIG-164).
-      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]); if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && (!now_('evidence_source') || !(now_('plan_reference') || now_('evidence_document_id')))) throw fieldError(now_('evidence_source') ? 'plan_reference' : 'evidence_source', 'Enter the evidence source and the plan reference or notice.');
+      if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? ''))) {
+        const unsaid: typeof missing = [];
+        if (!now_('evidence_source')) unsaid.push({ path: 'evidence_source', message: 'Choose where the approval was seen.' });
+        if (!(now_('plan_reference') || now_('evidence_document_id'))) unsaid.push({ path: 'plan_reference', message: 'Enter the plan’s reference, or add the plan’s notice.' });
+        if (unsaid.length) { said.push('Enter the evidence source and the plan reference or notice.'); missing.push(...unsaid); }
+      }
+      if (missing.length) throw fieldErrors(said.join(' '), missing);
+      // A time may be typed either way; it is kept as hours and minutes.
+      if (typeof next.requested_time === 'string' && next.requested_time.trim()) {
+        const t = /^(\d{1,2}):([0-5]\d)\s*(?:([ap])\.?m?\.?)?$/i.exec(next.requested_time.trim()); const h = t ? Number(t[1]) : -1;
+        if (!t || h > (t[3] ? 12 : 23) || (t[3] && h < 1)) throw fieldError('requested_time', 'Enter the time like 2:30 PM or 14:30.');
+        next.requested_time = `${String(t[3] ? (h % 12) + (t[3].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0')}:${t[2]}`;
+      }
       await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
-      if (start && end && end < start) throw badRequest('The authorization cannot end before it starts.');
+      if (start && end && end < start) throw fieldError('end_date', 'The authorization cannot end before it starts.');
       // Community Supports and the other contracted services: nobody asks for, or records, an authorization for a service the agency has no contract to give (PROG-130), and an approval carries its units (PROG-139).
       const program = (next.program_id ?? existing?.program_id) as string | undefined; const kind = String(next.type ?? existing?.type ?? 'initial');
       if (!ctx.system && program && kind !== 'outreach') {
         const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [program, ctx.agencyId]);
         if (!existing && (next.episode_id ?? null)) { const [e] = await ctx.query<Record<string, unknown>>(`select * from o_episode where id = $1 and agency_id = $2`, [next.episode_id, ctx.agencyId]); if (e) { const { serviceOfCase } = await import('../modules/programs/services.js'); const contract = await serviceOfCase(ctx.query, ctx.agencyId, e, String(start ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10)); if (!contract.ok) throw badRequest(`This authorization can’t be requested yet: ${contract.why}.`); } }
-        if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw badRequest('Units approved is required for a Community Supports authorization.');
+        if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw fieldError('units_authorized', 'Units approved is required for a Community Supports authorization.');
       }
       // Units used is prior use plus counted charges; keep it in step when the prior figure is entered or changed.
       if (next.units_used_prior !== undefined) {
