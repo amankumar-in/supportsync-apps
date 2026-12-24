@@ -9,9 +9,15 @@ import { Choose } from '../../ui/Choose';
 import { Notice } from '../../ui/Page';
 import { errorText, type MergeField, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, smsCount } from './data';
 import { CHANNEL_NAME, type TemplateRow } from './templates';
+import { WriteWithAi } from '../ai/WriteWithAi';
 import { fieldGroups, WordsEditor } from './Words';
 
 /** `record`: change it. `variantOf`: another language of it. Neither: a new one. */
+/** The wording of a template, with help from the AI. The merge fields stay as typed. */
+function Wording({ value, onChange, id, groups, label, about }: { value?: string; onChange?: (v: string) => void; id?: string; groups: Parameters<typeof WordsEditor>[0]['groups']; label: string; about: Record<string, string> }) {
+  return <WriteWithAi place="template" field="body" name={label} value={value ?? ''} onChange={(t) => onChange?.(t)} label={null} around={() => about}><WordsEditor id={id} value={value} onChange={onChange} groups={groups} label={label} /></WriteWithAi>;
+}
+
 export interface FormStart { record?: TemplateRow; variantOf?: TemplateRow; taken?: Array<string | null>; values?: Partial<Record<'name' | 'channel' | 'purpose' | 'used_for' | 'folder' | 'subject' | 'body' | 'todo_kind', string>> }
 const BODY_LABEL: Record<string, string> = { answer: 'Question', confirm: 'Confirmation', review: 'Text to read' };
 
@@ -54,7 +60,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
         {(channel === 'email' || channel === 'secure' || channel === 'any') && filesField && <Form.Item name="document_ids" label="Files (optional)" extra="Added to the message when the template is used."><FieldInput field={filesField} /></Form.Item>}
         {/\b(discount|sale|special offer|free gift|promo|coupon|refer a friend|limited time|sign up today|buy now)\b/i.test(`${v.subject ?? ''} ${v.body ?? ''}`) && <Alert type="warning" showIcon className="ss-gap-bottom" title="This reads like advertising. Messages to members are about their care only." />}
         <Form.Item name="body" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]} extra={!toDo && channel !== 'email' && channel !== 'secure' && size.length > 0 ? `${size.length} ${size.length === 1 ? 'character' : 'characters'}, ${size.wide ? 'accented letters or symbols shorten each part, ' : ''}${size.segments} ${size.segments === 1 ? 'text' : 'texts'}, without the agency name and the way to opt out.${size.wide ? ' Letters such as á or í halve how much fits in one text.' : ''}` : undefined}>
-          {toDo ? <Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} maxLength={4000} /> : <WordsEditor groups={groups} label={label} />}
+          {toDo ? <Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} maxLength={4000} /> : <Wording groups={groups} label={label} about={{ channel: String(channel ?? ''), purpose: String(v.purpose ?? '') }} />}
         </Form.Item>
         {!variant && !toDo && !v.used_for && <Form.Item name="shortcut" label="Shortcut" extra="Typed after / in a reply."><Input prefix="/" maxLength={30} /></Form.Item>}
         {!variant && !v.used_for && <><Form.Item name="folder" label="Folder"><PicklistInput picklist="template_folder" /></Form.Item><Form.Item name="scope" label="Visibility"><PicklistInput picklist="template_scope" /></Form.Item></>}
