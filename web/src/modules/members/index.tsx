@@ -8,6 +8,7 @@ import { CaseTasks, ExportCounts } from './CaseTasks';
 import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
 import { MemberNotice } from './MemberNotice';
+import { Waitlist } from './Waitlist';
 import { useNextStep } from './next-step';
 import { MayTell, RelationshipsTab } from './RelationshipsTab';
 import { TimelineTab } from './TimelineTab';
@@ -30,6 +31,8 @@ registerListColumn('member', { title: 'Next step', wide: true, useValues: useNex
 // While somebody is off, their backup finds the work here; it leaves on its own when the absence ends.
 for (const object of ['episode', 'task'] as const) registerListViews(object, [{ id: 'covering', name: 'Covering for others', config: { filters: [{ field: 'covered_by', op: 'eq', value: 'me' }] } }]);
 registerListAction('episode', () => <ExportCounts />);
+registerRecordExtras('episode', (record) => ({ actions: <Waitlist episode={record} /> }));
+registerListViews('episode', [{ id: 'waitlist', name: 'Waitlist', config: { filters: [{ field: 'waitlisted_on', op: 'is_not_empty' }], sort: [{ field: 'waitlist_priority', dir: 'desc' }, { field: 'waitlisted_on', dir: 'asc' }], columns: ['member_id', 'program_id', 'waitlist_place', 'waitlist_priority', 'waitlisted_on', 'stage'] } }]);
 registerBulkAction('episode', ({ ids, done }) => <CaseTasks ids={ids} onDone={done} />);
 
 /** What the head, the sentence under it and the unit counts have said. Without an approval those counts are not there. */

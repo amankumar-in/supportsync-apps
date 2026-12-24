@@ -412,3 +412,9 @@
 .chat-action-menu { display: grid; gap: var(--ant-margin-xxs); max-width: 16em; }
 .chat-action-menu .ant-btn-block { justify-content: flex-start; }
 .chat-message-more.ant-btn { flex: none; min-width: 44px; min-height: 44px; }
+.notice-from { min-width: var(--ss-menu); }
+.notice-reply { display: flex; gap: var(--ss-8); flex-basis: 100%; order: 1; }
+.notice-filters { max-width: 100%; overflow-x: auto; }
+.notice-row .ant-list-item-action { display: flex; flex-wrap: wrap; row-gap: var(--ss-4); max-width: 100%; margin-inline-start: 0; }
+.notice-row { flex-wrap: wrap; }
+@media (max-width: 600px) { .notice-row.ant-list-item .ant-list-item-action { flex-basis: 100%; } .notice-row.ant-list-item .ant-list-item-action > li { padding-inline: 0; } .notice-row.ant-list-item .ant-list-item-action-split { display: none; } .notice-row.ant-list-item .ant-list-item-action .ant-btn-text { padding-inline: var(--ss-8); } }

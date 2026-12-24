@@ -5,7 +5,7 @@ import { API_URL } from '../../config';
 import { activeAgency } from '../../lib/api';
 import { listRecords, useInvalidateRecords, type ListParams } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
-import type { BillingSettings, ClaimDetail, Dashboard, EdiImportResult, FilingInfo, PeriodClose, Queue, RemittanceDetail, SettingsResponse } from './types';
+import type { BillingSettings, ClaimDetail, Dashboard, EdiImportResult, FilingInfo, Queue, RemittanceDetail, SettingsResponse } from './types';
 
 const BASE = '/api/billing';
 
@@ -38,7 +38,6 @@ export const useAlone = () => useSettings().data?.settings.singlePersonException
 export const saveSettings = (changes: Partial<Omit<BillingSettings, 'edi'>> & { edi?: Partial<BillingSettings['edi']> }) => billingPatch<{ settings: BillingSettings }>('/settings', changes);
 export const useQueue = (enabled = true) => useBilling<Queue>(['queue'], '/queue', { enabled });
 export const useDashboard = (enabled = true) => useBilling<Dashboard>(['dashboard'], '/reports/dashboard', { enabled });
-export const usePeriodClose = (period: string, enabled = true) => useBilling<PeriodClose>(['period-close', period], `/reports/period-close?period=${period}`, { enabled, keep: true });
 export const useClaim = (id: string | undefined | null) => useBilling<ClaimDetail>(['claim', id], id ? `/claims/${id}` : null);
 export const useClaimFiling = (id: string | undefined | null) => useBilling<FilingInfo>(['claim-filing', id], id ? `/claims/${id}/filing` : null);
 export const useRemittance = (id: string | undefined | null) => useBilling<RemittanceDetail>(['remittance', id], id ? `/remittances/${id}` : null);

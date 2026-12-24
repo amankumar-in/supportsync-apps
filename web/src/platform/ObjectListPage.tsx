@@ -5,6 +5,8 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { Children, useEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { initials, usePrivacy } from '../lib/privacy';
+import { EyeInvisibleOutlined } from '../ui/icons';
 import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
@@ -93,6 +95,9 @@ function GroupedRow({ 'data-group': group, children, ...row }: HTMLAttributes<HT
   return <>{group && <tr className="ls-group"><td colSpan={Children.count(children)}><b>{group.name}</b>{group.count !== undefined && <span className="pg-count">{group.count.toLocaleString('en-US')}</span>}</td></tr>}<tr {...row}>{children}</tr></>;
 }
 
+/** What says who a member is, besides the name: hidden with it while privacy mode is on. */
+const PRIVATE = /^(date_of_birth|cin|ssn|mbi|medicare|plan_member_id|phone|email|street|unit|city|zip|address|preferred_name|also_known|policy_numbers|family_names)/;
+
 export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone }: { /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta, option } = useMeta();
   const def = getObject(object)!;
@@ -110,7 +115,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const seen = useRecent(object, urlState, 50).data; const [seenIds, setSeenIds] = useState<string[]>([]); useEffect(() => { if (seen) setSeenIds(seen.map((r) => r.id)); }, [seen]);
   const allViews = useMemo(() => [...(linked ? [{ id: 'linked', name: linked.name, config: {} as ViewConfig, shared: true, position: 0, standard: true }] : []), ...standardViews(def, Boolean(meta.membership.team_id)).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false })), ...(seenIds.length ? [{ id: 'viewed', name: 'Recently viewed', config: { pageSize: 50 } as ViewConfig, shared: true, position: 0, standard: true }] : [])], [def, viewsQuery.data, linked, seenIds.length, meta.membership.team_id]);
   // The view this person starts with, kept with their account. A link to part of the list, or to a view, comes first.
-  const [firstViews = {}, setFirstViews] = usePreference<Record<string, string>>('default_views'); const firstView = (urlState && firstViews[object]) || 'all';
+  const [firstViews = {}, setFirstViews] = usePreference<Record<string, string>>('default_views'); const agencyFirst = viewsQuery.data?.views.find((v) => v.shared && v.config.forEveryone)?.id; const firstView = (urlState && (firstViews[object] || agencyFirst)) || 'all';
   const [viewId, setViewId] = useState<string>((linked ? 'linked' : urlState && (urlParams.get('view') || (urlParams.has('f') || urlParams.has('q') ? 'all' : firstView))) || 'all');
   const activeView = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
 
@@ -145,6 +150,14 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const [viewDialog, setViewDialog] = useState<'new' | 'copy' | 'edit' | null>(null);
   const [owned, setOwned] = useState<RecordRow | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+
+  // The agency's default arrives with the views, after the page has opened: taken once, unless a link asked for something.
+  const tookAgencyFirst = useRef(false);
+  useEffect(() => {
+    if (tookAgencyFirst.current || !viewsQuery.data) return; tookAgencyFirst.current = true;
+    if (urlState && agencyFirst && !linked && !firstViews[object] && !urlParams.get('view') && !urlParams.has('f') && !urlParams.has('q')) setViewId(agencyFirst);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewsQuery.data]);
 
   // Switching view (or record type) loads that view's settings.
   useEffect(() => {
@@ -191,7 +204,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.id === 'viewed' ? seenIds.length : 0, v.config.filters ?? [], v.config.match ?? 'and', v.config.within ?? []], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.id === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds }] : v.config.filters ?? [], match: v.config.match ?? 'and', within: v.config.within, pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' && v.id !== 'viewed' }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
 
   const dirty = JSON.stringify({ f: completeFilters, w: completeWithin, g: group, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], w: activeView.config.within ?? [], g: activeView.config.group ?? null, m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
-  const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}), sort, columns, layout, pageSize, ...(group ? { group } : {}), ...(layout === 'board' ? { boardField } : {}) });
+  const currentConfig = (): ViewConfig => ({ ...(saved?.config.forEveryone && viewDialog !== 'copy' ? { forEveryone: true } : {}), filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}), sort, columns, layout, pageSize, ...(group ? { group } : {}), ...(layout === 'board' ? { boardField } : {}) });
 
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
   const cardTitled = Boolean(!NAMES.some((p) => p.every((k) => columns.includes(k))) && columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
@@ -205,13 +218,16 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const inRecord = Boolean(embedded && fixedFilters?.length);
   const same = embedded ? (fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => f.field) : [];
   const shown = (pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : !wide && onPhone && columns.join() === (activeView.config.columns ?? def.listColumns).join() ? onPhone : columns).filter((k) => !same.includes(k));
-  const nameOf = (record: RecordRow) => pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
+  const [privacy, setPrivacy] = usePrivacy(); const hideNames = privacy && object === 'member'; const [shownRows, setShownRows] = useState<Set<string>>(new Set());
+  const masked = (id: string) => hideNames && !shownRows.has(id);
+  const nameOf = (record: RecordRow) => (masked(record.id) && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
   const canEdit = can(`${object}.edit`) && !def.addOnly;
-  const canDelete = can(`${object}.delete`) && !def.addOnly;
+  const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const inCell = canEdit && wide ? editableFields(def, false) : new Map<string, FieldDef>();
   /** A value, changed in its cell. The stage is moved on the board or the record, which ask for what the stage needs. */
   const cellOf = (field: FieldDef, record: RecordRow) => {
+    if (masked(record.id) && PRIVATE.test(field.key) && record[field.key]) return <span className="ss-quiet">Hidden</span>;
     const value = <FieldValue field={field} record={record} compact />; if (!inCell.has(field.key) || field.key === def.stageField || record._masked?.includes(field.key) || ['textarea', 'richtext', 'json'].includes(field.type)) return value;
     const at = `${record.id}:${field.key}`; if (cell === at) return <FieldEditor def={def} field={field} record={record} onClose={() => setCell(null)} />;
     return <span className="rd-value">{value}<button type="button" className="rd-pencil" aria-label={`Edit ${field.label} of ${record._name || def.label.toLowerCase()}`} onClick={() => (field.key === 'owner_id' ? setOwned(record) : setCell(at))}><Icon name="edit" /></button></span>;
@@ -223,7 +239,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     if (pair && index === 0) return {
       key, title: def.label, sorter: { multiple: 1 }, sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null, width: wide ? 220 : undefined, fixed: wide ? 'left' : undefined,
       onCell: () => ({ 'data-label': def.label, className: 'ss-cell-primary' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
-      render: (_: unknown, record: RecordRow) => <span className="ls-name"><Link to={recordPath(object, record.id)} className="ss-row-link">{nameOf(record)}</Link>{columns.includes('number') && record.number ? <small>{String(record.number)}</small> : null}</span>,
+      render: (_: unknown, record: RecordRow) => <span className="ls-name"><Link to={recordPath(object, record.id)} className="ss-row-link">{nameOf(record)}</Link>{columns.includes('number') && record.number ? <small>{String(record.number)}</small> : null}{masked(record.id) && <button type="button" className="ss-row-reveal" onClick={(e) => { e.stopPropagation(); setShownRows((all) => new Set(all).add(record.id)); }}>Show</button>}</span>,
     };
     return {
       key,
@@ -296,6 +312,11 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     catch (e) { message.error(e instanceof Error ? e.message : 'Could not save view.'); }
   };
 
+  const setForEveryone = async (on: boolean) => {
+    const { forEveryone: _was, ...config } = (activeView as SavedView).config;
+    try { await api(`/api/views/${activeView.id}`, { method: 'PATCH', json: { config: on ? { ...config, forEveryone: true } : config } }); message.success(on ? 'Everyone now starts with this view' : 'No longer everyone’s default'); await client.invalidateQueries({ queryKey: ['views', object] }); }
+    catch (e) { message.error(e instanceof Error ? e.message : 'Could not save view.'); }
+  };
   const setFirst = (id: string) => { const { [object]: _was, ...others } = firstViews; setFirstViews(id === 'all' ? others : { ...others, [object]: id }); };
   const deleteView = () => modal.confirm({
     title: `Delete view "${activeView.name}"?`, okText: 'Delete', okButtonProps: { danger: true },
@@ -312,9 +333,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
+    ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
     ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
-            ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),
+            ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(saved?.shared && can('setup.customize') ? [{ key: 'everyone', icon: <Icon name="pin" />, label: saved.config.forEveryone ? 'Remove as everyone’s default' : 'Make everyone’s default', onClick: () => void setForEveryone(!saved.config.forEveryone) }] : []), ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
   // A list that is a tab of its own page keeps its actions; a list inside one record does not.
@@ -346,8 +368,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
-      {layout === 'table' && <Drop end title="Columns" content={<ColumnChooser def={def} columns={columns} group={group} onGroup={inRecord ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
-        <Button icon={<Icon name="columns" />} aria-label="Choose columns" title="Choose columns" />
+      {<Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<ColumnChooser def={def} columns={columns} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
+        <Button icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />
       </Drop>}
       {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
       {embedded && more}
@@ -379,7 +401,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       ) : none ? (
         <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
-        <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} />
+        <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
         <DataTable<RecordRow>
           rowKey="id"

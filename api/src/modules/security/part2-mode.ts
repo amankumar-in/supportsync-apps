@@ -38,7 +38,7 @@ export async function part2Arrived(ctx: Ctx): Promise<void> {
 
 /** Every notification goes through this rule, whichever part of the product writes it, and gets neutral words when it opens a record with a sensitive tag (its title could be the subject of a
  *  conversation or the name of a file), or when it names substance use treatment while the mode is on. The link still opens the work. */
-const TELLS = String.raw`substance|\msuds?\M|\mmat\M|\mmoud\M|opioid|opiate|narcotic|heroin|fentanyl|cocaine|methamphetamine|alcohol|addict|detox|withdrawal management|sober|recovery (residence|program|service)|overdose|naloxone|narcan|buprenorphine|suboxone|subutex|sublocade|methadone|naltrexone|vivitrol|disulfiram|acamprosate|toxicology|drug (screen|test|abuse|use|treatment)|part 2\M|42 cfr`;
+export const TELLS = String.raw`substance|\msuds?\M|\mmat\M|\mmoud\M|opioid|opiate|narcotic|heroin|fentanyl|cocaine|methamphetamine|alcohol|addict|detox|withdrawal management|sober|recovery (residence|program|service)|overdose|naloxone|narcan|buprenorphine|suboxone|subutex|sublocade|methadone|naltrexone|vivitrol|disulfiram|acamprosate|toxicology|drug (screen|test|abuse|use|treatment)|part 2\M|42 cfr`;
 registerDdl(`create or replace function ss_link_tagged(link text) returns boolean language plpgsql as $f$ declare id uuid; t text; hit boolean; was text := coalesce(current_setting('app.tags', true), ''); begin
     if link is null then return false; end if; perform set_config('app.tags', '*', true);
     for id in select (regexp_matches(link, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'gi'))[1]::uuid loop

@@ -2,7 +2,7 @@
 // payer answered, payments and the follow-up work on rejections and denials.
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
-import { defineObject, definePicklist } from '../platform/registry.js';
+import { defineObject, definePicklist, getObject } from '../platform/registry.js';
 import { openFor } from '../modules/platform-console/holdings.js';
 import { guardSetup } from './setup-guard.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
@@ -889,3 +889,16 @@ defineObject({
   listColumns: ['batch_id', 'kind', 'payer_id', 'member_id', 'amount', 'method', 'reference'],
   hooks: { beforeSave: engineOwned('Batch payments', []) },
 });
+
+// Billing evidence is kept (BILL-283): it is corrected by a step that leaves a trail, never deleted. How long it is kept stands in the retention schedule (compliance/keeping.ts).
+const INSTEAD: Record<string, string> = {
+  service_line: 'A charge is kept. Void it or mark it not billable instead.', claim: 'A claim is kept. Void it or replace it instead.', claim_submission: 'A submission is kept as proof of what was sent.', billing_batch: 'A batch is kept. Cancel it instead.',
+  remittance: 'A remittance is kept. Reverse its payments instead.', remittance_line: 'A remittance line is kept. Reverse its payment instead.', billing_transaction: 'A ledger entry is kept. Reverse it instead.', work_item: 'A follow-up item is kept. Close it with an outcome instead.',
+  overpayment_case: 'An overpayment is kept. Close it with a reason instead.', edi_file: 'A payer file is kept as it came in or went out.', billing_change: 'A billing setup change is kept. Withdraw it instead.', charge_batch: 'A charge batch is kept. Void its charges instead.',
+  claim_status_inquiry: 'A claim status check is kept as proof.', authorization_request: 'An authorization request is kept as proof.', bank_deposit: 'A bank deposit is kept. Undo its match instead.', billing_route: 'A route is kept. Retire it instead.', billing_period: 'A billing month is kept. Reopen it instead.',
+  member_receipt: 'A receipt is kept. Void it instead.', till_count: 'A till count is kept.', member_statement: 'A statement is kept. Void it instead.', processor_transaction: 'A card or bank payment is kept. Refund it instead.', payment_plan: 'A payment plan is kept. Stop it instead.',
+  member_refund: 'A refund is kept. Decline or cancel it instead.', sliding_fee_grant: 'A sliding fee is kept. End it instead.', abn_notice: 'A signed notice is kept as proof.', payment_batch: 'A payment batch is kept.', payment_batch_item: 'Take the payment out of its open batch instead.',
+  payer_contract: 'A contract is kept, because its charges depend on it. Give it an end date instead.',
+};
+for (const [key, sentence] of Object.entries(INSTEAD)) getObject(key)!.neverDeleted = sentence;
+export const KEPT_BILLING = Object.keys(INSTEAD);

@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { query } from '../../db/client.js';
-import { enterAgency, requestScope, runScope } from '../../db/scope.js';
+import { enterAgency, enterTagsBy, requestScope, runScope } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { audit } from '../../platform/audit.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
@@ -188,7 +188,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     const found = await seatByTicket(ticket);
     if (!found) { socket.send(JSON.stringify({ t: 'gone', reason: 'invalid' })); socket.close(); return; }
     let { seat } = found; const { visit } = found;
-    enterAgency(visit.agency_id);
+    enterAgency(visit.agency_id); enterTagsBy('own link');
     if (seat.state === 'removed') { socket.send(JSON.stringify({ t: 'removed' })); socket.close(); return; }
     if (visit.status === 'ended') { socket.send(JSON.stringify({ t: 'ended' })); socket.close(); return; }
     const agency = await agencyOf(visit.agency_id);

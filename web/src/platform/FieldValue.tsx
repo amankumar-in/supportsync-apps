@@ -1,3 +1,4 @@
+import { Presence } from './Presence';
 import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
 import { Stars } from './Stars';
@@ -10,7 +11,7 @@ import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney,
 import { useMeta } from '../lib/meta';
 import type { FieldDef, RecordRow } from '../lib/types';
 
-export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
+export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
 
 const STANDS = /status|stage|state$|outcome|decision|result/;
 
@@ -40,7 +41,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     }
     case 'user': {
       const name = record._labels?.[field.key] ?? personName(value);
-      return <span className="ss-person"><Avatar size={compact ? 20 : 24} className="ss-avatar">{initials(name)}</Avatar><span>{name}</span></span>;
+      return <span className="ss-person"><Presence userId={String(value)}><Avatar size={compact ? 20 : 24} className="ss-avatar">{initials(name)}</Avatar></Presence><span>{name}</span></span>;
     }
     case 'date': return <span className="ss-keep">{formatDate(value)}</span>;
     case 'datetime': return <span className="ss-keep">{formatDateTime(value)}</span>;

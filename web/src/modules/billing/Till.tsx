@@ -6,22 +6,24 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Facts, Nothing, Notice, Section } from '../../ui/Page';
-import { billingPost, useBilling } from './data';
+import { billingPost, useAlone, useBilling } from './data';
 import type { Till } from './memberData';
 import { future, useDone, type Filters } from './memberShared';
+import { useSecondPerson } from './SecondPerson';
 import { count, FormDialog, LoadError, Money, money, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 
 const over = (d: number) => (Math.abs(d) < 0.005 ? 'None' : `${money(Math.abs(d))} ${d > 0 ? 'over' : 'short'}`);
 export function TillTab({ filters, canTake }: { filters: Filters; canTake: boolean }) {
   const done = useDone(); const pick = usePickLabel(); const { personName, meta } = useMeta(); const [closing, setClosing] = useState(false); const [reason, setReason] = useState<ReasonRequest | null>(null); const day = filters.get('day'); const user = filters.get('user');
   const asked = new URLSearchParams({ ...(day ? { day } : {}), ...(user ? { user_id: user } : {}) }); const q = useBilling<Till>(['till', asked.toString()], `/till${asked.size ? `?${asked}` : ''}`, { keep: true }); const t = q.data;
+  const alone = useAlone(); const nobody = useSecondPerson('till', Boolean(t?.count) && t?.user_id === meta.user.id && t.can_reopen && !alone);
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load the till" />; if (!t) return <Skeleton active paragraph={{ rows: 5 }} />;
-  const c = t.count; const reopen = () => setReason({ title: 'Reopen till', okText: 'Reopen till', about: 'Receipts of this day can be added and corrected again. Then the till is counted once more.', onSubmit: (why) => done(billingPost(`/till/${c!.id}/reopen`, { reason: why }), 'Till reopened') });
+  const c = t.count; const mustOther = Boolean(c) && t.user_id === meta.user.id && !alone; const reopen = () => setReason({ title: 'Reopen till', okText: 'Reopen till', about: 'Receipts of this day can be added and corrected again. Then the till is counted once more.', onSubmit: (why) => done(billingPost(`/till/${c!.id}/reopen`, { reason: why }), 'Till reopened') });
   return (
     <>
       <div className="ss-list-toolbar"><div className="bl-filter"><DateInput value={t.day} disabledDate={future} onChange={(d) => filters.set({ day: (d as string | null) ?? null })} /></div>{t.can_choose && <div className="bl-filter"><UserInput value={t.user_id} onChange={(v) => filters.set({ user: (v as string | null) ?? null })} /></div>}
-        {c ? t.can_reopen && <Button onClick={reopen}>Reopen till</Button> : canTake && t.user_id === meta.user.id && <Button onClick={() => setClosing(true)}>Count and close</Button>}</div>
-      <Notice of={[!c && t.reopened.length > 0 && { tone: 'info', title: 'This till was reopened', why: t.reopened.map((r) => r.explanation).filter(Boolean).join(' ') || undefined }]} />
+        {c ? t.can_reopen && !mustOther && <Button onClick={reopen}>Reopen till</Button> : canTake && t.user_id === meta.user.id && <Button onClick={() => setClosing(true)}>Count and close</Button>}</div>
+      <Notice of={[nobody, !c && t.reopened.length > 0 && { tone: 'info', title: 'This till was reopened', why: t.reopened.map((r) => r.explanation).filter(Boolean).join(' ') || undefined }]} />
       <div className="bl-totals"><Facts items={[['Expected', <b key="e">{money(t.expected_total)}</b>], ['Cash', money(t.expected.cash)], ['Checks', money(t.expected.check)], ['Money orders', money(t.expected.money_order)]]} /></div>
       {c && <Section title="Counted"><Facts items={[['Closed', `${formatDateTime(c.closed_at)}, ${c.number}`], ['Cash', money(c.counted_cash)], ['Checks', money(c.counted_check)], ['Money orders', money(c.counted_money_order)], ['Difference', over(c.difference)], c.explanation && ['Explanation', c.explanation]]} /></Section>}
       <Section title="Receipts" count={t.receipts.length}>

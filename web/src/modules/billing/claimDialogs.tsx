@@ -39,7 +39,7 @@ export function PayerAnswerDialog({ claim, onClose }: P) {
       {(form) => <>
         <Form.Item name="answer" label="What the payer did" rules={[{ required: true, message: 'Choose what the payer did.' }]}><Choose options={[{ value: 'accepted', label: 'Accepted it', note: 'The payer has the claim and is processing it.' }, { value: 'returned', label: 'Rejected it', note: 'The payer sent it back without processing it.' }]} /></Form.Item>
         <Form.Item name="on" label="Date of the answer" rules={[{ required: true, message: 'Enter the date of the answer.' }]}><DateInput /></Form.Item>
-        <Form.Item noStyle dependencies={['answer']}>{() => (form.getFieldValue('answer') === 'returned' ? <ReasonField label="Reason from the payer" /> : <Form.Item name="payer_claim_number" label="Payer claim number"><Input maxLength={50} className="bl-mono" /></Form.Item>)}</Form.Item>
+        <Form.Item noStyle dependencies={['answer']}>{() => (form.getFieldValue('answer') === 'returned' ? <ReasonField label="Reason from the payer" /> : <Form.Item name="payer_claim_number" label="Payer claim number" rules={claim.payer_claim_number ? undefined : [required('Payer claim number')]}><Input maxLength={50} className="bl-mono" /></Form.Item>)}</Form.Item>
         <Form.Item name="proof" label="Letter or picture of the website"><FileField object="claim" record={claim.id} /></Form.Item>
       </>}
     </FormDialog>

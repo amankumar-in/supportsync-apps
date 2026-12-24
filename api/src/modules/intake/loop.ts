@@ -13,9 +13,10 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeTask, createTask, todayOf } from '../clinical/common.js';
+import { closeTask, createTask, settingsOf, todayOf } from '../clinical/common.js';
+import { planCalendar, planDuties, planLines, remindDuties, type PlanLine } from '../clinical/plan-contact.js';
 import { attemptCountsSql } from '../programs/outreach.js';
-import { loopClosureReasons, loopEntryProblems, loopStatuses, type LoopEntry, type LoopStatus } from '../clinical/rules.js';
+import { loopClosureReasons, loopEntryProblems, loopStatuses, referralAging, type LoopEntry, type LoopStatus } from '../clinical/rules.js';
 
 registerDdl(
   `create table if not exists referral_status_entry (
@@ -25,6 +26,8 @@ registerDdl(
      reported_file_id uuid, reported_at timestamptz)`,
   // A plan that takes no return file is told by staff: how, when, by whom, and the proof.
   `alter table referral_status_entry add column if not exists reported_via text, add column if not exists reported_ref text, add column if not exists reported_doc uuid, add column if not exists reported_by text`,
+  // A suggestion somebody turned down with a reason does not come back until the work says something else (EXCH-181).
+  `create table if not exists referral_suggestion_no (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, referral_id uuid not null, key text not null, reason text not null, by_id text, by_name text not null, at timestamptz not null, unique (referral_id, key))`,
   `create index if not exists referral_status_entry_idx on referral_status_entry (agency_id, referral_id, on_date)`,
   `create unique index if not exists referral_status_entry_corrects on referral_status_entry (corrects_id) where corrects_id is not null`,
 );
@@ -47,7 +50,11 @@ export const entriesOf = (agencyId: string, referralId: string) => query<StatusE
 /** Tracked by the plan: an ECM or Community Supports referral to this agency for a plan's member. */
 async function tracked(ctx: Ctx, r: RecordRow): Promise<boolean> {
   if (r.direction === 'out' || !r.payer_id || !r.program_id || r.status === 'duplicate') return false;
-  const [p] = await query<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, r.program_id]); return isEcmType(p?.type) || p?.type === 'cs';
+  const [p] = await query<{ type: string; sobering: boolean }>(
+    `select type, (exists (select 1 from o_episode e where e.agency_id = $1 and e.deleted_at is null and (e.referral_id = $3 or e.id = $4) and e.service_key = 'sobering')
+        or (cardinality(services_offered) > 0 and not exists (select 1 from unnest(services_offered) x where x !~* 'sobering'))) as sobering from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, r.program_id, r.id, r.episode_id ?? null]);
+  // The state leaves Sobering Centers out of closed-loop tracking (EXCH-143).
+  return isEcmType(p?.type) || (p?.type === 'cs' && !p.sobering);
 }
 
 export interface Decision { needed: boolean; on: string | null; denied: boolean; number: string | null }
@@ -61,7 +68,11 @@ async function decisionOn(ctx: Ctx, r: RecordRow): Promise<Decision> {
       where a.agency_id = $1 and a.member_id = $2 and a.payer_id = $3 and a.deleted_at is null and a.status in ('approved','partial','denied') and (a.program_id is null or a.program_id = $4)
         and coalesce(a.decision_on, a.start_date) >= $5::date - 31 order by coalesce(a.decision_on, a.start_date), a.created_at`,
     [ctx.agency.id, r.member_id, r.payer_id, r.program_id, day(r.referral_date) ?? day(r.received_at) ?? todayOf(ctx)]);
-  const yes = rows.find((a) => a.status !== 'denied'); const one = yes ?? rows[0]; return { needed: true, on: one?.on ?? null, denied: Boolean(rows.length && !yes), number: one?.number ?? null };
+  const yes = rows.find((a) => a.status !== 'denied'); if (yes) return { needed: true, on: yes.on, denied: false, number: yes.number };
+  // An answer that staff wrote down before there is an authorization record: the last decision counts.
+  const said = (await planLines(ctx.agency.id, 'referral', r.id)).filter((l) => l.kind === 'authorization' && ['approved', 'denied'].includes(String(l.status))).at(-1);
+  if (said) return { needed: true, on: said.on_date, denied: said.status === 'denied', number: null };
+  return { needed: true, on: rows[0]?.on ?? null, denied: rows.length > 0, number: rows[0]?.number ?? null };
 }
 const startOf = (ctx: Ctx, r: RecordRow): string | null => day(r.referral_date) ?? (r.received_at ? dayIn(ctx.agency.timezone, new Date(String(r.received_at))) : null);
 
@@ -78,7 +89,7 @@ function check(ctx: Ctx, r: RecordRow, before: StatusEntry[], entry: { status: s
 /** The referral shows the last entry that counts. */
 async function summarize(ctx: Ctx, referralId: string): Promise<void> {
   const last = live(await entriesOf(ctx.agency.id, referralId)).at(-1);
-  await updateRecord(ctx, 'referral', referralId, { loop_status: last?.status ?? null, loop_status_date: last?.on_date ?? null, loop_closure_reason: last?.closure_reason ?? null }, { system: true, reason: 'Referral status recorded' });
+  await updateRecord(ctx, 'referral', referralId, { loop_status: last?.status ?? null, loop_status_date: last?.on_date ?? null, loop_closure_reason: last?.closure_reason ?? null, stale_since: null }, { system: true, reason: 'Referral status recorded' });
 }
 interface NewEntry { status: string; on: string; closure_reason?: string | null; note?: string | null; source?: 'agency' | 'plan'; denial_code?: string | null; authorization_id?: string | null; corrects?: { id: string; reason: string } }
 async function write(ctx: Ctx, referralId: string, e: NewEntry): Promise<void> {
@@ -112,14 +123,24 @@ export async function closeForDenial(ctx: Ctx, a: RecordRow): Promise<number> {
   }
   return n;
 }
+/** The plan's denial, written down from its letter, portal or a call, closes the loop of this one referral. */
+export async function closeDenied(ctx: Ctx, id: string, decidedOn: string, how: { denialCode: string | null; note: string }): Promise<void> {
+  const r = await getRecord(ctx, 'referral', id); if (!(await tracked(ctx, r))) return; const before = live(await entriesOf(ctx.agency.id, id)); if (before.at(-1)?.status === 'loop_closed') return;
+  const on = later(decidedOn, before.at(-1)?.on_date, startOf(ctx, r)); const { problems } = check(ctx, r, before, { status: 'loop_closed', on, closure_reason: '7' }, { needed: true, on: decidedOn, denied: true, number: null }, true);
+  if (problems.length) throw badRequest(problems.join(' ')); await write(ctx, id, { status: 'loop_closed', on, closure_reason: '7', source: 'plan', denial_code: how.denialCode?.slice(0, 200) ?? null, note: how.note });
+}
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (object !== 'authorization' || type === 'deleted' || record.status !== 'denied' || (type === 'updated' && !changes.status)) return;
   const { systemCtx } = await import('../workflow/store.js'); await closeForDenial(await systemCtx(ctx.agency.id), record);
 });
 
-export interface Suggestion { status: LoopStatus; on: string; closure_reason: string | null; why: string; choose?: string[] }
+export interface Suggestion { status: LoopStatus; on: string; closure_reason: string | null; why: string; choose?: string[]; /** More than one status fits: the person picks one. */ statuses?: LoopStatus[]; key?: string }
 /** What the work already on file says the next status is. It stays a suggestion until a named person records it. */
 export async function suggestion(ctx: Ctx, r: RecordRow, before: StatusEntry[], decision: Decision): Promise<Suggestion | null> {
+  const s = await suggested(ctx, r, before, decision); if (!s) return null; const key = [s.status, s.closure_reason ?? '', s.why].join('|');
+  return (await query(`select 1 from referral_suggestion_no where agency_id = $1 and referral_id = $2 and key = $3`, [ctx.agency.id, r.id, key])).length ? null : { ...s, key };
+}
+async function suggested(ctx: Ctx, r: RecordRow, before: StatusEntry[], decision: Decision): Promise<Suggestion | null> {
   const last = before.at(-1); if (last?.status === 'loop_closed' || (decision.needed && !decision.on) || decision.denied) return null;
   const at = (d: string | null) => { const on = later(d, last?.on_date, decision.on, startOf(ctx, r)); return on > todayOf(ctx) ? todayOf(ctx) : on; }; const early = !last || ['pending', 'accepted'].includes(last.status);
   if (r.status === 'declined') return last?.status === 'declined' ? null : { status: 'declined', on: at(r.decided_at ? dayIn(ctx.agency.timezone, new Date(String(r.decided_at))) : null), closure_reason: '2', why: 'The referral was declined.' };
@@ -128,12 +149,13 @@ export async function suggestion(ctx: Ctx, r: RecordRow, before: StatusEntry[], 
   if (e) {
     const first = await firstService(ctx.agency.id, [e.id]); const served = first.get(e.id);
     if (served) return { status: 'loop_closed', on: at(served), closure_reason: '1', why: 'The first billable service is signed.' };
-    if (e.engagement_status === 'excluded') return { status: 'loop_closed', on: at(e.engaged_on), closure_reason: null, why: 'The member is excluded.', choose: ['3', '4', '6'] };
+    if (e.engagement_status === 'excluded') return { status: 'loop_closed', on: at(e.engaged_on), closure_reason: null, why: 'The member is excluded.', choose: ['4', '6'] };
     if (e.engagement_status === 'declined') return { status: 'loop_closed', on: at(e.engaged_on), closure_reason: '5', why: 'The member declined services.' };
     if (e.stage === 'closed') return { status: 'loop_closed', on: at(e.closed_on), closure_reason: null, why: 'The episode closed before the first service.', choose: ['3', '4', '6'] };
     const [o] = await query<{ on: string | null }>(`select min((attempted_at at time zone $3)::date)::text as on from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')}`, [ctx.agency.id, e.id, ctx.agency.timezone]);
     if (o?.on && early) return { status: 'outreach_initiated', on: at(o.on), closure_reason: null, why: 'The first outreach attempt is recorded.' };
   }
+  if (e?.engagement_status === 'pending' && !last) return { status: 'accepted', on: at(e.engaged_on), closure_reason: null, why: 'The case waits for outreach. Accepted means that the agency will reach out.', statuses: ['accepted', 'pending'] };
   if (r.status === 'converted' && (!last || last.status === 'pending')) return { status: 'accepted', on: at(r.decided_at ? dayIn(ctx.agency.timezone, new Date(String(r.decided_at))) : null), closure_reason: null, why: 'The referral was accepted.' };
   if (!last && ['new', 'in_review', 'waiting'].includes(String(r.status))) return { status: 'pending', on: at(startOf(ctx, r)), closure_reason: null, why: 'The referral is not decided yet.' };
   return null;
@@ -168,7 +190,27 @@ export async function loopView(ctx: Ctx, id: string) {
   const r = await getRecord(ctx, 'referral', id); if (!(await tracked(ctx, r))) return { tracked: false as const };
   const entries = await entriesOf(ctx.agency.id, id); const before = live(entries); const decision = await decisionOn(ctx, r);
   const [payer] = await query<{ status_route: string | null }>(`select status_route from o_payer where id = $1 and agency_id = $2`, [r.payer_id, ctx.agency.id]);
-  return { tracked: true as const, entries, tell: { by_hand: byHand(payer?.status_route), route: payer?.status_route ?? null }, decision, suggestion: await suggestion(ctx, r, before, decision), closed: before.at(-1)?.status === 'loop_closed', may_edit: ctx.can('referral.edit') };
+  const { lines, duties, confirmed } = await dutiesOf(ctx, r, before, decision);
+  const authorizations = r.member_id && ctx.can('authorization.view') ? await query<{ id: string; number: string; status: string; decision_on: string | null; start_date: string | null; end_date: string | null }>(`select id, number, status, decision_on::text, start_date::text, end_date::text from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and (program_id is null or program_id = $4) order by coalesce(decision_on, start_date) nulls last, created_at limit 20`, [ctx.agency.id, r.member_id, r.payer_id, r.program_id]) : [];
+  const episodes = (await query<{ id: string }>(`select id from o_episode where agency_id = $1 and deleted_at is null and (referral_id = $2 or id = $3)`, [ctx.agency.id, id, r.episode_id ?? null])).map((e) => e.id); const first = [...(await firstService(ctx.agency.id, episodes)).values()].sort()[0] ?? null;
+  const next = await query<{ id: string; number: string }>(`select id, number from o_referral where agency_id = $1 and re_referral_of_id = $2 and deleted_at is null order by created_at`, [ctx.agency.id, id]);
+  return { tracked: true as const, first_service: first, authorizations, next, may_create: ctx.can('referral.create'), entries, lines, duties, calendar_confirmed: confirmed, stale_since: r.stale_since ?? null, tell: { by_hand: byHand(payer?.status_route), route: payer?.status_route ?? null }, decision, suggestion: await suggestion(ctx, r, before, decision), closed: before.at(-1)?.status === 'loop_closed', may_edit: ctx.can('referral.edit') };
+}
+
+async function dutiesOf(ctx: Ctx, r: RecordRow, before: StatusEntry[], decision: Decision) {
+  const lines: PlanLine[] = await planLines(ctx.agency.id, 'referral', r.id); const cal = await planCalendar(ctx.agency.id, r.payer_id as string | null); const last = before.at(-1); const sent = startOf(ctx, r);
+  return { lines, confirmed: cal.confirmed, duties: sent ? planDuties({ sent, decided: decision.on, needsDecision: decision.needed, closedOn: last?.status === 'loop_closed' ? last.on_date : null, closedByPlan: last?.source === 'plan', referralType: r.referral_type as string | null, referrerKind: r.referrer_kind as string | null, outgoing: false }, lines, cal.calendar, todayOf(ctx)) : [] };
+}
+/** Daily: referrals nobody recorded a status for in too long are marked, and the plan's late answers are asked about. */
+export async function loopUpkeep(ctx: Ctx): Promise<{ marked: number; reminders: number }> {
+  const today = todayOf(ctx); const days = settingsOf(ctx).referralStaleDays; let marked = 0; let reminders = 0; const { markStale } = await import('../clinical/referrals.js');
+  const rows = await query<{ id: string }>(`select r.id from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.payer_id is not null and (${isEcmSql('p')} or p.type = 'cs') and coalesce(r.status, '') <> 'duplicate' and coalesce(r.loop_status, '') <> 'loop_closed' limit 5000`, [ctx.agency.id]);
+  for (const { id } of rows) {
+    const r = await getRecord(ctx, 'referral', id, { system: true }); const sent = startOf(ctx, r); if (!sent || !(await tracked(ctx, r))) continue; const before = live(await entriesOf(ctx.agency.id, id)); const decision = await decisionOn(ctx, r);
+    const aging = referralAging(sent, before.at(-1)?.on_date ?? null, today, days); if (aging.stale && !r.stale_since) { await markStale(ctx, 'referral', { id, number: String(r.number) }, aging.daysSinceUpdate); marked += 1; }
+    const { duties } = await dutiesOf(ctx, r, before, decision); reminders += await remindDuties(ctx, 'referral', { id, number: String(r.number), owner: (r.owner_id as string | null) ?? null, member_id: (r.member_id as string | null) ?? null, episode_id: (r.episode_id as string | null) ?? null }, duties);
+  }
+  return { marked, reminders };
 }
 
 /** Entries the plan has not been told of yet, up to the end of a period, for the return file (guidance p. 32, Table 13). */
@@ -187,7 +229,7 @@ export async function loopWork(ctx: Ctx) {
     `select r.id from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.payer_id is not null and (${isEcmSql('p')} or p.type = 'cs') and coalesce(r.status, '') <> 'duplicate' and (coalesce(r.loop_status, '') <> 'loop_closed' or exists (select 1 from referral_status_entry e join o_payer y on y.id = r.payer_id where e.referral_id = r.id and y.status_route <> 'return_file' and ${UNTOLD})) order by r.received_at limit 1000`, [ctx.agency.id]);
   const seen = await visibleIds(ctx, 'referral', rows.map((x) => x.id)); const out = []; const routes = new Map((await query<{ id: string; status_route: string | null }>(`select id, status_route from o_payer where agency_id = $1`, [ctx.agency.id])).map((p) => [p.id, p.status_route]));
   for (const { id } of rows) {
-    if (!seen.has(id)) continue; const r = await getRecord(ctx, 'referral', id); const before = live(await entriesOf(ctx.agency.id, id)); const decision = await decisionOn(ctx, r); const last = before.at(-1);
+    if (!seen.has(id)) continue; const r = await getRecord(ctx, 'referral', id); if (!(await tracked(ctx, r))) continue; const before = live(await entriesOf(ctx.agency.id, id)); const decision = await decisionOn(ctx, r); const last = before.at(-1);
     const tell = byHand(routes.get(String(r.payer_id))) ? before.filter((e) => e.source === 'agency' && !e.reported_file_id && !e.reported_via).length : 0; const s = await suggestion(ctx, r, before, decision); const waiting = decision.needed && !decision.on;
     out.push({ id, number: String(r.number), person: [r.person_last_name, r.person_first_name].filter(Boolean).join(', '), member_id: r.member_id, program_id: r.program_id, payer_id: r.payer_id, owner_id: r.owner_id, status: last?.status ?? null, on: last?.on_date ?? null, waiting, tell, suggestion: s, this_month: Boolean(last && last.on_date >= month) });
   }
@@ -199,26 +241,44 @@ const reason = z.enum(['1', '2', '3', '4', '5', '6'], { error: 'Choose a closure
 const on = z.iso.date('Enter a date.').nullish().describe('Date of the status. Today when left out.'); const uuid = z.uuid('Referral is required.').describe('The referral.');
 defineAction({ name: 'get_referral_loop', title: 'Open the referral status history', effect: 'read', permission: ['referral.view'], description: 'The statuses recorded for a health plan’s referral to the agency, what was reported in which file, and the suggested next status.', input: z.object({ referral_id: uuid }), run: (ctx, i) => loopView(ctx, i.referral_id) });
 defineAction({ name: 'list_referral_loop_work', title: 'List referral statuses to record', effect: 'read', permission: ['referral.view'], description: 'Open referrals that health plans track, with the last status and the suggested next one.', input: z.object({}), run: (ctx) => loopWork(ctx) });
-defineAction({ name: 'record_referral_status', title: 'Record a referral status', effect: 'change', permission: ['referral.edit'], description: 'Adds a dated status to a health plan’s referral to the agency. The plan hears of it in the next return file.', input: z.object({ referral_id: uuid, status, on, closure_reason: reason, note: z.string().max(1000).nullish().describe('A note for staff. Not sent to the plan.') }), run: (ctx, i) => addStatus(ctx, i.referral_id, i) });
+defineAction({ name: 'record_referral_status', title: 'Record a referral status', effect: 'final', permission: ['referral.edit'], description: 'Adds a dated status to a health plan’s referral to the agency. The plan hears of it in the next return file.', input: z.object({ referral_id: uuid, status, on, closure_reason: reason, note: z.string().max(1000).nullish().describe('A note for staff. Not sent to the plan.') }), run: (ctx, i) => addStatus(ctx, i.referral_id, i) });
 defineAction({
   name: 'record_referral_status_told', title: 'Record that the plan was told a referral status', effect: 'change', permission: ['referral.edit'], description: 'For a health plan that takes no return file: records how and when staff told it a status, with proof. SupportSync sends nothing.',
   input: z.object({ entry_ids: z.array(z.uuid()).min(1, 'Choose a status.').max(50).describe('The status entries the plan was told.'), via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person'], { error: 'Sent by is required.' }).describe('How the plan was told.'), on: z.iso.date('Enter a date.').nullish().describe('The day the plan was told. Today when left out.'), reference: z.string().max(200).nullish().describe('Confirmation number, or who took the call.'), document_id: z.uuid().nullish().describe('A file uploaded on the referral, such as the fax report.') }),
   run: (ctx, i) => recordTold(ctx, i),
 });
 defineAction({
-  name: 'accept_suggested_referral_statuses', title: 'Record suggested referral statuses', effect: 'change', permission: ['referral.edit'], description: 'Records the suggested next status on each chosen referral, in the name of the person. A referral whose reason a person must choose is skipped.',
+  name: 'accept_suggested_referral_statuses', title: 'Record suggested referral statuses', effect: 'final', permission: ['referral.edit'], description: 'Records the suggested next status on each chosen referral, in the name of the person. A referral whose reason a person must choose is skipped.',
   input: z.object({ referral_ids: z.array(uuid).min(1, 'Choose at least one referral.').max(500).describe('The referrals.') }),
   run: async (ctx, i) => {
     let recorded = 0; const skipped: Array<{ id: string; why: string }> = [];
     for (const id of i.referral_ids) {
-      const v = await loopView(ctx, id); const s = v.tracked ? v.suggestion : null; if (!s || s.choose) { skipped.push({ id, why: s ? 'Choose the closure reason on the referral.' : 'No status is suggested.' }); continue; }
+      const v = await loopView(ctx, id); const s = v.tracked ? v.suggestion : null; if (!s || s.choose || s.statuses) { skipped.push({ id, why: s ? (s.statuses ? 'Choose the status on the referral.' : 'Choose the closure reason on the referral.') : 'No status is suggested.' }); continue; }
       try { await addStatus(ctx, id, { status: s.status, on: s.on, closure_reason: s.closure_reason, note: s.why }); recorded += 1; } catch (e) { skipped.push({ id, why: (e as Error).message }); }
     }
     return { recorded, skipped };
   },
 });
 defineAction({
-  name: 'correct_referral_status', title: 'Correct a referral status', effect: 'change', permission: ['referral.edit'], description: 'Replaces a wrong status entry. The first entry stays in the history. An entry that a sent return file already reported can’t be corrected: record a new status.',
+  name: 'dismiss_referral_suggestion', title: 'Dismiss a suggested referral status', effect: 'change', permission: ['referral.edit'], description: 'Turns down the suggested status of a referral with a reason. Nothing is recorded for the plan. It is suggested again only when the work on file says something new.',
+  input: z.object({ referral_id: uuid, key: z.string().min(3).max(400).describe('The suggestion, as the referral shows it.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why it does not fit.') }),
+  run: async (ctx, i) => {
+    await load(ctx, i.referral_id); await query(`insert into referral_suggestion_no (agency_id, referral_id, key, reason, by_id, by_name, at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (referral_id, key) do nothing`, [ctx.agency.id, i.referral_id, i.key, i.reason, ctx.user.id, ctx.user.name, now()]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'referral_suggestion_dismissed', object: 'referral', recordId: i.referral_id, summary: 'Dismissed a suggested referral status', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { dismissed: true };
+  },
+});
+defineAction({
+  name: 'create_linked_referral', title: 'Create a new linked referral', effect: 'change', permission: ['referral.create'], description: 'After a referral loop closed: starts a new referral of the same person for a later need, linked to the closed one.',
+  input: z.object({ referral_id: uuid, reason: z.string().trim().min(3, 'Referral reason is required.').max(4000).describe('Why the person is referred again.') }),
+  run: async (ctx, i) => {
+    const r = await load(ctx, i.referral_id); if (live(await entriesOf(ctx.agency.id, i.referral_id)).at(-1)?.status !== 'loop_closed') throw conflict('This referral is still open. Record its next status instead.');
+    const keep = ['program_id', 'payer_id', 'member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_kind', 'referral_type', 'needs_authorization'];
+    const { createRecord } = await import('../../platform/engine.js'); const made = await createRecord(ctx, 'referral', { ...Object.fromEntries(keep.filter((k) => r[k] !== null && r[k] !== undefined).map((k) => [k, r[k]])), direction: 'in', status: 'new', reason: i.reason, received_at: now().toISOString(), referral_date: todayOf(ctx), re_referral_of_id: r.id });
+    return { referral_id: made.id, number: made.number };
+  },
+});
+defineAction({
+  name: 'correct_referral_status', title: 'Correct a referral status', effect: 'final', permission: ['referral.edit'], description: 'Replaces a wrong status entry. The first entry stays in the history. An entry that a sent return file already reported can’t be corrected: record a new status.',
   input: z.object({ entry_id: z.uuid('Entry is required.').describe('The entry to correct.'), status, on: z.iso.date('Date is required.').describe('The right date.'), closure_reason: reason, reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why the entry was wrong.') }),
   run: async (ctx, i) => {
     const [e] = await query<{ id: string; referral_id: string; source: string; reported_file_id: string | null }>(`select id, referral_id, source, reported_file_id from referral_status_entry where id = $1 and agency_id = $2`, [i.entry_id, ctx.agency.id]); if (!e) throw notFound('Status entry');

@@ -25,7 +25,7 @@
   "ecmEngagementWhenClosed": { "enrolled": "3", "declinedReasons": ["3", "6"], "declined": "4" },
   "csEngagementByStage": { "referral": "1", "outreach": "2", "enrolled": "3", "closing": "3", "closed": "4" },
   "referralStatus": { "accepted": "1", "declined": "2", "pending": "3", "outreach_initiated": "4", "loop_closed": "5" },
-  "outreachMethod": { "in_person": "In-Person", "street": "In-Person", "phone": "Telephonic/electronic", "text": "Telephonic/electronic", "email": "Telephonic/electronic", "video": "Telephonic/electronic" },
+  "outreachMethod": { "in_person": "In-Person", "street": "In-Person", "phone": "Telephonic/electronic", "text": "Telephonic/electronic", "email": "Telephonic/electronic", "video": "Telephonic/electronic", "electronic": "Telephonic/electronic" },
   "interactionMethod": { "in_person": "in_person", "street": "in_person", "phone": "remote", "video": "remote" },
   "homelessHousingStatuses": ["shelter", "unsheltered", "vehicle"],
   "csAuthStatus": { "1": "approved", "2": "submitted", "3": "pended", "4": "denied" }

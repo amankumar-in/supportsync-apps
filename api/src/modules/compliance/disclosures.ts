@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { outside, query, rehearsing } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -129,9 +130,10 @@ export interface Accounted { id: string; number: string; disclosed_at: Date; rec
  */
 export async function accountingRows(ctx: Ctx, memberId: string, o: { from?: string | null; to?: string | null; leaveOut: boolean }): Promise<{ rows: Accounted[]; from: string; to: string; suspended: number }> {
   const today = agencyToday(ctx); const oldest = `${Number(today.slice(0, 4)) - 6}${today.slice(4) === '-02-29' ? '-02-28' : today.slice(4)}`; const from = o.from && o.from > oldest ? o.from : oldest; const to = o.to && o.to < today ? o.to : today;
-  const all = await query<Accounted & { suspended_until: string | null }>(`select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_address, d.recipient_state, d.purpose, d.purpose_detail, d.categories, d.description, d.legal_basis, d.basis_detail, d.correction, d.suspended_until::text as suspended_until,
+  // Whether a member of 12 to 17 permitted it alone is asked of every consent, or a parent would read what a restricted one is for.
+  const all = await openTags('case privacy', () => query<Accounted & { suspended_until: string | null }>(`select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_address, d.recipient_state, d.purpose, d.purpose_detail, d.categories, d.description, d.legal_basis, d.basis_detail, d.correction, d.suspended_until::text as suspended_until,
         exists (select 1 from o_consent c where c.agency_id = d.agency_id and c.id = d.consent_id and ${givenAloneSql('c')}) as given_alone
-      from o_disclosure d where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ${CURRENT} order by d.disclosed_at desc`, [ctx.agency.id, memberId]);
+      from o_disclosure d where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ${CURRENT} order by d.disclosed_at desc`, [ctx.agency.id, memberId]));
   const inside = all.filter((d) => { const day = dayIn(ctx.agency.timezone, d.disclosed_at); return day >= from && day <= to; });
   const held = inside.filter((d) => d.suspended_until && d.suspended_until >= today);
   const rows = inside.filter((d) => !held.includes(d)).filter((d) => !o.leaveOut || d.legal_basis === 'none' || !(TPO.includes(d.purpose) || ['member_request', 'release_of_information', 'ascmi_permission', 'treatment_payment_operations', 'ab133'].includes(d.legal_basis)));

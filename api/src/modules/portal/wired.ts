@@ -7,6 +7,8 @@ import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { isDvService } from '../programs/services-list.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
+import { tagsSql } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
@@ -50,6 +52,8 @@ export interface PortalAppointment {
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
 
+/** The member's own appointments, a group of a restricted program too: the entry itself names no member, so it is not opened with the member's records. Never for a helper. */
+const own = <T>(view: View, run: () => Promise<T>): Promise<T> => (view.self ? openTags('own records', run) : run());
 const consentFor = (how: unknown): VisitConsent | null => (how === 'video' || how === 'telehealth' ? 'telehealth_video' : how === 'phone' ? 'telehealth_audio' : null);
 
 export async function listAppointments(view: View): Promise<{ available: boolean; upcoming: PortalAppointment[]; past: PortalAppointment[] }> {
@@ -59,7 +63,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const at = now();
     const from = new Date(at.getTime() - 60 * 86_400_000);
     const to = new Date(at.getTime() + 180 * 86_400_000);
-    const rows = (await loadRows(view.agency.id, from, to, { memberIds: [view.member.id] })).filter((r) => r.kind === 'appointment'
+    const rows = (await own(view, () => loadRows(view.agency.id, from, to, { memberIds: [view.member.id] }))).filter((r) => r.kind === 'appointment'
       // A domestic violence group is never shown to a helper, and the member sees only its time.
       && (view.self || !isDvService(r.group_service)));
     const { instances } = await expandRows(view.agency.id, rows, from, to, view.agency.timezone, { perSeriesLimit: 60 });
@@ -119,7 +123,7 @@ export async function appointmentFor(view: View, id: string): Promise<{ row: Eve
   if (!has(view, 'scheduling')) throw neutral();
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { id: rowId, occurrence } = parseInstanceId(id);
-  const row = isUuid(rowId) ? await loadEventRow(view.agency.id, rowId) : null;
+  const row = isUuid(rowId) ? await own(view, () => loadEventRow(view.agency.id, rowId)) : null;
   const memberIds = Array.isArray(row?.member_ids) ? (row!.member_ids as string[]) : [];
   if (!row || row.kind !== 'appointment' || (row.member_id !== view.member.id && !memberIds.includes(view.member.id) && !onRoster(row, view.member.id))) throw neutral();
   if (!view.self && isDvService(row.group_service)) throw neutral();
@@ -134,7 +138,7 @@ export async function joinVisit(view: View, id: string, userAgent?: string | nul
   const name = view.self ? `${String(view.member.preferred_name || view.member.first_name)} ${String(view.member.last_name)}` : view.actorName;
   const unsigned = await visitConsentForm(view, 'telehealth_video', view.lang === 'es' ? 'spanish' : 'english');
   if (unsigned && !askStaff) throw conflict('Read and sign the consent before you join, or choose to talk to staff first.');
-  const seat = await portalJoin(view.agency, { eventRef: id, memberId: view.member.id, accountId: view.account!.id, name, guestRole: view.self ? null : 'Helper', language: view.lang, askedForStaff: Boolean(unsigned) }, userAgent);
+  const seat = await own(view, () => portalJoin(view.agency, { eventRef: id, memberId: view.member.id, accountId: view.account!.id, name, guestRole: view.self ? null : 'Helper', language: view.lang, askedForStaff: Boolean(unsigned) }, userAgent));
   return { ...seat, room: row.telehealth_room as string };
 }
 const whenText = (view: View, at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: view.agency.timezone, dateStyle: 'full', timeStyle: 'short' }).format(at);
@@ -352,13 +356,14 @@ export async function callMeAboutSign(view: View, id: string) {
 interface DocRow { episodes: string[]; id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; /** Papers of a request that somebody else made, or a permission the member gave alone while under 18. */ others: boolean; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
 
 async function documentRows(view: View): Promise<DocRow[]> {
-  const rows = await query<DocRow>(
+  // A consent the member gave alone keeps its paper from a helper, also when the consent itself is closed to them. The documents themselves stay as closed as before.
+  const open = tagsSql('d'); const rows = await openTags('case privacy', () => query<DocRow>(
     `select d.id, d.name, d.kind, d.mime, d.size::int as size, d.sha256, d.sensitive, d.document_date::text as document_date, d.created_at, s.shared_at, s.viewed_at,
             (exists (select 1 from doc_link l join o_records_request q on q.agency_id = l.agency_id and q.id = l.record_id where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'records_request' and (q.requester <> 'representative' or q.contact_id is distinct from $3::uuid))
               or exists (select 1 from o_consent c where c.agency_id = d.agency_id and c.deleted_at is null and (c.document_id = d.id or c.signature_request_id in (select r.id from o_signature_request r where r.agency_id = d.agency_id and r.signed_document_id = d.id)) and ${givenAloneSql('c')})) as others,
             coalesce((select array_agg(l.record_id::text) from doc_link l where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'episode'), '{}') as episodes
        from o_document d left join portal_share s on s.agency_id = d.agency_id and s.kind = 'document' and s.ref_id = d.id and s.member_id = $2
-      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id, view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null]);
+      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ${open} and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id, view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null]));
   const rules = await episodeRules(view);
   return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true || d.others }).allow && rules.see('documents', ...d.episodes));
 }
@@ -436,13 +441,13 @@ const PRIVATE_SERVICES = new Set(['substance_use_treatment', 'mental_health_serv
 
 /** The referrals made for the member and where each one stands, in the four words a person needs (PORT-218). Only what was sent. */
 async function referralsFor(view: View) {
-  const rows = await query<{ id: string; episode_id: string | null; service: string; organization_name: string | null; sent_on: string; loop_status: string | null; outcome: string | null }>(
-    `select id, episode_id, service, organization_name, sent_on::text as sent_on, loop_status, outcome from o_referral_out
+  const rows = await query<{ id: string; episode_id: string | null; service: string; organization_name: string | null; sent_on: string; loop_status: string | null; closed_on: string | null; outcome: string | null }>(
+    `select id, episode_id, service, organization_name, sent_on::text as sent_on, coalesce(loop_status, status) as loop_status, closed_on::text as closed_on, outcome from o_referral_out
       where agency_id = $1 and member_id = $2 and deleted_at is null and sent_on is not null order by sent_on desc, id limit 20`, [view.agency.id, view.member.id]);
   const rules = await episodeRules(view);
   return rows.filter((r) => rules.see('care_plan', r.episode_id) && (view.self || !PRIVATE_SERVICES.has(r.service))).map((r) => ({
     id: r.id, service: r.service, organization: r.organization_name, sent_on: r.sent_on,
-    status: r.loop_status === 'loop_closed' ? (r.outcome === 'connected' ? 'completed' : 'closed') : r.loop_status === 'accepted' || r.loop_status === 'declined' ? r.loop_status : 'sent',
+    status: r.closed_on ? (r.outcome === 'connected' ? 'completed' : 'closed') : r.loop_status === 'accepted' || r.loop_status === 'declined' ? r.loop_status : 'sent',
   }));
 }
 

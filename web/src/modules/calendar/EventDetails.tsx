@@ -1,6 +1,8 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
 import { SafetyCheckIn } from './SafetyCheckIn';
+import { useSensitiveTags } from '../../platform/SensitiveTags';
+import { OpenHere } from '../security/RestrictedRecords';
 import { SendConsentButton } from '../consents/SendConsentButton';
 import {
   CarOutlined,
@@ -105,6 +107,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const locked = isLocked(event);
   const closed = CLOSED_STATUSES.includes(event.status);
 
+  const sensitive = useSensitiveTags('calendar_event', event.access === 'details' && isAppointment ? { id: event.id, memberId: event.member_id, tags: event.sensitive_tags } : null, event.can_edit && !event.is_recurring);
+
   if (event.access === 'busy') {
     return (
       <div className="cal-details">
@@ -112,7 +116,11 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <div className="cal-details-title-row"><span className={cx('cal-details-swatch', cv.token('neutral'))} aria-hidden /><Typography.Title level={4} className="cal-details-title">{event.title || 'Busy'}</Typography.Title></div>
         <Typography.Paragraph className="cal-details-when">{whenText(event, tz, format)}</Typography.Paragraph>
         {event._labels?.staff_id && <Row icon={<UserOutlined />}>{event._labels.staff_id}</Row>}
-        <Typography.Paragraph type="secondary" className="cal-note">Details are hidden by the calendar owner.</Typography.Paragraph>
+        {event._labels?.room_id && <Row icon={<EnvironmentOutlined />}>{event._labels.room_id}</Row>}
+        {event._labels?.member_id && <Row icon={<LockOutlined />}>{event._labels.member_id}</Row>}
+        {event.restricted
+          ? event.open_with ? <OpenHere about={event.open_with} onOpened={() => void openOther(event.instance_id)} /> : <Typography.Paragraph type="secondary" className="cal-note">You do not have access to the details of this entry.</Typography.Paragraph>
+          : <Typography.Paragraph type="secondary" className="cal-note">Details are hidden by the calendar owner.</Typography.Paragraph>}
       </div>
     );
   }
@@ -145,10 +153,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     { key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' },
     { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
     ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }] : []),
+    ...sensitive.items.map(({ key, label }) => ({ key, icon: <LockOutlined />, label })),
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
   ];
   const onMore = async (key: string) => {
-    if (key === 'reschedule') reschedule.open(event);
+    if (key === 'sensitive-tag') sensitive.items[0]?.onClick();
+    else if (key === 'reschedule') reschedule.open(event);
     else if (key === 'duplicate') host.duplicateInEditor(event.instance_id);
     else if (key.startsWith('copy-')) { await actions.duplicateEvent(event, key.slice(5)); }
     else if (key.startsWith('status-')) await actions.setStatus(event, key.slice(7));
@@ -203,6 +213,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
   return (
     <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
+      {sensitive.dialog}
       {paying && event.member_id && <PaymentModal open onClose={() => setPaying(false)} memberId={event.member_id} eventId={event.id} paymentFor="copay" />}
       <div className="cal-details-bar">
         {event.can_edit && !event.external_source && <Tooltip title="Edit"><Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => host.editEvent(event.instance_id)} /></Tooltip>}

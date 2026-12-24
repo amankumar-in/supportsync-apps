@@ -13,7 +13,10 @@ import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
-import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { ECM_TYPES } from '../casework/program-rules.js';
+import { closeTask, createTask, openReview } from '../clinical/common.js';
+import { assertKeepsWaitlist } from '../casework/care-rules.js';
+import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { chosenMember } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
@@ -208,9 +211,25 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
     assignee_id: owner, referral_id: id, member_id: r.member_id ?? null, due_date: input.dueDate ?? null,
     description: `Ask ${r.referrer_name ? String(r.referrer_name) : 'the referrer'}${r.referrer_phone ? ` (${String(r.referrer_phone)})` : r.referrer_email ? ` (${String(r.referrer_email)})` : ''} for: ${what}`, source: 'person',
   }, { reason: 'Referral waiting on information' });
+  await closeTask(ctx, `referral:${id}:missing`); // the person's own request takes over from the one the product made
   await log(ctx, r, `Asked for information${openWords(r, what) ? `: ${what}` : ''}`);
   return saved;
 }
+
+// A value nobody has given stays blank, and the product itself asks for it (MEMB-087): a new referral with gaps gets one task naming who must supply them.
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (object !== 'referral' || type === 'deleted') return;
+  const key = `referral:${record.id}:missing`; const gaps = isOpen(record.status) ? missingElements(record) : [];
+  if (!gaps.length) { if (type === 'updated') await closeTask(ctx, key); return; }
+  if (type !== 'created' || record.status === 'waiting' || !record.owner_id || !await ownerOpens(ctx, record)) return;
+  const who = record.referrer_name ? String(record.referrer_name) : 'the person or organization that sent it';
+  const reach = record.referrer_phone ?? record.referrer_email;
+  await createTask(ctx, {
+    subject: record.sensitive_tags ? `Get missing information for referral ${String(record.number)}` : `Get missing referral information from ${who}`, assignee_id: String(record.owner_id), source: 'system', source_key: key,
+    priority: record.urgency === 'expedited' ? 'high' : 'normal', member_id: (record.member_id as string | null) ?? null, links: { referral_id: record.id },
+    description: record.sensitive_tags ? null : `Ask ${who}${reach ? ` (${String(reach)})` : ''} for: ${gaps.map((g) => g.label.toLowerCase()).join(', ')}.`,
+  });
+});
 
 /** The member's most recent eligibility answer. */
 async function latestCheck(ctx: Ctx, memberId: string) {
@@ -239,6 +258,14 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   if (!r.member_id) {
     // Accepting finds or creates the member (flow b_ident): a person decides only when someone on file may be the same.
     await linkMember(ctx, id, { create: true });
+  }
+  // ECM is never opened beside Complex Care Management: a supervisor gets the question instead (MEMB-135).
+  const memberId = String((await getRecord(ctx, 'referral', id)).member_id);
+  const [ccm] = await query<{ number: string; id: string }>(`select e.number, e.id from o_episode e join o_program p on p.id = e.program_id and p.agency_id = e.agency_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type = 'ccm'
+    and exists (select 1 from o_program want where want.agency_id = e.agency_id and want.id = $3 and want.type = any($4::text[]))`, [ctx.agency.id, memberId, r.program_id ?? null, [...ECM_TYPES]]);
+  if (ccm) {
+    await openReview(ctx, { type: 'other', object: 'referral', record_id: id, member_id: memberId, episode_id: ccm.id, summary: `ECM asked for while Complex Care Management case ${ccm.number} is open. Decide which one the member stays in.` });
+    throw conflict(`The member has an open Complex Care Management case (${ccm.number}). Your supervisor was asked to decide; a member can’t be in both.`);
   }
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
   await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', openWords(r, input.eligibilityReason)].filter(Boolean).join(': ').slice(0, 250) });
@@ -447,6 +474,7 @@ defineAction({
     if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
     const on = i.priority !== null;
     if (!on && r.status !== 'waitlisted') throw badRequest('This referral is not on the waitlist.');
+    if (on) await assertKeepsWaitlist(ctx, r.program_id);
     await updateRecord(ctx, 'referral', i.referral_id, { status: on ? 'waitlisted' : 'in_review', waitlist_priority: i.priority, waitlisted_on: on ? r.waitlisted_on ?? agencyToday(ctx) : null }, { system: true, reason: i.reason });
     return { waitlisted: on };
   },

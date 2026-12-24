@@ -75,7 +75,7 @@ async function shownPregnancy(ctx: Ctx, memberId: string): Promise<Record<string
   if (s.ecm_ccm) out.general = s.ecm_ccm; if (s.bh_need) out.bh_claims = s.bh_need;
   const [auth] = await query<{ number: string }>(`select a.number from o_authorization a join o_episode e on e.id = a.episode_id join o_program p on p.id = e.program_id where a.agency_id = $1 and a.member_id = $2 and a.deleted_at is null and p.type = 'cs' and a.status in ('approved', 'partial') and (a.end_date is null or a.end_date >= $3::date) limit 1`, [ctx.agency.id, memberId, todayOf(ctx)]);
   if (auth) out.cs_auth = `Authorization ${auth.number} is current.`;
-  const [stay] = await query<{ number: string }>(`select number from o_transition_event where agency_id = $1 and member_id = $2 and deleted_at is null and type in ('hospital_admission', 'psychiatric_admission') and screen_answers ->> 'pregnancy' = 'yes' and screen_answers ->> 'delivery' = 'no' limit 1`, [ctx.agency.id, memberId]);
+  const stay = (await query<{ number: string; screen_answers: Record<string, unknown> | null }>(`select number, screen_answers from o_transition_event where agency_id = $1 and member_id = $2 and deleted_at is null and type in ('hospital_admission', 'psychiatric_admission') and screen_answers is not null`, [ctx.agency.id, memberId])).find((x) => x.screen_answers?.pregnancy === 'yes' && x.screen_answers.delivery === 'no');
   if (stay) out.admission = `Transition ${stay.number} was not for the delivery.`;
   return out;
 }
@@ -346,8 +346,8 @@ onRecordEvent(async (event) => {
   if (event.object !== PREG || event.type === 'deleted') return;
   if (event.type === 'created' || ['due_date', 'care_path', 'ended_on', 'later_discharge_on', 'rescreen_due'].some((k) => k in event.changes)) await refreshPregnancy(event.ctx, String(event.record.id));
   // Open stays of this pregnancy follow its intensity.
-  if (event.type === 'updated' && 'care_path' in event.changes) for (const s of await query<{ id: string; care_path: string | null; delivery: string | null }>(`select id, care_path, screen_answers ->> 'delivery' as delivery from o_transition_event where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'open') = 'open' and screen_answers ->> 'pregnancy' = 'yes'`, [event.ctx.agency.id, event.record.member_id]))
-    if (s.delivery !== 'no' && s.care_path !== event.record.care_path) await sysUpdate(event.ctx, STAY, s.id, { care_path: event.record.care_path }, 'Follows the pregnancy record');
+  if (event.type === 'updated' && 'care_path' in event.changes) for (const s of await query<{ id: string; care_path: string | null; screen_answers: Record<string, unknown> | null }>(`select id, care_path, screen_answers from o_transition_event where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'open') = 'open' and screen_answers is not null`, [event.ctx.agency.id, event.record.member_id]))
+    if (s.screen_answers?.pregnancy === 'yes' && s.screen_answers.delivery !== 'no' && s.care_path !== event.record.care_path) await sysUpdate(event.ctx, STAY, s.id, { care_path: event.record.care_path }, 'Follows the pregnancy record');
 });
 const inPregnancy = (r: RecordRow, ctx: Ctx) => isOpen(r) && works(ctx, PREG);
 export const pregnancySteps: Step<S>[] = [

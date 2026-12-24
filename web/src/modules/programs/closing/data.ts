@@ -13,7 +13,7 @@ export interface Closing {
 }
 export type Part = 'reasons' | 'discussion' | 'handoff' | 'work' | 'checklist' | 'approval' | 'request' | 'response';
 export interface Task { id: string; subject: string; due_date: string | null; assignee: string | null }
-export interface OutReferral { id: string; number: string; service: string | null; organization: string | null }
+export interface OutReferral { id: string; number: string; service: string | null; organization: string | null; plan_tracked: boolean }
 export interface View {
   episode: { id: string; number: string; stage: string; member_id: string; closed_on: string | null; enrolled_on: string | null; closure_reason: string | null; care_manager_id: string | null };
   closing: Closing | null; history: Array<{ id: string; status: string; decision: string | null; decision_reason: string | null; decided_by_name: string | null; decided_at: string | null }>;

@@ -20,6 +20,7 @@ import { initWorkflowModule } from '../modules/workflow/index.js';
 import { runJobsOnce, startJobs } from '../modules/workflow/jobs.js';
 import { actorOf, idle, progress, Run, startInstance, stepView, taskTargets, subjectLabels, userNames, withInstance, type InstanceRow, type StepRow, recountDeadlines } from '../modules/workflow/runtime.js';
 import { agencyPeople, agencySetup, saveAgencySetup } from '../modules/workflow/store.js';
+import { RESTRICTED } from '../platform/program-name.js';
 import { signableForms, typeName } from '../modules/workflow/words.js';
 import { workflowMessages } from '../modules/workflow/messages.js';
 import { getTemplate, templates, templateSummary } from '../modules/workflow/templates/index.js';
@@ -474,6 +475,9 @@ export async function workflowRoutes(app: FastifyInstance) {
       params,
     );
     const visible = rows.filter((r) => ctx.can(`${r.subject_object}.view`));
+    // The step, the workflow and the deadline of a restricted case can name its program: they read as such until the case is opened.
+    const cases = visible.filter((r) => r.subject_object === 'episode').map((r) => r.subject_id); const open = new Set(cases.length ? (await query<{ id: string }>(`select id from o_episode where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(cases)]])).map((e) => e.id) : []);
+    for (const r of visible) if (r.subject_object === 'episode' && !open.has(r.subject_id)) Object.assign(r, { title: 'Step of a restricted case', workflow: RESTRICTED, step_key: '', phase_key: '', definition_id: null, blocked_reason: null, deadline: r.deadline ? { ...r.deadline, label: null, text: null, clock: null } : null });
     const [names, labels] = await Promise.all([userNames(visible.map((r) => r.owner_id)), subjectLabels(ctx.agency.id, visible.map((r) => ({ object: r.subject_object, id: r.subject_id })))]);
     const items = visible.map((r) => ({
       stepId: r.id, instanceId: r.instance_id, stepKey: r.step_key, phase: r.phase_key, title: r.title, kind: r.kind, status: r.status, workflow: r.workflow, definitionId: r.definition_id,

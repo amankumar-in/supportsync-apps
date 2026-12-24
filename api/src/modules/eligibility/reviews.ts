@@ -5,7 +5,7 @@ import { isEcmSql } from '../casework/program-rules.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -180,7 +180,7 @@ export async function changeDetail(ctx: Ctx, id: string) {
     r.coverage_id ? getRecord(ctx, 'coverage', String(r.coverage_id), { audit: false }).catch(ifMissing(null)) : null,
     seesBilling ? query<{ id: string; number: string; from: string; status: string; total: number | null }>(`select c.id, c.number, to_char(min(l.service_date), 'YYYY-MM-DD') as "from", c.status, c.total_charge::float as total from o_claim c join o_service_line l on l.claim_id = c.id and l.deleted_at is null where c.agency_id = $1 and c.member_id = $2 and c.payer_id = $3 and c.deleted_at is null and l.service_date >= $4::date group by c.id order by 3 limit 50`, A) : [],
     seesBilling ? query<{ id: string; number: string; on: string; status: string }>(`select id, number, to_char(service_date, 'YYYY-MM-DD') as "on", status from o_service_line where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and claim_id is null and service_date >= $4::date order by service_date limit 50`, A) : [],
-    query<{ n: number }>(`select count(*)::int as n from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null and start_at >= $3 and coalesce(status, '') not in ('cancelled', 'canceled')`, [ctx.agency.id, r.member_id, now()]),
+    openTags('billing', () => query<{ n: number }>(`select count(*)::int as n from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null and start_at >= $3 and coalesce(status, '') not in ('cancelled', 'canceled')`, [ctx.agency.id, r.member_id, now()])),
     ctx.can('authorization.view') ? query<{ id: string; number: string; status: string; end: string | null }>(`select id, number, status, to_char(end_date, 'YYYY-MM-DD') as "end" from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and status in ('approved', 'partial', 'submitted', 'pended') and (end_date is null or end_date >= $4::date) order by end_date nulls last`, A) : [],
     r.eligibility_check_id && ctx.can('eligibility_check.view') ? query<{ id: string; number: string; headline: string }>(`select id, number, headline from o_eligibility_check where agency_id = $1 and id = $2`, [ctx.agency.id, r.eligibility_check_id]) : [],
   ]);

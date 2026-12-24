@@ -1,5 +1,7 @@
 // Bringing entries in from a calendar file or a spreadsheet, with a look before anything is saved, and taking a date range out.
 // What leaves is neutral ("Appointment", times) unless a person allowed to export asks for details and says why.
+import { rowOpened } from '../../platform/sensitive.js';
+import { openTags } from '../../db/scope.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -125,11 +127,11 @@ defineAction({
     if (i.from && i.to && i.to < i.from) throw fieldError('to', 'Last day must be on or after First day.');
     const tz = calendar.time_zone ?? ctx.agency.timezone; const level = calendarLevel(ctx, calendar);
     const from = i.from ? startOfDay(i.from, tz) : null; const to = i.to ? new Date(startOfDay(i.to, tz).getTime() + 26 * 3_600_000) : null;
-    const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null and ($4::timestamptz is null or start_at < $4) and ($3::timestamptz is null or end_at > $3 or (rrule is not null and (series_until is null or series_until > $3))) order by start_at limit 20000`, [ctx.agency.id, calendar.id, from, to]);
+    const rows = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null and ($4::timestamptz is null or start_at < $4) and ($3::timestamptz is null or end_at > $3 or (rrule is not null and (series_until is null or series_until > $3))) order by start_at limit 20000`, [ctx.agency.id, calendar.id, from, to]));
     const byId = new Map(rows.map((r) => [r.id, r]));
     const events: IcsEvent[] = rows.filter((r) => !(r.series_id && r.original_start && !byId.has(r.series_id))).map((r) => {
       const master = r.series_id ? byId.get(r.series_id) : undefined;
-      const open = i.details && eventAccess(ctx, level, r).see === 'details';
+      const open = i.details && eventAccess(ctx, level, r).see === 'details' && rowOpened(r);
       return { ...toIcsEvent(r, ctx.agency.timezone, { minimal: !open, title: open ? r.title : neutralTitle(r), recurrenceId: master ? r.original_start : null }), ...(master ? { uid: master.ics_uid ?? `${master.id}@supportsync` } : {}) };
     });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: events.length, object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${count(events.length, 'entry', 'entries')}, ${i.details ? `with details: ${i.reason}` : 'times only'})`, ip: ctx.ip });

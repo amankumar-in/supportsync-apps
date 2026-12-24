@@ -9,7 +9,7 @@
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency, inAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -278,7 +278,7 @@ export async function consentMissing(agency: AgencyRow, visit: VisitRow): Promis
 /** Telehealth consent forms already with the member for their signature. */
 const waitingConsent = async (agencyId: string, memberId: string) => {
   const { allForms } = await import('../consents/forms.js'); const keys = (await allForms(agencyId)).filter((f) => ['telehealth_video', 'telehealth_audio'].includes(f.consent_type) || f.questions.some((q) => String(q.consent_type ?? '').startsWith('telehealth_'))).map((f) => f.key);
-  return query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and payload->>'form_key' = any($3::text[]) and status in ('sent', 'viewed', 'partly_signed')`, [agencyId, memberId, keys]);
+  return query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and keys->>'form_key' = any($3::text[]) and status in ('sent', 'viewed', 'partly_signed')`, [agencyId, memberId, keys]);
 };
 const isGroupVisit = async (visit: VisitRow) => (await query<{ is_group: boolean | null }>(`select is_group from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, visit.agency_id]))[0]?.is_group === true;
 /** How many identifiers this appointment's program asks for. */
@@ -369,7 +369,7 @@ async function personalRoom(room: string): Promise<{ agency: AgencyRow; staff: s
   const settings = visitSettings(agency); if (!settings.personalRooms) return null;
   const at = now(); const from = new Date(at.getTime() - 3 * 3600_000); const to = new Date(at.getTime() + settings.opensMinutesBefore * 60_000 + 60_000);
   const { loadRows } = await import('../scheduling/events.js');
-  const rows = (await loadRows(agency.id, from, to, { staffIds: [mine.user_id] })).filter((r) => r.kind === 'appointment' && r.staff_id === mine.user_id && isVideo(r) && r.telehealth_room && !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'completed', 'no_show'].includes(r.status));
+  const rows = (await loadRows(agency.id, from, to, { staffIds: [mine.user_id], tagged: true })).filter((r) => r.kind === 'appointment' && r.staff_id === mine.user_id && isVideo(r) && r.telehealth_room && !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'completed', 'no_show'].includes(r.status));
   // Open here means now or about to begin: until an hour after its end, not for the whole day the appointment's own link stays good.
   const { instances } = await expandRows(agency.id, rows, from, to, agency.timezone);
   const open = instances.filter((i) => at.getTime() >= i.start.getTime() - settings.opensMinutesBefore * 60_000 && at.getTime() <= i.end.getTime() + 3600_000).sort((a, b) => a.start.getTime() - b.start.getTime());
@@ -386,6 +386,7 @@ export async function myRoom(ctx: Ctx, fresh = false) {
 
 async function byRoom(room: string): Promise<{ agency: AgencyRow; slot: Slot; settings: VisitSettings } | null> {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(room)) return null;
+  enterTagsBy('own link');
   const [hit] = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_calendar_event where telehealth_room = $1 and deleted_at is null order by (rrule is null), start_at desc limit 1`, [room]);
   if (!hit) return null;
   enterAgency(hit.agency_id);

@@ -77,7 +77,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
     };
   }
   if (object === 'lead') {
-    const [l] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, email, language, consent_to_contact, sms_ok, do_not_contact, other_ecm, owner_id, ${part2ModeSql('o_lead.agency_id')} as part2 from o_lead where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+    const [l] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, email, language, consent_to_contact, sms_ok, do_not_contact, other_ecm, owner_id, (sensitive_tags is not null or ${part2ModeSql('o_lead.agency_id')}) as part2 from o_lead where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!l) return null;
     return {
       object: 'lead', id, kind: 'lead', name: `${l.first_name ?? ''} ${l.last_name ?? ''}`.trim(), firstName: String(l.first_name ?? ''), lastName: String(l.last_name ?? ''), preferredName: null,
@@ -106,14 +106,14 @@ export async function addressState(agencyId: string, channel: string, address: s
   return { verified: verified.length > 0, optedOut: out.length > 0, sharedWith: Math.max(0, shared.length - 1) };
 }
 
-/** Everyone whose record carries this phone number or email (a phone is often shared by a household). */
+/** Everyone whose record carries this phone number or email (a phone is often shared by a household). Not a restricted lead: a message from its number arrives as one from an unknown number, or in the conversation that is there. */
 export async function peopleOnAddress(agencyId: string, channel: 'sms' | 'email', address: string): Promise<Array<{ object: PersonObject; id: string; name: string; member_id: string | null }>> {
   const sms = channel === 'sms';
   return query(
     `select 'member' as object, id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) as name, id as member_id from o_member where agency_id = $1 and deleted_at is null and ${sms ? '(phone = $2 or phone_alt = $2)' : 'lower(email) = $2'}
      union all select 'member_contact', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), member_id from o_member_contact where agency_id = $1 and deleted_at is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}
      union all select 'contact', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_contact where agency_id = $1 and deleted_at is null and ${sms ? '(mobile = $2 or phone = $2)' : 'lower(email) = $2'}
-     union all select 'lead', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_lead where agency_id = $1 and deleted_at is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}`,
+     union all select 'lead', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_lead where agency_id = $1 and deleted_at is null and sensitive_tags is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}`,
     [agencyId, address]);
 }
 

@@ -1,7 +1,7 @@
 // What the lead form screens share.
 export interface Question { key: string; label?: string; required?: boolean; hidden?: boolean; value?: string; param?: string; showIf?: { key: string; value: string }; once?: boolean }
 export interface FormConfig {
-  kind: 'member' | 'partner'; questions: Question[]; heading?: string; intro?: string; thanks?: string; redirectUrl?: string | null; ownerId?: string | null; queueId?: string | null; campaignId?: string | null; consentText?: string; privacyNoticeUrl?: string | null; source?: string;
+  kind: 'member' | 'partner'; questions: Question[]; heading?: string; intro?: string; thanks?: string; redirectUrl?: string | null; ownerId?: string | null; programId?: string | null; queueId?: string | null; campaignId?: string | null; consentText?: string; privacyNoticeUrl?: string | null; source?: string;
 }
 export interface LeadForm { id: string; name: string; token: string; active: boolean; submissions: number; created_at: string; config: FormConfig; approval: 'not_needed' | 'approved' | 'needed'; approver: string | null; approved_at: string | null }
 export interface FormField { key: string; label: string; type: string; health: boolean; options?: Array<{ value: string; label: string }> }

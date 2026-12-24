@@ -16,6 +16,7 @@ import { addMonths } from '../workflow/calendar.js';
 import { day, type FosterStep } from './homes.js';
 import { amountFor, daysIn, monthOf, pickRate, placementDays, type RateRow } from './rules.js';
 import { letterheadOf } from '../setup/brand.js';
+import { openTags } from '../../db/scope.js';
 
 export const STATEMENT = 'foster_statement';
 export type Kind = 'county' | 'family';
@@ -27,9 +28,9 @@ interface Placed { id: string; number: string; member_id: string; member: string
 interface Rate extends RateRow { name: string; unit: string; county_amount: number; family_amount: number }
 
 async function facts(ctx: Ctx, from: string, to: string) {
-  const placements = await query<Placed>(`select p.id, p.number, p.member_id, m.number as member, p.home_id, h.name as home, h.home_type, p.start_on::text as start_on, p.end_on::text as end_on, p.placing_agency_id, o.name as organization, p.external_id, p.level_of_care, p.rate_id
+  const placements = await openTags('billing', () => query<Placed>(`select p.id, p.number, p.member_id, m.number as member, p.home_id, h.name as home, h.home_type, p.start_on::text as start_on, p.end_on::text as end_on, p.placing_agency_id, o.name as organization, p.external_id, p.level_of_care, p.rate_id
       from o_foster_placement p join o_foster_home h on h.id = p.home_id join o_member m on m.id = p.member_id left join o_organization o on o.id = p.placing_agency_id
-     where p.agency_id = $1 and p.deleted_at is null and p.status in ('placed','ended') and p.start_on <= $3::date and (p.end_on is null or p.end_on > $2::date) order by p.start_on, p.number`, [ctx.agency.id, from, to]);
+     where p.agency_id = $1 and p.deleted_at is null and p.status in ('placed','ended') and p.start_on <= $3::date and (p.end_on is null or p.end_on > $2::date) order by p.start_on, p.number`, [ctx.agency.id, from, to]));
   const absences = await query<{ placement_id: string; from_on: string; to_on: string | null; paid: string }>(`select placement_id, from_on::text as from_on, to_on::text as to_on, paid from o_foster_absence where agency_id = $1 and deleted_at is null and from_on <= $3::date and (to_on is null or to_on >= $2::date)`, [ctx.agency.id, from, to]);
   const rates = await query<Rate>(`select id, name, unit, county_amount::float8 as county_amount, family_amount::float8 as family_amount, home_type, placing_agency_id, level_of_care, effective_from::text as effective_from, effective_to::text as effective_to, confirmed_on::text as confirmed_on from o_foster_rate where agency_id = $1 and deleted_at is null`, [ctx.agency.id]);
   return { placements, absences, rates };

@@ -1,6 +1,8 @@
 // Mileage and expenses. A person enters them, with the appointment they drove to when there is one, and sends them for approval; an
 // approver decides and exports the approved ones. An expense paid by a grant can be posted to that grant's budget when approved.
 // Precedent: BambooHR and Expensify expense entry. The mileage rate is the agency's own; none is assumed.
+import { rowOpened } from '../../platform/sensitive.js';
+import { openTags } from '../../db/scope.js';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -36,7 +38,7 @@ export async function expenses(ctx: Ctx) {
 export async function trips(ctx: Ctx) {
   const to = now(); const from = new Date(to.getTime() - 60 * 86_400_000); const zone = ctx.agency.timezone;
   // A visit changed on its own keeps its own row, so a series is expanded with all of its rows and only then narrowed to this person's trips.
-  const all = await loadRows(ctx.agency.id, from, to); const mine = new Set(all.filter((r) => r.staff_id === ctx.user.id && r.kind === 'appointment').map((r) => r.series_id ?? r.id));
+  const all = await loadRows(ctx.agency.id, from, to, { tagged: true }); const mine = new Set(all.filter((r) => r.staff_id === ctx.user.id && r.kind === 'appointment').map((r) => r.series_id ?? r.id));
   const visits = (await expandRows(ctx.agency.id, all.filter((r) => mine.has(r.series_id ?? r.id)), from, to, zone)).instances.filter(({ row, start }) => row.staff_id === ctx.user.id && row.kind === 'appointment' && start.getTime() <= to.getTime() && ['site', 'member_home', 'community', 'address'].includes(String(row.location_type)) && row.status !== 'requested' && !INACTIVE_STATUSES.includes(row.status));
   const [used, sites, episodes, plan] = await Promise.all([
     query<{ id: string; date: string }>(`select calendar_event_id as id, date::text as date from o_staff_expense where agency_id = $1 and user_id = $2 and type = 'mileage' and calendar_event_id is not null and deleted_at is null`, [ctx.agency.id, ctx.user.id]),
@@ -47,7 +49,7 @@ export async function trips(ctx: Ctx) {
   const claimed = new Set(used.map((u) => `${u.id}:${u.date}`));
   return visits.map((i) => ({ i, date: dayIn(zone, i.start.getTime()) })).filter(({ i, date }) => !claimed.has(`${i.row.id}:${date}`)).sort((a, b) => b.i.start.getTime() - a.i.start.getTime()).slice(0, 100).map(({ i, date }) => {
     const ep = episodes.find((e) => e.id === i.row.episode_id); const kind = String(i.row.location_type);
-    return { id: instanceId(i), date, start_at: i.start.toISOString(), location_type: kind, place: kind === 'member_home' ? null : sites.find((x) => x.id === i.row.site_id)?.name ?? ((i.row.address as string | null) || null), program_id: ep?.program_id ?? null, funding_source_id: plan.find((s) => s.payer_id === ep?.payer_id)?.id ?? null };
+    return { id: instanceId(i), date, start_at: i.start.toISOString(), location_type: kind, place: kind === 'member_home' || !rowOpened(i.row) ? null : sites.find((x) => x.id === i.row.site_id)?.name ?? ((i.row.address as string | null) || null), program_id: ep?.program_id ?? null, funding_source_id: plan.find((s) => s.payer_id === ep?.payer_id)?.id ?? null };
   });
 }
 export async function saveExpense(ctx: Ctx, id: string | null, v: ExpenseInput): Promise<Row> {
@@ -64,7 +66,7 @@ export async function saveExpense(ctx: Ctx, id: string | null, v: ExpenseInput):
     amount = Math.round(v.miles * rate * 100) / 100;
   } else if (!amount || amount <= 0) throw badRequest('Amount is required.');
   const event = v.calendar_event_id ? parseInstanceId(v.calendar_event_id).id : null;
-  if (event && !(await query(`select 1 from o_calendar_event where agency_id = $1 and id::text = $2 and staff_id = $3 and deleted_at is null`, [ctx.agency.id, event, ctx.user.id])).length) throw badRequest('Choose one of your own appointments.');
+  if (event && !(await openTags('calendar', () => query(`select 1 from o_calendar_event where agency_id = $1 and id::text = $2 and staff_id = $3 and deleted_at is null`, [ctx.agency.id, event, ctx.user.id]))).length) throw badRequest('Choose one of your own appointments.');
   const mileage = v.type === 'mileage';
   const values = { type: v.type, date: v.date, description: v.description.trim(), from_place: mileage ? v.from_place : null, to_place: mileage ? v.to_place : null, miles: mileage ? v.miles : null, rate, amount, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: v.cost_code?.trim() || source.cost_code || null, calendar_event_id: event };
   const saved = old ? await sysUpdate(ctx, 'staff_expense', old.id, values) : await sysCreate(ctx, 'staff_expense', { ...values, user_id: ctx.user.id, status: 'draft' });

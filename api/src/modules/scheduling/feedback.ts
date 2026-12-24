@@ -1,7 +1,7 @@
 // A short question after a visit: how it went, from 1 to 5, and room for a comment. The link names nobody and shows no detail.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { conflict, notFound } from '../../lib/errors.js';
@@ -14,6 +14,7 @@ import { messageMember } from './notify.js';
 
 export const feedbackUrl = (row: { confirm_token: string | null }) => `${publicBaseUrl()}/feedback/${row.confirm_token}`;
 async function visitOf(token: string): Promise<{ row: EventRow; agency: AgencyRow }> {
+  enterTagsBy('own link');
   const [row] = /^[A-Za-z0-9_-]{20,100}$/.test(token) ? await query<EventRow>(`select * from ${TABLE} where confirm_token = $1 and deleted_at is null and kind = 'appointment' and (status = 'completed' or (status = 'in_session' and session_state = 'ended'))`, [token]) : [];
   const [agency] = row ? await query<AgencyRow>(`select * from agency where id = $1`, [row.agency_id]) : [];
   if (!row || !agency || now().getTime() - row.end_at.getTime() > 30 * 86_400_000) throw notFound('Feedback page');

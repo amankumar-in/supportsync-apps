@@ -1,6 +1,8 @@
 // Everything that changes the calendar: create, move, edit one / following / all of a repeating
 // entry, duplicate, cancel, reschedule, check-in to completion, notes, RSVP, bulk reassignment, undo.
 // Saves go through the record engine so validation, the audit trail and record events all apply.
+import { rowOpened } from '../../platform/sensitive.js';
+import { openTags } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
@@ -15,7 +17,7 @@ import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
-import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
+import { asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { titleOutside } from './access.js';
 import { assertGroupService, groupLimit } from '../programs/groups.js';
@@ -98,31 +100,34 @@ export class UndoLog {
   /** Call before changing a stored entry. */
   async touch(id: string): Promise<void> {
     if (this.before.has(id)) return;
-    const [row] = await query(`select * from ${TABLE} where agency_id = $1 and id = $2`, [this.ctx.agency.id, id]);
+    const [row] = await openTags('calendar', () => query(`select * from ${TABLE} where agency_id = $1 and id = $2`, [this.ctx.agency.id, id]));
     if (row) this.before.set(id, row);
   }
   /** Every entry this action made or changed. */
   ids(): string[] { return [...this.before.keys()]; }
   /** Call after creating an entry (undo removes it). */
   created(id: string): void { if (!this.before.has(id)) this.before.set(id, null); }
-  async save(summary: string): Promise<string | null> {
+  async save(summary: string, now_: EventRow[] = []): Promise<string | null> {
     if (!this.before.size) return null;
+    // What an entry of a restricted case was called stands neither in the list of steps nor in the audit trail, and its former words are kept encrypted like the entry.
+    const closed = [...this.before.values(), ...now_].filter((r): r is EventRow => Boolean((r?.sensitive_tags as string[] | null)?.length)); for (const r of closed) summary = summary.replaceAll(r.title, titleOutside(r));
     const ops = [...this.before.entries()].map(([id, before]) => ({ id, before }));
-    const [row] = await query<{ id: string }>(`insert into calendar_undo (agency_id, user_id, summary, ops, created_at) values ($1,$2,$3,$4,$5) returning id`, [this.ctx.agency.id, this.ctx.user.id, summary, JSON.stringify(ops), now()]);
+    const [row] = await openTags('calendar', () => query<{ id: string }>(`insert into calendar_undo (agency_id, user_id, summary, ops, created_at) values ($1,$2,$3,${closed.length ? 'ss_seal_json($4::jsonb, $1::uuid)' : '$4'},$5) returning id`, [this.ctx.agency.id, this.ctx.user.id, summary, JSON.stringify(ops), now()]));
     return row!.id;
   }
 }
 
 /** Puts back what one action changed. Only the person who did it can undo it, once, within a day. */
 export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: string; event_ids: string[] }> {
-  const [entry] = await query<{ id: string; summary: string; ops: Array<{ id: string; before: Record<string, unknown> | null }>; created_at: Date; used_at: Date | null }>(
-    `select * from calendar_undo where id = $1 and agency_id = $2 and user_id = $3`, [undoId, ctx.agency.id, ctx.user.id]);
+  const [entry] = await openTags('calendar', () => query<{ id: string; summary: string; ops: Array<{ id: string; before: Record<string, unknown> | null }>; created_at: Date; used_at: Date | null }>(
+    `select * from calendar_undo where id = $1 and agency_id = $2 and user_id = $3`, [undoId, ctx.agency.id, ctx.user.id]));
   if (!entry) throw notFound('Undo step');
   if (entry.used_at) throw conflict('This change was already undone.');
   if (now().getTime() - entry.created_at.getTime() > 86_400_000) throw badRequest('This change is too old to undo. Edit the entry instead.');
   const at = now();
   const fields = fieldDefs().filter((f) => f.type !== 'autonumber');
-  for (const op of [...entry.ops].reverse()) {
+  // These are the entries that this person changed a moment ago; somebody who booked for a restricted program takes it back without opening anything.
+  await openTags('calendar', async () => { for (const op of [...entry.ops].reverse()) {
     if (op.before === null) {
       // The action created this row; undoing it removes it. It is marked so it does not show up in the trash as if someone had deleted it.
       await query(`update ${TABLE} set deleted_at = $3, updated_at = $3, updated_by = $4, custom = coalesce(custom, '{}'::jsonb) || '{"_undone": true}'::jsonb where id = $1 and agency_id = $2`, [op.id, ctx.agency.id, at, ctx.user.id]);
@@ -136,7 +141,7 @@ export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: s
     });
     params.push(JSON.stringify(op.before.custom ?? {}));
     await query(`update ${TABLE} set updated_at = $3, updated_by = $4, deleted_at = $5, owner_id = $6, custom = $${params.length}, ${sets.join(', ')} where id = $1 and agency_id = $2`, params);
-  }
+  } });
   await query(`update calendar_undo set used_at = $2 where id = $1`, [entry.id, at]);
   for (const op of entry.ops) if (op.before === null) await reopenRecallsFor(ctx, op.id);
   await followCalendar(ctx, entry.ops.map((o) => o.id));
@@ -223,9 +228,9 @@ export interface ActionResult {
 
 async function finish(ctx: Ctx, undo: UndoLog, summary: string, ids: string[], extra: Record<string, unknown> = {}): Promise<ActionResult> {
   await followCalendar(ctx, undo.ids());
-  const rows = (await Promise.all([...new Set(ids)].map((id) => loadEventRow(ctx.agency.id, id)))).filter((r): r is EventRow => Boolean(r));
+  const rows = (await Promise.all([...new Set(ids)].map((id) => freshRow(ctx.agency.id, id)))).filter((r): r is EventRow => Boolean(r));
   const presented = await presentAll(ctx, rows.map(asInstance));
-  return { event: presented.find((e) => e.id === ids[0]) ?? null, related: presented.filter((e) => e.id !== ids[0]), warnings: [], undo_id: await undo.save(summary), ...extra };
+  return { event: presented.find((e) => e.id === ids[0]) ?? null, related: presented.filter((e) => e.id !== ids[0]), warnings: [], undo_id: await undo.save(summary, rows), ...extra };
 }
 
 async function tellOthers(ctx: Ctx, row: EventRow, what: 'invited' | 'updated' | 'cancelled', options: WriteOptions, summary: string): Promise<void> {
@@ -354,7 +359,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined });
   const undo = new UndoLog(ctx);
   undo.created(saved.id); await logAll(ctx, chosen, saved.id);
-  const row = (await loadEventRow(ctx.agency.id, saved.id))!;
+  const row = (await freshRow(ctx.agency.id, saved.id))!;
   await tellOthers(ctx, row, 'invited', options, `${ctx.user.name} added "${row.title}" to your calendar`);
   const extra: Record<string, unknown> = { warnings };
   if (row.kind === 'appointment' && row.status !== 'requested') await closeRecallsFor(ctx, row, options.recall_id);
@@ -390,7 +395,7 @@ export async function affectedAppointments(ctx: Ctx, timeOff: EventRow): Promise
   if (!timeOff.staff_id) return [];
   const to = timeOff.rrule ? new Date(timeOff.start_at.getTime() + 180 * 86_400_000) : timeOff.end_at;
   const blocks = (await expandRows(ctx.agency.id, [timeOff], timeOff.start_at, to, ctx.agency.timezone)).instances;
-  const rows = await loadRows(ctx.agency.id, timeOff.start_at, to, { staffIds: [timeOff.staff_id], where: `t.kind = 'appointment' and t.status in ('requested', 'scheduled', 'confirmed')` });
+  const rows = await loadRows(ctx.agency.id, timeOff.start_at, to, { staffIds: [timeOff.staff_id], tagged: true, where: `t.kind = 'appointment' and t.status in ('requested', 'scheduled', 'confirmed')` });
   const { instances } = await expandRows(ctx.agency.id, rows, timeOff.start_at, to, ctx.agency.timezone);
   return presentAll(ctx, instances.filter((i) => blocks.some((b) => i.start < b.end && b.start < i.end)));
 }
@@ -429,7 +434,7 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
   }
   await undo.touch(row.id);
   await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined, options.version);
-  return { row: (await loadEventRow(ctx.agency.id, row.id))!, warnings };
+  return { row: (await freshRow(ctx.agency.id, row.id))!, warnings };
 }
 
 /** Gives one occurrence of a series its own stored row, so it can differ from the rest. */
@@ -437,14 +442,16 @@ export async function materialize(ctx: Ctx, master: EventRow, key: string, undo:
   if (!occurrenceKeyPattern.test(key)) throw badRequest('That occurrence could not be found.');
   const occurrence = findOccurrence(master, key, ctx.agency.timezone);
   if (!occurrence || (master.exdates ?? []).includes(key)) throw notFound('That occurrence of the repeating entry');
-  const [existing] = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start = $3`, [ctx.agency.id, master.id, occurrence.start]);
+  const [existing] = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start = $3`, [ctx.agency.id, master.id, occurrence.start]));
+  // Nobody makes a second entry for a date whose own entry belongs to a restricted case.
+  if (existing && !rowOpened(existing)) throw notFound('That occurrence of the repeating entry');
   if (existing) return existing;
   const tz = tzOf(master, ctx.agency.timezone);
   const data = { ...copyFields(master), series_id: master.id, original_start: occurrence.start.toISOString(), start_at: occurrence.start.toISOString(), end_at: occurrence.end.toISOString(), ics_uid: master.ics_uid, confirmation_status: 'not_requested' } as Record<string, unknown>;
   if (master.all_day) Object.assign(data, { start_date: localDate(occurrence.start, tz), end_date: localDate(occurrence.end.getTime() - 1, tz) });
   const saved = await createRecord(ctx, 'calendar_event', data, { system: true });
   undo.created(saved.id);
-  return (await loadEventRow(ctx.agency.id, saved.id))!;
+  return (await freshRow(ctx.agency.id, saved.id))!;
 }
 
 interface Target { row: EventRow; master: EventRow | null; key: string | null }
@@ -621,7 +628,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
       undo.created(tail.id);
       const later = await query<{ id: string }>(`select id from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start >= $3`, [ctx.agency.id, t.master.id, occurrence.start]);
       for (const o of later) { await undo.touch(o.id); await save(ctx, o.id, { series_id: tail.id }); }
-      const tailRow = (await loadEventRow(ctx.agency.id, tail.id))!;
+      const tailRow = (await freshRow(ctx.agency.id, tail.id))!;
       result = Object.keys(patch).length ? await updateSeries(ctx, tailRow, t.key, patch, { ...options, version: null }, undo, t.master.id) : { row: tailRow, warnings: [] };
       related.push(t.master.id);
     }
@@ -718,7 +725,7 @@ const personOf = (ctx: Ctx) => (ctx.user.id.startsWith('system') ? null : ctx.us
 async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<string | null> {
   try {
     const task = await createRecord(ctx, 'task', { subject, type: 'follow_up', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id, member_id: row.member_id, episode_id: row.episode_id,
-      due_date: localDate(now().getTime() + 86_400_000, ctx.agency.timezone), description: `${row.title} on ${formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text}.`, source: 'Calendar', source_key: `calendar_event:${row.id}` }, { system: true });
+      due_date: localDate(now().getTime() + 86_400_000, ctx.agency.timezone), description: `${titleOutside(row)} on ${formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text}.`, source: 'Calendar', source_key: `calendar_event:${row.id}` }, { system: true });
     return task.id;
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
@@ -762,7 +769,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
     await reopenRecallsFor(ctx, row.id);
     const [type] = row.appointment_type_id ? await query<{ follow_up_on_no_show: boolean | null }>(`select follow_up_on_no_show from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
     if (schedulingSettings(ctx.agency).follow_up_task_on_no_show && type?.follow_up_on_no_show !== false) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a missed appointment');
-    Object.assign(extra, await afterMissedVisit(ctx, (await loadEventRow(ctx.agency.id, row.id))!, 'no_show'));
+    Object.assign(extra, await afterMissedVisit(ctx, (await freshRow(ctx.agency.id, row.id))!, 'no_show'));
   }
   return finish(ctx, undo, `${step.label} "${row.title}"`, [row.id], extra);
 }
@@ -796,20 +803,20 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
       const tail = await createRecord(ctx, 'calendar_event', { ...copyFields(t.row), rrule: split.tail, start_at: occurrence.start.toISOString(), end_at: occurrence.end.toISOString(), exdates: (t.row.exdates ?? []).filter((k) => k >= t.key!), split_from_id: t.row.id, ...patch(t.row, occurrence.start) }, { system: true, reason: input.note ?? undefined });
       undo.created(tail.id);
       for (const o of await query<{ id: string }>(`select id from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start >= $3`, [ctx.agency.id, t.row.id, occurrence.start])) { await undo.touch(o.id); await save(ctx, o.id, { series_id: tail.id, ...patch(t.row, occurrence.start) }); }
-      row = (await loadEventRow(ctx.agency.id, tail.id))!;
+      row = (await freshRow(ctx.agency.id, tail.id))!;
       related.push(t.row.id);
     } else {
       await undo.touch(t.row.id);
       await save(ctx, t.row.id, patch(t.row, t.row.start_at), input.note ?? undefined, input.version);
       for (const o of await query<{ id: string; status: string }>(`select id, status from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start >= $3 and status in ('requested', 'scheduled', 'confirmed')`, [ctx.agency.id, t.row.id, at])) { await undo.touch(o.id); await save(ctx, o.id, patch(t.row, t.row.start_at)); }
-      row = (await loadEventRow(ctx.agency.id, t.row.id))!;
+      row = (await freshRow(ctx.agency.id, t.row.id))!;
     }
   } else {
     const one = t.row.rrule ? await materialize(ctx, t.row, t.key ?? (() => { throw badRequest('Say which occurrence to cancel.'); })(), undo) : t.row;
     if (['completed', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(one.status)) throw conflict('This appointment is already closed.');
     await undo.touch(one.id);
     await save(ctx, one.id, patch(one, one.start_at), input.note ?? undefined, input.version && one.id === id ? input.version : null);
-    row = (await loadEventRow(ctx.agency.id, one.id))!;
+    row = (await freshRow(ctx.agency.id, one.id))!;
   }
   await reopenRecallsFor(ctx, row.id);
   if (row.is_group) await releaseMakeups(ctx.agency.id, row.id, (row.roster ?? []).filter((e) => e.makeup_for && !e.attendance).map((e) => e.member_id));
@@ -851,7 +858,7 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   undo.created(created.id);
   await undo.touch(old.id);
   await save(ctx, old.id, { status: 'rescheduled', rescheduled_to_id: created.id, reschedule_reason: input.reason ?? null, rescheduled_by: input.rescheduled_by ?? null }, undefined, input.version && old.id === id ? input.version : null);
-  const row = (await loadEventRow(ctx.agency.id, created.id))!;
+  const row = (await freshRow(ctx.agency.id, created.id))!;
   await tellOthers(ctx, row, 'updated', { notify: input.notify }, `${ctx.user.name} rescheduled "${row.title}"`);
   return finish(ctx, undo, `Rescheduled "${row.title}"`, [created.id, old.id], { warnings, waitlist_suggestions: old.start_at > now() ? await waitlistMatches(ctx, { start: old.start_at, end: old.end_at, staff_id: old.staff_id, appointment_type_id: old.appointment_type_id, site_id: old.site_id }) : [] });
 }
@@ -910,7 +917,7 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   await undo.touch(row.id);
   if (entry) await save(ctx, row.id, { roster: roster.map((e) => (e.member_id === memberId ? { ...e, note_id: note.id } : e)), ...(memberId === row.member_id ? { note_id: note.id } : {}) });
   else if (memberId === row.member_id) await save(ctx, row.id, { note_id: note.id });
-  const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
+  const fresh = (await freshRow(ctx.agency.id, row.id))!;
   return { note, created: true, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null };
 }
 
@@ -930,7 +937,7 @@ export async function inviteGuests(ctx: Ctx, instance: string, input: { user_ids
   if (!more.length) throw badRequest('Everyone you chose is already invited.');
   await undo.touch(row.id);
   await save(ctx, row.id, { attendees: await applyAutoDecline(ctx, normalizeAttendees([...had, ...more]), row.start_at, row.end_at) }, `Invited by ${ctx.user.name}`);
-  const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
+  const fresh = (await freshRow(ctx.agency.id, row.id))!;
   await notifyUsers(ctx.agency.id, input.user_ids.filter((u) => u !== ctx.user.id), { title: `${ctx.user.name} invited you to "${titleOutside(row)}"`, body: formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, link: eventLink(row, ctx.agency.timezone) });
   if (input.emails.length) await emailGuests(ctx.agency, ctx.user, { ...fresh, attendees: (fresh.attendees ?? []).filter((a) => a.email && input.emails.some((e) => e.toLowerCase() === a.email!.toLowerCase())) }, 'invited');
   return finish(ctx, undo, `Invited guests to "${row.title}"`, [row.id]);
@@ -977,7 +984,7 @@ export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: bool
   await undo.touch(row.id);
   await save(ctx, row.id, { approval_status: input.approve ? 'approved' : 'declined', approved_by: ctx.user.id }, input.note ?? undefined);
   await notifyUsers(ctx.agency.id, [row.staff_id], { title: input.approve ? 'Your time off was approved' : 'Your time off was not approved', body: [formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, input.note].filter(Boolean).join(' · '), link: eventLink(row, ctx.agency.timezone) });
-  const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
+  const fresh = (await freshRow(ctx.agency.id, row.id))!;
   const result = await finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected: input.approve ? await affectedAppointments(ctx, fresh) : [] });
   if (input.note?.trim()) await query(`update o_time_off_request set decision_note = $3 where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ctx.agency.id, row.id, input.note.trim()]);
   return result;
@@ -1078,7 +1085,7 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
   const from = new Date(input.from); const to = new Date(input.to);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) throw badRequest('Choose the dates the person is out.');
   if (to.getTime() - from.getTime() > 92 * 86_400_000) throw badRequest('Reassign up to three months at a time.');
-  const rows = await loadRows(ctx.agency.id, from, to, { where: `t.kind = 'appointment' and t.staff_id = $1 and t.status in ('requested', 'scheduled', 'confirmed')`, params: [input.from_staff_id] });
+  const rows = await loadRows(ctx.agency.id, from, to, { tagged: true, where: `t.kind = 'appointment' and t.staff_id = $1 and t.status in ('requested', 'scheduled', 'confirmed')`, params: [input.from_staff_id] });
   let { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone);
   const idOf = (i: Instance) => (i.key && !i.exception ? `${i.row.id}_${i.key}` : i.row.id);
   if (input.instance_ids) instances = instances.filter((i) => input.instance_ids!.includes(idOf(i)));
@@ -1106,7 +1113,7 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
         const [calendar] = await loadCalendars(ctx.agency.id, [one.calendar_id]);
         await undo.touch(one.id);
         await save(ctx, one.id, { staff_id: input.to_staff_id, ...(calendar?.type === 'personal' ? { calendar_id: targetCalendar!.id } : {}), ...(warnings.length ? { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id } : {}) }, input.reason ? `Reassigned: ${input.reason}` : 'Reassigned while staff is out');
-        const fresh = (await loadEventRow(ctx.agency.id, one.id))!;
+        const fresh = (await freshRow(ctx.agency.id, one.id))!;
         await tellOthers(ctx, fresh, 'updated', { notify: input.notify }, `${ctx.user.name} moved "${fresh.title}" to your calendar`);
         results.push({ instance_id: key, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null, outcome: 'reassigned', warnings });
       }

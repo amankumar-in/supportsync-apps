@@ -60,6 +60,7 @@ export function ConvertLeadButton({ lead, main }: { lead: RecordRow; main?: bool
     queryKey: ['convert-refs'], enabled: open && mode === 'member', staleTime: 60_000,
     queryFn: async () => ({ programs: (await listRecords('program', { pageSize: 100 })).records, payers: (await listRecords('payer', { pageSize: 200 })).records }),
   });
+  useEffect(() => { if (open && lead.program_id && !form.getFieldValue('programId')) form.setFieldValue('programId', lead.program_id); }, [open, lead.program_id, form]);
   // The plan that already said yes for this person.
   const checked = useLeadCheck(lead.id, open && mode === 'member' && can('eligibility_check.view')); const activePlan = checked.data?.active === true ? checked.data.payer_id : null;
   useEffect(() => { if (open && activePlan && !form.getFieldValue('payerId')) form.setFieldValue('payerId', activePlan);

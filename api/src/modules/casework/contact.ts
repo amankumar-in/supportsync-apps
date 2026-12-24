@@ -6,6 +6,7 @@ import { hasAgreed } from './engagement.js';
 import { addDays, agencyDay, agencyToday, dayIn, todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { fieldError } from '../../platform/actions.js';
@@ -103,7 +104,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
 }
 
 export interface ContactInput {
-  method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null;
+  tookPlace?: 'in_person' | 'phone' | 'electronic' | null; method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null;
   source?: string; messageId?: string | null; staffId?: string | null;
   /** Why a contact was made a way the member had not agreed to. */
   consentException?: string | null;
@@ -141,7 +142,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (adult === false && basis === 'adult_self') throw fieldError('consent_basis', 'This member is under 18. Choose the law that lets them consent, or who consents for them.');
   if (adult === true && basis === 'minor_self') throw fieldError('consent_basis', 'This member is 18 or older.');
   const attempt = await createRecord(ctx, 'outreach_attempt', {
-    member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome: input.outcome,
+    member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, took_place: input.method === 'collateral' ? input.tookPlace ?? null : null, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? (cadence?.spacing ? addDays(dayIn(ctx.agency.timezone, at), cadence.spacing) : null),
     consent_exception: gap ? input.consentException!.trim() : null,
     place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
@@ -193,7 +194,7 @@ export function installContactLog(): void {
     if (!event.memberId || event.broadcast || event.simulated || event.kind !== 'conversation') return;
     const { episode } = await openCase(event.agencyId, event.memberId);
     if (!episode || !['referral', 'outreach'].includes(String(episode.stage))) return;
-    if (event.messageId && (await query(`select 1 from o_outreach_attempt where agency_id = $1 and message_id = $2 and deleted_at is null limit 1`, [event.agencyId, event.messageId])).length) return;
+    if (event.messageId && (await openTags('messages', () => query(`select 1 from o_outreach_attempt where agency_id = $1 and message_id = $2 and deleted_at is null limit 1`, [event.agencyId, event.messageId]))).length) return;
     const ctx = await systemCtx(event.agencyId);
     await logContact(ctx, event.memberId, { method: event.channel === 'sms' ? 'text' : 'email', outcome: 'left_message', contactUsed: event.address, comment: 'Sent from the Inbox.', source: 'message', messageId: event.messageId, staffId: event.userId }, { system: true });
   });

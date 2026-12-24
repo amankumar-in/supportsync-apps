@@ -3,9 +3,10 @@
 // of the balance and a message chosen by that age. Only charges that may be billed to the member appear; a Medi-Cal
 // service never does. Follows the patient statement runs of practice billing products (cycle, minimum balance,
 // aging messages, hold, preview before sending).
-import { addressLines, memberReach } from '../members/contact-use.js';
+import { billRecipient, billTo, envelopeOf } from './guarantor.js';
 import { mine } from './access.js';
 import { memberLink } from '../portal/links.js';
+import { opensOnWebsite } from '../portal/reads-messages.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -71,19 +72,13 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
     cur.description = e.type === 'refund' || refunds.has(key) ? `Refund to you${e.reference ? `, ${e.reference}` : ''}` : !e.reference ? 'Credit moved' : cur.amount < 0 ? `Payment taken back, receipt ${e.reference}` : `Payment received, receipt ${e.reference}`;
     byRef.set(key, cur);
   }
-  // Where the envelope goes: the mailing address, else the home address unless it may not be used.
-  const reach = memberReach(member, 'mail');
-  const name = `${member.first_name} ${member.last_name}`;
-  // A guarantor gets the statement: at their own address when it is on file, else at the member's.
-  const [payer] = await rows(ctx, 'member_contact', `t.member_id = $2 and t.is_guarantor and t.revoked_on is null and (t.valid_until is null or t.valid_until >= $3::date)`, [memberId, day], 'order by t.created_at limit 1');
-  const to = payer ? [`${payer.first_name} ${payer.last_name}`, `For ${name}`] : [name];
-  const theirs = payer?.street ? [[payer.street, payer.unit].filter(Boolean).join(' '), [payer.city, [payer.state, payer.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')] : null;
-  const mailTo = theirs ? { lines: [...to, ...theirs] } : reach.address ? { lines: [...to, ...addressLines(reach.address)] } : null;
+  // Where the envelope goes, and to whom (guarantor.ts).
+  const name = `${member.first_name} ${member.last_name}`; const envelope = await envelopeOf(ctx, member);
   const a = (ctx.agency.address ?? {}) as Record<string, string>;
   return {
     agency: { name: ctx.agency.name, phone: (ctx.agency.phone as string) ?? null, address: a.street ? [a.street, [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].join(', ') : null },
     member: { id: member.id, number: String(member.number), name },
-    mail_to: mailTo, mail_note: mailTo ? (member.confidential_address && !theirs ? 'The member’s home address is confidential. The statement goes to the mailing address on file.' : null) : member.safety_hold ? 'A safety hold is on this member, so no statement is mailed.' : member.confidential_address ? 'The member’s address is confidential and no other mailing address is on file, so this statement cannot be mailed.' : 'No mailing address is on file.',
+    ...envelope,
     statement_date: day, activity_from: from, previous_balance: last ? n(last.balance) : null,
     charges: owing.map((l) => {
       const row = lineRows.find((r) => r.id === l.id);
@@ -116,6 +111,7 @@ export async function statementRun(ctx: Ctx, input: { message?: string | null; m
     if (last?.status === 'ready') { skip(`${last.number} is already made and waiting to be sent.`); continue; }
     const since = last ? daysBetween(String(isoDate(last.statement_date)), day) : null;
     if (!input.ignoreCycle && since !== null && since < settings.statementCycleDays) { skip(`The last statement was ${since} day${since === 1 ? '' : 's'} ago; the next is due ${settings.statementCycleDays - since} day${settings.statementCycleDays - since === 1 ? '' : 's'} from now.`); continue; }
+    const payer = await billTo(ctx, await get(ctx, 'member', a.member_id)); if (payer.kind === 'ask') { skip(payer.why); continue; }
     const content = await buildStatement(ctx, a.member_id, { message: input.message, withReasons: input.withReasons });
     const row: (typeof due)[number] = { member_id: a.member_id, name: a.name, balance: a.balance, oldest_days: a.oldest_days, last_sent: last ? String(isoDate(last.statement_date)) : null, mailable: Boolean(content.mail_to) };
     if (input.make) {
@@ -129,6 +125,12 @@ export async function statementRun(ctx: Ctx, input: { message?: string | null; m
 
 export type DeliveryHow = 'print' | 'mail_vendor' | 'fax' | 'email' | 'portal';
 
+/** A statement keeps the address it was made with. When the guarantor, the address or a safety hold changed since, the paper would go to the wrong place. */
+async function movedSince(ctx: Ctx, member: RecordRow, content: StatementContent): Promise<string | null> {
+  const is = await envelopeOf(ctx, member); if (!is.mail_to) return is.mail_note;
+  return is.mail_to.lines.join('\n') === content.mail_to?.lines.join('\n') ? null : 'Who gets this statement, or their address, changed after it was made. Cancel it and make a new one.';
+}
+
 /** Records one way a statement went out, and sends it where SupportSync can. A statement can go out more than one way. */
 export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, input: { fax?: string | null } = {}): Promise<RecordRow> {
   if (!canSend(ctx)) throw forbidden('Your role does not allow you to send statements.');
@@ -140,6 +142,7 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
   let reference: string | null = null; let note: string | null = null;
   if (how === 'print' || how === 'mail_vendor') {
     if (!content.mail_to) throw badRequest(content.mail_note ?? 'No mailing address is on file.');
+    const moved = await movedSince(ctx, member, content); if (moved) throw badRequest(moved);
     if (how === 'mail_vendor') note = 'Placed in the file for the print-and-mail service.';
   }
   if (how === 'fax') {
@@ -153,8 +156,9 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
   if (how === 'email') {
     if (member.no_email_statements) throw badRequest('This member is never emailed a statement. Print it or put it on the member website.');
     // The email says a statement is ready and nothing else: no amount, no service, no date of service.
+    const who = await billRecipient(ctx, member); if ('helperId' in who.to && !(await opensOnWebsite(ctx.agency.id, { object: 'member_contact', id: who.to.helperId }, 'billing'))) throw badRequest(`${who.name} cannot open bills on the member website. Print the statement, or give them access to bills first.`);
     const link = memberLink(ctx.agency, '/bills'); const phone = ctx.agency.phone ? phoneText(String(ctx.agency.phone)) : null;
-    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(member.id) }, channel: 'email', use: 'member_statement', about: { object: 'member_statement', id: String(statement.id) }, subject: { en: `A statement from ${ctx.agency.name}`, es: `Un estado de cuenta de ${ctx.agency.name}` },
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: who.to, channel: 'email', use: 'member_statement', about: { object: 'member_statement', id: String(statement.id) }, subject: { en: `A statement from ${ctx.agency.name}`, es: `Un estado de cuenta de ${ctx.agency.name}` },
       words: { en: `You have a new statement. Sign in to read it: ${link}\n\nOr call us${phone ? ` at ${phone}` : ''} and we will go through it with you.`, es: `Tiene un nuevo estado de cuenta. Inicie sesión para leerlo: ${link}\n\nO llámenos${phone ? ` al ${phone}` : ''} y lo revisaremos con usted.` } });
     if (!answer.sent) throw badRequest(`${notSent(answer)} Print it or put it on the member website.`);
     reference = answer.messageId; note = answer.waits;
@@ -218,7 +222,7 @@ export async function setStatementChoices(ctx: Ctx, memberId: string, input: { h
 export async function mailFile(ctx: Ctx, statementIds: string[]): Promise<{ file_name: string; csv: string; included: number; left_out: Array<{ number: string; reason: string }> }> {
   if (!canSend(ctx)) throw forbidden('Your role does not allow you to send statements.');
   const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const out = [['Statement', 'Name', 'Address line 1', 'Address line 2', 'Statement date', 'Balance due'].map(cell).join(',')];
+  const out = [['Statement', 'Name', 'Address line 1', 'Address line 2', 'Address line 3', 'Statement date', 'Balance due'].map(cell).join(',')];
   const leftOut: Array<{ number: string; reason: string }> = [];
   for (const id of statementIds) {
     const s = await find(ctx, 'member_statement', id);
@@ -226,8 +230,8 @@ export async function mailFile(ctx: Ctx, statementIds: string[]): Promise<{ file
     const c = s.content as StatementContent;
     const member = await get(ctx, 'member', String(s.member_id));
     if (member.statement_hold) { leftOut.push({ number: String(s.number), reason: 'Statements are held for this member.' }); continue; }
-    if (!c.mail_to) { leftOut.push({ number: String(s.number), reason: c.mail_note ?? 'No mailing address.' }); continue; }
-    out.push([s.number, c.mail_to.lines[0], c.mail_to.lines[1], c.mail_to.lines[2], c.statement_date, c.balance.toFixed(2)].map(cell).join(','));
+    const why = c.mail_to ? await movedSince(ctx, member, c) : c.mail_note ?? 'No mailing address.'; if (!c.mail_to || why) { leftOut.push({ number: String(s.number), reason: why ?? 'No mailing address.' }); continue; }
+    out.push([s.number, ...[0, 1, 2, 3].map((k) => c.mail_to!.lines[k] ?? ''), c.statement_date, c.balance.toFixed(2)].map(cell).join(','));
     await deliverStatement(ctx, id, 'mail_vendor');
   }
   return { file_name: `statements-for-mailing-${today(ctx)}.csv`, csv: out.join('\r\n'), included: out.length - 1, left_out: leftOut };

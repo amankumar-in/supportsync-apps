@@ -1,6 +1,6 @@
 // Order matters only for readability; lookups between record types are checked after all are loaded.
 import './picklists.js'; import '../platform/sensitive.js';
-import './crm.js'; import './crm-partners.js';
+import './crm.js'; import './crm-partners.js'; import './partners.js'; import './resources.js';
 import './care.js'; import './programs.js';
 import './billing.js';
 import './eligibility.js'; import './coverage-changes.js';

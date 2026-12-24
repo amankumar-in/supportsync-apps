@@ -2,6 +2,7 @@
 // own session, it is sent by the chosen route or added to the chart without sending, and the medication list says the same.
 // Precedents: DoseSpot and Epic e-prescribing (compose, review, transmit), renewal requests answered from a queue.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -456,7 +457,7 @@ export async function setMemberPharmacy(ctx: Ctx, input: { member_id: string; ph
 // ----- Medication history from pharmacies -----
 async function historyConsent(ctx: Ctx, memberId: string): Promise<boolean> {
   const today = agencyToday(ctx);
-  return (await query(`select 1 from o_consent where agency_id = $1 and member_id = $2 and type = 'medication_history' and deleted_at is null and status in ('active','expiring') and (expires_on is null or expires_on > $3::date)`, [ctx.agency.id, memberId, today])).length > 0;
+  return (await openTags('consent check', () => query(`select 1 from o_consent where agency_id = $1 and member_id = $2 and type = 'medication_history' and deleted_at is null and status in ('active','expiring') and (expires_on is null or expires_on > $3::date)`, [ctx.agency.id, memberId, today]))).length > 0;
 }
 export { historyConsent };
 async function historyAllowed(ctx: Ctx, memberId: string): Promise<void> {

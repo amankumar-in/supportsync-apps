@@ -73,6 +73,7 @@ export async function billingAgency(url: string) {
   const person = (name: string, role: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
   const adminId = await person('Avery Admin', 'agency_admin');
   const billerId = await person('Blake Biller', 'billing_specialist');
+  await person('Drew Decider', 'agency_admin'); // Somebody else who may decide what takes two people.
   clinicianId = await person('Riley Clinician', 'clinician');
   chwId = await person('Casey Caremanager', 'care_manager');
   await db.query(`update o_staff_profile set npi = '1245319599', staff_classification = 'clinical', taxonomy_code = '101YM0800X' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);

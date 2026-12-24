@@ -313,7 +313,7 @@ defineObject({
     if (all.from_on && all.to_on && String(all.from_on) > String(all.to_on)) throw fieldError('to_on', 'Records to must be after Records from.');
   } },
 });
-list('retention_class', 'Record type', [c('member_service', 'Member service records'), c('audit_disclosure', 'Audit trail and disclosure log'), c('compliance', 'Compliance records'), c('operational_log', 'System logs'), c('reference', 'Reference editions'), c('transient', 'Temporary files')], true);
+list('retention_class', 'Record type', [c('member_service', 'Member service records'), c('billing', 'Billing records'), c('audit_disclosure', 'Audit trail and disclosure log'), c('compliance', 'Compliance records'), c('operational_log', 'System logs'), c('reference', 'Reference editions'), c('transient', 'Temporary files')], true);
 list('keep_unit', 'Period', [c('years', 'Years'), c('months', 'Months'), c('days', 'Days'), c('permanent', 'Permanently')], true);
 list('retention_status', 'Retention status', [c('unconfirmed', 'Not confirmed', 'gold'), c('approved', 'Approved', 'green')], true);
 defineObject({

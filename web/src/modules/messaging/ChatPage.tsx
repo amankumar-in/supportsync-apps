@@ -1,5 +1,6 @@
 // Staff chat: channels and direct messages on the left, the conversation on the right, a thread panel for replies. A member is named by a link
 // to the record, which shows the name only to people who may open it. Precedent: Microsoft Teams chats and channels (without calls and meetings).
+import { Presence } from '../../platform/Presence';
 import { ArrowLeftOutlined, BellOutlined, CommentOutlined, DeleteOutlined, EditOutlined, IdcardOutlined, LockOutlined, MoreOutlined, NumberOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, SmileOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Avatar, Badge, Button, Drawer, Dropdown, Empty, Form, Grid, Input, List, Mentions, Modal, Popover, Result, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography, Upload } from 'antd';
@@ -336,7 +337,7 @@ export function ChatPage() {
       </Modal>
       <Modal title="People" open={dialog === 'members'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
         <List size="small" dataSource={current?.members ?? []} renderItem={(u) => (
-          <List.Item actions={current?.kind === 'channel' && u !== me && keeper && !isGeneral(current) && !current.archived_at ? [<Button key="x" size="small" type="link" danger onClick={() => void patchChannel({ removeMembers: [u] }, 'Removed')}>Remove</Button>] : u !== me ? [<Button key="m" size="small" type="link" onClick={() => void startDm([u])}>Message</Button>] : undefined}><Space><Avatar size="small" className="msg-avatar">{initials(personName(u))}</Avatar>{personName(u)}{u === me ? <span className="msg-quiet">(you)</span> : present.has(u) ? <span className="msg-quiet">active now</span> : null}</Space></List.Item>
+          <List.Item actions={current?.kind === 'channel' && u !== me && keeper && !isGeneral(current) && !current.archived_at ? [<Button key="x" size="small" type="link" danger onClick={() => void patchChannel({ removeMembers: [u] }, 'Removed')}>Remove</Button>] : u !== me ? [<Button key="m" size="small" type="link" onClick={() => void startDm([u])}>Message</Button>] : undefined}><Space><Presence userId={u}><Avatar size="small" className="msg-avatar">{initials(personName(u))}</Avatar></Presence>{personName(u)}{u === me ? <span className="msg-quiet">(you)</span> : present.has(u) ? <span className="msg-quiet">active now</span> : null}</Space></List.Item>
         )} />
         {current?.kind === 'channel' && current.joined && !current.archived_at && !isGeneral(current) && <Space.Compact className="ss-full ss-gap-top"><UserInput only={colleagues.filter((id) => !current.members.includes(id))} value={addUser} onChange={(v) => setAddUser(v as string | undefined)} /><Button type="primary" disabled={!addUser} onClick={() => void patchChannel({ addMembers: [addUser] }, 'Added').then(() => setAddUser(undefined))}>Add person</Button></Space.Compact>}
       </Modal>

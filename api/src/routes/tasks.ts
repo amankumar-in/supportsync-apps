@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { forbidden, notFound } from '../lib/errors.js';
+import { getRecord, updateRecord } from '../platform/engine.js';
 import '../modules/tasks/actions.js';
 import { myDay } from '../modules/tasks/my-day.js';
 import { addComment, orderSubtasks, REACTIONS, reactToComment, subtaskCounts, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
@@ -28,6 +29,16 @@ export async function taskRoutes(app: FastifyInstance) {
     return addComment(ctx, request.params.id, body.body, body);
   });
 
+  // Following is a choice about one's own notices, so anyone who may open the task may make it.
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/follow', async (request) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Task');
+    const { follow } = z.object({ follow: z.boolean() }).parse(request.body);
+    const task = await getRecord(ctx, 'task', request.params.id);
+    const others = ((task.watcher_ids as string[] | null) ?? []).filter((id) => id !== ctx.user.id);
+    await updateRecord(ctx, 'task', task.id, { watcher_ids: follow ? [...others, ctx.user.id] : others }, { system: true });
+    return { following: follow };
+  });
   app.post<{ Params: { id: string } }>('/api/tasks/:id/restore', async (request) => {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Task');

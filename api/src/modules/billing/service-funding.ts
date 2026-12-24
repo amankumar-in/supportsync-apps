@@ -11,7 +11,8 @@ import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, supervisorOf, todayOf } from '../clinical/common.js';
 import { sources } from '../time/funding.js';
 import { restoreBillable, setNonBillable } from './lines.js';
-import { rows, update } from './store.js';
+import { needSecond } from './second-person.js';
+import { rows, twoPeopleRequired, update } from './store.js';
 
 export interface Share { source_id: string; name: string; percent: number; plan: boolean }
 export interface FundingRequest { shares: Share[]; reason: string; by: string; by_name: string; at: string }
@@ -48,7 +49,7 @@ defineAction({
     const line = await getRecord(ctx, 'service_line', i.charge_id); if (line.voided_at && !line.claim_id) throw badRequest('This charge was voided.'); const s = await shares(ctx, line, i.shares); const { live, sentBefore } = await claimState(ctx, line);
     if (live) throw conflict(`This charge is on claim ${live}. Void the claim, take the charge off it, or open an overpayment for it first.`);
     if (!sentBefore) { await apply(ctx, line, s, i.reason); return { applied: true }; }
-    const request: FundingRequest = { shares: s, reason: i.reason, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString() }; await update(ctx, 'service_line', line.id, { funding_request: request }, `Funding change asked for: ${fundingWords(s)}. ${i.reason}`);
+    await needSecond(ctx, 'service_funding'); const request: FundingRequest = { shares: s, reason: i.reason, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString() }; await update(ctx, 'service_line', line.id, { funding_request: request }, `Funding change asked for: ${fundingWords(s)}. ${i.reason}`);
     await createTask(ctx, { subject: `Approve a funding change on charge ${String(line.number)}`, assignee_id: await supervisorOf(ctx, ctx.user.id), due_date: todayOf(ctx), source: 'Billing', source_key: `service_line:${line.id}:funding` }); return { applied: false };
   },
 });
@@ -56,7 +57,7 @@ defineAction({
   name: 'decide_service_funding', title: 'Approve or return a funding change', effect: 'final', permission: ['service_line.edit'], description: 'A second person approves or returns the funding change of a service whose claim was sent before.',
   input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), approve: z.boolean().describe('True approves it.'), note: z.string().trim().max(500).nullish().describe('Needed when it is returned.') }),
   run: async (ctx, i) => {
-    const line = await getRecord(ctx, 'service_line', i.charge_id); const r = line.funding_request as FundingRequest | null; if (!r) throw conflict('No funding change is waiting on this charge.'); if (r.by === ctx.user.id) throw forbidden('You asked for this change, so someone else must decide it.');
+    const line = await getRecord(ctx, 'service_line', i.charge_id); const r = line.funding_request as FundingRequest | null; if (!r) throw conflict('No funding change is waiting on this charge.'); if (r.by === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('You asked for this change, so someone else must decide it.');
     if (!i.approve && !i.note) throw fieldError('note', 'Say why it is returned.'); if (i.approve) { const { live } = await claimState(ctx, line); if (live) throw conflict(`This charge is on claim ${live} again. Void the claim first.`); await apply(ctx, line, r.shares, `${r.reason} Asked for by ${r.by_name}.`); } else await update(ctx, 'service_line', line.id, { funding_request: null }, `Funding change returned: ${i.note}`);
     await closeTask(ctx, `service_line:${line.id}:funding`); return { approved: i.approve };
   },

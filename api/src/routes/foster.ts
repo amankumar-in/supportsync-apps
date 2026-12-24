@@ -15,6 +15,7 @@ import * as placements from '../modules/foster/placements.js';
 import { LAW, updateWindow } from '../modules/foster/rules.js';
 import { fosterSettings, saveFoster, turnOff, turnOn } from '../modules/foster/settings.js';
 import * as work from '../modules/foster/work.js';
+import { openTags } from '../db/scope.js';
 
 type Kind = 'foster_home' | 'foster_request' | 'foster_placement' | 'foster_plan' | 'foster_statement';
 const STEPS: Record<Kind, homes.FosterStep[]> = { foster_home: homes.homeSteps, foster_request: placements.requestSteps, foster_placement: placements.placementSteps, foster_plan: homes.planSteps, foster_statement: money.statementSteps };
@@ -32,7 +33,7 @@ async function detail(ctx: Ctx, object: Kind, id: string) {
   if (object === 'foster_home') {
     // Its visits and corrective action plans are lists of their own (POST /api/o/foster_visit/query): a visit can be about a child whom this person may not open.
     const requirements = await homes.requirementsOf(A, 'home_id', id);
-    const here = await query(`select p.id, p.number, p.status, p.start_on::text as start_on, p.end_on::text as end_on, p.member_id, p.worker_id from o_foster_placement p where p.agency_id = $1 and p.home_id = $2 and p.deleted_at is null and p.status <> 'cancelled' order by (p.status in ('planned','placed')) desc, p.start_on desc nulls first`, [A, id]);
+    const here = await openTags('capacity', () => query(`select p.id, p.number, p.status, p.start_on::text as start_on, p.end_on::text as end_on, p.member_id, p.worker_id from o_foster_placement p where p.agency_id = $1 and p.home_id = $2 and p.deleted_at is null and p.status <> 'cancelled' order by (p.status in ('planned','placed')) desc, p.start_on desc nulls first`, [A, id]));
     // The home's file never shows a child's name. Staff who may open the child's record see the name there.
     const update = record.update_due ? updateWindow(homes.day(record.update_due)!) : null;
     return { ...base, requirements: requirements.filter((r) => !r.placement_id), missing: homes.openBlocks(requirements), placements: here.map(({ member_id: _m, worker_id: _w, ...p }) => p), placed: here.filter((p) => ['planned', 'placed'].includes(String(p.status))).length, update, law: LAW };

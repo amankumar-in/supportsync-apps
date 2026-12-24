@@ -1,6 +1,7 @@
 // Assistant catalog: task board routes (/api/tasks).
 import { route, skip } from '../catalog.js';
 
+route('POST /api/tasks/:id/follow', 'follow_task', 'Follow or unfollow a task', 'change', 'Starts or stops telling the current user about a task. id: the task.');
 route('POST /api/tasks/:id/comments', 'add_task_comment', 'Comment on a task', 'change', 'Adds a comment to a task. id: the task.');
 route('POST /api/tasks/:id/restore', 'restore_task', 'Restore a deleted task', 'change', 'Brings back a deleted task. id: the task.');
 route('GET /api/tasks/deleted', 'list_deleted_tasks', 'List deleted tasks', 'read', 'Lists deleted tasks that can be restored.');

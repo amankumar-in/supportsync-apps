@@ -4,7 +4,7 @@
 // Precedent: call logging in a CRM (Salesforce "Log a Call", HubSpot call outcome), with the outreach rules on top.
 import { CheckCircleFilled, StopOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Grid, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -14,6 +14,7 @@ import { formatDate, formatDateTime, formatPhone, formatTime, agencyDay } from '
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import { Fold } from '../../ui/Page';
 import '../../styles/members.css';
 
 export interface ContactContext {
@@ -25,7 +26,7 @@ export interface ContactContext {
   cadence: null | { attempts: number; days: number | null; spacing: number | null; methods: number | null; confirmed: boolean; source: string | null };
   attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null; consent_exception: string | null; corrects_id: string | null }>;
 }
-interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
+interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; tookPlace?: string; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 
 const METHODS = ['phone', 'text', 'email', 'in_person', 'street', 'video', 'mail', 'collateral'];
 const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'do_not_call', 'booked', 'deceased', 'refused_contact', 'other'];
@@ -40,6 +41,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const q = useQuery({ queryKey: ['member-contact', memberId], queryFn: () => api<ContactContext>(`/api/members/${memberId}/contact`) });
   const [form] = Form.useForm<Values>();
   const [busy, setBusy] = useState(false);
+  const phone = !Grid.useBreakpoint().md;
   const [problem, setProblem] = useState<string | null>(null);
   const [logged, setLogged] = useState(false);
   const [proposing, setProposing] = useState(false);
@@ -76,7 +78,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     setBusy(true); setProblem(null);
     try {
       const result = await api<{ next: Array<{ label: string; path: string }> }>(`/api/members/${memberId}/contact`, { json: {
-        agreed: askAgreedNow ? values.agreed ?? null : null, consentBasis: askAgreedNow && values.agreed === 'yes' ? values.consentBasis ?? null : null, method: values.method, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null,
+        agreed: askAgreedNow ? values.agreed ?? null : null, consentBasis: askAgreedNow && values.agreed === 'yes' ? values.consentBasis ?? null : null, method: values.method, tookPlace: values.method === 'collateral' ? values.tookPlace ?? null : null, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null,
         nextAttemptOn: values.nextAttemptOn ? values.nextAttemptOn.format('YYYY-MM-DD') : null, comment: values.comment?.trim() || null, source: 'quick_capture', correctsId: correcting, declinedBy: values.outcome === 'declined' ? values.declinedBy ?? 'member' : null, declinedContactId: values.declinedBy === 'representative' ? values.declinedContactId ?? null : null, wantsOtherPrograms: values.outcome === 'declined' ? values.wantsOtherPrograms ?? false : null, consentException: gap ? values.consentException?.trim() || null : null,
       } });
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
@@ -120,9 +122,12 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
       footer={d?.canLog ? [<Button key="cancel" onClick={() => onClose(logged)}>{logged ? 'Done' : 'Cancel'}</Button>, <Button key="another" loading={busy} onClick={() => void save(true)}>Save and log another</Button>, <Button key="save" type="primary" loading={busy} onClick={() => void save(false)}>Save</Button>] : [<Button key="close" onClick={() => onClose(logged)}>Close</Button>]}>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : q.error || !d ? <Alert type="error" showIcon title="Contact details could not be loaded." description={(q.error as Error | null)?.message} /> : (
         <div className="cs-contact">
-          <section className="cs-contact-how" aria-label="Contact details">
+          {(() => {
+            const alerts = <>
             {d.notes.map((n) => <Alert key={n} type="warning" showIcon title={n} />)}
             {d.cautions.map((c) => <Alert key={c} type="error" showIcon title={c} />)}
+            </>;
+            const rest = <>
             <Typography.Title level={5}>Contact details</Typography.Title>
             <dl className="cs-contact-facts">
               <dt>Main phone</dt><dd>{d.member.phone ? formatPhone(d.member.phone) : 'None'}{d.member.phone_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</dd>
@@ -173,7 +178,11 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                   )}
               </div>
             )}
-          </section>
+            </>;
+            return phone
+              ? <section className="cs-contact-how" aria-label="Contact details">{alerts}<p className="cs-contact-number">{d.member.phone ? <a href={`tel:${d.member.phone}`}>{formatPhone(d.member.phone)}</a> : 'No phone'}{d.member.phone_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</p><Fold title="Details, family and earlier attempts">{rest}</Fold></section>
+              : <section className="cs-contact-how" aria-label="Contact details">{alerts}{rest}</section>;
+          })()}
           {d.canLog && (
             <Form form={form} layout="vertical" requiredMark={false} className="cs-contact-form" initialValues={{ method: first, attemptedAt: new Date().toISOString(), contactUsed: numbers[0]?.value }}>
               {problem && <Alert type="error" showIcon title={problem} />}
@@ -181,6 +190,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               <Form.Item name="method" label="Contact method" extra={!happened && Object.keys(unavailable).length ? Object.values(unavailable).join(' ') : undefined} rules={[{ required: true, message: 'Contact method is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, disabled: !happened && Boolean(unavailable[value]), label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
               </Form.Item>
+              {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="How it took place" rules={[{ required: true, message: 'How it took place is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
               <Form.Item name="outcome" label="Outcome" extra={!happened && voicemailGap ? 'Left message: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Outcome is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(value === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>

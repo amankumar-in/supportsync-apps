@@ -4,6 +4,7 @@ import { now } from '../../lib/clock.js';
 import { badRequest } from '../../lib/errors.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { LAW } from './rules.js';
+import { openTags } from '../../db/scope.js';
 
 type Row = Record<string, unknown>;
 const val = (next: Row, existing: RecordRow | null, key: string) => (next[key] === undefined ? existing?.[key] ?? null : next[key]);
@@ -11,7 +12,7 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 
 async function placementOf(ctx: HookContext, id: unknown): Promise<{ member_id: string; home_id: string; start_on: string | null; end_on: string | null; status: string } | null> {
   if (!id) return null;
-  const [row] = await ctx.query<{ member_id: string; home_id: string; start_on: string | null; end_on: string | null; status: string }>(`select member_id, home_id, start_on::text as start_on, end_on::text as end_on, status from o_foster_placement where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agencyId]);
+  const [row] = await openTags('capacity', () => ctx.query<{ member_id: string; home_id: string; start_on: string | null; end_on: string | null; status: string }>(`select member_id, home_id, start_on::text as start_on, end_on::text as end_on, status from o_foster_placement where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agencyId]));
   return row ?? null;
 }
 

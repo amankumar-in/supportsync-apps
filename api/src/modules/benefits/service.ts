@@ -5,6 +5,7 @@ import { isEcmSql } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -66,7 +67,7 @@ async function ecmOn(agencyId: string, memberId: string, on: string): Promise<st
 /** The limits one charge meets, for the charge check. Null when its program is none of these benefits. */
 export async function benefitLimits(ctx: Ctx, line: Row, programType: string | null): Promise<Limit[] | null> {
   const benefit = benefitOf(programType); if (!benefit || !line.service_code) return null; const memberId = String(line.member_id);
-  const preg = benefit === 'doula' ? await pregnancies(ctx.agency.id, memberId) : []; const all = await services(ctx.agency.id, memberId, benefit, preg); const service = all.find((x) => x.id === line.id); if (!service) return null;
+  const preg = benefit === 'doula' ? await openTags('billing', () => pregnancies(ctx.agency.id, memberId)) : []; const all = await services(ctx.agency.id, memberId, benefit, preg); const service = all.find((x) => x.id === line.id); if (!service) return null;
   const [evidence, prior, ecm] = await Promise.all([evidenceOf(ctx.agency.id, memberId, benefit), priorUse(ctx.agency.id, memberId, service.pregnancy_id), ecmOn(ctx.agency.id, memberId, service.on)]);
   const warn = benefit === 'chw' ? ruleNumber(await ruleFor(query, ctx.agency.id, line, 'chw_warn_units', service.on)) : null; const held = benefit === 'asthma' ? await reserved(ctx.agency.id, memberId, String(line.id)) : 0;
   const found = limitsFor(benefit, { service, others: all.filter((x) => x.id !== line.id), evidence: evidence.map(asEvidence), prior, ecm, reserved: held, ...(warn !== null ? { chwWarnAt: warn } : {}) });

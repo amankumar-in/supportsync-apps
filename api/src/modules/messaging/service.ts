@@ -525,7 +525,8 @@ export interface NewThread { subject?: string; person?: NewParticipant | null; m
 /** The sensitive tags of a record that a conversation is about to be linked to. The person has opened it, or it is not found. */
 async function tagsOfLinked(ctx: Ctx, object: string, id: string, memberId: string | null | undefined): Promise<string[]> {
   if (!getObject(object)) return []; const record = await getRecord(ctx, object, id, { audit: false }) as Record<string, unknown>; const tags = Array.isArray(record.sensitive_tags) ? record.sensitive_tags as string[] : [];
-  if (tags.length && !memberId) throw badRequest('This record is restricted. Link the conversation to its member first.');
+  // A lead has no member yet; its conversation opens with the lead itself.
+  if (tags.length && !memberId && object !== 'lead') throw badRequest('This record is restricted. Link the conversation to its member first.');
   return tags;
 }
 /** A conversation about a tagged case or referral is as closed as that record, before anything in it names the record. */
@@ -1312,7 +1313,7 @@ async function received(agencyId: string, input: Inbound): Promise<InboundResult
   let reply: string | null = null;
   if (input.channel === 'sms' && (meaning.kind === 'confirm' || meaning.kind === 'change')) {
     const { memberTextReply } = await import('../scheduling/booking.js');
-    reply = (await memberTextReply(agency, address!, meaning.kind).catch(logFailure('Answer to an appointment reminder')))?.text ?? null;
+    reply = (await openTags('own link', () => memberTextReply(agency, address!, meaning.kind as 'confirm' | 'change')).catch(logFailure('Answer to an appointment reminder')))?.text ?? null;
     if (reply) await addEvent(agencyId, thread.id, meaning.kind === 'confirm' ? `Replied 1 to an appointment reminder. Sent back: “${reply}”` : `Replied 2 to an appointment reminder: asked to change it. A task was made for staff. Sent back: “${reply}”`, null);
     else await addEvent(agencyId, thread.id, `Replied ${meaning.keyword}, but no single reminder is waiting on this number. Nothing was changed. Read it and answer.`, null);
   }

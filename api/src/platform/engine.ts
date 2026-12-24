@@ -1,7 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
-import { mayNameProgram, programIdSql, RESTRICTED } from './program-name.js';
+import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
@@ -198,14 +198,20 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
 export const seesField = (ctx: Pick<Ctx, 'can'>, field: FieldDef, alone = false): boolean => (field.sensitive ? ctx.can(field.seenWith ?? 'phi.sensitive') && (alone || !field.seenWith) : !field.seenWith || ctx.can(field.seenWith));
 
 /** The column with a program, which beside a member is empty for whoever may not read its name (platform/program-name.ts). */
-export const programColumn = (object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+/** The links to a case of a type with words about it (`withCase`). The database gives a restricted case only to whoever opened it, so a link that leads to nothing keeps its words closed. */
+const caseLinks = (object: { fields: FieldDef[] }) => (['episode_id', 'referral_id'] as const).filter((k) => object.fields.some((f) => f.key === k && !f.custom)).map((k) => [k, k === 'episode_id' ? 'o_episode' : 'o_referral'] as const);
+async function closedCases(agencyId: string, object: { fields: FieldDef[] }, rows: Array<Record<string, unknown>>): Promise<Set<string>> {
+  const links = caseLinks(object).map(([k, table]) => ({ table, ids: [...new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string'))] })).filter((l) => l.ids.length); if (!links.length) return new Set();
+  const open = new Set((await Promise.all(links.map((l) => query<{ id: string }>(`select id from ${l.table} where agency_id = $1 and id = any($2::uuid[])`, [agencyId, l.ids])))).flat().map((r) => r.id)); return new Set(links.flatMap((l) => l.ids).filter((x) => !open.has(x)));
+}
+export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
-  const col = system ? columnExpr(field, alias) : programColumn(object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
+  const col = system ? columnExpr(field, alias) : programColumn(ctx, object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
 }
@@ -510,7 +516,7 @@ function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], l
     const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
     if (field.type === 'lookup' && field.ref) {
       const ref = getObject(field.ref);
-      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(object, field)}) ${direction}`;
+      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(ctx, object, field)}) ${direction}`;
     }
     const values = field.type === 'picklist' ? lists.get(field.picklist!) : undefined;
     if (values?.length) { const col = askable(ctx, object, field, system); return `case when ${col} is null then null else coalesce(array_position(array[${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')}]::text[], ${col}::text), ${values.length + 1}) end ${direction}, ${col} ${direction}`; }
@@ -548,7 +554,11 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   const lookupIds = new Map<string, Set<string>>();
   const userIds = new Set<string>();
   const out: RecordRow[] = [];
+  const coded = !system && !seesCodes(ctx) && object.fields.some((f) => f.withProgram) && rows.some((r) => r.program_id) ? await taggedPrograms(ctx.agency.id) : null;
+  const kept = !system && object.fields.some((f) => f.withCase) ? await closedCases(ctx.agency.id, object, rows) : null;
   for (const row of rows) {
+    const quietCase = Boolean(kept?.size && caseLinks(object).some(([k]) => kept.has(String(row[k]))));
+    const told = coded ? !mayNameProgram(coded.get(String(row.program_id)), [row.member_id as string | null]) : false;
     const custom = (row.custom ?? {}) as Record<string, unknown>;
     const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=')));
     const masked: string[] = [];
@@ -559,6 +569,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         record[field.key] = !field.sensitive ? null : field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);
       }
+      if (((told && field.withProgram) || (quietCase && field.withCase)) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
       if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
       if (field.type === 'lookup' && field.ref && isUuid(value)) {
@@ -970,6 +981,10 @@ export async function outsideMembers(ctx: Ctx, object: string, ids: string[], q:
   const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
       or exists (select 1 from o_task k where k.agency_id = ${agency} and k.deleted_at is null and k.member_id = t.id and k.assignee_id = ${me} and k.created_by is distinct from ${me} and k.completed_at is null)`;
   const near = new Set((await q<{ id: string }>(`select t.id from o_member t where t.agency_id = ${agency} and t.id = any(${list}::uuid[]) and (${open} or ${given})`, sql.params)).map((r) => r.id));
+  // An appointment of a restricted case is work with the member as well. The answer names nothing of it.
+  const left = me ? [...new Set(ids)].filter((id) => !near.has(id)) : [];
+  if (left.length) for (const r of await openTags('calendar', () => q<{ id: string }>(`select t.id from o_member t where t.agency_id = $1 and t.id = any($2::uuid[]) and exists (select 1 from o_calendar_event e where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $3 and e.sensitive_tags is not null
+      and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))`, [ctx.agency.id, left, ctx.user.id]))) near.add(r.id);
   return [...new Set(ids)].filter((id) => !near.has(id));
 }
 /** The same check for a step that saves by itself as the system, such as the calendar. Refuses, or answers which members were chosen from outside the caseload, for `logChosen` after the save. */
@@ -986,30 +1001,44 @@ async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<stri
 }
 
 /** What is added inside a tagged case, conversation or record gets its tags by itself. */
-async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<string, unknown>): Promise<string[]> {
-  if (!object.fieldMap.has('sensitive_tags')) return [];
-  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return [];
-  const sql = new Sql(); const parts = from.map((f) => `select sensitive_tags as t from ${tableOf(f.ref!)} where agency_id = ${sql.p(ctx.agency.id)}::uuid and id = ${sql.p(input[f.key])}::uuid`);
-  return openTags('inherit', async () => (await query<{ tag: string }>(`select distinct unnest(t) as tag from (${parts.join(' union all ')}) x order by 1`, sql.params)).map((r) => r.tag));
+async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<string, unknown>): Promise<{ linked: string[]; /** This person opened every one of these records by itself. */ opened: boolean }> {
+  const none = { linked: [], opened: false };
+  if (!object.fieldMap.has('sensitive_tags')) return none;
+  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && !object.base.noTagsFrom?.includes(f.key) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return none;
+  const sql = new Sql(); const parts = from.map((f) => `select id::text as id, sensitive_tags as tags from ${tableOf(f.ref!)} where agency_id = ${sql.p(ctx.agency.id)}::uuid and id = ${sql.p(input[f.key])}::uuid`);
+  const rows = (await openTags('inherit', () => query<{ id: string; tags: string[] | null }>(parts.join(' union all '), sql.params))).filter((r) => r.tags?.length);
+  return { linked: [...new Set(rows.flatMap((r) => r.tags!))].sort(), opened: rows.length > 0 && rows.every((r) => r.tags!.every((t) => openedFor(r.id).includes(t))) };
 }
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key);
-  const linked = await inheritedTags(ctx, whole, input);
+  // What is about the whole member stays readable and loses the case, unless its own words give away what the case is about.
+  let wide = false; let told: string[] = [];
+  if (whole.base.aboutMemberOnly) {
+    const [now] = id && isUuid(id) ? await query<RecordRow>(`select * from ${tableOf(whole.base)} where agency_id = $1 and id = $2`, [ctx.agency.id, id]) : []; const row = { ...now, ...input };
+    const words = await whole.base.tellsRestricted?.(ctx.agency.id, row); told = words?.tags ?? [];
+    // Changed by somebody who has the member's records open: what they add about the case closes it. Nobody else learns by saving whether there is a case.
+    if (words?.tells && !now?.sensitive_tags && isUuid(row.member_id)) told = [...new Set([...told, ...openedFor(row.member_id)])];
+    wide = whole.base.aboutMemberOnly(row) && !words?.tells;
+    if (wide && isUuid(input.episode_id) && await isTagged(ctx, 'episode', String(input.episode_id), true)) input = { ...input, episode_id: null };
+  }
+  const { linked, opened } = await inheritedTags(ctx, whole, input);
   // A program can put its tag on what is opened in it (MEMB-225). It comes from the program's setup, so nobody has to have opened anything.
   const own = whole.fieldMap.has('sensitive_tags') && isUuid(input.program_id) ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, input.program_id]))[0]?.tag : null;
   // A record that this person opened, and may therefore change. Moved to a program with a tag, or linked to a tagged record, it gets that tag on top of what it has.
   const [had] = id && whole.fieldMap.has('sensitive_tags') && isUuid(id) && openedTags() ? await query<{ tags: string[] }>(`select sensitive_tags as tags from ${tableOf(whole.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id]) : [];
-  const all = own ? [...new Set([...linked, own])] : linked; const tags = had && all.every((t) => had.tags.includes(t)) ? [] : all; const seen = Boolean(had);
-  // A person must have opened the tagged case themself; only the product's own work gets in by the named way.
-  const run = () => (tags.length && (options.system || !linked.length) ? openTags('inherit', () => write(ctx, key, id, input, options, tags, seen)) : write(ctx, key, id, input, options, tags, seen));
+  // The request a form was signed on and its signed copy belong to the case; the form itself does not.
+  const all = [...new Set([...(wide && whole.base.tellsRestricted ? [] : linked), ...(own ? [own] : []), ...told])]; const tags = had && all.every((t) => had.tags.includes(t)) ? [] : all; const seen = Boolean(had);
+  // A person must have opened the tagged case themself; only the product's own work gets in by the named way. A record without a member (a request of a lead) has nothing
+  // else the database could know it by, so there it is enough that the person opened everything it links to.
+  const run = () => ((options.system && linked.length) || (tags.length && (!linked.length || (opened && !whole.fieldMap.has('member_id')))) ? openTags('inherit', () => write(ctx, key, id, input, options, tags, seen)) : write(ctx, key, id, input, options, tags, seen));
   // The key that seals belongs to one agency, so work over all agencies saves a tagged record inside its own.
   const saved = await (!scopeNow()?.agency && (tags.length || (id && await isTagged(ctx, key, id))) ? inAgency(ctx.agency.id, run) : run());
   if (!id && linked.length && saved.id && whole.fields.some((f) => f.type === 'lookup' && f.ref && isUuid(input[f.key]) && linked.every((t) => openedFor(String(input[f.key])).includes(t)))) openAlso(saved.id);
   return saved;
 }
-async function isTagged(ctx: Ctx, key: string, id: string): Promise<boolean> {
+async function isTagged(ctx: Ctx, key: string, id: string, open = false): Promise<boolean> {
   const object = await resolveObject(ctx.agency.id, key); if (!object.fieldMap.has('sensitive_tags') || !isUuid(id)) return false;
-  return (await query(`select 1 from ${tableOf(object.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id])).length > 0;
+  const ask = async () => (await query(`select 1 from ${tableOf(object.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id])).length > 0; return open ? openTags('inherit', ask) : ask();
 }
 async function write(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }, tags: string[], seen: boolean): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole, true);
@@ -1045,6 +1074,17 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       for (const field of object.fields) {
         if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? personId(ctx) : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
       }
+    }
+    if (existing?.program_id && next.program_id !== undefined && !options.system && def.fields.some((f) => f.key === 'member_id')) {
+      const said = await keptProgram(ctx.agency.id, existing, next.program_id); if (said === 'same') delete next.program_id; else if (said === 'refuse') throw fieldError('program_id', 'This record belongs to a restricted program. Only someone who opened the restricted records can change it.');
+    }
+    // The same for what says as much as its name: a form that never had it sends it back empty.
+    if (existing?.program_id && !options.system && !seesCodes(ctx)) for (const field of object.fields.filter((f) => f.withProgram && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
+      if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only someone who opened the restricted records, or billing, can change it.`); delete next[field.key];
+    }
+    const words = existing && !options.system ? object.fields.filter((f) => f.withCase && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key])) : [];
+    if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
+      if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. Only someone who opened the restricted records can change it.`); delete next[field.key];
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
@@ -1187,7 +1227,7 @@ export async function checkRecord(ctx: Ctx, key: string, id: string | null, inpu
 
 export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {
   const object = await resolveObject(ctx.agency.id, key);
-  if (!options.system) assertObjectPermission(ctx, object, 'delete');
+  if (!options.system) { assertObjectPermission(ctx, object, 'delete'); if (object.base.neverDeleted) throw badRequest(object.base.neverDeleted); }
   const record = await getRecord(ctx, key, id, { system: options.system });
   // A legal hold keeps the member's records, whoever asks for the deletion.
   if (object.base.phi) await refuseHeld(ctx, key, record);

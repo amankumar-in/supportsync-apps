@@ -5,11 +5,12 @@ import { optOutIn } from '../messaging/rules.js';
 import { callFacts } from '../messaging/call-instead.js';
 import { memberLink } from '../portal/links.js';
 import { takeInquiry } from '../crm/inquiries.js';
+import { isRestricted } from '../intake/restricted.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, logFailure } from '../../lib/errors.js';
@@ -17,7 +18,7 @@ import { createRecord, mayPutMembers, updateRecord } from '../../platform/engine
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { ensurePersonalCalendar, titleOutside, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
-import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow } from './events.js';
+import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent } from './notify.js';
@@ -136,9 +137,9 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
   const busy = await busyFor(agency.id, agency.timezone, { staffIds }, new Date(start.getTime() - pad), new Date(end.getTime() + pad), { excludeIds: ignoreEventId ? [ignoreEventId] : [] });
   const holidays = (await holidaysBetween(agency.id, localDate(start, tz), localDate(end, tz))).filter((h) => h.closed && (!h.site_id || h.site_id === page.site_id));
   const closed: Interval[] = holidays.map((h) => ({ start: startOfDay(h.date, tz).getTime(), end: startOfDay(h.date, tz).getTime() + 86_400_000 + 3_600_000 }));
-  const booked = page.max_per_day ? await query<{ staff_id: string; start_at: Date }>(
+  const booked = page.max_per_day ? await openTags('calendar', () => query<{ staff_id: string; start_at: Date }>(
     `select staff_id, start_at from ${TABLE} where agency_id = $1 and deleted_at is null and booking_page_id = $2 and start_at >= $3 and start_at < $4 and status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled') ${ignoreEventId ? 'and id <> $5' : ''}`,
-    ignoreEventId ? [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000), ignoreEventId] : [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000)]) : [];
+    ignoreEventId ? [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000), ignoreEventId] : [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000)])) : [];
   const want = { appointment_type_id: type.id, program_id: page.program_id, site_id: page.site_id, modality: null };
   const perStaff = new Map<string, Set<number>>();
   const full = await overOwnLimit(agency, staffIds, start, end, ignoreEventId);
@@ -291,9 +292,10 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
   if (visitorHandler?.fits(agency)) leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization, okText: input.ok_text === true, answers, labelled, pageName: page.name, leadId: null, campaign: campaignOf(input.campaign) }, false);
   else {
     const said = labelled.map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`).join('\n');
-    ({ leadId } = await takeInquiry(ctx, { ownerId: owner, title: `Contact request: ${page.name}`, text: said, tell: false, facts: { first_name: firstName, last_name: lastName, company: organization, email, phone, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: said } }));
+    ({ leadId } = await takeInquiry(ctx, { ownerId: owner, title: `Contact request: ${page.name}`, text: said, tell: false, facts: { first_name: firstName, last_name: lastName, company: organization, email, phone, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: said, program_id: page.program_id ?? undefined } }));
   }
-  await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
+  // About a program with a tag the approved person hears of it as the lead is saved, without a name (intake/restricted.ts).
+  if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
   if (EMAIL.test(email)) {
     const es = bookingLanguage(input.language) === 'es';
@@ -341,7 +343,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     const weight = (id: string) => Number(page.staff_weights?.[id] ?? 1);
     let staffId = page.assignment === 'round_robin_availability' && page.staff_weights ? [...free].sort((x, y) => weight(y) - weight(x))[0]! : free[0]!;
     if (page.assignment === 'round_robin_equal' && free.length > 1) {
-      const counts = await query<{ staff_id: string; n: number }>(`select staff_id, count(*)::int as n from ${TABLE} where agency_id = $1 and deleted_at is null and booking_page_id = $2 and start_at >= $3 and staff_id = any($4::text[]) group by staff_id`, [agency.id, page.id, new Date(now().getTime() - 30 * 86_400_000), free]);
+      const counts = await openTags('calendar', () => query<{ staff_id: string; n: number }>(`select staff_id, count(*)::int as n from ${TABLE} where agency_id = $1 and deleted_at is null and booking_page_id = $2 and start_at >= $3 and staff_id = any($4::text[]) group by staff_id`, [agency.id, page.id, new Date(now().getTime() - 30 * 86_400_000), free]));
       const n = (id: string) => counts.find((c) => c.staff_id === id)?.n ?? 0;
       staffId = [...free].sort((a, b) => n(a) / weight(a) - n(b) / weight(b))[0]!;
     }
@@ -356,7 +358,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization: clip(input.organization, 200), okText: input.ok_text === true, answers, labelled: labelledAnswers(page, answers), pageName: page.name, leadId: link?.preset.lead_id ?? null, campaign: campaignOf(input.campaign) }, true);
     } else if (!link?.member_id && link?.preset.lead_id) leadId = link.preset.lead_id;
     else if (!link?.member_id) {
-      ({ leadId } = await takeInquiry(ctx, { ownerId: staffId, title: `Online booking: ${page.name}`, text: type.name, tell: false, facts: { first_name: firstName, last_name: lastName, company: clip(input.organization, 200), email, phone, date_of_birth: dob, cin, health_plan: healthPlan, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250) } }));
+      ({ leadId } = await takeInquiry(ctx, { ownerId: staffId, title: `Online booking: ${page.name}`, text: type.name, tell: false, facts: { first_name: firstName, last_name: lastName, company: clip(input.organization, 200), email, phone, date_of_birth: dob, cin, health_plan: healthPlan, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250), program_id: page.program_id ?? undefined } }));
     }
     const calendarId = page.calendar_id ?? (await ensurePersonalCalendar(ctx, staffId)).id;
     const others = page.assignment === 'collective' ? free.filter((id) => id !== staffId) : [];
@@ -370,7 +372,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     return { eventId: event.id, staffId, leadId };
   });
 
-  const row = (await loadEventRow(agency.id, result.eventId))!;
+  const row = (await freshRow(agency.id, result.eventId))!;
   if (result.leadId && visitorHandler?.fits(agency)) await visitorHandler.after(systemCtx(agency, 'Online booking', ip, result.staffId), result.leadId, row.id, 'booked', row.start_at);
   // The booker reads the time in the zone they picked on the page, with the zone named.
   const bookerTz = isValidTimeZone(input.time_zone) ? input.time_zone! : tz;
@@ -419,6 +421,7 @@ async function lockStaff(q: typeof query, agencyId: string, staffIds: string[]):
 
 async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRow; page: PageRow | null; language: BookingLanguage }> {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) throw notFound('Appointment');
+  enterTagsBy('own link');
   const [row] = await query<EventRow>(`select * from ${TABLE} where confirm_token = $1 and deleted_at is null`, [token]);
   if (!row || row.kind !== 'appointment') throw notFound('Appointment');
   enterAgency(row.agency_id);
@@ -504,7 +507,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
   if (action === 'accept' || action === 'decline') {
     const { answerProposal } = await import('./requests.js');
     await answerProposal(ctx, row, action === 'accept', 'link');
-    return publicAppointment(agency, (await loadEventRow(agency.id, row.id))!, page, language);
+    return publicAppointment(agency, (await freshRow(agency.id, row.id))!, page, language);
   }
   if (action === 'confirm') {
     if (view.confirmed) return view;
@@ -531,7 +534,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
     });
     await notifyUsers(agency.id, [row.staff_id], { title: `Appointment moved by the ${who}`, body: `${titleOutside(row)} · now ${formatWhen(start, agency.timezone).text}`, link: eventLink({ id: row.id, start_at: start }, agency.timezone) });
   }
-  const fresh = (await loadEventRow(agency.id, row.id))!;
+  const fresh = (await freshRow(agency.id, row.id))!;
   const lead = row.lead_id as string | null | undefined;
   if (lead && action !== 'confirm' && visitorHandler?.fits(agency)) await visitorHandler.after(ctx, lead, row.id, action === 'cancel' ? 'cancelled' : 'moved', fresh.start_at);
   return publicAppointment(agency, fresh, page, language);
@@ -661,7 +664,7 @@ export async function publicAcceptOffer(token: string, ip: string) {
   if (outcome !== 'filled') {
     // Everyone else who was offered the same time is told it has gone, and goes back to waiting.
     const others = await query<OfferRow>(`update calendar_slot_offer set status = 'filled', answered_at = $3 where agency_id = $1 and slot_key = $2 and status = 'offered' returning *`, [agency.id, offer.slot_key, now()]);
-    const row = (await loadEventRow(agency.id, outcome))!;
+    const row = (await freshRow(agency.id, outcome))!;
     for (const other of others) {
       await updateRecord(ctx, 'waitlist_entry', other.waitlist_entry_id, { status: 'waiting' }, { system: true }).catch(logFailure('Returning a member to the waitlist'));
       await messageMember(agency, row, other.member_id, 'slot_filled', { start: other.start_at, notAfter: other.start_at });

@@ -1,6 +1,7 @@
 // Who is off, for the workload view and the assignee pickers: approved out of office time on the calendar, and the
 // agency's holidays. Only that a person is off is said here, never the kind of leave.
 import { addDays } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
 import { agencySetup } from '../workflow/store.js';
 import { expandRows, loadRows, partiesOf } from '../scheduling/events.js';
 import { startOfDay } from '../scheduling/tz.js';
@@ -36,4 +37,14 @@ export async function daysOff(agencyId: string, tz: string, from: string, to: st
 export async function offOn(agencyId: string, tz: string, day: string, userIds: string[]): Promise<string[]> {
   const { off } = await daysOff(agencyId, tz, day, day, userIds);
   return userIds.filter((id) => off.get(id)?.get(day)?.full);
+}
+
+/** The people who are out of office at this moment. */
+export async function outNow(agencyId: string, tz: string, userIds: string[]): Promise<string[]> {
+  if (!userIds.length) return [];
+  const at = now(); const end = new Date(at.getTime() + 60_000);
+  const rows = await loadRows(agencyId, at, end, { staffIds: userIds, where: `t.kind = 'out_of_office' and coalesce(t.approval_status, 'not_needed') in ('approved', 'not_needed')` });
+  const { instances } = await expandRows(agencyId, rows, at, end, tz);
+  const out = new Set(instances.filter((i) => i.start <= at && i.end > at).flatMap((i) => partiesOf(i.row).staff_ids));
+  return userIds.filter((id) => out.has(id));
 }

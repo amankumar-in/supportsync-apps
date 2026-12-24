@@ -1,6 +1,7 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
 import { trashList } from '../modules/scheduling/trash.js';
@@ -26,7 +27,7 @@ import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, 
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicBookingCode, publicContactRequest, publicScreen, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
 import { normalizeEvent, normalizeReminders } from '../modules/scheduling/event-rules.js';
-import { asInstance, conflictsFor, loadEventRow, presentAll, parseInstanceId, partiesOf, TABLE, type Candidate, type EventRow } from '../modules/scheduling/events.js';
+import { asInstance, conflictsFor, loadEventRow, presentAll, parseInstanceId, partiesOf, TABLE, type Candidate, type EventRow, freshRow } from '../modules/scheduling/events.js';
 import { buildIcs } from '../modules/scheduling/ics.js';
 import { toIcsEvent } from '../modules/scheduling/notify.js';
 import { assertCanImport, eventIcs, feedIcs, feedUrl, importIcs, refreshSubscription, resetFeedToken } from '../modules/scheduling/interop.js';
@@ -223,11 +224,11 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const calendar = await requireCalendar(ctx, request.params.id, 'manage');
     if (calendar.type === 'personal') throw badRequest('A personal calendar cannot be deleted.');
-    const [{ count } = { count: 0 }] = await query<{ count: number }>(`select count(*)::int as count from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null and coalesce(external_source, '') <> 'ical'`, [ctx.agency.id, calendar.id]);
+    const [{ count } = { count: 0 }] = await openTags('calendar', () => query<{ count: number }>(`select count(*)::int as count from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null and coalesce(external_source, '') <> 'ical'`, [ctx.agency.id, calendar.id]));
     const moveTo = (request.query as { move_to?: string }).move_to;
     if (count && !moveTo && (request.query as { delete_events?: string }).delete_events !== 'true') throw badRequest(`This calendar has ${count} ${count === 1 ? 'entry' : 'entries'}. Move them to another calendar or choose to delete them too.`);
-    if (moveTo) { await requireCalendar(ctx, moveTo, 'edit'); await query(`update ${TABLE} set calendar_id = $3, updated_at = $4, updated_by = $5 where agency_id = $1 and calendar_id = $2 and deleted_at is null`, [ctx.agency.id, calendar.id, moveTo, now(), ctx.user.id]); }
-    else await query(`update ${TABLE} set deleted_at = $3, updated_at = $3, updated_by = $4 where agency_id = $1 and calendar_id = $2 and deleted_at is null`, [ctx.agency.id, calendar.id, now(), ctx.user.id]);
+    if (moveTo) { await requireCalendar(ctx, moveTo, 'edit'); await openTags('calendar', () => query(`update ${TABLE} set calendar_id = $3, updated_at = $4, updated_by = $5 where agency_id = $1 and calendar_id = $2 and deleted_at is null`, [ctx.agency.id, calendar.id, moveTo, now(), ctx.user.id])); }
+    else await openTags('calendar', () => query(`update ${TABLE} set deleted_at = $3, updated_at = $3, updated_by = $4 where agency_id = $1 and calendar_id = $2 and deleted_at is null`, [ctx.agency.id, calendar.id, now(), ctx.user.id]));
     await deleteRecord(ctx, 'calendar', calendar.id, { system: true });
     return reply.code(204).send();
   });
@@ -252,7 +253,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'data.export');
     const calendar = await requireCalendar(ctx, request.params.id, 'details');
-    const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null order by start_at limit 20000`, [ctx.agency.id, calendar.id]);
+    const rows = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null order by start_at limit 20000`, [ctx.agency.id, calendar.id]));
     const byId = new Map(rows.map((r) => [r.id, r]));
     // An entry about a member outside the caseload is “Busy” in the file, as on the screen.
     const clear = new Set((await presentAll(ctx, rows.map(asInstance))).filter((e) => e.access === 'details').map((e) => String(e.id)));
@@ -291,7 +292,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/events/:id/messages', async (request) => {
     const ctx = await requireMember(request);
     const ref = eventRef(request);
-    await getEvent(ctx, ref.id, null);
+    if ((await getEvent(ctx, ref.id, null)).event.access !== 'details') throw notFound('Calendar entry');
     const [messages, reminders] = await Promise.all([
       query(`select id, channel, kind, status, subject, send_after, created_at, sent_at, error, (member_id is not null) as to_member from outbox_message where agency_id = $1 and related_event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
       query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
@@ -588,7 +589,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const body = z.object({ undo_id: z.string().uuid() }).parse(request.body);
     const result = await undoAction(ctx, body.undo_id);
-    const rows = (await Promise.all(result.event_ids.map((id) => loadEventRow(ctx.agency.id, id)))).filter((r): r is EventRow => Boolean(r));
+    const rows = (await Promise.all(result.event_ids.map((id) => freshRow(ctx.agency.id, id)))).filter((r): r is EventRow => Boolean(r));
     return { ...result, events: await presentAll(ctx, rows.map(asInstance)) };
   });
   app.post('/api/calendar/bulk-reassign', async (request) => {

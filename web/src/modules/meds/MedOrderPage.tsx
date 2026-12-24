@@ -17,6 +17,7 @@ import { DoseDetail } from './DoseDetail';
 import { MedOrderDrawer } from './MedOrderDrawer';
 import { About, MedStatus, stepsOf, Trail, Unread, useFile, useNext } from './parts';
 import { amountOf, labelOf, nameOf, type Dose, type MedOrderDetail } from './types';
+import { OrRestricted } from '../../modules/security/RestrictedRecords';
 
 const BACK = { to: '/medications?tab=orders', label: 'Medications' };
 
@@ -24,7 +25,7 @@ export function MedOrderPage() {
   const { id = '' } = useParams(); const q = useQuery({ queryKey: ['meds', 'order', id], queryFn: () => api<MedOrderDetail>(`/api/meds/orders/${id}`) });
   const back = useWayBack(BACK);
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
-  if (!q.data) return <Unread what="Medication order" back={back} error={q.error} retry={() => void q.refetch()} />;
+  if (!q.data) return <OrRestricted object="med_order" id={id} status={q.error}><Unread what="Medication order" back={back} error={q.error} retry={() => void q.refetch()} /></OrRestricted>;
   return <OrderDocument key={q.data.record.id} d={q.data} back={back} />;
 }
 

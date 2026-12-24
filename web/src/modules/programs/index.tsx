@@ -5,6 +5,7 @@ import type { RecordRow } from '../../lib/types';
 import { Status } from '../../ui/Page';
 import { registerRecordExtras, registerRecordLayout } from '../registry';
 import { Capacity } from './Capacity';
+import { CaseStatuses } from './CaseStatuses';
 import { CaseWork } from './case/CaseWork';
 import { CloseAfterDenial } from './case/Decisions';
 import { Rules } from './Rules';
@@ -17,10 +18,11 @@ registerRecordExtras('episode', (record) => ({ tabs: [{ key: 'program', label: '
 registerRecordExtras('authorization', (record) => ({ actions: <CloseAfterDenial authorization={record} /> }));
 registerRecordExtras('program', (record, _def, can) => ({ head: { status: <Standing program={record} />, shown: ['capacity'] }, tabs: [
   ...(can('program_rule.view') ? [{ key: 'rules', label: 'Rules', ownWork: true, children: <Rules programId={record.id} /> }] : []),
+  { key: 'statuses', label: 'Case statuses', ownWork: true, children: <CaseStatuses programId={record.id} /> },
   ...(can('program_service.view') ? [{ key: 'services', label: 'Services', ownWork: true, children: <Services programId={record.id} /> }] : []),
   ...(can('episode.view') ? [{ key: 'capacity', label: 'Capacity', ownWork: true, children: <Capacity record={record} /> }] : []),
 ] }));
 registerRecordLayout('program', [
-  { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'rules', label: 'Rules', tabs: ['rules'] }, { key: 'services', label: 'Services', tabs: ['services'] }, { key: 'capacity', label: 'Capacity', tabs: ['capacity'] },
+  { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'rules', label: 'Rules', tabs: ['rules'] }, { key: 'statuses', label: 'Case statuses', tabs: ['statuses'] }, { key: 'services', label: 'Services', tabs: ['services'] }, { key: 'capacity', label: 'Capacity', tabs: ['capacity'] },
   { key: 'cases', label: 'Cases', tabs: ['rel-episode-program_id'] }, { key: 'referrals', label: 'Referrals', tabs: ['rel-referral-program_id'] }, { key: 'history', label: 'History', tabs: ['history'] },
 ]);

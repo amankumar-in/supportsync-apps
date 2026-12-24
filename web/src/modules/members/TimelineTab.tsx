@@ -1,7 +1,7 @@
 // The member's whole story: everything that happened on the member and on every record linked to them, newest
 // first, in the agency's time zone, filterable by kind, with each entry linked to its record.
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Alert, Button, Empty, Input, Select, Skeleton, Tag, Timeline, Typography } from 'antd';
+import { Alert, Button, Empty, Grid, Input, Select, Skeleton, Tag, Timeline, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -15,16 +15,18 @@ interface Entry { id: string; at: string; object: string; objectLabel: string; r
 
 const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'intake', label: 'Referrals and eligibility', objects: ['referral', 'eligibility_check', 'coverage'] },
-  { value: 'care', label: 'Episodes and care', objects: ['episode', 'outreach_attempt', 'form_response', 'care_plan', 'transition_event', 'referral_out', 'diagnosis', 'medication', 'allergy', 'plan_form'] },
+  { value: 'care', label: 'Episodes and care', objects: ['episode', 'outreach_attempt', 'form_response', 'care_plan', 'transition_event', 'referral_out', 'diagnosis', 'medication', 'allergy', 'plan_form', 'clinical_order', 'med_order'] },
   { value: 'visits', label: 'Visits and notes', objects: ['calendar_event', 'note', 'review_item'] },
   { value: 'tasks', label: 'Tasks', objects: ['task'] },
   { value: 'documents', label: 'Documents and consents', objects: ['document', 'consent', 'disclosure', 'signature_request'] },
   { value: 'billing', label: 'Authorizations and billing', objects: ['authorization', 'service_line', 'claim', 'work_item'] },
+  { value: 'grievance', label: 'Grievances and appeals', objects: ['grievance'] },
   { value: 'member', label: 'Member details', objects: ['member', 'member_contact'] },
 ];
 const COLOR: Record<string, string> = { referral: 'blue', eligibility_check: 'cyan', coverage: 'cyan', episode: 'purple', outreach_attempt: 'gold', calendar_event: 'geekblue', note: 'green', task: 'default', authorization: 'orange', service_line: 'volcano', claim: 'volcano', message: 'magenta' };
 
 export function TimelineTab({ member }: { member: RecordRow }) {
+  const phone = !Grid.useBreakpoint().md;
   const { meta } = useMeta();
   const [kinds, setKinds] = useState<string[]>([]);
   const objects = kinds.flatMap((k) => FILTERS.find((f) => f.value === k)?.objects ?? []);
@@ -46,13 +48,15 @@ export function TimelineTab({ member }: { member: RecordRow }) {
   // The staff to choose from are those seen in the list; a choice stays while the list is narrowed to them.
   const seen = [...new Set([...names, ...entries.flatMap((e) => (e.userName ? [e.userName] : []))])].sort();
   if (seen.length !== names.length) setNames(seen);
+  const kindPick = <Select mode="multiple" allowClear placeholder="Everything" value={kinds} onChange={setKinds} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} className="mb-timeline-filter" aria-label="Filter" maxTagCount="responsive" />;
   return (
     <div className="mb-timeline">
       <div className="mb-timeline-bar">
-        <Select mode="multiple" allowClear placeholder="Everything" value={kinds} onChange={setKinds} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} className="mb-timeline-filter" aria-label="Filter" maxTagCount="responsive" />
+        {!phone && kindPick}
         <Input.Search allowClear placeholder="Search the timeline" aria-label="Search the timeline" onSearch={(q) => set({ q: q.trim() })} className="mb-timeline-search" />
-        <Button type="text" aria-expanded={more} onClick={() => { if (more) set({ episode: '', staff: '', from: '', to: '' }); setMore(!more); }}>{more ? 'Fewer filters' : 'More filters'}</Button>
+        <Button type="text" aria-expanded={more} onClick={() => { if (more) set({ episode: '', staff: '', from: '', to: '' }); setMore(!more); }}>{phone ? `${more ? 'Hide filters' : 'Filter'}${kinds.length ? ` (${kinds.length})` : ''}` : more ? 'Fewer filters' : 'More filters'}</Button>
         {more && <>
+        {phone && kindPick}
         {(episodes.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Any case" aria-label="Case" value={only.episode} onChange={(episode) => set({ episode })} className="mb-timeline-pick" options={episodes.data!.records.map((r) => ({ value: r.id, label: String(r.number) }))} />}
         <Select allowClear showSearch placeholder="Anybody" aria-label="Staff member" value={only.staff} onChange={(staff) => set({ staff })} className="mb-timeline-pick" options={seen.map((n) => ({ value: n, label: n }))} />
         <DateInput aria-label="From" placeholder="From" className="mb-timeline-pick" allowClear value={only.from} onChange={(from) => set({ from: from ?? '' })} />

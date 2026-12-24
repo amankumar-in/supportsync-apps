@@ -109,7 +109,7 @@ async function memberRow(view: View, id: string): Promise<{ row: FillRow; def: F
 /** Where a form stands in the packet it came in: which of them this is and which comes next. Counted over the forms this viewer may open, and no name:
  *  a packet is named by staff for staff. Nothing when there is only one. */
 async function packetPlace(view: View, responseId: string): Promise<{ at: number; of: number; done: number; next: string | null } | null> {
-  const [a] = await query<{ items: AssignmentItem[] }>(`select items from o_form_assignment where agency_id = $1 and member_id = $2 and status <> 'cancelled' and deleted_at is null and items @> $3::jsonb order by created_at desc limit 1`, [view.agency.id, view.member.id, JSON.stringify([{ response_id: responseId }])]);
+  const a = (await query<{ items: AssignmentItem[] }>(`select items from o_form_assignment where agency_id = $1 and member_id = $2 and status <> 'cancelled' and deleted_at is null order by created_at desc`, [view.agency.id, view.member.id])).find((x) => x.items.some((i) => i.response_id === responseId));
   if (!a) return null;
   const rules = view.self ? null : await episodeRules(view);
   const rows = await query<{ id: string; episode_id: string | null; sensitive: boolean }>(`select id, episode_id, sensitive from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and fill_source = 'member' and id = any($3::uuid[])`, [view.agency.id, view.member.id, a.items.flatMap((i) => (i.response_id ? [i.response_id] : []))]);

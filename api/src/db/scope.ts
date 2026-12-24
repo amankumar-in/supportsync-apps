@@ -19,7 +19,8 @@ export const WAYS = {
 export type Way = keyof typeof WAYS;
 
 export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
-  /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string }
+  /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
+  /** Who the request is for, so that a notice can say who did it. */ user?: string }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,
  *  unless the reason says so. A new one is a decision: name it here with its reason. */
@@ -36,7 +37,11 @@ export const TAG_WAYS = {
   'records request': 'The right to a copy covers tagged records too. The request lists them without a word of theirs, and only an approved person who opened them can finish the packet',
   'ai check': 'Whether a session belongs to a tagged case, so that no AI hears or writes it; the answer is neutral (modules/visits/capture.ts)',
   messages: 'A reply, a STOP or a delivery report from outside reaches a tagged conversation too; whoever sent it learns nothing of it',
+  'consent check': 'Whether a consent about the whole member is in force, also when its words closed it with a case. The answer is yes or no with its dates, never its words (clinical/consents.ts)',
   keeping: 'Legal holds, retention, deletion and merging must reach every record',
+  capacity: 'A bed in a home, a child’s dates and a worker’s load count whoever they are for; the answer is a number, a date or the number of a placement',
+  calendar: 'Time is taken whoever it is taken by, and a room or a colleague must not be booked twice. What a person sees of a tagged appointment that they did not open is its time, staff and room',
+  'own link': 'Somebody who holds the link to their own appointment or class confirms, moves or cancels it, or joins its video visit. The pages never say what it is for',
   export: 'The agency’s own complete export, which holds tagged records apart',
   'own records': 'The member themselves on the member website, never a helper',
 } as const;
@@ -65,6 +70,9 @@ export const openedFor = (id: string): string[] => openedTags().split(';').find(
 /** This person opened these tags of this member, or of these single records, for the rest of this request (platform/sensitive.ts, which checked it). */
 export function enterTags(of: string | string[], tags: string[]): void { const at = current.getStore(); const ids = [of].flat().filter((x) => uuid.test(x)); if (at?.request && ids.length) at.tags = ids.map((x) => `${x.toLowerCase()}:${tags.join(',')}`).join(';'); }
 
+/** The rest of this request runs with every tag open, by one of the named ways: for a page without a sign-in, whose link was checked and which holds nothing else. */
+export function enterTagsBy(_way: TagWay): void { const at = current.getStore(); if (at?.request) at.tags = '*'; }
+
 /** What somebody adds inside a record they opened is open to them for the rest of the same request. */
 export function openAlso(id: string): void { const at = current.getStore(); const first = openedTags().split(';')[0]?.split(':')[1]; if (at?.request && first && uuid.test(id)) at.tags = `${openedTags()};${id.toLowerCase()}:${first}`; }
 
@@ -83,12 +91,13 @@ export const requestScope = (way: Way | null): Scope => ({ agency: null, way, re
 export const runScope = <T>(scope: Scope, run: () => T): T => current.run(scope, run);
 /** The rest of this request belongs to this agency. Called where the person or the link was checked, never with an ID that was only sent along.
  *  Outside a request it changes nothing: a job names the agency with inAgency. */
-export function enterAgency(agencyId: string): void {
+export function enterAgency(agencyId: string, userId?: string): void {
   const at = current.getStore();
   if (!at?.request) return;
   if (!uuid.test(agencyId)) throw new Error('An agency is named by its ID');
   if (at.agency && at.agency !== agencyId) throw new Error('This work already belongs to another agency');
   at.agency = agencyId; at.way = null;
+  if (userId) at.user = userId;
 }
 /** The rest of this request works over all agencies, after the check that allows it. */
 export function enterWay(way: Way): void { const at = current.getStore(); if (at?.request) { at.agency = null; at.way = way; } }

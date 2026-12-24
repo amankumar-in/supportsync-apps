@@ -3,7 +3,9 @@ import type { Ctx } from '../lib/context.js';
 import { isUuid } from '../lib/context.js';
 import { count, phoneText, usDay } from '../lib/words.js';
 import { query } from '../db/client.js';
+import { tableOf } from './ddl.js';
 import { agencyPicklists, objectsFor, visibleNames } from './engine.js';
+import { closedPrograms, programIdSql, RESTRICTED, seesCodes } from './program-name.js';
 import type { FieldDef } from './types.js';
 
 export type Changes = Record<string, { from: unknown; to: unknown }> | null;
@@ -57,7 +59,7 @@ export function insideChanges(from: unknown, to: unknown, zone: string, most = 8
 }
 
 /** The changed fields of these entries in words, with the names of people and of records this person may open. A field whose content only the record's own screen shows is named and no more. */
-export async function changeLines(ctx: Ctx, entries: Array<{ object: string | null; changes: Changes | Record<string, unknown> }>): Promise<ChangeLine[][]> {
+export async function changeLines(ctx: Ctx, entries: Array<{ object: string | null; record_id?: string | null; changes: Changes | Record<string, unknown> }>): Promise<ChangeLine[][]> {
   const types = new Map((await objectsFor(ctx)).map((o) => [o.key, o])); const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
   const wanted = new Map<string, Set<string>>(); const want = (kind: string, v: unknown) => { for (const x of [v].flat(2)) if (typeof x === 'string' && x) wanted.set(kind, (wanted.get(kind) ?? new Set()).add(x)); };
   const fieldOf = (object: string | null, key: string): FieldDef | undefined => types.get(object ?? '')?.fieldMap.get(key) ?? SYSTEM[key];
@@ -68,10 +70,18 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   const rows = entries.map((e) => Object.entries(e.changes ?? {}).filter(([k]) => !KEPT_BY_SOFTWARE.has(k)).map(([key, c]) => { const f = fieldOf(e.object, key); const { from, to } = pair(c); const ref = refOf(f, key, to ?? from) ?? refOf(f, key, from); if (ref && !f?.ownScreen) { want(ref, from); want(ref, to); } return { key, f, from, to, ref }; }).sort((a, b) => place(e.object, a.key) - place(e.object, b.key)));
   const names = new Map<string, Map<string, string>>();
   await Promise.all([...wanted].map(async ([kind, ids]) => names.set(kind, kind === 'user' ? new Map((await query<{ id: string; name: string }>(`select u.id, u.name from "user" u where u.id = any($1::text[])`, [[...ids]])).map((u) => [u.id, u.name])) : types.has(kind) ? await visibleNames(ctx, kind, [...ids].filter(isUuid)) : new Map())));
+  // The history of an authorization or a charge names its program no more than the record itself does.
+  const kept = wanted.has('program') ? await closedPrograms(ctx.agency.id) : new Set<string>();
+  // Nor its codes and reasons, for whoever does not bill. Without the record at hand the line says only that they changed.
+  const coded = seesCodes(ctx) ? [] : entries.filter((e) => Object.keys(e.changes ?? {}).some((k) => types.get(e.object ?? '')?.fieldMap.get(k)?.withProgram)); const told = new Set<string>();
+  if (coded.length) for (const kind of new Set(coded.map((e) => e.object!))) for (const r of await query<{ id: string }>(`select t.id from ${tableOf(types.get(kind)!)} t where t.agency_id = $1 and t.id::text = any($2::text[]) and (t.program_id is null or ${programIdSql('t.program_id', 't.member_id')} is not null)`, [ctx.agency.id, coded.flatMap((e) => (e.object === kind && e.record_id ? [e.record_id] : []))])) told.add(r.id);
+  // Nor the words of a task about its case, when the case is restricted and was not opened.
+  const about = entries.filter((e) => e.record_id && Object.keys(e.changes ?? {}).some((k) => types.get(e.object ?? '')?.fieldMap.get(k)?.withCase)); const quiet = new Set<string>();
+  if (about.length) for (const r of await query<{ id: string }>(`select t.id from o_task t where t.agency_id = $1 and t.id::text = any($2::text[]) and ((t.episode_id is not null and not exists (select 1 from o_episode e where e.id = t.episode_id)) or (t.referral_id is not null and not exists (select 1 from o_referral r where r.id = t.referral_id)))`, [ctx.agency.id, about.map((e) => e.record_id)])) quiet.add(r.id);
   const zone = ctx.agency.timezone;
-  const say = (f: FieldDef | undefined, ref: string | null, v: unknown): string | null => {
+  const say = (f: FieldDef | undefined, ref: string | null, v: unknown, aboutMember = false): string | null => {
     if (empty(v)) return null; if (v === '(hidden)') return 'Hidden'; const option = (x: unknown) => lists.get(f?.picklist ?? '')?.find((o) => o.value === x)?.label ?? code(String(x));
-    if (ref) { const list = [v].flat().map((x) => names.get(ref)?.get(String(x)) ?? null); const known = list.filter((x): x is string => Boolean(x)); const other = list.length - known.length; return [...known, ...(other ? [ref === 'user' ? count(other, 'former user') : list.length === 1 ? `${types.get(ref)?.label ?? 'Record'} you cannot open` : `${other} you cannot open`] : [])].join(', '); }
+    if (ref) { const list = [v].flat().map((x) => (ref === 'program' && aboutMember && kept.has(String(x)) ? RESTRICTED : names.get(ref)?.get(String(x)) ?? null)); const known = list.filter((x): x is string => Boolean(x)); const other = list.length - known.length; return [...known, ...(other ? [ref === 'user' ? count(other, 'former user') : list.length === 1 ? `${types.get(ref)?.label ?? 'Record'} you cannot open` : `${other} you cannot open`] : [])].join(', '); }
     if (f?.type === 'picklist') return option(v); if (f?.type === 'multipicklist') return [v].flat().map(option).join(', ');
     if (f?.type === 'boolean') return v ? 'Yes' : 'No'; if (f?.type === 'phone') return phoneText(String(v)); if (f?.type === 'currency') return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }); if (f?.type === 'percent') return `${String(v)}%`;
     if (typeof v === 'object' && !(v instanceof Date)) return structureWords(v, zone);
@@ -81,11 +91,12 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
     if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text)) return 'Record';
     return text.length > 2000 ? short(text, 2000) : f && ['text', 'textarea', 'richtext', 'email', 'url'].includes(f.type) ? text : code(text);
   };
-  return rows.map((list) => list.map(({ key, f, from, to, ref }): ChangeLine => {
-    const label = f?.label ?? wordsOf(key); if (f?.ownScreen) return { field: key, label, from: null, to: null, inside: ['Changed'] };
+  return rows.map((list, i) => list.map(({ key, f, from, to, ref }): ChangeLine => {
+    const aboutMember = types.get(entries[i]!.object ?? '')?.fieldMap.has('member_id') === true;
+    const label = f?.label ?? wordsOf(key); if (f?.ownScreen || (f?.withProgram && !seesCodes(ctx) && !told.has(String(entries[i]!.record_id))) || (f?.withCase && (!entries[i]!.record_id || quiet.has(String(entries[i]!.record_id))))) return { field: key, label, from: null, to: null, inside: ['Changed'] };
     const structured = !ref && [from, to].some((v) => isRow(v) || (Array.isArray(v) && v.some(isRow)));
     if (structured && !empty(from) && !empty(to)) return { field: key, label, from: null, to: null, inside: insideChanges(from, to, zone) };
-    return { field: key, label, from: say(f, ref, from), to: say(f, ref, to) };
+    return { field: key, label, from: say(f, ref, from, aboutMember), to: say(f, ref, to, aboutMember) };
   }));
 }
 /** The same in one cell of a file, with every value in full. */

@@ -5,7 +5,7 @@
 // Precedent: Epic break-the-glass with a reason and a time, on top of a role that is approved for the kind of record.
 import type { FastifyRequest } from 'fastify';
 import { query } from '../db/client.js';
-import { enterTags, openedTags, openTags } from '../db/scope.js';
+import { enterTags, openedFor, openedTags, openTags } from '../db/scope.js';
 import { env } from '../env.js';
 import { agencyToday } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -74,6 +74,10 @@ export const orOpened = (alias: string): string => (openedTags() && !assistantSc
 /** The same for a row that was read: a tagged one is only at hand when this person opened it. */
 export const isOpened = (row: Record<string, unknown> | null | undefined): boolean => Boolean(row?.sensitive_tags && openedTags() && !assistantScope());
 
+/** Whether this person opened this very row. For rows that a named way read, where a tagged one is at hand without anybody having opened it. */
+export const rowOpened = (row: Record<string, unknown>): boolean => { const tags = row.sensitive_tags as string[] | null | undefined; if (!tags?.length) return true;
+  return !assistantScope() && [row.member_id, row.id].some((id) => { const open = typeof id === 'string' ? openedFor(id) : []; return tags.every((t) => open.includes(t)); }); };
+
 /** The kinds of tag a member has on file. For deciding, never for showing. */
 export const tagsOfMember = (agencyId: string, memberId: string, tables: string[]): Promise<SensitiveTag[]> => openTags('opening', async () => (await query<{ tag: SensitiveTag }>(
   `select distinct unnest(tags) as tag from (${tables.map((t) => `select sensitive_tags as tags from ${t} where agency_id = $1 and member_id = $2 and sensitive_tags is not null and deleted_at is null`).join(' union all ')}) x`, [agencyId, memberId])).map((r) => r.tag));
@@ -83,6 +87,8 @@ export const endsAt = (o: Pick<TagOpening, 'opened_at' | 'used_at'>): Date => ne
 
 /** Addresses that answer for many members, or for more than the screen in front of the person. An opening never counts there. */
 const NEVER = /^\/api\/(search|assistant|ai|reports|dashboards|home|exports?|imports|notifications|meta)\b|\/(lookup|export|print-list)(\/|\?|$)/;
+/** With a lead go its appointments, requests, eligibility checks and conversations: nobody is a member yet through whom they could be opened. */
+const LEAD_PARTS = ['o_calendar_event', 'o_crm_request', 'o_eligibility_check'].map((t) => ` union all select id from ${t} where agency_id = $1 and lead_id = $3`).join('') + ` union all select id from o_conversation where agency_id = $1 and linked_object = 'lead' and linked_id = $3::text`;
 /** A request may name an opening (the page a person opened with a reason). Its tags are open for this request, if it is theirs, still runs, still is approved, and comes from a place where these may be read. */
 export async function useOpening(ctx: Ctx, request: FastifyRequest): Promise<void> {
   // A picture or a file that the browser opens by its address names the opening in the address. It is no secret: it counts only for the person who opened.
@@ -95,7 +101,7 @@ export async function useOpening(ctx: Ctx, request: FastifyRequest): Promise<voi
   // Used means that a person did something: a page that refreshes by itself does not keep the records open.
   const said = Date.parse(String(request.headers['x-activity-at'] ?? '')); const used = Number.isFinite(said) ? new Date(Math.min(at.getTime(), said)) : at;
   if (used.getTime() - new Date(o.used_at).getTime() > 60_000) await query(`update tag_opening set used_at = $2 where id = $1`, [o.id, used]);
-  // With a record go the files that hang on it, and with a referral its plan forms, also after they became a member's.
-  const files = o.record_id ? (await query<{ id: string }>(`select document_id as id from doc_link where agency_id = $1 and object = $2 and record_id = $3 union all select id from o_plan_form where agency_id = $1 and $2 = 'referral' and referral_id = $3`, [ctx.agency.id, o.object, o.record_id])).map((f) => f.id) : [];
+  // With a record go the files that hang on it, with a referral its plan forms, also after they became a member's, and with a group session the other dates of its series.
+  const files = o.record_id ? (await openTags('opening', () => query<{ id: string }>(`select document_id as id from doc_link where agency_id = $1 and object = $2 and record_id = $3 union all select id from o_plan_form where agency_id = $1 and $2 = 'referral' and referral_id = $3 union all select e.id from o_calendar_event e join o_calendar_event o on o.id = $3 and o.agency_id = $1 where $2 = 'calendar_event' and e.agency_id = $1 and coalesce(e.series_id, e.id) = coalesce(o.series_id, o.id)${o.object === 'lead' ? LEAD_PARTS : ''}`, [ctx.agency.id, o.object, o.record_id]))).map((f) => f.id) : [];
   enterTags(o.record_id ? [o.record_id, ...files] : o.member_id!, tags);
 }

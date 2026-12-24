@@ -17,6 +17,7 @@ import { agencySetup } from '../workflow/store.js';
 import { addRequirement, day, HOME, manages, openBlocks, peopleOf, requirementsOf, rulesFor, taskKey, type FosterStep } from './homes.js';
 import { ageOn, dueDate, matchHome, updateWindow, type ChildFacts, type HomeFacts, type Match } from './rules.js';
 import { fosterSettings, supervisorFor } from './settings.js';
+import { openTags } from '../../db/scope.js';
 
 export const REQUEST = 'foster_request'; export const PLACEMENT = 'foster_placement'; const OFFER = 'foster_offer';
 export const requestPath = (id: string) => `/foster-care/requests/${id}`; export const placementPath = (id: string) => `/foster-care/placements/${id}`;
@@ -52,14 +53,14 @@ async function childFacts(ctx: Ctx, r: RecordRow): Promise<ChildFacts & { member
 async function homeFacts(ctx: Ctx, r: RecordRow, siblings: string[], only?: string): Promise<HomeFacts[]> {
   const today = agencyToday(ctx);
   const homes = await query<Record<string, unknown> & { id: string }>(`select h.*, h.on_hold_until::text as on_hold_until, h.update_due::text as update_due from o_foster_home h where h.agency_id = $1 and h.deleted_at is null and ($2::uuid is null or h.id = $2) and h.status in ('applicant','approved','inactive')`, [ctx.agency.id, only ?? null]);
-  const placed = await query<{ home_id: string; member_id: string; status: string }>(`select home_id, member_id, status from o_foster_placement where agency_id = $1 and deleted_at is null and status in ('planned','placed')`, [ctx.agency.id]);
+  const placed = await openTags('capacity', () => query<{ home_id: string; member_id: string; status: string }>(`select home_id, member_id, status from o_foster_placement where agency_id = $1 and deleted_at is null and status in ('planned','placed')`, [ctx.agency.id]));
   // A bed another home has said yes to is not open for this child.
-  const held = await query<{ home_id: string }>(`select o.home_id from o_foster_offer o join o_foster_request q on q.id = o.request_id where o.agency_id = $1 and o.deleted_at is null and o.status = 'accepted' and q.status = 'accepted' and q.id <> $2`, [ctx.agency.id, r.id]);
+  const held = await openTags('capacity', () => query<{ home_id: string }>(`select o.home_id from o_foster_offer o join o_foster_request q on q.id = o.request_id where o.agency_id = $1 and o.deleted_at is null and o.status = 'accepted' and q.status = 'accepted' and q.id <> $2`, [ctx.agency.id, r.id]));
   const declined = await query<{ home_id: string }>(`select home_id from o_foster_offer where agency_id = $1 and request_id = $2 and deleted_at is null and status = 'declined'`, [ctx.agency.id, r.id]);
   const needs = await query<{ home_id: string; name: string; blocks: boolean | null; status: string; due_on: string | null; rule: string; person: string | null }>(`select r.home_id, r.name, r.blocks, r.status, r.due_on::text as due_on, r.rule, concat_ws(' ', p.first_name, p.last_name) as person from o_foster_requirement r left join o_foster_person p on p.id = r.person_id where r.agency_id = $1 and r.deleted_at is null and r.placement_id is null and r.home_id is not null and r.status in ('needed','failed')`, [ctx.agency.id]);
   const threats = await query<{ home_id: string }>(`select home_id from o_foster_plan where agency_id = $1 and deleted_at is null and status in ('open','review') and immediate`, [ctx.agency.id]);
   const kids = await query<{ home_id: string; n: number }>(`select home_id, count(*)::int as n from o_foster_person where agency_id = $1 and deleted_at is null and role = 'child' and (left_on is null or left_on > $2::date) group by 1`, [ctx.agency.id, today]);
-  const mine = r.from_placement_id ? (await query<{ home_id: string }>(`select home_id from o_foster_placement where id = $1`, [r.from_placement_id]))[0]?.home_id : null;
+  const mine = r.from_placement_id ? (await openTags('capacity', () => query<{ home_id: string }>(`select home_id from o_foster_placement where id = $1`, [r.from_placement_id])))[0]?.home_id : null;
   return homes.map((h) => {
     const here = placed.filter((p) => p.home_id === h.id);
     const open = needs.filter((n) => n.home_id === h.id);
@@ -126,7 +127,7 @@ export const requestSteps: FosterStep[] = [
       const start = String(v.start_on); const today = agencyToday(ctx);
       const [m] = await matchesFor(ctx, { ...r, needed_by: start }, offer.home_id); if (m?.stops.length) throw badRequest(`This home can no longer take the child: ${m.stops.join('; ')}.`);
       await checkWorker(ctx, String(v.worker_id), r.member_id as string);
-      const others = await query<{ id: string; number: string; start_on: string; end_on: string | null }>(`select id, number, start_on::text as start_on, end_on::text as end_on from o_foster_placement where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'cancelled'`, [ctx.agency.id, r.member_id]);
+      const others = await openTags('capacity', () => query<{ id: string; number: string; start_on: string; end_on: string | null }>(`select id, number, start_on::text as start_on, end_on::text as end_on from o_foster_placement where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'cancelled'`, [ctx.agency.id, r.member_id]));
       const clash = others.find((o) => o.id !== r.from_placement_id && (!o.end_on || o.end_on > start)); if (clash) throw badRequest(`${clash.number} covers this date. End it first, or start the move from that placement.`);
       const from = others.find((o) => o.id === r.from_placement_id); if (from && start < from.start_on) throw badRequest('The move cannot be before the current placement started.');
       const episode_id = (r.episode_id as string) ?? (await ensureEpisode(ctx, String(r.member_id), String(v.worker_id)));
@@ -144,7 +145,7 @@ export const requestSteps: FosterStep[] = [
 ];
 async function checkWorker(ctx: Ctx, workerId: string, memberId: string): Promise<void> {
   const s = await fosterSettings(ctx.agency.id);
-  const [load] = await query<{ n: number }>(`select count(distinct member_id)::int as n from o_foster_placement where agency_id = $1 and deleted_at is null and status in ('planned','placed') and worker_id = $2 and member_id <> $3`, [ctx.agency.id, workerId, memberId]);
+  const [load] = await openTags('capacity', () => query<{ n: number }>(`select count(distinct member_id)::int as n from o_foster_placement where agency_id = $1 and deleted_at is null and status in ('planned','placed') and worker_id = $2 and member_id <> $3`, [ctx.agency.id, workerId, memberId]));
   if (load!.n >= s.children_per_worker) throw badRequest(`This social worker already has ${count(load!.n, 'child', 'children')}, the most allowed. Choose another social worker.`);
 }
 
@@ -190,7 +191,7 @@ export const placementSteps: FosterStep[] = [
     run: async (ctx, r, v) => {
       const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', String(r.home_id))); const home = await getRecord(ctx, HOME, String(r.home_id), { system: true });
       if (home.status !== 'approved' || missing.length) throw badRequest(missing.length ? `The home is not ready: ${missing.join('; ')}.` : 'The home is not approved.');
-      const [clash] = await query<{ number: string }>(`select number from o_foster_placement where agency_id = $1 and member_id = $2 and id <> $3 and id is distinct from $4 and deleted_at is null and status in ('placed','ended') and (end_on is null or end_on > $5::date)`, [ctx.agency.id, r.member_id, r.id, r.previous_id, v.start_on]); if (clash) throw badRequest(`${clash.number} covers this date.`);
+      const [clash] = await openTags('capacity', () => query<{ number: string }>(`select number from o_foster_placement where agency_id = $1 and member_id = $2 and id <> $3 and id is distinct from $4 and deleted_at is null and status in ('placed','ended') and (end_on is null or end_on > $5::date)`, [ctx.agency.id, r.member_id, r.id, r.previous_id, v.start_on])); if (clash) throw badRequest(`${clash.number} covers this date.`);
       await begin(ctx, r, String(v.start_on), v.use_address === true); return { note: `Started ${v.start_on}` };
     },
   },
