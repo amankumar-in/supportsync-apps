@@ -1,5 +1,6 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
+import { assertClean } from '../modules/documents/storage.js';
 import { moduleOpen } from '../modules/platform-console/holdings.js';
 import { count, usDay } from '../lib/words.js';
 import { now } from '../lib/clock.js';
@@ -50,6 +51,7 @@ async function upload(request: FastifyRequest): Promise<{ data: Buffer; fileName
   if (!part) throw badRequest('Choose a file to upload.');
   const data = await part.toBuffer();
   if (part.file.truncated) throw badRequest('The file is too large (50 MB at most).');
+  await assertClean(data);
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(part.fields)) {
     const field = Array.isArray(value) ? value[0] : value;

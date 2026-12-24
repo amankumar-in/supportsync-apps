@@ -7,13 +7,14 @@ import { PLANS, PROGRAMS } from '../../platform-console/registry.js';
 import { RECORD_FIELDS } from './fields.js';
 import { ELEMENTS } from './matcher.js';
 import { freshLibrary, mapsOf, syncBuiltIn, template, templateBytes } from './store.js';
+import { assertClean } from '../../documents/storage.js';
 import { check, compareFile, verifyFiles, visited } from './watch.js';
 import { addTemplate, approve, checkMap, decide, detail, Details, editDetails, KINDS, list, nextVersion, retire, sendBack, submit, trial } from './work.js';
 
 const id = z.object({ id: z.uuid() }); const idOf = (r: FastifyRequest) => id.parse(r.params).id; const LIMIT = 40 * 1024 * 1024;
 async function upload(request: FastifyRequest): Promise<{ meta: unknown; bytes: Buffer }> {
   if (!request.isMultipart()) throw badRequest('Choose the PDF.'); let bytes: Buffer | null = null; let meta: unknown = {};
-  for await (const part of request.parts({ limits: { fileSize: LIMIT, files: 1 } })) { if (part.type === 'file') { bytes = await part.toBuffer(); } else if (part.fieldname === 'meta') { try { meta = JSON.parse(String(part.value)); } catch { throw badRequest('The details could not be read.'); } } } if (!bytes?.length) throw badRequest('Choose the PDF.'); return { meta, bytes };
+  for await (const part of request.parts({ limits: { fileSize: LIMIT, files: 1 } })) { if (part.type === 'file') { bytes = await part.toBuffer(); } else if (part.fieldname === 'meta') { try { meta = JSON.parse(String(part.value)); } catch { throw badRequest('The details could not be read.'); } } } if (!bytes?.length) throw badRequest('Choose the PDF.'); await assertClean(bytes); return { meta, bytes };
 }
 export async function formLibraryRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => { await syncBuiltIn().then(() => freshLibrary(true)).catch((error: unknown) => app.log.warn({ err: String(error) }, 'The library of plan forms could not be brought up to date')); });

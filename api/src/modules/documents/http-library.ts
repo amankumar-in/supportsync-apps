@@ -17,7 +17,7 @@ import { redact } from './library.js';
 import { keepThumbnail, officeView, thumbnailOf } from './preview.js';
 import { checkPassword, openLink, recordOpen, sharedDocument, watermarked } from './public-files.js';
 import { moveFolderLimits } from './sharing.js';
-import { discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, type Received } from './storage.js';
+import { assertClean, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, type Received } from './storage.js';
 import { addPart, assertAllowedType, cancelUpload, finishUpload, PART_BYTES, startUpload, uploadState } from './uploads.js';
 
 const id = z.object({ id: z.string().uuid() });
@@ -27,7 +27,7 @@ async function pictures(request: FastifyRequest): Promise<{ fields: Record<strin
   if (!request.isMultipart()) throw badRequest('Choose a file to upload.');
   const fields: Record<string, string> = {}; const files = new Map<string, Buffer>(); let total = 0;
   for await (const part of request.parts({ limits: { files: 80, fileSize: MAX_FILE_BYTES } })) {
-    if (part.type === 'file') { const data = await part.toBuffer(); total += data.length; if (total > MAX_FILE_BYTES * 3) throw badRequest('These pictures are too large together. Save fewer pages at a time.'); files.set(part.fieldname, data); }
+    if (part.type === 'file') { const data = await part.toBuffer(); total += data.length; if (total > MAX_FILE_BYTES * 3) throw badRequest('These pictures are too large together. Save fewer pages at a time.'); await assertClean(data); files.set(part.fieldname, data); }
     else if (typeof part.value === 'string') fields[part.fieldname] = part.value;
   }
   return { fields, files };

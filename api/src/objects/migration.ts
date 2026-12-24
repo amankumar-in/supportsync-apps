@@ -3,7 +3,7 @@
 // nobody edits or signs them here. Precedent: legacy archive viewers next to Epic (Harmony Healthcare IT, MediQuant).
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
-import type { ObjectHooks } from '../platform/types.js';
+import type { HookContext, ObjectHooks } from '../platform/types.js';
 import { area, bool, date, datetime, json, money, num, pick, ref, tags, text, user } from './helpers.js';
 
 const list = (key: string, label: string, options: Array<[string, string, string?]>) => definePicklist(key, label, options.map(([value, name, color]) => ({ value, label: name, ...(color ? { color } : {}) })), true);
@@ -12,11 +12,15 @@ list('legacy_sensitivity', 'Sensitivity', [['none', 'Not restricted'], ['sud_par
 list('legacy_claim_status', 'Status at cutover', [['open', 'Open', 'blue'], ['paid', 'Paid', 'green'], ['denied', 'Denied', 'red'], ['partly_paid', 'Partly paid', 'gold'], ['written_off', 'Written off'], ['void', 'Void']]);
 list('legacy_item_type', 'Open item type', [['visit', 'Visit not billed'], ['claim', 'Open claim'], ['denial', 'Denial'], ['balance', 'Unpaid balance']]);
 list('legacy_item_status', 'Status', [['open', 'Open', 'blue'], ['in_progress', 'In progress', 'gold'], ['resolved', 'Resolved', 'green']]);
-list('legacy_item_outcome', 'Outcome', [['billed_prior', 'Billed in the prior system'], ['billed_here', 'Billed in SupportSync'], ['paid', 'Paid'], ['written_off', 'Written off'], ['not_billable', 'Not billable'], ['other', 'Other']]);
+list('legacy_item_outcome', 'Outcome', [['billed_prior', 'Billed in the prior system'], ['billed_here', 'Billed in SupportSync'], ['paid', 'Paid'], ['written_off', 'Written off'], ['not_billable', 'Not billable'], ['opening_balance', 'Moved to the member’s account'], ['other', 'Other']]);
 
-const kept = (what: string): ObjectHooks => ({
+/** A prior system record goes the way of every record: a legal hold and the agency's retention schedule keep it. */
+async function refuseWhileKept(ctx: HookContext, type: string, id: string): Promise<void> {
+  const { ctxForUser } = await import('../modules/reports/store.js'); const { refuseKept } = await import('../modules/compliance/keeping.js'); const person = await ctxForUser(ctx.agencyId, ctx.userId); if (!person) throw badRequest('This record cannot be deleted.'); await refuseKept(person, type, id);
+}
+const kept = (type: string, what: string): ObjectHooks => ({
   beforeSave: (ctx) => { if (!ctx.system) throw badRequest(`${what} from a prior system are kept as they were.`); },
-  beforeDelete: () => { throw badRequest(`${what} from a prior system are kept for their retention period.`); },
+  beforeDelete: (ctx, existing) => refuseWhileKept(ctx, type, existing.id),
 });
 
 defineObject({
@@ -34,7 +38,7 @@ defineObject({
     { key: 'main', label: 'Record', columns: 3, fields: ['number', 'member_id', 'type', 'title', 'author_name', 'service_date', 'signed', 'signed_on', 'signature_evidence', 'sensitivity', 'source_label', 'needs_review', 'reviewed_by_name', 'reviewed_at', 'amends_id', 'replaced_by_id', 'version'] },
     { key: 'file', label: 'File', columns: 3, fields: ['file_name', 'mime', 'size', 'pages', 'sha256', 'source_system', 'external_id', 'source_created', 'source_modified'] },
   ],
-  listColumns: ['title', 'type', 'member_id', 'author_name', 'service_date', 'signed', 'sensitivity'], defaultSort: { field: 'service_date', dir: 'desc' }, hooks: kept('Records'),
+  listColumns: ['title', 'type', 'member_id', 'author_name', 'service_date', 'signed', 'sensitivity'], defaultSort: { field: 'service_date', dir: 'desc' }, hooks: kept('legacy_record', 'Records'),
 });
 
 defineObject({
@@ -46,7 +50,7 @@ defineObject({
     money('billed', 'Billed'), money('paid', 'Paid'), money('adjusted', 'Adjusted'), money('balance', 'Balance at cutover'), date('submitted_on', 'Date submitted'), date('as_of', 'As of'), text('denial_reason', 'Denial reason', { maxLength: 500 }), text('source_system', 'Prior system', { maxLength: 120 }), text('external_id', 'ID in prior system', { searchable: true, maxLength: 200 }),
   ].map((f) => ({ ...f, readOnly: true })),
   sections: [{ key: 'main', label: 'Claim', columns: 3, fields: ['number', 'member_id', 'payer_id', 'claim_number', 'payer_claim_number', 'status', 'service_date', 'service_code', 'modifiers', 'units', 'rendering_user_id', 'rendering_name', 'billed', 'paid', 'adjusted', 'balance', 'submitted_on', 'as_of', 'denial_reason', 'source_system', 'external_id'] }],
-  listColumns: ['number', 'claim_number', 'member_id', 'payer_id', 'service_date', 'service_code', 'status', 'balance'], defaultSort: { field: 'service_date', dir: 'desc' }, hooks: kept('Claims'),
+  listColumns: ['number', 'claim_number', 'member_id', 'payer_id', 'service_date', 'service_code', 'status', 'balance'], defaultSort: { field: 'service_date', dir: 'desc' }, hooks: kept('legacy_claim', 'Claims'),
 });
 
 defineObject({
@@ -64,6 +68,6 @@ defineObject({
       if (next.status === 'resolved' && !(next.outcome ?? existing?.outcome)) throw badRequest('Outcome is required to resolve an item.');
       if (next.status !== undefined && next.status !== existing?.status) { const { now } = await import('../lib/clock.js'); next.resolved_at = next.status === 'resolved' ? now().toISOString() : null; }
     },
-    beforeDelete: () => { throw badRequest('An open item is resolved with an outcome, not deleted.'); },
+    beforeDelete: async (ctx, existing) => { if (existing.status !== 'resolved') throw badRequest('An open item is resolved with an outcome, not deleted.'); await refuseWhileKept(ctx, 'legacy_open_item', existing.id); },
   },
 });

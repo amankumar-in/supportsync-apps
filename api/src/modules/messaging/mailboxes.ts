@@ -1,6 +1,7 @@
 // The agency's mailboxes, in one list for the whole product (COMM-014): the intake mailbox, team mailboxes and a person's own. Precedent:
 // Front's channels. Reading a mailbox at Google, Microsoft or over IMAP needs the agency's consent at that provider, so every one shows
 // "Not connected". An email saved as a file goes exactly the way a connected mailbox's mail will: to intake, or into the Inbox.
+import { assertClean } from '../documents/storage.js';
 import PostalMime from 'postal-mime';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -112,7 +113,7 @@ defineAction({
     const data = Buffer.from(i.data, 'base64'); const fax = box.provider === 'fax';
     const audio = /\.(mp3|m4a|wav|ogg)$/i.exec(i.file_name)?.[1]?.toLowerCase();
     if (fax ? data.subarray(0, 5).toString() !== '%PDF-' : !audio) throw fieldError('data', fax ? 'A fax is a PDF file.' : 'A voicemail is an MP3, M4A, WAV or OGG file.');
-    const thread = await createThread(ctx, { subject: `${fax ? 'Fax' : 'Voicemail'} from ${i.from}`, queueId: box.queue_id });
+    await assertClean(data); const thread = await createThread(ctx, { subject: `${fax ? 'Fax' : 'Voicemail'} from ${i.from}`, queueId: box.queue_id });
     const file = await keepFile(ctx.agency.id, { name: i.file_name, mime: fax ? 'application/pdf' : audio === 'mp3' ? 'audio/mpeg' : audio === 'm4a' ? 'audio/mp4' : `audio/${audio}`, data, object: 'conversation', recordId: thread.id, uploadedBy: ctx.user.id });
     await sendMessage(ctx, thread.id, { channel: 'note', body: fax ? `Fax received on ${box.address} from ${i.from}.` : `Voicemail received on ${box.address} from ${i.from}. No transcript: no transcription service is connected.`, attachments: [file], checked: true } as never);
     return { threadId: thread.id };

@@ -64,7 +64,7 @@ describe.skipIf(!url)('texting', () => {
     const m = await member(); const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'); let asked = '';
     const fake = (async (u: string, init: RequestInit) => { asked = String((init.headers as Record<string, string>).authorization); return u.endsWith('/1') ? new Response(png) : new Response('gone', { status: 404 }); }) as unknown as typeof fetch;
     const r = await textIn.receiveText({ From: m.phone, To: MAIN, Body: '', MessageSid: `SMd${line}`, NumMedia: '2', MediaUrl0: 'https://api.twilio.com/m/1', MediaContentType0: 'image/png', MediaUrl1: 'https://api.twilio.com/m/2', MediaContentType1: 'image/jpeg' }, fake);
-    expect(asked).toMatch(/^Basic /); const [msg] = await db.query<any>(`select * from msg_message where id = $1`, [r!.messageId]); expect(msg.attachments).toMatchObject([{ name: 'Picture 1.png' }]); expect(msg.meta.warnings).toEqual(['Picture 2.jpg could not be read. Ask the person to send it again.']);
+    expect(asked).toMatch(/^Basic /); const [msg] = await db.query<any>(`select * from msg_message where id = $1`, [r!.messageId]); expect(msg.attachments).toMatchObject([{ name: 'Picture 1.png' }]); expect(msg.meta.warnings).toEqual(['Picture 2.jpg was not kept: it could not be read. Ask the person to send it again.']);
     expect((await db.query<any>(`select last_preview from o_conversation where id = $1`, [r!.threadId]))[0].last_preview).toBe('Picture 1.png');
     // Never from another place on the internet, whatever the request says.
     expect(await adapters.fetchTextMedia('https://example.test/m/1', fake)).toBeNull();

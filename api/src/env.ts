@@ -29,6 +29,8 @@ const schema = z.object({
   STEDI_API_KEY: z.string().optional(),
   // Speech to text on the agency's own hardware (speech/server.py). Both are needed; without them it is not offered.
   SPEECH_URL: z.string().url().optional(),
+  /** The virus check on our own server, such as tcp://127.0.0.1:3310 (ClamAV). Without it files are kept and marked “Not scanned”. */
+  CLAMAV_URL: z.string().regex(/^tcp:\/\/[^/]+:\d+$/).optional(),
   // Drive times on the day route: a Nominatim-style address finder and an OSRM-style router, both run by the host.
   GEOCODE_URL: z.string().url().optional(),
   ROUTE_SERVICE_URL: z.string().url().optional(),

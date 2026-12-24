@@ -12,6 +12,7 @@ import { isSealedFile, openFile, sealFile } from '../../db/tags.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
+import { clamav } from './clamav.js';
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
@@ -82,22 +83,33 @@ export function checkFileType(name: string, head: Buffer): { extension: string; 
 // ---------- Virus scanning ----------
 
 export interface ScanResult { clean: boolean; scanner: string; detail?: string }
-/** A virus scanner the server can call for every upload before the file is kept. */
-export interface VirusScanner { name: string; connected: boolean; scan(filePath: string): Promise<ScanResult> }
+/** The virus scanner every file is shown to before it is kept or read. */
+export interface VirusScanner { name: string; connected: boolean; scan(filePath: string): Promise<ScanResult>; scanBytes?(data: Buffer): Promise<ScanResult>; /** Whether it answers now. */ answers?(): Promise<boolean> }
 
-/**
- * NO-OP SCANNER. No virus scanner is connected in this build: every file is let through and is
- * recorded as "not scanned" (never as "clean"). Connect a real scanner (for example ClamAV) with
- * setVirusScanner() before real files are accepted.
- */
+/** Without a scanner on the server every file is let through and recorded as "not scanned", never as "clean". */
 export const noScanner: VirusScanner = {
-  name: 'none',
-  connected: false,
+  name: 'none', connected: false,
   scan: async () => ({ clean: true, scanner: 'none', detail: 'No virus scanner is connected. This file was not scanned.' }),
 };
-let scanner: VirusScanner = noScanner;
+let scanner: VirusScanner = env.CLAMAV_URL ? clamav(env.CLAMAV_URL) : noScanner;
 export const setVirusScanner = (next: VirusScanner) => { scanner = next; };
 export const virusScanner = () => scanner;
+
+const UNCHECKED = () => new HttpError(503, 'scan_failed', 'The file could not be checked for viruses, so it was not saved. Try again in a few minutes.');
+const INFECTED = () => badRequest('This file did not pass the virus check and was not saved. Do not open it. Tell your administrator.');
+/** The answer about contents held in memory, without a decision. Rejects when the check itself failed. */
+export async function scanBytes(data: Buffer): Promise<ScanResult> {
+  if (!scanner.connected) return scanner.scan(''); if (scanner.scanBytes) return scanner.scanBytes(data);
+  const tmp = path.join(root(), 'tmp', `${randomBytes(16).toString('hex')}.scan`); await mkdir(path.dirname(tmp), { recursive: true }); await writeFile(tmp, data, { mode: 0o600 });
+  try { return await scanner.scan(tmp); } finally { await unlink(tmp).catch(() => undefined); }
+}
+/** Why a file that arrived by itself (an email, a text) is left out, in words for the message it came with. Null when it may be kept. */
+export async function whyLeftOut(data: Buffer): Promise<string | null> { const scan = await scanBytes(data).catch(() => null); return !scan ? 'it could not be checked for viruses' : scan.clean ? null : 'it did not pass the virus check'; }
+/** Refuses what did not pass the virus check. Every door that takes a file calls this, `keepBlob` or `keepUpload` before it reads or keeps it. */
+export async function assertClean(file: Buffer | Pick<Received, 'tmpPath'>): Promise<ScanResult> {
+  let scan: ScanResult; try { scan = Buffer.isBuffer(file) ? await scanBytes(file) : await scanner.scan(file.tmpPath); } catch { throw UNCHECKED(); }
+  if (!scan.clean) throw INFECTED(); return scan;
+}
 
 // ---------- Blobs ----------
 
@@ -143,9 +155,7 @@ export const discard = (received: Pick<Received, 'tmpPath'>) => unlink(received.
 export async function keepBlob(agencyId: string, received: Received, mime: string): Promise<{ sha256: string; size: number; scan: ScanResult }> {
   if (received.truncated || received.size > MAX_FILE_BYTES) { await discard(received); throw badRequest('This file is larger than 50 MB. Split it or reduce its size, then try again.'); }
   if (received.size === 0) { await discard(received); throw badRequest('This file is empty.'); }
-  let scan: ScanResult;
-  try { scan = await scanner.scan(received.tmpPath); } catch { await discard(received); throw new HttpError(503, 'scan_failed', 'The file could not be checked for viruses, so it was not saved. Try again in a few minutes.'); }
-  if (!scan.clean) { await discard(received); throw badRequest('This file did not pass the virus check and was not saved. Do not open it. Tell your administrator.'); }
+  let scan: ScanResult; try { scan = await assertClean(received); } catch (error) { await discard(received); throw error; }
   const target = blobPath(agencyId, received.sha256);
   await mkdir(path.dirname(target), { recursive: true });
   const exists = await stat(target).then(() => true, () => false);
@@ -157,8 +167,11 @@ export async function keepBlob(agencyId: string, received: Received, mime: strin
   return { sha256: received.sha256, size: received.size, scan };
 }
 
-/** Stores content the server made itself (a generated letter, a signed copy). */
-export async function keepBuffer(agencyId: string, data: Buffer | Uint8Array, mime: string): Promise<{ sha256: string; size: number }> {
+/** Checks and stores a file that came from outside and is already in memory. */
+export async function keepUpload(agencyId: string, data: Buffer, mime: string): Promise<{ sha256: string; size: number }> { return store(agencyId, data, mime, await assertClean(data)); }
+/** Stores content the server made itself (a generated letter, a signed copy). What came from outside goes through `keepUpload`. */
+export const keepBuffer = (agencyId: string, data: Buffer | Uint8Array, mime: string): Promise<{ sha256: string; size: number }> => store(agencyId, data, mime, null);
+async function store(agencyId: string, data: Buffer | Uint8Array, mime: string, scan: ScanResult | null): Promise<{ sha256: string; size: number }> {
   const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
   const sha256 = sha256Of(buffer);
   const target = blobPath(agencyId, sha256);
@@ -170,8 +183,8 @@ export async function keepBuffer(agencyId: string, data: Buffer | Uint8Array, mi
     await rename(tmp, target);
   }
   await query(
-    `insert into doc_blob (agency_id, sha256, size, mime, scan_status, scan_detail, created_at) values ($1,$2,$3,$4,'made_by_system',null,$5) on conflict (agency_id, sha256) do nothing`,
-    [agencyId, sha256, buffer.length, mime, now()],
+    `insert into doc_blob (agency_id, sha256, size, mime, scan_status, scan_detail, created_at) values ($1,$2,$3,$4,$6,$7,$5) on conflict (agency_id, sha256) do nothing`,
+    [agencyId, sha256, buffer.length, mime, now(), !scan ? 'made_by_system' : scanner.connected ? 'clean' : 'not_scanned', scan?.detail ?? null],
   );
   return { sha256, size: buffer.length };
 }

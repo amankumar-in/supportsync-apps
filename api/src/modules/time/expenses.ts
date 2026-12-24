@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, picklistOptions } from '../../platform/engine.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
-import { checkFileType, cleanName, keepBuffer, readBlob } from '../documents/storage.js';
+import { checkFileType, cleanName, keepUpload, readBlob } from '../documents/storage.js';
 import { expandRows, INACTIVE_STATUSES, instanceId, loadRows, parseInstanceId } from '../scheduling/events.js';
 import { programs, sourceFor, sources } from './funding.js';
 import { rateOn } from './rules.js';
@@ -80,7 +80,7 @@ export async function removeExpense(ctx: Ctx, id: string): Promise<void> {
 export async function saveReceipt(ctx: Ctx, id: string, file: { name: string; data: Buffer }): Promise<void> {
   const e = await find(ctx, id); if (e.user_id !== ctx.user.id || !['draft', 'returned'].includes(e.status)) throw forbidden('A receipt is added before the expense is submitted.');
   const { mime } = checkFileType(file.name, file.data.subarray(0, 8192)); if (mime !== 'application/pdf' && !mime.startsWith('image/')) throw badRequest('A receipt is a PDF or a picture.');
-  const kept = await keepBuffer(ctx.agency.id, file.data, mime); await sysUpdate(ctx, 'staff_expense', id, { receipt_name: cleanName(file.name), receipt_sha256: kept.sha256, receipt_mime: mime });
+  const kept = await keepUpload(ctx.agency.id, file.data, mime); await sysUpdate(ctx, 'staff_expense', id, { receipt_name: cleanName(file.name), receipt_sha256: kept.sha256, receipt_mime: mime });
 }
 export async function receiptOf(ctx: Ctx, id: string) {
   const e = await find(ctx, id); const [r] = await query<{ receipt_sha256: string | null; receipt_mime: string }>(`select receipt_sha256, receipt_mime from o_staff_expense where agency_id = $1 and id = $2`, [ctx.agency.id, id]);

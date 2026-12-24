@@ -14,6 +14,10 @@
 .im-word { display: grid; grid-template-columns: minmax(120px, 240px) auto 240px auto; justify-content: start; align-items: center; gap: var(--ant-margin-sm); padding: var(--ant-margin-xxs) 0; }
 .im-word > .ss-icon { color: var(--ant-color-text-quaternary); }
 .im-word-from { overflow: hidden; text-overflow: ellipsis; }
+.im-add { margin-top: var(--ant-margin-xxs); padding-top: var(--ant-margin-xxs); border-top: 1px solid var(--ant-color-border-secondary); }
+.im-stages { display: grid; gap: var(--ant-margin-xs); margin: 0 0 var(--ant-margin-sm); padding: 0; list-style: none; }
+.im-stages > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--ant-margin-xxs); }
+.im-print { overflow-wrap: anywhere; color: var(--ant-color-text-secondary); font-family: var(--ant-font-family-code); font-size: var(--ant-font-size-sm); }
 .im-new { margin-bottom: var(--ant-margin); }
 .im-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0 var(--ant-margin-sm); }
 .im-set-drop { align-self: start; margin-top: var(--ant-margin-xl); }

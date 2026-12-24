@@ -19,6 +19,7 @@ import { RefundDialog, RefundPanel, refundStep, RefundTable, RequestRefund, useR
 import { Amount, future, openPaper, useDone } from './memberShared';
 import { StatementPanel, StatementTable } from './MemberStatements';
 import { count, FormDialog, LoadError, Money, money, NoAccess, paths, ReasonField, required } from './shared';
+import { WriteOffModal } from './WriteOff';
 import { EndSlidingFee, SetSlidingFee, SlidingFeeBlock, useFees } from './SlidingFee';
 
 const BACK = { to: paths.memberAccounts, label: 'Member accounts' };
@@ -30,12 +31,16 @@ export function MemberAccountPage() {
   return <AccountView key={id} a={q.data} />;
 }
 
-type Ask = 'pay' | 'link' | 'charge' | 'card' | 'plan' | 'fee' | 'refund' | 'transfer' | 'superbill' | 'hold' | 'preview' | { credit: OwedLine } | { detach: OwedLine } | { endFee: SlidingFee } | { refundStep: RefundAsk };
+type Ask = 'pay' | 'link' | 'charge' | 'card' | 'plan' | 'fee' | 'refund' | 'transfer' | 'superbill' | 'hold' | 'preview' | { credit: OwedLine } | { detach: OwedLine } | { writeOff: OwedLine } | { unwrite: OwedLine } | { endFee: SlidingFee } | { refundStep: RefundAsk };
 function AccountView({ a }: { a: Account }) {
-  const id = a.member.id; const on = a.settings.on; const done = useDone(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const [receipt, setReceipt] = useState<Receipt | null>(null); const [statement, setStatement] = useState<string | null>(null); const [refund, setRefund] = useState<string | null>(null);
+  const { can } = useMeta(); const id = a.member.id; const on = a.settings.on; const done = useDone(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const [receipt, setReceipt] = useState<Receipt | null>(null); const [statement, setStatement] = useState<string | null>(null); const [refund, setRefund] = useState<string | null>(null);
   const receipts = useBilling<Receipts>(['receipts', 'member', id], `/receipts?member_id=${id}`, { enabled: on }); const statements = useBilling<Statements>(['statements', 'member', id], `/statements?member_id=${id}`, { enabled: on }); const refunds = useRefunds({ all: true, member_id: id }, on); const setup = usePaySetup(id, on).data; const fees = useFees(id, on).data;
   const owes = Math.max(0, a.balance); const credit = a.unapplied_credit; const cards = liveCards(setup); const plan = livePlan(setup); const online = Boolean(setup?.processor.connected && setup.can_take); const canPlan = online && cards.length > 0 && !plan && owes > 0.004; const has = (v: number) => v > 0.004;
   const waiting = (refunds.data?.refunds ?? []).filter((r) => r.status === 'requested' || r.status === 'approved'); const release = () => done(billingPost(`/member-accounts/${id}/statement-choices`, { hold: false }), 'Statements are no longer held');
+  const stepsOf = (l: OwedLine) => [
+    ...(a.can_take && has(credit) && has(l.owes) ? [{ key: 'c', label: 'Apply credit', onClick: () => setAsk({ credit: l }) }] : []), ...(a.can_take && has(l.paid_by_member) ? [{ key: 'd', label: 'Take payment off', onClick: () => setAsk({ detach: l }) }] : []),
+    ...(l.opening && has(l.owes) && can('billing.request_write_off') ? [{ key: 'w', label: 'Request write-off', onClick: () => setAsk({ writeOff: l }) }] : []), ...(l.opening?.write_off_id && can('billing.write_off') ? [{ key: 'v', label: 'Reverse write-off', onClick: () => setAsk({ unwrite: l }) }] : []),
+  ];
   const items = [
     ...(online && has(owes) ? [{ key: 'l', label: 'Payment link', onClick: () => setAsk('link') }, ...(cards.length ? [{ key: 'c', label: 'Charge card', onClick: () => setAsk('charge') }] : [])] : []),
     ...(a.can_take && has(credit) ? [{ key: 't', label: 'Transfer credit', onClick: () => setAsk('transfer') }, { key: 'r', label: 'Refund credit', onClick: () => setAsk('refund') }] : []),
@@ -54,10 +59,10 @@ function AccountView({ a }: { a: Account }) {
         {setup?.processor.connected && <CardsBlock setup={setup} onAdd={() => setAsk('card')} onPlan={() => setAsk('plan')} canPlan={canPlan} />}
       </>}>
         <Section title="Open charges" count={a.lines.length}>
-          <DataTable<OwedLine> opens={{ to: (l) => `${paths.charges}?tab=all&charge=${l.id}` }} rowKey="id" pagination={{ pageSize: 20, hideOnSinglePage: true, showTotal: (n) => count(n, 'charge') }} dataSource={a.lines} scroll={{ x: 'max-content' }} cards={['Service', 'Owes', 'Paid']} locale={{ emptyText: <Nothing title="No open charges" /> }} columns={[
-            { title: 'Charge', key: 'n', render: (_, l) => <><b className="ss-keep">{l.number}</b><span className="bl-under">{l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] : 'Share after the plan'}</span></> }, { title: 'Service', key: 's', render: (_, l) => <><span className="ss-keep">{formatDate(l.service_date)}</span>{l.code && <span className="bl-under">{l.code}</span>}</> },
+          <DataTable<OwedLine> opens={{ to: (l) => (l.opening ? null : `${paths.charges}?tab=all&charge=${l.id}`), when: (l) => !l.opening }} rowKey="id" pagination={{ pageSize: 20, hideOnSinglePage: true, showTotal: (n) => count(n, 'charge') }} dataSource={a.lines} scroll={{ x: 'max-content' }} cards={['Service', 'Owes', 'Paid']} locale={{ emptyText: <Nothing title="No open charges" /> }} columns={[
+            { title: 'Charge', key: 'n', render: (_, l) => <><b className="ss-keep">{l.number}</b><span className="bl-under">{l.opening ? ['Opening balance', l.opening.system, l.opening.reference].filter(Boolean).join(', ') : l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] : 'Share after the plan'}</span></> }, { title: 'Service', key: 's', render: (_, l) => <><span className="ss-keep">{formatDate(l.service_date)}</span>{l.code && <span className="bl-under">{l.code}</span>}</> },
             { title: 'Member’s part', key: 'p', align: 'right', render: (_, l) => money(l.share) }, { title: 'Paid', key: 'd', align: 'right', render: (_, l) => money(l.paid_by_member) }, { title: 'Owes', key: 'o', align: 'right', render: (_, l) => <Money value={l.owes} strong /> },
-            ...(a.can_take && a.lines.some((l) => (has(credit) && has(l.owes)) || has(l.paid_by_member)) ? [{ title: '', key: 'do', render: (_: unknown, l: OwedLine) => { const does = [...(has(credit) && has(l.owes) ? [{ key: 'c', label: 'Apply credit', onClick: () => setAsk({ credit: l }) }] : []), ...(has(l.paid_by_member) ? [{ key: 'd', label: 'Take payment off', onClick: () => setAsk({ detach: l }) }] : [])]; return does.length ? <MoreActions items={does} /> : null; } }] : []),
+            ...(a.lines.some((l) => stepsOf(l).length) ? [{ title: '', key: 'do', render: (_: unknown, l: OwedLine) => { const does = stepsOf(l); return does.length ? <MoreActions items={does} /> : null; } }] : []),
           ]} />
           {a.not_billable.length > 0 && <Fold title="Not billed to the member" summary={count(a.not_billable.length, 'charge')}><Facts items={a.not_billable.map((x) => [`${x.number}, ${formatDate(x.service_date)}`, `${money(x.amount)}. ${x.why}`])} /></Fold>}
         </Section>
@@ -75,6 +80,8 @@ function AccountView({ a }: { a: Account }) {
       {ask === 'hold' && <FormDialog<{ reason: string }> title="Hold statements" ok="Hold statements" about="No statement is made or sent for this member until the hold is released." onClose={close} onSave={(v) => done(billingPost(`/member-accounts/${id}/statement-choices`, { hold: true, reason: v.reason.trim() }), 'Statements are held')}><ReasonField /></FormDialog>}
       {typeof ask === 'object' && ask && 'credit' in ask && <FormDialog<{ amount: number }> title={`Apply credit to ${ask.credit.number}`} ok="Apply credit" initial={{ amount: Math.min(credit, ask.credit.owes) }} onClose={close} onSave={(v) => done(billingPost(`/member-accounts/${id}/apply-credit`, { line_id: ask.credit.id, amount: v.amount }), 'Credit applied')}><Amount max={Math.min(credit, ask.credit.owes)} /></FormDialog>}
       {typeof ask === 'object' && ask && 'detach' in ask && <FormDialog<{ amount: number; reason: string }> title={`Take payment off ${ask.detach.number}`} ok="Take payment off" about="The money stays on the account as credit." initial={{ amount: ask.detach.paid_by_member }} onClose={close} onSave={(v) => done(billingPost(`/charges/${ask.detach.id}/detach-payment`, { amount: v.amount, reason: v.reason.trim() }), 'Payment is credit again')}><Amount max={ask.detach.paid_by_member} /><ReasonField /></FormDialog>}
+      {typeof ask === 'object' && ask && 'writeOff' in ask && <WriteOffModal target={{ openingId: ask.writeOff.id, label: `opening balance ${ask.writeOff.number}`, balance: ask.writeOff.owes }} onClose={close} />}
+      {typeof ask === 'object' && ask && 'unwrite' in ask && <FormDialog<{ reason: string }> title={`Reverse write-off of ${ask.unwrite.number}`} ok="Reverse write-off" about="The amount is owed again." onClose={close} onSave={(v) => done(billingPost(`/write-offs/${ask.unwrite.opening!.write_off_id}/reverse`, { reason: v.reason.trim() }), 'Write-off reversed')}><ReasonField /></FormDialog>}
       {typeof ask === 'object' && ask && 'endFee' in ask && <EndSlidingFee memberId={id} fee={ask.endFee} onClose={close} />}{typeof ask === 'object' && ask && 'refundStep' in ask && <RefundDialog ask={ask.refundStep} onClose={close} />}
     </Page>
   );

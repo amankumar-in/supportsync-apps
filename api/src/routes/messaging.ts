@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { assertClean } from '../modules/documents/storage.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
 import { quietHours } from '../modules/messaging/rules.js';
@@ -424,6 +425,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (refusedFile(file.filename)) throw badRequest('This kind of file cannot be shared.');
     const data = await file.toBuffer();
     if (file.file.truncated || data.length > 25 * 1024 * 1024) throw badRequest('Files can be at most 25 MB.');
+    await assertClean(data);
     const fields = file.fields as Record<string, { value?: string } | undefined>;
     const scope = fields.scope?.value === 'chat' ? 'chat_channel' : 'conversation';
     const recordId = isUuid(fields.recordId?.value) ? fields.recordId!.value! : null;

@@ -15,7 +15,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { agencyPicklists, getRecord } from '../../platform/engine.js';
 import { addVersion, createDocument, getDocument, linkDocument, listDocuments, logAccess, updateDocument, type DocumentRow } from './files.js';
 import { addImage, extractPages, loadPdf } from './library.js';
-import { keepBuffer } from './storage.js';
+import { keepBuffer, keepUpload } from './storage.js';
 import { assertAllowedType } from './uploads.js';
 
 export type Source = 'scan' | 'fax' | 'email' | 'upload' | 'dictation';
@@ -111,7 +111,7 @@ export interface Incoming { name: string; data: Buffer; source: Source; sender?:
 export async function receiveFile(ctx: Ctx, input: Incoming): Promise<{ document: DocumentRow; filed: boolean }> {
   assertFiler(ctx);
   const type = assertAllowedType(ctx, input.name, input.data.subarray(0, 2048));
-  const kept = await keepBuffer(ctx.agency.id, input.data, type.mime);
+  const kept = await keepUpload(ctx.agency.id, input.data, type.mime);
   const code = await findCoverCode(input.data, type.mime);
   const named = code ? readCoverCode(ctx.agency.id, code) : null;
   const member = named ? await getRecord(ctx, 'member', named.memberId).catch(ifMissing(null)) : null;

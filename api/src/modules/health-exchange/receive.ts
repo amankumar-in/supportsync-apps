@@ -14,7 +14,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { memberCandidates } from '../../routes/crm.js';
 import { closeTask, createTask, logEvent, notify, sysCreate, sysUpdate, todayOf } from '../clinical/common.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
-import { cleanName, keepBuffer, readBlob, sha256Of } from '../documents/storage.js';
+import { assertClean, cleanName, keepUpload, readBlob, sha256Of } from '../documents/storage.js';
 import { part2Arrived } from '../security/part2-mode.js';
 import { fileMatchedResults } from './file-results.js';
 import { DOCUMENT_NAMES, readCcda, readCcr, type Zoned } from './ccda-read.js';
@@ -97,7 +97,7 @@ export async function receiveRecord(ctx: Ctx, input: Incoming): Promise<{ record
     if (input.connection) return { records: [await getRecord(ctx, RECORD, again.id, { system: true })], repeated: true };
     throw conflict(`This file was already received as ${again.number}.`);
   }
-  const { format, summaries } = readAny(input.data, ctx.agency.timezone); const kept = await keepBuffer(ctx.agency.id, input.data, MIME[format].mime);
+  await assertClean(input.data); const { format, summaries } = readAny(input.data, ctx.agency.timezone); const kept = await keepUpload(ctx.agency.id, input.data, MIME[format].mime);
   if (input.memberId) await getRecord(ctx, 'member', input.memberId);
   const records: RecordRow[] = [];
   for (const s of summaries) records.push(await keepSummary(ctx, s, format, kept.sha256, input));

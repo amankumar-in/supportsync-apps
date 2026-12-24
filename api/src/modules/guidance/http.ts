@@ -5,7 +5,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { z } from 'zod';
 import { dayIn } from '../../lib/agency-date.js';
 import { badRequest } from '../../lib/errors.js';
-import { discard, receive } from '../documents/storage.js';
+import { assertClean, discard, receive } from '../documents/storage.js';
 import { consoleAudit, requireOperator } from '../platform-console/access.js';
 import { activateSource, allSources, LABELS, markChecked, retireSource, sourcePages, stageSource, type Label } from './library.js';
 
@@ -20,7 +20,7 @@ export async function guidanceConsoleRoutes(app: FastifyInstance) {
     const o = await requireOperator(request, 'readiness.manage'); const part = await request.file(); if (!part) throw badRequest('Choose the document.');
     const received = await receive(part.file);
     try {
-      if (received.truncated) throw badRequest('The file is too large.'); if (received.head.subarray(0, 5).toString('latin1') !== '%PDF-') throw badRequest('Choose a PDF file.');
+      if (received.truncated) throw badRequest('The file is too large.'); if (received.head.subarray(0, 5).toString('latin1') !== '%PDF-') throw badRequest('Choose a PDF file.'); await assertClean(received);
       const field = (part.fields.meta as { value?: string } | undefined)?.value; let raw: unknown; try { raw = JSON.parse(field ?? '{}'); } catch { throw badRequest('The details could not be read.'); } const meta = Meta.parse(raw);
       const pdf = await getDocumentProxy(new Uint8Array(await readFile(received.tmpPath))).catch(() => { throw badRequest('This PDF could not be opened.'); }); let pages: string[]; try { pages = (await extractText(pdf, { mergePages: false })).text; } finally { await pdf.loadingTask.destroy(); }
       const made = await stageSource(meta, { sha256: received.sha256, pages }, o.user.name); await consoleAudit(o, { action: 'guidance.add', area: 'guidance', summary: `Added ${meta.title}, ${meta.edition}, to the guidance library` }); return reply.code(201).send(made);

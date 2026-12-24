@@ -2,7 +2,7 @@
 // so its results are the real results and nothing of it stays. A real run saves row by row, can be paused, and can be run again:
 // a record that is already here and did not change is left alone. Nothing reacts to an imported record: no task, message, deadline
 // or claim. What the software cannot decide goes to the review queue. Precedents: Salesforce sandbox loads and Bulk API jobs; PL-223, PL-224, PL-228.
-import { outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
+import { atOnce, outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -11,10 +11,11 @@ import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, deleteRecord, resolveObject, updateRecord } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
-import { keepBuffer, sha256Of } from '../documents/storage.js';
+import { keepBuffer, keepUpload, sha256Of } from '../documents/storage.js';
 import { splitMoment, toIsoDay } from '../imports/detect.js';
 import { cellOf, findLinked, RowReader, type ColumnMap, keptRecord } from '../imports/rows.js';
 import { systemCtx } from '../workflow/store.js';
+import { postOpenings, takeBackOpenings } from '../billing/opening-balances.js';
 import { currentFiles, raise, stagedBytes, stagedTable, warnPrivacy } from './files.js';
 import { fieldsOf, latestMapping, sheetKey, staffNames, systemOf } from './mapping.js';
 import { log, openProject, reach, loadProject, type FileRow, type Mapping, type Project, type Reason, type SheetMap, usDay } from './tables.js';
@@ -219,7 +220,7 @@ async function namedBy(w: W, f: FileRow): Promise<string | null> {
 /** Copies an original out of staging into the agency's own store, where it stays. A trial run only reads it. */
 async function originalOf(w: W, f: FileRow): Promise<{ data: Record<string, unknown> }> {
   const data = await stagedBytes(w.p.agency_id, f); let text: string | null = null;
-  if (!w.dry) { await keepBuffer(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); const { extractText } = await import('../documents/text.js'); const { blobPath } = await import('../documents/storage.js'); text = (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null; }
+  if (!w.dry) { await keepUpload(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); const { extractText } = await import('../documents/text.js'); const { blobPath } = await import('../documents/storage.js'); text = (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null; }
   return { data: { file_name: f.name, mime: f.mime, size: f.size, pages: f.pages, sha256: f.sha256, text_layer: text } };
 }
 
@@ -311,6 +312,8 @@ async function close(w: W): Promise<void> {
   const counts: Run['counts'] = {}; for (const r of await query<{ object: string; state: ResultState; n: number }>(`select object, state, count(*)::int as n from mig_result where run_id = $1 group by 1, 2`, [w.run.id])) (counts[r.object] ??= {})[r.state] = r.n;
   const missing = w.run.mode === 'delta' ? await query<{ object: string; external_id: string }>(`select object, external_id from mig_record m where m.project_id = $1 and m.external_id not like 'file:%' and m.object = any($3) and not exists (select 1 from mig_result r where r.run_id = $2 and r.object = m.object and r.external_id = m.external_id) order by 1, 2 limit 5000`, [w.p.id, w.run.id, [...new Set(w.units.map((u) => u.sheet.object))]]) : [];
   const [s] = await query<Run>(`update mig_run set status = 'done', counts = $2, missing = $3, finished_at = $4, lease_until = null where id = $1 and status = 'running' returning *`, [w.run.id, JSON.stringify(counts), JSON.stringify(missing), now()]); if (!s) return;
+  // A balance that arrives after the change of system goes into the ledger too.
+  if (w.run.mode !== 'dry' && w.p.cut_over_at) await atOnce(() => postOpenings(w.ctx, w.p.id, w.p.source_system));
   // An item that this run no longer met has solved itself, for example with a better export.
   await query(`update mig_item set state = 'released', decided_at = $3 where project_id = $1 and state = 'open' and last_run is distinct from $2 and ($4::uuid is null)`, [w.p.id, w.run.id, now(), w.run.wave_id]);
   if (w.run.mode !== 'dry' && counts.legacy_record?.created) { await query(`update agency set settings = jsonb_set(settings, '{prior_system}', '{"on": true}'), updated_at = $2 where id = $1`, [w.p.agency_id, now()]); }
@@ -335,6 +338,7 @@ async function partOf(run: Run): Promise<boolean> {
 export async function rollBack(ctx: Ctx, projectId: string, runId: string, reason: string): Promise<Run> {
   const p = await openProject(ctx, projectId, { lead: true }); const r = await runOf(p.id, runId); if (!reason.trim()) throw badRequest('Reason is required.'); if (r.mode === 'dry') throw badRequest('A trial run leaves nothing to roll back.'); if (!['done', 'cancelled', 'failed'].includes(r.status)) throw conflict('This run cannot be rolled back now.');
   if (p.cut_over_at && p.closed_at) throw conflict('The prior system is retired, so its import can no longer be rolled back.'); const [later] = await query<{ number: number }>(`select number from mig_run where project_id = $1 and mode <> 'dry' and number > $2 and status not in ('rolled_back') and coalesce(wave_id::text, '') = coalesce($3, '') order by number desc limit 1`, [p.id, r.number, r.wave_id]); if (later) throw conflict(`Roll back run ${later.number} first.`);
+  if (p.cut_over_at) await atOnce(() => takeBackOpenings(ctx, p.id));
   const [s] = await query<Run>(`update mig_run set status = 'undoing', rolled_back_by_name = $2, rollback_reason = $3, rolled_back_at = $4, lease_until = null where id = $1 returning *`, [r.id, ctx.user.name, reason.trim(), now()]); await log(ctx, p.id, 'roll_back', `Run ${r.number}: ${reason.trim()}`); await query(`update mig_signoff set withdrawn_at = $2 where project_id = $1 and withdrawn_at is null`, [p.id, now()]);
   // What was proved about this import is no longer proof: the samples are drawn again, and a recorded change of system is taken back.
   await query(`delete from mig_sample where project_id = $1`, [p.id]); await query(`delete from mig_check where project_id = $1 and kind = 'parallel'`, [p.id]); await query(`update mig_project set signed_off_at = null, cut_over_at = null where id = $1`, [p.id]); await reach(p.id, 'reconciling', true); kick(); return s!;

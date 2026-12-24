@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { assertClean } from '../modules/documents/storage.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
@@ -66,7 +67,7 @@ export async function setupRoutes(app: FastifyInstance) {
   });
   app.post('/api/setup/agency/logo', async (request) => {
     const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const file = await request.file({ limits: { fileSize: 5 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
-    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); return keepLogo(ctx.agency.id, data);
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); await assertClean(data); return keepLogo(ctx.agency.id, data);
   });
   // A logo stands on sign-in pages and in emails, so anybody may load it. Its address is made from the picture itself and never changes.
   app.get<{ Params: { file: string } }>('/api/public/brand/:file', async (request, reply) => {

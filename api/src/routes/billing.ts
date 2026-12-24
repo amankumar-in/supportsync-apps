@@ -846,7 +846,7 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- Write-offs -----
   app.post('/api/billing/write-offs', async (request, reply) => {
     const ctx = await member(request, 'billing.request_write_off');
-    const body = z.object({ claimId: id.optional(), serviceLineId: id.optional(), amount: z.number().positive().optional(), reason: z.string().min(2).max(120), notes: z.string().max(1000).nullable().optional() }).refine((b) => b.claimId || b.serviceLineId, 'Choose a claim or a charge.').parse(request.body);
+    const body = z.object({ claimId: id.optional(), serviceLineId: id.optional(), openingId: id.optional(), amount: z.number().positive().optional(), reason: z.string().min(2).max(120), notes: z.string().max(1000).nullable().optional() }).refine((b) => b.claimId || b.serviceLineId || b.openingId, 'Choose a claim or a charge.').parse(request.body);
     reply.code(201);
     return { requests: await posting.requestWriteOff(ctx, body), message: 'Sent for approval. The balance changes when someone with write-off rights approves it.' };
   });

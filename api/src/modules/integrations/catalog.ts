@@ -4,6 +4,7 @@ import type { Ctx } from '../../lib/context.js';
 import { query } from '../../db/client.js';
 import { usDays } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
+import { virusScanner } from '../documents/storage.js';
 import { providerReady, processor } from '../assistant/provider.js';
 import { assistantSettings } from '../assistant/settings.js';
 import { transportStatus } from '../billing/transports.js';
@@ -22,7 +23,7 @@ import { mediaProvider } from '../visits/media.js';
 import { visitSettings } from '../visits/settings.js';
 import { speechHealth, speechStatus } from '../visits/speech.js';
 
-export const GROUPS = { communication: 'Communication', payers: 'Payers and clearinghouses', clinical: 'Clinical', calendars: 'Calendars', ai: 'Video and AI', automation: 'Automation' } as const;
+export const GROUPS = { communication: 'Communication', payers: 'Payers and clearinghouses', clinical: 'Clinical', calendars: 'Calendars', ai: 'Video and AI', automation: 'Automation', files: 'Files' } as const;
 export type Group = keyof typeof GROUPS;
 /** connected: real work goes through it. test: set up, but only test or simulated work. missing: something is still needed. off: the agency chose not to use it. paused: stopped by SupportSync for now. */
 export type State = 'connected' | 'test' | 'missing' | 'off' | 'paused';
@@ -80,6 +81,8 @@ const FIXED: Connector[] = [
     now: (ctx) => { const p = processor(); if (!assistantSettings(ctx.agency).on) return { state: 'off', note: 'Your agency has turned the assistant off.' }; if (!providerReady()) return { state: 'missing', note: 'The AI service is not connected.', needs: ['The AI service key on the server'] }; if (!p.approvedForMemberData && !isFictionalOnly(ctx.agency)) return { state: 'missing', note: 'The AI service has no agreement for member data.', needs: ['An agreement for member data'] }; return { state: 'connected', provider: p.name, note: 'The assistant is on.', facts: [['Agreement for member data', p.approvedForMemberData ? 'Signed' : 'None. Fictional records only.']] }; } },
   { key: 'webhooks', name: 'Webhooks', group: 'automation', module: 'workflow', by: 'agency', link: 'webhooks', setup: { label: 'Automation rules', to: '/setup/automation', permission: 'setup.customize' }, does: 'An automation rule tells another system that something changed.', shares: 'The record’s ID and the names of changed fields. No member details.',
     now: async (ctx) => { const [r] = await query<{ n: number }>(`select count(*)::int as n from auto_rule where agency_id = $1 and enabled and deleted_at is null and body->'actions' @> '[{"type":"webhook"}]'`, [ctx.agency.id]); return !r!.n ? { state: 'off', note: 'No automation rule calls another system.' } : { state: isFictionalOnly(ctx.agency) ? 'test' : 'connected', note: `${n(r!.n, 'rule')} ${r!.n === 1 ? 'calls' : 'call'} another system.` }; } },
+  { key: 'virus_check', name: 'Virus check', group: 'files', module: 'core', by: 'supportsync', setup: null, does: 'Checks every file for viruses before it is kept.', shares: 'The file, on SupportSync’s own server.',
+    now: async () => { const v = virusScanner(); if (!v.connected) return { state: 'missing', note: 'Files are kept and marked “Not scanned”.', needs: ['The virus check on the server'] }; return !v.answers || (await v.answers()) ? { state: 'connected', provider: v.name, note: 'Every file is checked before it is kept.' } : { state: 'missing', provider: v.name, note: 'The virus check does not answer. No file can be added until it does.', needs: ['An answer from the virus check'] }; } },
 ];
 
 const ROUTES: Record<string, string> = { sftp: 'Secure file transfer (SFTP)', ftps: 'Encrypted FTP (FTPS)', https: 'Upload over HTTPS', core: 'Real-time (CAQH CORE)', stedi: 'Stedi clearinghouse', availity: 'Availity mailbox', manual: 'By hand' };

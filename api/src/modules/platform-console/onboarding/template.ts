@@ -27,7 +27,7 @@ export const DEFAULT_TEMPLATE: TemplateStage[] = [
     t('forms', 'Test the plan’s forms on fictional records', 'supportsync', 18), t('enrollment', 'Enroll with the clearinghouse for eligibility, claims and remittances', 'supportsync', 18),
   ] },
   { key: 'data', name: 'Data', tasks: [
-    t('data_decision', 'Decide what to move from the current system', 'client', 10), t('import_test', 'Import a test file and review the results', 'supportsync', 18), t('import_signoff', 'Approve the imported records', 'client', 24, { auto: 'members' }),
+    t('data_decision', 'Decide what to move from the current system', 'client', 10), t('import_test', 'Import a test file and review the results', 'supportsync', 18), t('import_signoff', 'Approve the imported records', 'client', 24, { auto: 'members', link: '/migrations' }),
   ] },
   { key: 'training', name: 'Training', tasks: [
     t('train_admin', 'Train administrators', 'supportsync', 14), t('train_staff', 'Train care managers, intake and billing', 'supportsync', 22), t('dry_run', 'Walk one fictional member from referral to a paid claim', 'client', 25),

@@ -20,7 +20,7 @@ import { createDocumentFromBuffer, todayIn } from './files.js';
 import { internal } from './internal.js';
 import { pageSizes } from './pdf.js';
 import { activeSigners } from './signing.js';
-import { readBlob, sha256Of } from './storage.js';
+import { assertClean, readBlob, sha256Of } from './storage.js';
 import { fieldsUsed } from './template.js';
 import { getTemplate } from './templates.js';
 
@@ -155,6 +155,7 @@ export async function publicAttach(token: string, input: { key: string; name: st
   const kind = KINDS.find(([, , magic]) => magic.every((b, i) => bytes[i] === b));
   if (!kind) throw badRequest(es ? 'Envíe un PDF o una foto (JPG o PNG).' : 'Send a PDF or a picture (JPG or PNG).');
   if (bytes.length > 5_000_000) throw badRequest(es ? 'El archivo es muy grande (máximo 5 MB).' : 'That file is too large (5 MB at most).');
+  await assertClean(bytes);
   const name = `${input.name.replace(/\.[a-z0-9]+$/i, '').replace(/[\\/\u0000-\u001f]/g, ' ').trim().slice(0, 100) || 'Attachment'}.${kind[1]}`; // eslint-disable-line no-control-regex
   const system = await systemCtx(agency.id, request.created_by);
   const doc = await createDocumentFromBuffer(system, bytes, { name, mime: kind[0], category: 'other', kind: 'file', source: 'esign', memberId: request.member_id, links: [{ object: 'signature_request', recordId: request.id }], description: `Attached by the signer to ${request.number}.` });
