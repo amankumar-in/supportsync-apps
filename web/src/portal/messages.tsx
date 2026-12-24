@@ -14,7 +14,7 @@ import { Row } from './todos';
 
 interface Message { id: string; thread_id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; files: Array<{ id: string; name: string; mime: string | null }> }
 interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; replies_off: boolean; locked?: boolean; from: { team: boolean; name: string; role: string | null }; away: { name: string; until: string | null; cover: string | null } | null }
-interface Data { messages: Message[]; threads: Thread[]; topics: string[]; can_write: boolean; response_time_text?: string }
+interface Data { messages: Message[]; threads: Thread[]; topics: string[]; can_write: boolean; response_time_text?: string; language_help?: string | null }
 
 export function MessagesPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
@@ -75,6 +75,7 @@ export function MessagesPage({ me }: { me: Me }) {
         ))}</ul>
       )}
       {data.response_time_text && <p className="pt-quiet">{data.response_time_text}</p>}
+      {data.language_help && <p className="pt-quiet pt-lines">{data.language_help}</p>}
     </>
   );
 }

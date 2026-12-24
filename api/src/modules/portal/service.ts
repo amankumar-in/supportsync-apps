@@ -636,6 +636,7 @@ export async function listMessages(view: View, proven = true) {
     can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [],
     threads: threads.map(({ from, ...x }) => ({ ...x, from: { team: from.team, name: from.name, role: roleOf(from.user_id) } })),
     messages: rows.filter((m) => proven || !m.guarded).map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    language_help: messagingSettings(view.agency).languageNotice,
     response_time_text: (view.lang === 'es' && spanishApproved(view.settings) && view.settings.response_time_text_es) || view.settings.response_time_text,
   };
 }

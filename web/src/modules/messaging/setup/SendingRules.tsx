@@ -21,7 +21,7 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
   const start = { ...s, quietStart: time(s.quietStart), quietEnd: time(s.quietEnd) }; const unsure = !s.capsConfirmed && <Status tone="warn">Not confirmed</Status>;
   const save = async (v: Values) => {
     setBusy(true); setProblem(null); const empty = (x: string | null | undefined) => x?.trim() || null;
-    const next: Partial<Settings> = { ...v, quietStart: v.quietStart?.format('HH:mm') ?? null, quietEnd: v.quietEnd?.format('HH:mm') ?? null, helpPhone: empty(v.helpPhone), discreetName: empty(v.discreetName), secureLink: empty(v.secureLink), inboundEmail: empty(v.inboundEmail), emailNotice: empty(v.emailNotice) };
+    const next: Partial<Settings> = { ...v, quietStart: v.quietStart?.format('HH:mm') ?? null, quietEnd: v.quietEnd?.format('HH:mm') ?? null, helpPhone: empty(v.helpPhone), discreetName: empty(v.discreetName), secureLink: empty(v.secureLink), inboundEmail: empty(v.inboundEmail), emailNotice: empty(v.emailNotice), languageNotice: empty(v.languageNotice) };
     // Only what was changed: a value that is shown because nothing is set must not become the agency's own.
     try { await saveSettings(Object.fromEntries(Object.entries(next).filter(([k, x]) => JSON.stringify(x ?? null) !== JSON.stringify(s[k as keyof Settings] ?? null)))); setDirty(false); said('Sending rules saved'); await onSaved(); }
     catch (e) { const known = e instanceof ApiError ? e.fields.filter((f) => f.path in v) : []; if (known.length) { form.setFields(known.map((f) => ({ name: f.path as keyof Values, errors: [f.message] }))); form.scrollToField(known[0]!.path); } else setProblem(errorText(e, 'The rules could not be saved.')); } finally { setBusy(false); }
@@ -60,6 +60,7 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         <Form.Item name="freeTextSms" valuePropName="checked" extra="A member gets them only after hearing that texts are not encrypted and still wanting them. Never from a sensitive conversation. Off: every text starts from an approved template."><Checkbox>Staff may write their own texts</Checkbox></Form.Item>
         <Form.Item name="defaultLanguage" label="Language when the person’s is not known" rules={[{ required: true, message: 'Language is required.' }]}><PicklistInput picklist="language" /></Form.Item>
         <Form.Item name="emailNotice" label="Notice under every email" extra="Have your counsel approve the words."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+        <Form.Item name="languageNotice" label="Language help notice" extra="Under every email and on the member website’s messages. Write it in each language your members read. Empty: none."><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>
       </Section>
       <Section title="Broadcasts">
         <Form.Item name="broadcastTo" label="May also go to" extra="Contacts and organizations can always be chosen."><Checkbox.Group options={[{ value: 'member', label: 'Members' }, { value: 'lead', label: 'Leads' }]} /></Form.Item>

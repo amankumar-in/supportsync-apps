@@ -30,6 +30,8 @@ export interface MessagingSettings {
   inboundEmail: string | null;
   /** Stands under every email from staff, for example a confidentiality notice. The agency's own words. */
   emailNotice: string | null;
+  /** Says that help in other languages is free and how to get it. Under every email and on the member website’s messages (COMM-131). Empty: off. */
+  languageNotice: string | null;
   /** Out of use: cleared at the start (clearAutoClose), and no screen sets it. */
   autoCloseDays: number | null;
   /** When the office is open, for reply targets and the after-hours reply. A team inbox may have its own. None: always open. */
@@ -45,7 +47,7 @@ export interface MessagingSettings {
 
 export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
   quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: true, requireVerified: true, maxSmsLength: 320,
-  responseTargetMinutes: null, helpPhone: null, discreetName: null, secureLink: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false,
+  responseTargetMinutes: null, helpPhone: null, discreetName: null, secureLink: null, inboundEmail: null, emailNotice: null, languageNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false,
 };
 
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {
