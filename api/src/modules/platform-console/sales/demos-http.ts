@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { consoleAudit, requireOperator } from '../access.js';
+import { openRequest } from '../tenants/requests.js';
 import * as demos from './demos.js';
 import { takeWebsiteMessage, websiteMessage } from './website.js';
 
@@ -23,7 +24,12 @@ export async function demoRoutes(app: FastifyInstance) {
     requireOperator(request, key).then((operator) => demos.inSales(operator, (sales) => run(sales, operator)));
   /** A change, written to the console's audit trail without a name. */
   const change = (request: Parameters<typeof requireOperator>[0], action: string, summary: string, target: string | null, run: (sales: demos.Sales) => Promise<unknown>, key = 'sales.work') =>
-    work(request, async (sales, operator) => { await run(sales); await consoleAudit(operator, { action, area: 'sales', target, summary }); return { ok: true }; }, key);
+    requireOperator(request, key).then(async (operator) => {
+      await demos.inSales(operator, run);
+      // Written outside the sales workspace: the console's trail belongs to no agency.
+      await consoleAudit(operator, { action, area: 'sales', target, summary });
+      return { ok: true };
+    });
 
   app.get('/api/console/demos', async (request) => {
     const { tab } = z.object({ tab: z.enum(['upcoming', 'past', 'requests', 'answered']).default('upcoming') }).parse(request.query);
@@ -62,7 +68,9 @@ export async function demoRoutes(app: FastifyInstance) {
   app.post('/api/console/demos/:id/agency', async (request) => {
     const { id: demo } = id.parse(request.params);
     await requireOperator(request, 'tenants.manage');
-    return work(request, async (sales, operator) => ({ request_id: await demos.demoAgencyRequest(sales, demo, operator) }));
+    const operator = await requireOperator(request, 'sales.work');
+    const opportunityId = await demos.inSales(operator, (sales) => demos.demoOpportunity(sales, demo));
+    return { request_id: await openRequest('demo', { opportunityId }, { id: operator.user.id, name: operator.user.name }) };
   });
   app.post('/api/console/demos/messages/:id/answered', async (request) => {
     const { id: message } = id.parse(request.params);

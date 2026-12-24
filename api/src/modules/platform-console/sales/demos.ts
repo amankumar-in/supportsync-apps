@@ -15,7 +15,6 @@ import { ensurePersonalCalendar, publicBaseUrl } from '../../scheduling/access.j
 import { pageSlots, publicBook } from '../../scheduling/booking.js';
 import type { Operator } from '../access.js';
 import { operatorCtx } from '../packs/sections.js';
-import { openRequest } from '../tenants/requests.js';
 import { companyAgency, DEMO_PAGE_SLUG, joinCompany } from './company.js';
 
 interface Page { id: string; name: string; slug: string; staff_ids: string[] | null; appointment_type_ids: string[] | null; window_days: number | null; min_notice_minutes: number | null; slot_increment: number | null; buffer_before_min: number | null; buffer_after_min: number | null; max_per_day: number | null; active: boolean | null }
@@ -175,11 +174,11 @@ export async function markAnswered({ company, ctx }: Sales, id: string): Promise
 
 // ---------- From a demo onwards ----------
 
-/** A request for a demo agency from this opportunity, which the New agency page takes up. */
-export async function demoAgencyRequest(sales: Sales, id: string, operator: Operator): Promise<string> {
+/** The opportunity a demo belongs to, for a demo agency to be asked for from it. */
+export async function demoOpportunity(sales: Sales, id: string): Promise<string> {
   const row = await demoRow(sales, id);
   if (!row.opportunity_id) throw badRequest('This demo has no opportunity yet.');
-  return openRequest('demo', { opportunityId: row.opportunity_id }, { id: operator.user.id, name: operator.user.name });
+  return row.opportunity_id;
 }
 
 /** Lets somebody with the console into the sales workspace: with the sales settings as its administrator, else for organizations, contacts and sales. */
