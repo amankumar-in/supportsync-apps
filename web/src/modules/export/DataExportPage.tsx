@@ -15,7 +15,7 @@ import '../../styles/export.css';
 
 type State = 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired';
 interface Row { id: string; kind: 'agency' | 'bulk'; state: State; parts: string[]; reason: string | null; requested_name: string | null; requested_at: string; decided_name: string | null; decided_at: string | null; decline_reason: string | null; progress: string | null; problem: string | null; finished_at: string | null; expires_at: string | null; group_name: string | null; app_name: string | null; files: Array<{ name: string; type: string; count: number; size: number }> | null; mine: boolean; can_decide: boolean }
-const STATE: Record<State, [string, string | undefined]> = { waiting: ['Waiting for approval', 'gold'], queued: ['In line', 'blue'], running: ['Running', 'blue'], ready: ['Ready', 'green'], failed: ['Stopped', 'red'], declined: ['Declined', 'red'], cancelled: ['Canceled', undefined], expired: ['Expired', undefined] };
+const STATE: Record<State, [string, string | undefined]> = { waiting: ['Waiting for approval', 'gold'], queued: ['Queued', 'blue'], running: ['Running', 'blue'], ready: ['Ready', 'green'], failed: ['Stopped', 'red'], declined: ['Declined', 'red'], cancelled: ['Canceled', undefined], expired: ['Expired', undefined] };
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 
 export function DataExportPage() {
@@ -57,7 +57,7 @@ function ExportDialog({ row: r, title, onClose }: { row: Row; title: string; onC
   return (
     <Modal open title={title} onCancel={onClose} footer={footer} width={600} destroyOnHidden>
       <dl className="de-facts"><dt>Status</dt><dd><Tag color={STATE[r.state][1]}>{STATE[r.state][0]}</Tag>{r.progress}</dd><dt>Members</dt><dd>{r.group_name ?? 'All'}</dd><dt>Requested</dt><dd>{r.requested_name ?? r.app_name}, {formatDateTime(r.requested_at)}</dd>{r.reason && <><dt>Reason</dt><dd>{r.reason}</dd></>}{r.decided_name && <><dt>{r.state === 'declined' ? 'Declined' : 'Approved'}</dt><dd>{r.decided_name}, {formatDateTime(r.decided_at)}{r.decline_reason ? `. ${r.decline_reason}` : ''}</dd></>}{r.expires_at && <><dt>Files kept until</dt><dd>{formatDateTime(r.expires_at)}</dd></>}</dl>
-      {r.problem && <Alert type="error" showIcon title={r.problem} />}{r.can_decide && <Form layout="vertical"><Form.Item label="Comments, if you decline"><Input.TextArea rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>}
+      {r.problem && <Alert type="error" showIcon title={r.problem} />}{r.can_decide && <Form layout="vertical"><Form.Item label="Reason for declining (optional)"><Input.TextArea rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>}
       {r.state === 'ready' && r.kind === 'agency' && <DataTable size="small" rowKey="name" dataSource={r.files ?? []} opens={null} pagination={false} columns={[{ title: 'File', render: (_, f) => <strong>{f.name}</strong> }, { title: 'Entries', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, f) => formatBytes(f.size) }, { title: '', key: 'd', render: (_, f) => <Button size="small" icon={<DownloadOutlined />} loading={busy === f.name} onClick={() => get(f.name)}>Download</Button> }]} />}
     </Modal>
   );
