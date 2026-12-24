@@ -80,9 +80,9 @@ export function RecordForm(props: Props) {
       footer={<div ref={setFoot} />}
     >
       <InPlace.Provider value={inner ? null : (object, words, done) => setInner({ object, done, defaults: nameAs(getObject(object)!, words) })}>
-        <div hidden={Boolean(inner)}><Fields key={`${props.object}:${props.record?.id ?? 'new'}`} {...props} foot={inner ? null : foot} closing={inner ? null : close} onDirty={setDirty} /></div>
+        <div hidden={Boolean(inner)}><Fields key={`${props.object}:${props.record?.id ?? 'new'}`} {...props} foot={inner ? null : foot} closingRef={inner ? null : close} onDirty={setDirty} /></div>
       </InPlace.Provider>
-      {inner && <InPlace.Provider value={null}><Fields object={inner.object} open defaults={inner.defaults} foot={foot} closing={close} back={def.label.toLowerCase()} onClose={() => setInner(null)} onSaved={(r) => inner.done?.({ id: r.id, name: String(r._name ?? at.label) })} /></InPlace.Provider>}
+      {inner && <InPlace.Provider value={null}><Fields object={inner.object} open defaults={inner.defaults} foot={foot} closingRef={close} back={def.label.toLowerCase()} onClose={() => setInner(null)} onSaved={(r) => inner.done?.({ id: r.id, name: String(r._name ?? at.label) })} /></InPlace.Provider>}
     </Drawer>
   );
 }
@@ -99,7 +99,7 @@ function Both({ field, theirs, mine, picked, onPick }: { field: FieldDef; theirs
 
 const CHECKED = ['text', 'email', 'phone', 'url', 'number', 'currency', 'percent'];
 
-function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, foot, closing, back, onDirty }: Omit<Props, 'title'> & { foot: HTMLElement | null; closing: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
+function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, foot, closingRef, back, onDirty }: Omit<Props, 'title'> & { foot: HTMLElement | null; closingRef: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
   const { object: getObject, meta, option } = useMeta();
   const def = getObject(object)!;
   const { message } = App.useApp();
@@ -160,7 +160,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   }, [open, focus, form]);
 
   const close = () => { if (dirty) setLeaving(true); else onClose(); };
-  useEffect(() => { if (closing) closing.current = close; });
+  useEffect(() => { if (closingRef) closingRef.current = close; });
   const discard = () => { draft.drop(); setDirty(false); onClose(); };
 
   /** What was changed in this form, beside what stood there when it was opened. */
@@ -270,6 +270,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     <Row gutter={16}>
       {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
       {section.fields.filter(visible).map((field) => (
+        // eslint-disable-next-line react-hooks/refs -- `left` runs when the field is left, never while the form is drawn
         <Col key={field.key} onBlur={(e) => left(field, e)} {...span(field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
           <Form.Item
             name={field.key}
