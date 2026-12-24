@@ -297,7 +297,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/routes', async (request) => listRoutes(await requireMember(request)));
   app.get('/api/billing/readiness', async (request) => billingReadiness(await requireMember(request)));
   app.post('/api/billing/routes', async (request, reply) => {
-    const body = z.object({ payer_id: z.string().uuid(), transaction: z.enum(TRANSACTIONS as [string, ...string[]]), route_type: z.enum(['portal', 'paper', 'fax', 'secure_email', 'phone', 'invoice', 'direct_edi', 'clearinghouse']) }).parse(request.body);
+    const body = z.object({ payer_id: z.string().uuid(), transaction: z.enum(TRANSACTIONS as [string, ...string[]]), route_type: z.enum(['portal', 'paper', 'fax', 'secure_email', 'phone', 'invoice', 'direct_edi', 'clearinghouse', 'payer_api']) }).parse(request.body);
     reply.code(201); return addRoute(await requireMember(request), body as Parameters<typeof addRoute>[1]);
   });
   app.patch<{ Params: { id: string } }>('/api/billing/routes/:id', async (request) => saveRoute(await requireMember(request), z.string().uuid().parse(request.params.id), z.record(z.string(), z.unknown()).parse(request.body)));
