@@ -6,6 +6,10 @@ import type { OfficeHours } from '../data';
 import { DAYS, type Day } from './data';
 
 const asTime = (t: string) => dayjs(`2000-01-01T${t}`);
+/** One time of the day, kept as HH:mm and shown with AM or PM. */
+export const TimeOfDay = ({ value, onChange, id }: { value?: string | null; onChange?: (value: string | null) => void; id?: string }) => (
+  <TimePicker id={id} use12Hours format="h:mm A" minuteStep={15} needConfirm={false} className="ss-full" value={value ? asTime(value) : null} onChange={(t) => onChange?.(t ? t.format('HH:mm') : null)} />
+);
 export function HoursInput({ value, onChange, disabled }: { value?: OfficeHours | null; onChange?: (hours: OfficeHours | null) => void; disabled?: boolean }) {
   const hours = value ?? {}; const usual = DAYS.map(([d]) => hours[d]).find(Boolean) ?? { from: '08:00', to: '17:00' }; const first = DAYS.find(([d]) => hours[d])?.[0]; const uneven = first && DAYS.some(([d]) => hours[d] && (hours[d]!.from !== hours[first]!.from || hours[d]!.to !== hours[first]!.to));
   const set = (day: Day, h: { from: string; to: string } | null) => { const next = { ...hours }; if (h) next[day] = h; else delete next[day]; onChange?.(Object.keys(next).length ? next : null); };

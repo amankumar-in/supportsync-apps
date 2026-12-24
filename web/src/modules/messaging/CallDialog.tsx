@@ -1,4 +1,5 @@
 // Writes a phone call into the conversation it belongs to (COMM-002). Precedent: "Log a call" on a CRM record: direction, outcome, time, length and words.
+import { formatPhone } from '../../lib/format';
 import { App, Form, Input, InputNumber, Modal, Radio } from 'antd';
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../lib/api';
@@ -13,7 +14,7 @@ export function CallDialog({ open, onClose, detail, onDone }: { open: boolean; o
   const { message } = App.useApp(); const { picklist } = useMeta(); const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [asked, setAsked] = useState<string | null>(null);
   const them = detail.participants.find((p) => p.id === detail.primaryParticipantId); const member = detail.person?.object === 'member';
   const outcome = Form.useWatch('outcome', form); const direction = Form.useWatch('direction', form); const declined = (picklist('outreach_outcome')?.options.find((o) => o.value === outcome)?.counts_as ?? outcome) === 'declined';
-  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ direction: 'out', at: new Date().toISOString(), number: them?.phone ?? undefined }); setAsked(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ direction: 'out', at: new Date().toISOString(), number: them?.phone ? formatPhone(them.phone) : undefined }); setAsked(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (v: Values) => {
     setBusy(true);
     try { await act('log_conversation_call', { thread_id: detail.thread.id, ...v, minutes: v.minutes ?? null, number: v.number || null, note: v.note || null, consent_exception: v.consent_exception || null }); message.success('Call logged'); onDone(); onClose(); }

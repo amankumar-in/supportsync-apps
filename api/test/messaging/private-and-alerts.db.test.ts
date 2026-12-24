@@ -50,6 +50,24 @@ describe.skipIf(!url)('private inboxes and alerts', () => {
     expect(await boot()).toMatchObject({ manages: true, first_response_minutes: 45 }); expect((await act('owner', 'manage_team_inbox', { id: q.body.id, member_ids: ['nobody'] })).code).toBe(400);
   });
 
+  const texts = (kind: string) => db.query<{ body: string; to_address: string }>(`select body, coalesce(to_address, "to") as to_address from outbox_message where agency_id = $1 and user_id = $2 and kind = $3 and channel = 'sms' order by created_at`, [agencyId, who.owner!.id, kind]);
+  it('texts staff only after the code of that phone, without a detail, once in ten minutes, and never after STOP', async () => {
+    const { notify } = await import('../../src/modules/messaging/notify.js'); const tell = (urgent = false) => notify(agencyId, who.owner!.id, { event: 'message.assigned', kind: 'message', title: 'ZZTEST Maria waits', urgent });
+    expect((await call('owner', 'PATCH', '/api/messaging/notification-preferences', { events: { 'message.assigned': { text: 'instant' } } })).code).toBe(200); expect((await tell()).text).toBe(false);
+    expect((await act('owner', 'send_notice_code', { number: '12' })).code).toBe(400); const sent = await act('owner', 'send_notice_code', { number: '(805) 555-0142' }); expect(sent.code, JSON.stringify(sent.body)).toBe(200); expect(JSON.stringify(sent.body)).not.toMatch(/\b\d{6}\b/);
+    const code = /\b(\d{6})\b/.exec((await texts('staff_code'))[0]!.body)![1]!; expect((await act('owner', 'confirm_notice_code', { code: code === '000000' ? '000001' : '000000' })).code).toBe(400); expect((await tell()).text).toBe(false);
+    expect((await act('owner', 'confirm_notice_code', { code })).code).toBe(200); expect((await tell()).text).toBe(true); expect((await tell()).text).toBe(false); const [one] = await texts('notification'); expect(one!.body).not.toContain('Maria'); expect(one!.to_address).toBe('+18055550142');
+    setNow('2026-12-23T18:11:00Z'); await db.query(`insert into msg_optout (agency_id, channel, address, opted_out_at) values ($1,'sms','+18055550142',$2)`, [agencyId, NOW]); expect((await tell(true)).text).toBe(false); await db.query(`delete from msg_optout where agency_id = $1`, [agencyId]);
+    // Quiet hours of the person hold it; what the agency marks as urgent passes.
+    await call('owner', 'PATCH', '/api/messaging/notification-preferences', { quietStart: '08:00', quietEnd: '17:00' }); expect((await tell()).text).toBe(false); expect((await tell(true)).text).toBe(true); setNow(NOW);
+  });
+
+  it('stops trying a code after five wrong ones', async () => {
+    await act('owner', 'send_notice_code', { number: '(805) 555-0143' }); const code = /\b(\d{6})\b/.exec((await texts('staff_code')).at(-1)!.body)![1]!; const wrong = code === '000000' ? '000001' : '000000';
+    for (let i = 0; i < 5; i += 1) expect((await act('owner', 'confirm_notice_code', { code: wrong })).code).toBe(400);
+    expect((await act('owner', 'confirm_notice_code', { code })).code).toBe(400);
+  });
+
   it('tells administrators once about a lost connection, names it in the inbox, and is silent about one that never worked', async () => {
     const { connectionIs, droppedConnections } = await import('../../src/modules/messaging/connections.js'); const heard = () => db.query(`select 1 from notification where agency_id = $1 and event = 'message.connection' and user_id = $2`, [agencyId, who.admin!.id]);
     await connectionIs(agencyId, 'sms', 'Texting', false, 'ZZTEST'); expect(await droppedConnections(agencyId)).toHaveLength(0); expect(await heard()).toHaveLength(0);

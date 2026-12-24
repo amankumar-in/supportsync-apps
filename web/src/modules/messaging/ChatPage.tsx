@@ -315,7 +315,7 @@ export function ChatPage() {
           <Form.Item name="topic" label="Topic"><Input maxLength={200} /></Form.Item>
           <Form.Item name="teamId" label="Team" extra="Everyone on the team is added."><Select allowClear options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} placeholder="None" /></Form.Item>
           <Form.Item name="programId" label="Program"><LookupInput object="program" /></Form.Item>
-          <Form.Item name="memberIds" label="Members"><UserInput multiple only={colleagues} /></Form.Item>
+          <Form.Item name="memberIds" label="People"><UserInput multiple only={colleagues} /></Form.Item>
           <Form.Item name="isPrivate" label="Private" valuePropName="checked"><Switch /></Form.Item>
         </Form>
       </Modal>
