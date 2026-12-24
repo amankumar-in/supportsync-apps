@@ -45,7 +45,7 @@ export function RegionPreferences() {
 
 /** Settings › Connected accounts. */
 export function ConnectedAccounts() {
-  return <><SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider><MailLogging /></>;
+  return <><SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider><div className="ss-gap-top"><MailLogging /></div></>;
 }
 
 /** Admin › Scheduling rules. */
