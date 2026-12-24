@@ -1,10 +1,12 @@
 /* The page frame: menu, top bar, page, and the bar at the bottom of a phone (ui/Frame.tsx). Sizes come from tokens.css. */
-.fr { display: flex; min-height: 100vh; background: var(--ss-surface); }
+.fr { display: flex; min-height: 100vh; background: var(--ss-canvas); }
 .fr-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fr-body > .ss-content { flex: 1; min-width: 0; padding-bottom: var(--ss-bottom); outline: none; }
+/* The page is a sheet on the desk: white, with one soft corner where it meets the menu and the top bar. It keeps its size, so nothing inside it moves. */
+@media (min-width: 601px) { .fr-body > .ss-content { background: var(--ss-surface); border-start-start-radius: var(--ss-sheet-radius); box-shadow: 0 0 0 1px var(--ss-sheet-edge); } .fr-body > :is(.ss-notices-place, .fr-kept-place) { background: var(--ss-surface); } }
 
 /* Menu */
-.fr-menu { position: sticky; top: 0; display: flex; flex-direction: column; flex: none; width: var(--ss-menu); height: 100dvh; box-sizing: border-box; padding: var(--ss-16) 0 0; background: var(--ss-nav); border-inline-end: 1px solid var(--ss-line); }
+.fr-menu { position: sticky; top: 0; display: flex; flex-direction: column; flex: none; width: var(--ss-menu); height: 100dvh; box-sizing: border-box; padding: var(--ss-16) 0 0; background: var(--ss-nav); }
 .fr-brand { display: flex; align-items: center; flex: none; height: 32px; padding: 0 20px; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 650; }
 .fr-brand:hover { color: var(--ss-ink); }
 .fr-logo { display: flex; align-items: center; gap: var(--ss-8); height: 25px; min-width: 0; white-space: nowrap; overflow: hidden; }
@@ -26,7 +28,10 @@
 .fr-area > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fr-area.is-here { color: var(--ss-ink); font-weight: 650; }
 .fr-area.is-here > .ss-icon:first-child { color: var(--ss-coral); }
-.fr-area[aria-current='page'] { background: var(--ss-selected); }
+.fr-area[aria-current='page'] { background: var(--ss-surface); box-shadow: 0 0 0 1px var(--ss-sheet-edge); }
+/* What is used now and then stands at the foot of the menu, by name. */
+.fr-foot { flex: none; display: grid; gap: 2px; padding: var(--ss-8) 12px var(--ss-12); border-top: 1px solid var(--ss-sheet-edge); }
+.fr-foot .fr-area { font-weight: 500; }
 .fr-area em, .fr-bottom em { padding: 0 6px; border-radius: 4px; background: var(--ss-coral-soft); color: var(--ss-coral-text); font-size: var(--ss-text-tag); font-style: normal; font-weight: 600; line-height: 19px; }
 .fr-caret { color: var(--ant-color-text-tertiary); }
 /* An area and the arrow that opens its pages: two targets on one line. */
@@ -39,7 +44,7 @@
 .fr-nav .fr-pages { margin: 0 0 6px 17px; padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-rule); }
 .fr-pages a, .fr-pages button { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 30px; padding: var(--ss-4) var(--ss-8); border: 0; border-radius: 5px; background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); line-height: 1.35; text-align: start; cursor: pointer; }
 .fr-pages a:hover, .fr-pages button:hover { color: var(--ss-ink); background: var(--ss-selected); }
-.fr-pages a[aria-current='page'] { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
+.fr-pages a[aria-current='page'] { background: var(--ss-surface); box-shadow: 0 0 0 1px var(--ss-sheet-edge); color: var(--ss-ink); font-weight: 600; }
 .fr-pages button { color: var(--ant-color-text-tertiary); }
 .fr-find { padding: 0 0 var(--ss-8); }
 .fr-none { margin: var(--ss-8); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
@@ -83,7 +88,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media print { .fr-kept-place { display: none; } }
 
 /* Top bar */
-.fr-top { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: var(--ss-12); flex: none; height: var(--ss-bar); box-sizing: border-box; padding: 0 var(--ss-pad); background: var(--ss-surface); line-height: normal; }
+.fr-top { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: var(--ss-12); flex: none; height: var(--ss-bar); box-sizing: border-box; padding: 0 var(--ss-pad); background: var(--ss-canvas); line-height: normal; }
 .fr-tool, .fr-tools .ant-btn-text { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--ss-touch); height: var(--ss-touch); padding: 0 6px; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
 .fr-tool:hover, .fr-tools .ant-btn-text:hover { background: var(--ss-surface-sunken); color: var(--ss-ink); }
 .fr-tools .ant-btn-text .anticon, .fr-tools .ant-btn-text > svg { font-size: 18px; width: auto; }
@@ -120,18 +125,22 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-back ~ .fr-where, .fr-slot:not(:empty) ~ .fr-where { display: none !important; }
 .fr-search { flex: 0 1 360px; min-width: 120px; }
 .fr-search .ant-select { width: 100%; }
-.fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: transparent; background: var(--ss-surface-sunken); }
+.fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: var(--ss-sheet-edge); background: var(--ss-surface); }
+.fr-search { flex-basis: 440px; }
+/* The assistant has its name beside its sign. */
+.fr-tools .ant-btn-text.fr-ask { gap: 6px; padding-inline: var(--ss-8); font-weight: 600; }
 /* A page that is still loading keeps the page's margins. */
 .ss-content > .ant-skeleton { box-sizing: border-box; padding: var(--ss-pad-top) var(--ss-pad); }
 .fr-gap { flex: 1; }
 .fr-look { display: none; }
-.fr-tools, .fr-near { display: flex; align-items: center; gap: 2px; }
+.fr-tools { display: flex; align-items: center; gap: var(--ss-4); }
 
 @media (max-width: 1220px) { .fr-logo { height: 22px; } }
 
 /* The menu as a rail: chosen by the person on a wide screen, always on a tablet held upright */
 .is-rail .fr-menu { width: 88px; }
 .is-rail .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
+.is-rail .fr-menu .fr-foot { padding-inline: 2px; }
 .is-rail .fr-menu .fr-mark { display: flex; }
 .is-rail .fr-menu .fr-brand { padding: 0; justify-content: center; }
 .is-rail .fr-menu .fr-nav { padding-inline: 2px; }
@@ -150,7 +159,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
   .fr-menu .fr-mark { display: flex; }
   .fr-menu .fr-brand { padding: 0; justify-content: center; }
-  .fr-menu .fr-nav { padding-inline: 2px; }
+  .fr-menu :is(.fr-nav, .fr-foot) { padding-inline: 2px; }
   .fr-menu .fr-area { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: var(--ss-4) 0; }
   .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; white-space: normal; overflow: visible; }
   .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
@@ -158,8 +167,6 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-menu .fr-open { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; width: var(--ss-16); height: var(--ss-24); }
 }
 
-/* These areas stand in the menu beside the page already: on a narrow screen the search field gets their room. */
-@media (max-width: 1100px) { .fr-near { display: none; } }
 @media (max-width: 900px) { .fr-tool-word { display: none; } }
 /* An upright tablet, or a web page read at 200 percent: New shows its sign only, and the areas that stand in the menu beside it are not repeated, so the bar never runs past the page. */
 @media (min-width: 601px) and (max-width: 800px) {

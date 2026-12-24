@@ -23,7 +23,7 @@ const contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)]
 
 /** Neutrals and status colors, the same values as styles/tokens.css. */
 const LIGHT = {
-  ink: '#0b1f3a', text: '#1c2a3d', second: '#4f5d73', third: '#5c6981', faint: '#8592a6', line: '#e3e8ef', control: '#8592a6', edge: '#d0d7e1', hover: '#f6f8fb', sunken: '#f1f4f8', track: '#edf1f6',
+  ink: '#14233a', text: '#1f2d42', second: '#4f5d73', third: '#5c6981', faint: '#8592a6', line: '#e8ecf1', control: '#8592a6', edge: '#d3d9e2', hover: '#f6f8fa', sunken: '#f2f4f7', track: '#edf1f6',
   surface: '#ffffff', raised: '#ffffff', coral: '#d4472f', step: '#cc4029', none: '#eef1f5', mask: 'rgba(16, 28, 48, 0.5)',
   good: ['#187a4b', '#e6f4ec', '#b5dcc6'], warn: ['#9a5b00', '#fcefd6', '#ecd09c'], bad: ['#b0163f', '#fce8ed', '#eeb4c4'], badDeep: '#8d1031',
 };
@@ -74,8 +74,8 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       colorBorder: t.control, colorBorderSecondary: t.line, colorSplit: t.line,
       colorBgBase: t.surface, colorBgLayout: t.surface, colorBgContainer: t.surface, colorBgElevated: t.raised, colorBgMask: t.mask, colorBgContainerDisabled: t.hover,
       colorFillQuaternary: t.hover, colorFillTertiary: t.sunken, colorFillSecondary: dark ? '#26313f' : '#e8edf5', colorFill: dark ? '#33404f' : '#d9e0ea', colorFillAlter: t.hover, controlItemBgHover: t.hover, controlItemBgActive: blue.tint, controlItemBgActiveHover: blue.tint2,
-      borderRadius: 6, borderRadiusSM: 4, borderRadiusXS: 3, borderRadiusLG: 8,
-      fontFamily: FONT, fontSize: 14, fontSizeSM: 13, fontSizeLG: 16, fontSizeHeading1: 28, fontSizeHeading2: 28, fontSizeHeading3: 28, fontSizeHeading4: 16, fontSizeHeading5: 14, lineHeightHeading3: 36 / 28, fontWeightStrong: 600,
+      borderRadius: 8, borderRadiusSM: 6, borderRadiusXS: 4, borderRadiusLG: 12,
+      fontFamily: FONT, fontSize: 14, fontSizeSM: 13, fontSizeLG: 16, fontSizeHeading1: 26, fontSizeHeading2: 26, fontSizeHeading3: 26, fontSizeHeading4: 16, fontSizeHeading5: 14, lineHeightHeading3: 34 / 26, fontWeightStrong: 600,
       controlHeight: height, controlHeightSM: height - 6, controlHeightLG: height + 6, lineWidthFocus: 2,
       boxShadow: shadow, boxShadowSecondary: shadow, boxShadowTertiary: dark ? 'none' : '0 1px 2px rgba(16,32,56,.05)',
       motion: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, motionDurationMid: '0.15s', motionDurationSlow: '0.2s',
@@ -85,10 +85,10 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       Button: { fontWeight: 600, primaryShadow: 'none', dangerShadow: 'none', defaultShadow: dark ? 'none' : '0 1px 2px rgba(16,32,56,.07)', defaultBorderColor: t.edge, defaultHoverBorderColor: t.control, defaultHoverColor: t.text, defaultHoverBg: t.hover, defaultActiveBorderColor: t.control, defaultActiveColor: t.text, textHoverBg: t.sunken, paddingInline: 14,
         // White words on the lighter blue of a dark page are too faint (3.2:1): under the mouse a solid button gets darker, not lighter.
         ...(dark ? { colorPrimaryHover: mix(blue.solid, '#000000', 0.82), colorPrimaryActive: mix(blue.solid, '#000000', 0.76) } : {}) },
-      Table: { headerBg: t.surface, headerColor: t.third, headerSplitColor: 'transparent', headerBorderRadius: 0, headerSortActiveBg: t.surface, headerSortHoverBg: t.hover, bodySortBg: 'transparent', cellPaddingBlock: 9, cellPaddingInline: 12, cellPaddingBlockMD: 9, cellPaddingInlineMD: 12, cellPaddingBlockSM: 7, cellPaddingInlineSM: 12, cellFontSize: 14, cellFontSizeMD: 14, cellFontSizeSM: 14, rowHoverBg: t.hover, rowSelectedBg: blue.tint, rowSelectedHoverBg: blue.tint2, borderColor: t.line, footerBg: t.surface },
+      Table: { headerBg: t.surface, headerColor: t.third, headerSplitColor: 'transparent', headerBorderRadius: 0, headerSortActiveBg: t.surface, headerSortHoverBg: t.hover, bodySortBg: 'transparent', cellPaddingBlock: 12, cellPaddingInline: 12, cellPaddingBlockMD: 12, cellPaddingInlineMD: 12, cellPaddingBlockSM: 7, cellPaddingInlineSM: 12, cellFontSize: 14, cellFontSizeMD: 14, cellFontSizeSM: 14, rowHoverBg: t.hover, rowSelectedBg: blue.tint, rowSelectedHoverBg: blue.tint2, borderColor: t.line, footerBg: t.surface },
       Tabs: { horizontalItemPadding: '10px 0', horizontalItemGutter: 24, titleFontSize: 14, itemColor: t.second, itemSelectedColor: t.ink, itemHoverColor: t.ink, itemActiveColor: t.ink, inkBarColor: t.coral, lineWidthBold: 2 },
       Card: { headerFontSize: 16, headerHeight: 44, headerPadding: 16, bodyPadding: 16, extraColor: t.second },
-      Menu: { itemHeight: height, itemBorderRadius: 6, itemMarginInline: 0, itemSelectedBg: dark ? '#212d3c' : '#e8edf5', itemSelectedColor: t.ink, itemHoverBg: t.sunken, itemColor: t.second, itemBg: 'transparent', subMenuItemBg: 'transparent' },
+      Menu: { itemHeight: height, itemBorderRadius: 8, itemMarginInline: 0, itemSelectedBg: dark ? '#212d3c' : '#e8edf5', itemSelectedColor: t.ink, itemHoverBg: t.sunken, itemColor: t.second, itemBg: 'transparent', subMenuItemBg: 'transparent' },
       Input: { activeShadow: `0 0 0 3px ${blue.tint2}`, hoverBorderColor: t.second },
       InputNumber: { hoverBorderColor: t.second, activeShadow: `0 0 0 3px ${blue.tint2}` },
       Select: { hoverBorderColor: t.second, activeOutlineColor: blue.tint2, optionSelectedBg: blue.tint, optionActiveBg: t.hover, optionSelectedFontWeight: 600 },

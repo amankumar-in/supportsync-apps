@@ -3,8 +3,10 @@
 :root {
   color-scheme: light;
   /* Ink and surfaces */
-  --ss-ink: #0b1f3a; --ss-surface: #ffffff; --ss-surface-sunken: #f1f4f8; --ss-surface-raised: #ffffff; --ss-hover: #f6f8fb; --ss-selected: #e8edf5; --ss-line: #e3e8ef; --ss-rule: #d3dbe6; --ss-edge: #d0d7e1;
-  --ss-nav: #f7f9fc; --ss-nav-text: #33425a; --ss-avatar: #dfe6f0; --ss-avatar-text: #2b3b54;
+  --ss-ink: #14233a; --ss-surface: #ffffff; --ss-surface-sunken: #f2f4f7; --ss-surface-raised: #ffffff; --ss-hover: #f6f8fa; --ss-selected: #e9edf3; --ss-line: #e8ecf1; --ss-rule: #d8dee7; --ss-edge: #d3d9e2;
+  /* The desk: the menu and the top bar lie on it, and the page is a sheet of paper on it. */
+  --ss-canvas: #f3f5f8; --ss-sheet-edge: #e4e8ee; --ss-sheet-radius: 14px;
+  --ss-nav: var(--ss-canvas); --ss-nav-text: #3a4860; --ss-avatar: #dfe6f0; --ss-avatar-text: #2b3b54;
   /* Coral: where you are now, what is new, what AI or the system prepared. Never an error, never a total. */
   --ss-coral: #d4472f; --ss-coral-fill: #cc4029; --ss-coral-text: #a83420; --ss-coral-soft: #fadcd3; --ss-coral-tint: #fdf1ed;
   /* Status: words on a tint */
@@ -17,20 +19,20 @@
   --ss-shadow: 0 0 0 1px rgba(16, 32, 56, 0.07), 0 4px 10px rgba(16, 32, 56, 0.07), 0 14px 32px rgba(16, 32, 56, 0.12);
   /* Text: six sizes on screens, one more in a document */
   --ss-font: 'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-title: 28px; --ss-line-title: 36px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
+  --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-title: 26px; --ss-line-title: 34px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
   /* Spaces */
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
   /* The page frame, the same on every screen: the title never moves */
   --ss-menu: 232px; --ss-bar: 56px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
   --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
-  --ss-touch: 32px; --ss-radius: 6px;
+  --ss-touch: 32px; --ss-radius: 8px;
   /* Older names, kept until the last screen that uses them has moved */
   --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: var(--ss-coral); --ss-accent-on-dark: #f08a74; --ss-frame: #0b1f3a; --ss-focus-on-dark: #8fb8f0; --ss-font-display: var(--ss-font);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
   --ss-ink: #f2f5fa; --ss-surface: #111820; --ss-surface-sunken: #1a2430; --ss-surface-raised: #1a2430; --ss-hover: #18212d; --ss-selected: #212d3c; --ss-line: #26313f; --ss-rule: #33404f; --ss-edge: #3a475a;
-  --ss-nav: #0c1219; --ss-nav-text: #c3ccda; --ss-avatar: #2a3646; --ss-avatar-text: #d3dbe8;
+  --ss-canvas: #0c1219; --ss-sheet-edge: #222c39; --ss-nav: var(--ss-canvas); --ss-nav-text: #c3ccda; --ss-avatar: #2a3646; --ss-avatar-text: #d3dbe8;
   --ss-coral: #f0785f; --ss-coral-fill: #c9452e; --ss-coral-text: #ff9d87; --ss-coral-soft: #4a2a23; --ss-coral-tint: #2d1c19;
   --ss-good: #5cc48d; --ss-good-bg: #12301f; --ss-warn: #e3ab4d; --ss-warn-bg: #332610; --ss-bad: #ff8fa6; --ss-bad-bg: #3b1622; --ss-bad-fill: #c22a53; --ss-info: #9dbdf8; --ss-info-bg: #17284a; --ss-none: #aab5c6; --ss-none-bg: #222d3a;
   --ss-chart-1: #4f86ee; --ss-chart-2: #e8694e; --ss-chart-3: #22a897; --ss-chart-4: #c79320; --ss-chart-5: #a87bd0; --ss-chart-6: #7ba83a; --ss-chart-7: #e067a0; --ss-chart-rest: #7c8aa0; --ss-chart-grid: #2c3848; --ss-chart-base: #6b7890;
@@ -43,4 +45,4 @@
 /* Tablet upright: the menu is a rail and the right column goes under the main one */
 @media (max-width: 900px) { :root { --ss-menu: 88px; } }
 /* Phone: the menu is a bar at the bottom */
-@media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-text-title: 24px; --ss-line-title: 30px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }
+@media (max-width: 600px) { :root { --ss-canvas: var(--ss-surface); --ss-sheet-radius: 0px; --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-text-title: 24px; --ss-line-title: 30px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }

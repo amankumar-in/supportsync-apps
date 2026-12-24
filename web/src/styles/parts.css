@@ -33,6 +33,8 @@
 .pg-columns.is-document { column-gap: var(--ss-32); }
 .pg-main { min-width: 0; }
 .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); min-width: 0; }
+/* What a record is about stands beside the work on a quiet panel of its own, so the eye knows which side is the work. */
+@media (min-width: 901px) { .pg-side { align-self: start; padding: var(--ss-16); border-radius: var(--ss-sheet-radius); background: var(--ss-canvas); } }
 .pg-block > header, .pg-section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 36px; margin-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
 .pg-block h2, .pg-section > header h2 { margin: 0; margin-inline-end: auto; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; color: var(--ss-ink); }
 .pg-block h2 { font-size: var(--ss-text-body); }

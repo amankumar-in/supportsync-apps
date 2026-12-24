@@ -131,12 +131,14 @@ export interface FrameProps {
   menu: Menu;
   brand: { to: string; label: string; full: ReactNode; mark: ReactNode; /** Under the logo: whose workspace this is, or a way to change it. */ place?: ReactNode };
   search?: ReactNode; tools: ReactNode; create?: ReactNode;
+  /** At the foot of the menu, by name: what is used now and then (help, admin, settings). The top bar keeps only what is used all day. */
+  foot?: ReactNode;
   /** The bar at the bottom of a phone: up to four areas, the same in Admin and Settings, then More. */
   phone?: MenuArea[]; phoneMore?: ReactNode;
   mainId: string; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
 }
 
-export function Frame({ menu, brand, search, tools, create, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
+export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
   const { pathname, search: asked } = useLocation(); const how = useNavigationType();
   const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
   useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []); useScrollPlace();
@@ -155,6 +157,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
         <Link to={brand.to} className="fr-brand" aria-label={brand.label}><span className="fr-logo">{brand.full}</span><span className="fr-mark">{brand.mark}</span></Link>
         {brand.place && <div className="fr-place">{brand.place}</div>}
         <nav aria-label={menu.label} className="fr-nav"><MenuList menu={menu} /></nav>
+        {foot && <div className="fr-foot">{foot}</div>}
       </aside>
       <div className="fr-body">
         <header className={`ss-header fr-top${looking ? ' is-looking' : ''}`}>

@@ -35,14 +35,14 @@ import { Frame, type Menu, type MenuArea } from '../ui/Frame';
 import { SupportBar } from '../modules/security/SupportAccess';
 import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
-import { Icon, type IconName } from '../ui/Icon';
+import { Icon } from '../ui/Icon';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { SetupWatch } from './SetupWatch';
 import { useAskAdmin, useTurnedOff } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
-import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, permissionOfPage, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
+import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, permissionOfPage, phoneAreas, SETTINGS_SECTIONS } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
@@ -65,12 +65,6 @@ const ReportConcern = lazy(() => import('../modules/compliance/ReportConcern').t
 const SearchPage = lazy(() => import('./Search').then((m) => ({ default: m.SearchPage })));
 const BulkChangesPage = lazy(() => import('./BulkBar').then((m) => ({ default: m.BulkChangesPage })));
 const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ default: m.RecordPage })));
-
-/** An icon that leads somewhere: one link with a name, not a button inside a link. */
-function IconLink({ to, label, icon, on }: { to: string; label: string; icon: IconName; on: boolean }) {
-  const navigate = useNavigate();
-  return <Tooltip title={label}><Button type="text" href={to} icon={<Icon name={icon} size={20} />} aria-label={label} aria-current={on ? 'page' : undefined} className={on ? 'is-active' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} /></Tooltip>;
-}
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
@@ -223,16 +217,20 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
-          {!phone && where.kind === 'app' && <span className="fr-near">{shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}</span>}
-          {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
-          {!phone && <HelpButton />}
-          {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
-          {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
+          {/* The areas of the menu are not repeated here as icons, and Help, Admin and Settings stand at the foot of the menu by name: an icon without a word asked people to guess. */}
+          {assistantOn && <Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={`fr-ask${assistant ? ' is-active' : ''}`} onClick={() => showAssistant(!assistant)}><span className="fr-tool-word">Ask</span></Button>}
           <OfflineMark />
           <Bell />
           <Dropdown trigger={['click']} menu={accountMenu}>
             <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label={`Account ${initials(meta.user.name)}`}><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
           </Dropdown>
+        </>
+      )}
+      foot={phone ? undefined : (
+        <>
+          <HelpButton inMenu />
+          {admin && <Link to="/admin" title="Admin" className={`fr-area${where.kind === 'admin' ? ' is-here' : ''}`} aria-current={where.kind === 'admin' ? 'page' : undefined}><Icon name="admin" size={20} on={where.kind === 'admin'} /><span>Admin</span></Link>}
+          <Link to="/settings/profile" title="Settings" className={`fr-area${where.kind === 'settings' ? ' is-here' : ''}`} aria-current={where.kind === 'settings' ? 'page' : undefined}><Icon name="settings" size={20} on={where.kind === 'settings'} /><span>Settings</span></Link>
         </>
       )}
       beside={assistantOn && assistant ? <AssistantPanel chat={chat} onClose={() => showAssistant(false)} /> : undefined}

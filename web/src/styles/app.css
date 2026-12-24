@@ -170,7 +170,7 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-page { box-sizing: border-box; max-width: var(--ss-page); margin: 0; padding: var(--ss-pad-top) var(--ss-pad) var(--ss-48); }
 .ss-page-head, .ss-record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-16); min-height: 60px; margin-bottom: var(--ss-8); }
 .ss-page-head > :first-child, .ss-record-title { flex: 1 1 340px; min-width: 0; }
-.ss-page-title.ant-typography, h1.ss-page-title, h2.ss-page-title, h3.ss-page-title { margin: 0; font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; letter-spacing: -0.015em; color: var(--ss-ink); }
+.ss-page-title.ant-typography, h1.ss-page-title, h2.ss-page-title, h3.ss-page-title { margin: 0; font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 600; letter-spacing: -0.015em; color: var(--ss-ink); }
 .ss-page-title .ant-tag { margin-inline-start: var(--ss-8); vertical-align: 4px; letter-spacing: 0; }
 .ss-record-title { display: flex; align-items: flex-start; gap: var(--ss-8); }
 .ss-record-kind { display: block; min-height: 24px; line-height: 24px; }
