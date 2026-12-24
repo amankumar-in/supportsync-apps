@@ -5,7 +5,7 @@
 import { choosePlace, HOME, usePlaces } from '../lib/sign-in';
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
-import { ClosedPage, PublicService } from '../shell/Service';
+import { ClosedPage, PublicService, ServiceLines } from '../shell/Service';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
@@ -22,6 +22,7 @@ import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
 import { ConsentsPage } from './consents';
+import { dropTyped, holdTyped } from '../lib/typed';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
 import { ProveGate } from './prove';
@@ -74,7 +75,10 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const home = useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home'), refetchInterval: 60_000 }).data;
   const waiting: Record<string, number> = { '/my': home ? home.todos.length + home.toSign.length + home.forms.length + (home.visitsToAnswer ? 1 : 0) : 0, '/my/messages': home?.unread ?? 0 };
   const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label, count: waiting[x.to] ?? 0 }));
-  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  const signOut = async () => { dropTyped(); await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  useEffect(() => { if (me.typed_key) void holdTyped(me.typed_key, me.acting?.member_id ?? '').catch(() => undefined); }, [me.typed_key, me.acting?.member_id]);
+  // The session ended while a page stood open: to signing in, and back to this page afterwards.
+  useEffect(() => { const over = () => window.location.assign(signInFor(window.location, 'session_idle')); window.addEventListener('supportsync:my-ended', over); return () => window.removeEventListener('supportsync:my-ended', over); }, []);
   useBrand(me.agency?.color, me.agency?.icon); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
@@ -95,6 +99,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
         keep={() => papi('/api/portal/me')} ended={() => window.location.assign(signInFor(window.location, 'session_idle'))} />
       <ProveGate />
+      {me.read_only && <ServiceLines notice={{ read_only: true, maintenance: [], incidents: [] }} lang={lang} plain />}
       <header className="pt-head">
         <div className="pt-head-in">
           <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
@@ -118,7 +123,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>}
       </header>
       <main className="pt-main"><RouteBoundary>{children}</RouteBoundary></main>
-      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}</footer>
+      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
       {phone && (
         <nav className="pt-bottom" aria-label={t.appName}>
           {first.map((tab) => page(tab, 24))}
@@ -159,17 +164,17 @@ function SignedIn() {
   const { t, setLang } = usePortal();
   const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') });
   useEffect(() => { if (me.data?.lang && !localStorage.getItem('ss-portal-lang')) setLang(me.data.lang); }, [me.data?.lang, setLang]);
-  if (me.isLoading) return <div className="pt-center"><Skeleton active paragraph={{ rows: 6 }} /></div>;
+  if (me.isLoading) return <main className="pt-center"><Skeleton active paragraph={{ rows: 6 }} /></main>;
   if (me.error) {
     const error = me.error as PortalError;
     // Signing in comes back to the page the link was for (PORT-029).
     if (error.status === 401) return <Navigate to={signInFor(window.location)} replace />;
     // Signed in, but with nothing on the member website (staff, an Operator): to where the account belongs.
-    if (error.code === 'no_portal_account') return <Elsewhere><div className="pt-center"><Result status="info" title={t.notSetUp} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div></Elsewhere>;
-    return <div className="pt-center"><Result status="info" title={error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
+    if (error.code === 'no_portal_account') return <Elsewhere><main className="pt-center"><Result status="info" title={t.notSetUp} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></main></Elsewhere>;
+    return <main className="pt-center"><Result status="info" title={error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></main>;
   }
   const data = me.data!;
-  if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  if (data.nothing) return <main className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></main>;
   if (data.confirm_contact) return <Shell me={data}><ContactCheck onDone={() => void me.refetch()} /></Shell>;
   if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (

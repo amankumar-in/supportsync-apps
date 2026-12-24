@@ -16,6 +16,7 @@ import { textToPdf } from './pdf.js';
 import type { DocNode } from './signed-doc.js';
 import { allFields, evaluateForm, isSignature } from '../clinical/forms-eval.js';
 import { filledPdf } from '../forms/own-pdf.js';
+import { outageOf } from '../compliance/outages.js';
 import { letterheadOf } from '../setup/brand.js';
 
 type Row = Record<string, any>;
@@ -93,10 +94,10 @@ export const KINDS: Record<string, Kind> = {
       title('Signatures'); blocks.push({ kind: 'signatures', people: [{ name: `${n.signer_name ?? staff.get(String(n.author_id)) ?? ''}${n.signature_credentials ? `, ${n.signature_credentials}` : ''}`, role: 'Author', lines: [`Signed ${at(ctx, n.signed_at)}${asWhat(n.signed_as)}`], signed: true }, ...(n.cosigned_at ? [{ name: `${n.cosigner_name ?? ''}${n.cosigner_credentials ? `, ${n.cosigner_credentials}` : ''}`, role: 'Co-signature', lines: [`Signed ${at(ctx, n.cosigned_at)}${asWhat(n.cosigned_as)}`, ...(n.cosign_comment ? [String(n.cosign_comment)] : [])], signed: true }] : [])] });
       if ((n.ai_origin as Row | null)?.approved_by) blocks.push({ kind: 'about', text: `Drafted with AI, reviewed by ${(n.ai_origin as Row).approved_by}.` });
       if (amendments.length) { title('Added after signing'); for (const x of amendments) blocks.push({ kind: 'words', lead: x.kind === 'addendum' ? 'Addendum.' : 'Amendment.', blocks: plainBlocks(x.text) }, { kind: 'about', text: `${x.by_name}${x.credentials ? `, ${x.credentials}` : ''}, ${at(ctx, x.at)}. Reason: ${x.reason}` }); }
-      const time = [n.start_time, n.end_time].filter(Boolean).map(clock).join(' to ');
+      const time = [n.start_time, n.end_time].filter(Boolean).map(clock).join(' to '); const outage = await outageOf(ctx.agency.id, 'note', String(n.id));
       return { title: L('note_type', n.type), name: `Note ${n.number} ${String(n.service_date).slice(0, 10)}`, category: 'clinical', member_id: n.member_id as string | null, day: String(n.service_date).slice(0, 10), sensitive: n.sensitive === true, footer: `Note ${n.number}`,
         document: { about: head.program, blocks, facts: [['Member', m ? `${m.first_name} ${m.last_name}` : null], ['Date of birth', m ? day(m.date_of_birth) || 'Not recorded' : null], ['Member number', (m?.number as string | null) ?? null], ['Allergies', m ? head.allergies : null], ['Date of service', day(n.service_date)], ['Time', [time, n.duration_minutes && `${n.duration_minutes} minutes`].filter(Boolean).join(', ') || 'Not recorded'], ['Contact method', L('outreach_method', n.contact_method) || 'Not recorded'], ['Place of service', L('place_of_service', n.place_of_service) || null],
-          ['Participants', [n.member_present === false ? 'Without the member' : m && 'Member', n.participants].filter(Boolean).join(', ') || null], ['Outcome', n.encounter_status && n.encounter_status !== 'completed' ? L('encounter_status', n.encounter_status) : null], ['ECM core services', L('ecm_core_service', n.core_services) || null], ['Case', (N.episode_id as string | null) ?? null], ['Note', String(n.number)], ['Late entry', n.late_entry ? `Entered ${at(ctx, n.entered_at)}${n.late_entry_reason ? `. ${n.late_entry_reason}` : ''}` : null]] } };
+          ['Participants', [n.member_present === false ? 'Without the member' : /\(Member[,)]/.test(String(n.participants ?? '')) ? null : m && 'Member', n.participants].filter(Boolean).join(', ') || null], ['Outcome', n.encounter_status && n.encounter_status !== 'completed' ? L('encounter_status', n.encounter_status) : null], ['ECM core services', L('ecm_core_service', n.core_services) || null], ['Case', (N.episode_id as string | null) ?? null], ['Note', String(n.number)], ['Entered after outage', outage ? `${at(ctx, outage.from)} to ${at(ctx, outage.to)}` : null], ['Late entry', n.late_entry ? `Entered ${at(ctx, n.entered_at)}${n.late_entry_reason ? `. ${n.late_entry_reason}` : ''}` : null]] } };
     },
   },
   form_response: {

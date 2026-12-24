@@ -1,6 +1,7 @@
 // Calendar preferences, laid out like Google Calendar's settings. They live in each person's Settings
 // (Settings › Calendar, Language and region, Connected accounts); the agency's scheduling rules live in
 // Admin › Scheduling rules. Every change saves as it is made.
+import { MailLogging } from '../messaging/MailLogging';
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
@@ -9,6 +10,7 @@ import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { ImportExport } from './settings/ImportExport';
 import { CheckInPoints } from './settings/CheckInPoints';
 import { StatusRules } from './settings/StatusRules';
+import { act } from '../../lib/act';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { cal, useBootstrap, useCalContext, useSaveSettings } from './api';
@@ -44,7 +46,7 @@ export function RegionPreferences() {
 
 /** Settings › Connected accounts. */
 export function ConnectedAccounts() {
-  return <SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider>;
+  return <><SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider><MailLogging /></>;
 }
 
 /** Admin › Scheduling rules. */
@@ -171,12 +173,25 @@ function Zones() {
   );
 }
 
+/** How dates and numbers read on this person's screen. The first choice is the agency's own. */
+const DATE_LOOKS = { words: 'Dec 22, 2026', numbers: '12/22/2026', day_first: '22 Dec 2026', iso: '2026-12-22' }; const NUMBER_LOOKS = { us: '1,234.5', eu: '1.234,5', space: '1 234,5' };
+function Formats() {
+  const { meta, refresh } = useMeta(); const { message } = App.useApp(); const mine = (meta.membership.preferences.formats ?? {}) as { date?: string; number?: string }; const agency = (meta.agency.settings.formats ?? {}) as { date?: string; number?: string };
+  const save = async (patch: { date?: string | null; number?: string | null }) => { try { await act('save_my_formats', patch); await refresh(); message.success('Saved'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
+  const options = (looks: Record<string, string>, usual: string) => [{ value: '', label: `Agency default (${looks[usual]})` }, ...Object.entries(looks).map(([value, label]) => ({ value, label }))];
+  return <>
+    <Row label="Date format" htmlFor="set-date"><Select id="set-date" className="fs-show" value={mine.date ?? ''} options={options(DATE_LOOKS, agency.date ?? 'words')} onChange={(v) => void save({ date: v || null })} /></Row>
+    <Row label="Number format" htmlFor="set-number"><Select id="set-number" className="fs-show" value={mine.number ?? ''} options={options(NUMBER_LOOKS, agency.number ?? 'us')} onChange={(v) => void save({ number: v || null })} /></Row>
+  </>;
+}
+
 function DateTimeFormat() {
   const { boot } = useCalContext();
   const s = boot!.settings;
   const save = useSave();
   return (
     <Section title="Date and time format">
+      <Formats />
       <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
       <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>

@@ -103,7 +103,7 @@ export function PrintPage({ title, sub, back, watermark, noHealth, children }: {
     <div className="ss-page cl-print-page">
       <div className="cl-print-bar cl-no-print">
         {back && <Back to={back} label="Back" />}
-        <Button type="primary" icon={<Icon name="print" />} onClick={() => window.print()}>Print</Button>
+        {can('feature.print') && <Button type="primary" icon={<Icon name="print" />} onClick={() => window.print()}>Print</Button>}
       </div>
       <article className="cl-print-sheet">
         {watermark && <div className="cl-watermark" aria-label={watermark}>{watermark}</div>}

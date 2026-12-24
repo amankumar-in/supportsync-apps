@@ -39,6 +39,8 @@ export interface Entry {
   at?: Date | string | null; by?: string | null; /** Correcting an earlier entry. */ correctsId?: string; correction?: string; voided?: boolean;
 }
 
+/** The state an organization on file is in. Null when it is not known. */
+export const stateOf = async (ctx: Ctx, organizationId: string | null | undefined): Promise<string | null> => (organizationId ? (await query<{ state: string | null }>(`select state from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, organizationId]))[0]?.state?.trim().toUpperCase() || null : null);
 const placeOf = async (ctx: Ctx, e: Entry): Promise<{ state: string | null; address: string | null }> => {
   const [o] = e.recipientOrganizationId ? await query<{ street: string | null; unit: string | null; city: string | null; state: string | null; zip: string | null }>(`select street, unit, city, state, zip from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, e.recipientOrganizationId]) : [];
   const address = o?.street ? [o.street, o.unit, o.city, [o.state, o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;

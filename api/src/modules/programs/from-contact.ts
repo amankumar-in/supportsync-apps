@@ -1,5 +1,6 @@
 // What a contact in the field can start: a referral to ECM, to Community Supports, or to community health worker services (PROG-177). Each is an ordinary referral and
 // follows the rules of its own program from there. A homeless family goes to a person who decides the population from the whole situation, not from one age.
+import { holdersOf } from '../../platform/by-role.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -39,6 +40,6 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
       from o_member m join o_program p on p.id = $4 and p.type = any($5::text[]) where m.id = $1 and m.agency_id = $2`, [record.member_id, ctx.agency.id, now(), record.program_id, ECM_TYPES]);
   if (!m?.family) return; const key = `referral:${record.id}:family-population`;
   if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ctx.agency.id, key])).length) return;
-  const [boss] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor' order by m.created_at limit 1`, [ctx.agency.id]);
-  await createTask(ctx, { subject: `Decide the population on referral ${String(record.number)}`, assignee_id: boss?.user_id ?? (record.owner_id as string) ?? null, source: 'Referral', source_key: key, links: { referral_id: record.id }, description: 'A homeless family. Adults, families and children have different criteria: decide from the whole situation, not from one age.' });
+  const [boss] = await holdersOf(ctx.agency.id, 'supervisor');
+  await createTask(ctx, { subject: `Choose the population of focus for referral ${String(record.number)}`, assignee_id: boss?.user_id ?? (record.owner_id as string) ?? null, source: 'Referral', source_key: key, links: { referral_id: record.id }, description: 'A homeless family. Adults, families and children have different criteria. Look at the whole situation, not at one age.' });
 });

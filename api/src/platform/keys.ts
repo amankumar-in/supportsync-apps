@@ -4,6 +4,7 @@ import { across, openTags } from '../db/scope.js';
 import { giveKey, keyAges, KEYS_DDL, loadKeys, NoKey, renewKeys } from '../db/keyring.js';
 import { onOneServer } from '../db/locks.js';
 import { tokensIn } from '../db/tags.js';
+import { every, once } from '../lib/jobs.js';
 import { registerDdl } from './ddl.js';
 import { sealOldFiles } from './kept-files.js';
 
@@ -30,14 +31,13 @@ export const keyForNewAgency = (agencyId: string) => giveKey(ask, agencyId);
 export const agesOfKeys = async () => (await keyAges(ask))[0]!;
 export const renewDueKeys = () => renewKeys(ask);
 
-let timer: NodeJS.Timeout | null = null;
+let started = false;
 /** Every five minutes the keys that another server made; each hour the ones that are a year old, and files that still lie there in the clear. */
 export function startKeyJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
-  if (timer) return; let n = 0;
+  if (started) return; started = true; let n = 0;
   const round = async () => {
     await prepareKeys(); if (n++ % 12) return;
     await onOneServer('keys', async () => { const made = await renewDueKeys(); if (made) log.info({ agencies: made }, 'New yearly keys were made'); const sealed = await across('jobs', () => sealOldFiles()); if (sealed) { n = 0; log.info({ files: sealed }, 'Older files were sealed'); } });
   };
-  timer = setInterval(() => void round().catch((err: Error) => log.error({ err }, 'The keys could not be read again')), 5 * 60_000); timer.unref();
-  setTimeout(() => void round().catch((err: Error) => log.error({ err }, 'The keys could not be read again')), 60_000).unref();
+  const safely = () => round().catch((err: Error) => log.error({ err }, 'The keys could not be read again')); every(safely, 5 * 60_000); once(safely, 60_000);
 }

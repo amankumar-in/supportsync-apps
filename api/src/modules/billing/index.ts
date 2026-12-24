@@ -14,6 +14,7 @@ import './claim-invoice.js';
 import './charge-work.js';
 import './coding-releases.js';
 import './retro-changes.js';
+import { every } from '../../lib/jobs.js';
 
 let started = false;
 export function startBilling(): void {
@@ -22,7 +23,7 @@ export function startBilling(): void {
   onRecordEvent((event) => onBillingRecordEvent(event));
   // Scheduled batch eligibility for unbilled charges (agencies that switched it on). One server at a time, by database lock.
   if (process.env.NODE_ENV !== 'test' && !['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) {
-    setInterval(() => { void runBillingJobs(); }, 30 * 60_000).unref();
+    every(() => { void runBillingJobs(); }, 30 * 60_000);
   }
 }
 

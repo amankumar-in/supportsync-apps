@@ -2,6 +2,7 @@
 // by one person, approved by another, made in the background, and gone after seven days. The bulk FHIR export that a
 // connected system asks for uses the same line. Precedent: Salesforce Data Export; HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
 import { allWords } from '../../platform/audit-words.js';
+import { parseCsv } from '../exchange/table.js';
 import { htmlWords } from '../../lib/safe-html.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -32,6 +33,7 @@ import { exportParts, plainSettings, SETTINGS_HEAD } from './setup-tables.js';
 import { exportMessages } from '../messaging/transfer.js';
 import { systemCtx } from '../workflow/store.js';
 import { fileBytes } from '../messaging/files.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
   `create table if not exists data_export (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, kind text not null, state text not null, parts text[] not null default '{}', group_id uuid, reason text, app_id uuid, options jsonb not null default '{}', requested_by text, requested_name text, requested_at timestamptz not null, decided_by text, decided_name text, decided_at timestamptz, decline_reason text, progress text, files jsonb not null default '[]', problem text, started_at timestamptz, finished_at timestamptz, expires_at timestamptz)`,
@@ -39,7 +41,7 @@ registerDdl(
 );
 export const PARTS = { records: 'Records (CSV)', documents: 'Documents', health: 'Health records (FHIR)', audit: 'Audit log (CSV)' } as const; export type Part = keyof typeof PARTS;
 export interface ExportFile { name: string; type: string; count: number; sha256: string; size: number; mime: string; /** Sensitive tags of what it holds. Only a person approved for all of them sees and gets it. */ tags?: string[]; /** Only who holds this permission sees and gets it. */ needs?: string; /** The files inside, for the manifest. */ holds?: Array<{ file: string; rows?: number; sha256: string }> }
-export interface ExportRow { id: string; agency_id: string; kind: 'agency' | 'bulk'; state: 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired'; parts: Part[]; group_id: string | null; reason: string | null; app_id: string | null; options: Record<string, unknown>; requested_by: string | null; requested_name: string | null; requested_at: Date; decided_by: string | null; decided_name: string | null; progress: string | null; files: ExportFile[]; problem: string | null; started_at: Date | null; finished_at: Date | null; expires_at: Date | null }
+export interface ExportRow { id: string; agency_id: string; kind: 'agency' | 'bulk' | 'api'; state: 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired'; parts: Part[]; group_id: string | null; reason: string | null; app_id: string | null; options: Record<string, unknown>; requested_by: string | null; requested_name: string | null; requested_at: Date; decided_by: string | null; decided_name: string | null; progress: string | null; files: ExportFile[]; problem: string | null; decline_reason: string | null; started_at: Date | null; finished_at: Date | null; expires_at: Date | null }
 export const KEEP_DAYS = 7; const PART_BYTES = 200 * 1024 * 1024; const PAGE = 1000;
 
 const SECRET = /(hash|secret|token)/; // Never leaves the server, even in a full export.
@@ -67,9 +69,29 @@ const choicesOf = async (agencyId: string) => new Map((await agencyPicklists(age
 
 type Step = (words: string) => Promise<void>;
 async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportFile> {
+  const { entries, total } = await recordTables(ctx, row, step); return zipFile(ctx, 'records.zip', 'Records', total, entries);
+}
+/** Every record of the agency read back from the export's own files, against what the database holds: the record types whose numbers or IDs differ (CONS-266).
+ *  Nothing is written and no file is kept. */
+export async function reconcileExport(agencyId: string): Promise<string[]> {
+  const ctx = await systemCtx(agencyId); const wrong: string[] = [];
+  await closedTags(async () => {
+    // Only the record types this agency has something of: the others have nothing to lose on the way.
+    const objects = await agencyObjects(agencyId); const has = await query<{ key: string }>(objects.map((o) => `select '${o.key}' as key where exists (select 1 from ${tableOf(o)} where agency_id = $1 and deleted_at is null)`).join(' union all '), [agencyId]);
+    const only = new Set(has.map((h) => h.key)); if (!only.size) return;
+    const { entries } = await recordTables(ctx, { parts: ['records'], group_id: null, options: {} } as unknown as ExportRow, async () => {}, only); const files = new Map(entries.map((e) => [e.name, e.data]));
+    for (const o of objects.filter((x) => only.has(x.key))) {
+      const data = files.get(`${o.key}.csv`); const read = data ? parseCsv(data.toString('utf8').replace(/^\uFEFF/, '')).slice(1).filter((r) => r.length > 1).map((r) => r[0]!) : [];
+      const held = await query<{ id: string }>(`select id from ${tableOf(o)} where agency_id = $1 and deleted_at is null`, [agencyId]); const ids = new Set(read);
+      if (read.length !== held.length || held.some((h) => !ids.has(h.id))) wrong.push(o.key);
+    }
+  });
+  return wrong;
+}
+async function recordTables(ctx: Ctx, row: ExportRow, step: Step, types?: Set<string>): Promise<{ entries: Array<{ name: string; data: Buffer }>; total: number }> {
   const lists = new Map((await agencyPicklists(ctx.agency.id)).map((l) => [l.key, new Map(l.options.map((o) => [o.value, o.label]))])); const entries: Array<{ name: string; data: Buffer; rows?: number }> = []; const index: unknown[][] = []; let total = 0; const some = partOnly(row);
   const put = (name: string, title: string, head: readonly string[], rows: unknown[][]) => { const data = csv([...head], rows); entries.push({ name, data, rows: rows.length }); index.push([name, title, rows.length, sha(data)]); total += rows.length; };
-  for (const o of await agencyObjects(ctx.agency.id)) {
+  for (const o of (await agencyObjects(ctx.agency.id)).filter((x) => !types || types.has(x.key))) {
     const about = o.key === 'member' || o.fieldMap.get('member_id')?.ref === 'member'; if (some && !about) continue;
     const columns = columnsOf(o); const rows: unknown[][] = []; await step(o.plural);
     for (let page = 1; ; page++) {
@@ -86,13 +108,14 @@ async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportF
     }
     if (rows.length) put(`${o.key}.csv`, o.plural, columns.map((c) => c.title), rows);
   }
+  if (types) return { entries, total };
   const only = some ? await memberIds(ctx, row) : null;
   const notes = await query<Record<string, unknown>>(`select a.id, a.object, a.record_id, a.type, a.subject, a.body, a.occurred_at, u.name from activity a left join "user" u on u.id = a.user_id where a.agency_id = $1 and a.deleted_at is null and ($2::uuid[] is null or (a.object = 'member' and a.record_id = any($2))) order by a.occurred_at`, [ctx.agency.id, only]);
   if (notes.length) put('activity.csv', 'Activity on records', ACTIVITY_HEAD, notes.map((n) => [n.id, n.object, n.record_id, n.type, n.subject, n.body, n.occurred_at, n.name]));
   for (const t of (await exportMessages(ctx.agency.id, only)).tables) if (t.rows.length) put(t.name, t.title, t.head, t.rows);
   if (!some) { for (const t of await exportParts(ctx.agency.id)) put(t.name, t.title, t.head, t.rows); const set = Object.entries(plainSettings(ctx.agency.settings as Record<string, unknown>)); if (set.length) put('settings.csv', 'Settings of the agency', SETTINGS_HEAD, set.map(([k, v]) => [k, JSON.stringify(v)])); }
   const left: string[][] = [...NOT_IN_EXPORT, ...(Object.keys(PARTS) as Part[]).filter((p) => !row.parts.includes(p)).map((p) => [PARTS[p], 'Not chosen for this export']), ...(scopeOf(row).sent_to ? [['Records with a sensitive tag, for the recipient', 'They leave the agency only with the consent that covers them: use a records request or a health summary']] : []), ...(some ? [['Everybody else’s records', 'And records that belong to no member'], ['Roles, settings, workflows, reports and staff chat', 'They are in an export of the whole agency']] : [])]; entries.unshift({ name: 'not included.csv', data: csv(['Not included', 'About'], left) });
-  entries.unshift({ name: 'about this export.txt', data: Buffer.from(await footerOf(ctx, row), 'utf8') }); entries.unshift({ name: 'index.csv', data: csv([...INDEX_HEAD], index) }); return zipFile(ctx, 'records.zip', 'Records', total, entries);
+  entries.unshift({ name: 'about this export.txt', data: Buffer.from(await footerOf(ctx, row), 'utf8') }); entries.unshift({ name: 'index.csv', data: csv([...INDEX_HEAD], index) }); return { entries, total };
 }
 /** Whose export it is, when it was made and for whom: the footer that a file cannot carry on each page. */
 async function footerOf(ctx: Ctx, row: ExportRow): Promise<string> {
@@ -164,13 +187,17 @@ async function auditCsv(ctx: Ctx, step: Step): Promise<ExportFile> {
 // ---------- The line ----------
 type BulkReader = (ctx: Ctx, row: ExportRow) => Promise<{ members: string[]; only: string[] | null; read: (id: string) => Promise<Resource[]> }>;
 let bulkReader: BulkReader | null = null; export const setBulkReader = (r: BulkReader) => { bulkReader = r; };
+/** An extract that a system asked for with its API key (modules/developer/jobs.ts). */
+type ApiReader = (ctx: Ctx, row: ExportRow, step: Step, keepFile: (name: string, type: string, count: number, data: Buffer, mime: string) => Promise<ExportFile>) => Promise<ExportFile[]>;
+let apiReader: ApiReader | null = null; export const setApiReader = (r: ApiReader) => { apiReader = r; };
 export async function runExport(id: string): Promise<void> {
   const [row] = await query<ExportRow>(`update data_export set state = 'running', started_at = $2, progress = null, problem = null where id = $1 and state = 'queued' returning *`, [id, now()]); if (!row) return; const ctx = await systemCtx(row.agency_id);
   const step: Step = async (words) => { const [on] = await query<{ state: string }>(`update data_export set progress = $2, started_at = $3 where id = $1 and state = 'running' returning state`, [id, words, now()]); if (!on) throw new Error('cancelled'); }; const files: ExportFile[] = [];
   try {
     // Tagged records stand in none of these files. A connected system never gets them; the agency gets them in a file of their own.
     await closedTags(async () => {
-    if (row.kind === 'bulk') { const b = await bulkReader!(ctx, row); files.push(...await healthFiles(ctx, b.members, step, b.only, b.read)); }
+    if (row.kind === 'api') files.push(...await apiReader!(ctx, row, step, (...f) => keep(ctx, ...f)));
+    else if (row.kind === 'bulk') { const b = await bulkReader!(ctx, row); files.push(...await healthFiles(ctx, b.members, step, b.only, b.read)); }
     else { if (row.parts.includes('records')) files.push(await recordsZip(ctx, row, step)); if (row.parts.includes('documents')) files.push(...await documentZips(ctx, row, step)); if (row.parts.includes('health')) { const made = await healthFiles(ctx, await memberIds(ctx, row), step, null); if (made.length) { const inside = await Promise.all(made.map(async (f) => ({ name: f.name, data: await readBlob(ctx.agency.id, f.sha256), rows: f.count }))); files.push(await zipFile(ctx, 'health-records-fhir.zip', 'Health records', made.reduce((n, f) => n + f.count, 0), inside)); for (const f of made) await dropBuffer(ctx.agency.id, f.sha256); } } if (row.parts.includes('audit')) files.push(await auditCsv(ctx, step)); }
     });
     const apart = row.kind === 'agency' && !scopeOf(row).sent_to ? await openTags('export', () => restrictedZip(ctx, row, step)) : null; const homes = row.kind === 'agency' && !scopeOf(row).sent_to ? await closedTags(() => addressZip(ctx, row, step)) : null; if (homes) { files.push(homes); await sealBlobs(ctx.agency.id, [homes.sha256]); } if (apart) { files.push(apart); await sealBlobs(ctx.agency.id, [apart.sha256]); }
@@ -214,8 +241,8 @@ export async function exportUpkeep(): Promise<void> {
   const [next] = await query<{ id: string; agency_id: string }>(`select id, agency_id from data_export where state = 'queued' and not exists (select 1 from data_export where state = 'running') order by requested_at limit 1`); if (next) await inAgency(next.agency_id, () => runExport(next.id));
 }
 const dropFiles = async (r: ExportRow) => { for (const f of r.files) await dropBuffer(r.agency_id, f.sha256); await query(`update data_export set files = '[]' where id = $1`, [r.id]); };
-let timer: NodeJS.Timeout | null = null; let busy = false;
-export function startExportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = setInterval(() => { if (busy) return; busy = true; exportUpkeep().catch((e: Error) => log.error({ error: e.message }, 'Data export job failed')).finally(() => { busy = false; }); }, 20_000); timer.unref(); }
+let timer: Job | null = null; let busy = false;
+export function startExportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => { if (busy) return; busy = true; exportUpkeep().catch((e: Error) => log.error({ error: e.message }, 'Data export job failed')).finally(() => { busy = false; }); }, 20_000); }
 
 // ---------- Actions ----------
 const may = ['setup.agency', 'data.export']; const asks = (ctx: Ctx) => may.every((p) => ctx.can(p)); const decides = (ctx: Ctx) => ctx.can('data.approve_export'); const HEALTH = 'data.export_health';
@@ -248,7 +275,7 @@ defineAction({
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
     const [r] = await query<ExportRow>(`insert into data_export (agency_id, kind, state, parts, reason, options, requested_by, requested_name, requested_at) values ($1,'agency','queued',$2,$3,$4,$5,$6,$7) returning *`, [ctx.agency.id, ['records', 'documents', 'health'], i.reason, optionsOf({ member_id: i.member_id, sent_to: i.sent_to ?? undefined }), ctx.user.id, ctx.user.name, now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: i.member_id, summary: 'Exported the member’s health information', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { export_id: r!.id, state: r!.state };
+    await audit({ rows: 1, agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: i.member_id, summary: 'Exported the member’s health information', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { export_id: r!.id, state: r!.state };
   },
 });
 defineAction({
@@ -278,7 +305,8 @@ defineAction({
   name: 'decide_data_export', title: 'Approve or decline a data export', effect: 'final', permission: [], description: 'Approves or declines an export another person asked for. Nobody approves their own.', input: z.object({ export_id: z.uuid('Data export is required.').describe('The export.'), approve: z.boolean().describe('true: make it. false: decline.'), reason: z.string().trim().max(500).optional().describe('Why it was declined.') }),
   run: async (ctx, i) => {
     if (!decides(ctx)) throw forbidden(); const r = await exportOf(ctx, i.export_id); if (r.state !== 'waiting') throw conflict('This export was already decided.'); if (r.requested_by === ctx.user.id) throw forbidden('Another person must approve an export you asked for.');
-    await query(`update data_export set state = $2, decided_by = $3, decided_name = $4, decided_at = $5, decline_reason = $6 where id = $1`, [r.id, i.approve ? 'queued' : 'declined', ctx.user.id, ctx.user.name, now(), i.approve ? null : i.reason ?? null]); await note(ctx, r.id, i.approve ? 'Approved a data export' : 'Declined a data export', i.reason); await closeTask(await systemCtx(ctx.agency.id), `data_export:${r.id}:decide`); await notify(ctx, r.requested_by, i.approve ? 'Your data export was approved' : 'Your data export was declined', i.approve ? 'We’ll notify you when it’s ready.' : 'Open it to see why.', '/admin/data-export'); return { state: i.approve ? 'queued' : 'declined' };
+    if (r.kind === 'api' && (await query(`select 1 from api_key where id = $1 and created_by = $2`, [r.app_id, ctx.user.id])).length) throw forbidden('Another person must approve an extract for a key that you made.');
+    await query(`update data_export set state = $2, decided_by = $3, decided_name = $4, decided_at = $5, decline_reason = $6 where id = $1`, [r.id, i.approve ? 'queued' : 'declined', ctx.user.id, ctx.user.name, now(), i.approve ? null : i.reason ?? null]); await note(ctx, r.id, i.approve ? 'Approved a data export' : 'Declined a data export', i.reason); await closeTask(await systemCtx(ctx.agency.id), `data_export:${r.id}:decide`); if (r.requested_by) await notify(ctx, r.requested_by, i.approve ? 'Your data export was approved' : 'Your data export was declined', i.approve ? 'We’ll notify you when it’s ready.' : 'Open it to see why.', '/admin/data-export'); return { state: i.approve ? 'queued' : 'declined' };
   },
 });
 defineAction({

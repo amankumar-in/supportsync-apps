@@ -133,7 +133,7 @@ export function ReleasePage() {
   const send = async ({ months, ...values }: ReleaseForm) => {
     setBusy(true);
     const until = new Date(); until.setMonth(until.getMonth() + months); until.setDate(until.getDate() - 1);
-    try { await papi('/api/portal/releases', { json: { ...values, until_on: until.toISOString().slice(0, 10) } }); form.resetFields(); await q.refetch(); void message.success(t.releaseAsked); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
+    try { await papi('/api/portal/releases', { json: { ...values, until_on: until.toLocaleDateString('en-CA') } }); form.resetFields(); await q.refetch(); void message.success(t.releaseAsked); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
   const field = (name: 'recipient' | 'contact' | 'what' | 'purpose', label: string, max: number) => <Form.Item name={name} label={label} rules={[{ required: true, whitespace: true, message: label }]}><Input size="large" maxLength={max} /></Form.Item>;
   return (

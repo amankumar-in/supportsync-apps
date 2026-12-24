@@ -7,6 +7,7 @@
 //  - people waiting are let in by staff, one at a time or all together; they never see each other
 //  - every visit ends with an outcome chosen by a person; no outcome creates a charge
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
+import { helperMay, WHY } from '../portal/visibility.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
@@ -537,12 +538,17 @@ export async function hostVisit(ctx: Ctx, id: string) {
 }
 
 /** A single-use link for an interpreter, family member or supervisor. It shows no health information, and the invitation is logged. */
-export async function guestLink(ctx: Ctx, id: string, roleLabel: string) {
+export async function guestLink(ctx: Ctx, id: string, roleLabel: string, contactId?: string | null) {
   const { visit } = await hostVisit(ctx, id);
   if (!visitSettings(ctx.agency).features.guests) throw conflict('Guest invitations are turned off for this agency.');
   if (visit.status === 'ended') throw conflict('This visit has ended.');
   const label = roleLabel.trim().slice(0, 60);
   if (!label) throw badRequest('Enter the guest’s role, for example “Interpreter”.');
+  // A helper on file is asked for by name, so that the one visibility check decides (PORT-057).
+  if (contactId) {
+    const seen = await helperMay(ctx.agency.id, contactId, { scope: 'appointments' }, 'guest_link'); if (!seen || seen.memberId !== visit.member_id) throw notFound('Helper');
+    await seen.keep(); if (!seen.decision.allow) throw badRequest(`${seen.name} cannot be invited. ${WHY[seen.decision.reason]}.`);
+  }
   const value = token(18);
   await query(`insert into visit_guest_link (token, visit_id, agency_id, role_label, created_by, expires_at) values ($1,$2,$3,$4,$5,$6)`, [value, visit.id, visit.agency_id, label, ctx.user.id, new Date(now().getTime() + 24 * 3600_000)]);
   await writeLog(visit, { kind: 'guest_invited', label: ctx.user.name, userId: ctx.user.id, detail: { guest: label } });

@@ -33,7 +33,7 @@ export function PersonalSettingsPage() {
     <div className="ss-page ss-settings">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">{current.label}</Typography.Title>
+          <Typography.Title level={1} className="ss-page-title">{current.label}</Typography.Title>
         </div>
       </header>
       <Suspense fallback={<Skeleton active />}>

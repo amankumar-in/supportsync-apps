@@ -1,4 +1,5 @@
 // The member's insurance: what is on file, the last answer from the plan, and a photo of a new card for staff to review.
+import { useTyped } from '../lib/typed';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input } from 'antd';
 import { useRef, useState } from 'react';
@@ -26,7 +27,7 @@ export function InsurancePage() {
   const { message } = App.useApp();
   const q = useQuery({ queryKey: ['portal-coverage'], queryFn: () => papi<Insurance>('/api/portal/coverage') });
   const [front, setFront] = useState<File | null>(null); const [back, setBack] = useState<File | null>(null);
-  const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(''); useTyped('insurance', note, setNote); const [busy, setBusy] = useState(false);
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
   if (!q.data.available) return <><h1 className="pt-hello">{t.insurance}</h1><Card><p className="pt-quiet">{t.insOff}</p></Card></>;

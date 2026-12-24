@@ -15,7 +15,7 @@ export interface Thread {
   id: string; subject: string; status: 'open' | 'pending' | 'closed'; priority: string | null; category: string | null; channel: string | null; assignee_id: string | null; assignee_name?: string | null;
   queue_id: string | null; queue_name?: string | null; tags: string[] | null; member_id: string | null; linked_object: string | null; linked_id: string | null; linked_name: string | null; external_address: string | null;
   /** Only on a conversation with a sensitive tag. */ sensitive_tags?: string[] | null;
-  sensitive: boolean | null; replies_off: boolean | null; snoozed_until: string | null; snoozed: boolean; last_message_at: string | null; last_inbound_at: string | null; last_preview: string | null; waiting_since: string | null;
+  episode_id?: string | null; forced_level?: string | null; sensitive: boolean | null; replies_off: boolean | null; snoozed_until: string | null; snoozed: boolean; last_message_at: string | null; last_inbound_at: string | null; last_preview: string | null; waiting_since: string | null;
   message_count: number | null; created_at: string; unread?: boolean; person_name?: string | null; person_kind?: string | null; /** The member a helper writes about. */ member_name?: string | null; spam_at?: string | null; trashed_at?: string | null; escalated_at?: string | null; has_attachments?: boolean; merged_into_id: string | null;
   sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };
 }
@@ -23,14 +23,15 @@ export interface Thread {
 export interface Copy { name?: string | null; address?: string | null; object?: string | null; id?: string | null; userId?: string | null; to?: boolean }
 export interface Attachment { id: string; name: string; mime?: string; size?: number }
 export interface Message {
-  id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: Channel | 'event'; author_kind: string; author_user_id: string | null; author_name: string | null; recipient_participant_id: string | null;
+  id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: Channel | 'event' | 'call' | 'fax' | 'voicemail'; author_kind: string; author_user_id: string | null; author_name: string | null; recipient_participant_id: string | null;
   to_address: string | null; from_address: string | null; subject: string | null; body: string; outside_body: string | null; status: string; purpose: Purpose | null; urgent_reason: string | null; reasons: string[];
-  attachments: Attachment[]; mentions: string[]; meta: Record<string, unknown>; scheduled_at: string | null; sent_at: string | null; delivered_at: string | null; read_at: string | null; created_at: string;
+  attachments: Attachment[]; mentions: string[]; meta: Record<string, unknown>; scheduled_at: string | null; sent_at: string | null; delivered_at: string | null; read_at: string | null; /** When staff first opened what came in. */ staff_opened_at?: string | null; created_at: string;
   cc?: Copy[] | null; bcc?: Copy[] | null; doc?: JSONContent | null; quoted?: JSONContent | null; template_id?: string | null;
 }
 export interface Participant { id: string; kind: string; user_id: string | null; ref_object: string | null; ref_id: string | null; name: string; phone: string | null; email: string | null; is_primary: boolean; follower: boolean; last_read_at: string | null }
 export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean }
 export interface ThreadDetail {
+  /** The agency's own fields and their values. */ custom: Record<string, unknown>;
   care_warning: string | null; about_member: string | null; sensitive_because: string | null; thread: Thread; participants: Participant[]; messages: Message[]; links: Array<{ object: string; record_id: string; name: string | null }>;
   presence: Array<{ user_id: string; user_name: string | null; state: 'viewing' | 'replying'; at: string }>; queue: { id: string; name: string; first_response_minutes: number | null } | null;
   channels: ChannelOption[]; person: { object: string; id: string; name: string; language: string | null; safetyHold: boolean; memberId: string | null; memberName: string | null; kind: string } | null; primaryParticipantId: string | null;
@@ -39,7 +40,8 @@ export interface ThreadDetail {
 export interface Template { id: string; name: string; channel: 'any' | 'secure' | 'sms' | 'email'; purpose: Purpose; language: string | null; variant_of_id: string | null; subject: string | null; body: string; approved: boolean | null; active: boolean | null; scope: string | null; owner_id: string | null; folder: string | null; shortcut: string | null; used_for?: string | null }
 /** Open from and to (HH:mm) for each day the office is open. */
 export type OfficeHours = Partial<Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', { from: string; to: string }>>;
-export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null; email_address?: string | null; from_name?: string | null; office_hours?: OfficeHours | null; after_hours_template_id?: string | null }
+export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null; email_address?: string | null; from_name?: string | null; office_hours?: OfficeHours | null; after_hours_template_id?: string | null; next_response_minutes?: number | null; email_signature?: string | null; role_access?: Record<string, string> | null; /** My role may change how it works. */ manages?: boolean }
+export interface Dropped { channel: string; name: string; since: string; why: string | null }
 export interface Connection { channel: 'sms' | 'email'; connected: boolean; mode: 'live' | 'simulator' | 'off'; provider: string | null; from: string | null; message: string; missing: string[] }
 export interface Settings {
   displayName: string; quietStart: string | null; quietEnd: string | null; capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean; givenTopics: string[]; freeTextSms: boolean; requireVerified: boolean; maxSmsLength: number | null;
@@ -48,7 +50,7 @@ export interface Settings {
 }
 export interface MergeField { key: string; label: string; group: 'person' | 'sender' | 'agency' | 'appointment' }
 export interface Bootstrap {
-  counts: Record<View | 'unread', number> & { queues: Record<string, number>; tags: Record<string, number> }; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: MergeField[]; /** What a list of members or leads may be chosen by. */ broadcastFields: Record<string, string[]>;
+  counts: Record<View | 'unread', number> & { queues: Record<string, number>; tags: Record<string, number> }; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; dropped: Dropped[]; mergeFields: MergeField[]; /** What a list of members or leads may be chosen by. */ broadcastFields: Record<string, string[]>;
   me: { signature: string | null; signatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; roles: Array<{ key: string; name: string }>; devTools: boolean;
 }
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
@@ -60,7 +62,7 @@ export interface SendResult {
 /** How a person said that they want no more messages. */
 export const OPT_OUT_METHODS: Record<string, string> = { voice: 'By phone', in_person: 'In person', app: 'In the member website', writing: 'In writing' };
 export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions', shared: 'Shared with me', unmatched: 'Unmatched', escalated: 'Escalated', sent: 'Sent', scheduled: 'Scheduled', failed: 'Not delivered', spam: 'Spam', trash: 'Trash' };
-export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', todo: 'Member to-do', event: 'Activity' };
+export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', call: 'Call', fax: 'Fax', voicemail: 'Voicemail', todo: 'Member to-do', event: 'Activity' };
 export const PURPOSE_LABELS: Record<Purpose, string> = { operational: 'Operational notice', action_prompt: 'Action prompt', secure_prompt: 'Secure message prompt', sensitive: 'Sensitive' };
 export const PURPOSE_HELP: Record<Purpose, string> = {
   operational: 'Everyday notices with no health details, such as “please call us” or office hours.',
@@ -68,6 +70,13 @@ export const PURPOSE_HELP: Record<Purpose, string> = {
   secure_prompt: 'Only says “You have a new secure message”. Your own words stay in the secure inbox.',
   sensitive: 'Only says “Please call us”. Use for anything private or during a safety hold.',
 };
+/** What leaves in place of the words that were typed, or null when the words themselves go. */
+export function fixedWords(channel: string | null, purpose: Purpose): string | null {
+  if (channel !== 'sms' && channel !== 'email') return null; const what = channel === 'sms' ? 'text' : 'email';
+  if (purpose === 'sensitive') return `The ${what} will only say “Please call us”.`;
+  if (purpose === 'secure_prompt') return `The ${what} will only say “You have a new secure message”.`;
+  return channel === 'sms' && purpose === 'action_prompt' ? 'The text will only say “You have 1 item to review”, with the link.' : null;
+}
 export const STATUS_LABELS: Record<string, string> = { open: 'Open', pending: 'Waiting for reply', closed: 'Closed' };
 export const MESSAGE_STATUS: Record<string, { label: string; color: string }> = {
   queued: { label: 'Sending', color: 'processing' }, scheduled: { label: 'Waiting to send', color: 'gold' }, sent: { label: 'Sent', color: 'default' }, delivered: { label: 'Delivered', color: 'success' },
@@ -150,3 +159,6 @@ export async function uploadFile(file: File, scope: 'conversation' | 'chat', rec
   form.append('file', file);
   return api<Attachment>('/api/messaging/files', { method: 'POST', body: form });
 }
+
+/** One refusal at a time: the server puts first what stops everything, then what the person can put right. The next one shows when this one is solved; the preview lists every rule. */
+export const firstReason = (reasons: string[] | null | undefined): string => reasons?.[0] ?? 'The message was not sent.';

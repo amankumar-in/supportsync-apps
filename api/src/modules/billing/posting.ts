@@ -1,5 +1,6 @@
 // Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
 // it to the ledger, and opening follow-up for denials, underpayments and money taken back.
+import { holdersOf } from '../../platform/by-role.js';
 import { usDay, usMonth } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { fieldError } from './access.js';
@@ -102,7 +103,7 @@ async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId:
   }
   if (existing[0]) return update(ctx, 'work_item', existing[0].id, data);
   // Every follow-up item has an owner: the agency's chosen follow-up owner, else the claim's preparer, else the first billing specialist (BILL-199).
-  const owner = billingSettings(ctx).followUpOwnerId ?? (input.claim.prepared_by as string | null) ?? (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'billing_specialist' and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id]))[0]?.user_id ?? null;
+  const owner = billingSettings(ctx).followUpOwnerId ?? (input.claim.prepared_by as string | null) ?? (await holdersOf(ctx.agency.id, 'billing_specialist'))[0]?.user_id ?? null;
   return create(ctx, 'work_item', { type: input.type, status: 'open', priority: input.amount >= 500 ? 'high' : 'normal', claim_id: input.claim.id, service_line_id: input.lineId, member_id: input.claim.member_id, payer_id: input.claim.payer_id, ...data, assignee_id: owner, owner_id: null });
 }
 export { openWorkItem };
@@ -508,10 +509,11 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
 
 // ---------- Write-offs ----------
 
-export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; serviceLineId?: string; amount?: number; reason: string; notes?: string | null }): Promise<RecordRow[]> {
+export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; serviceLineId?: string; /** An opening balance from the prior system. */ openingId?: string; amount?: number; reason: string; notes?: string | null }): Promise<RecordRow[]> {
   let lines: Row[] = [];
   let claimId = input.claimId ?? null;
-  if (input.serviceLineId) { const l = await get(ctx, 'service_line', input.serviceLineId); lines = [l]; claimId = (l.claim_id as string) ?? claimId; }
+  if (input.openingId) { const o = await get(ctx, 'billing_transaction', input.openingId); lines = [{ ...o, id: null, balance: await openingLeft(ctx, o) }]; }
+  else if (input.serviceLineId) { const l = await get(ctx, 'service_line', input.serviceLineId); lines = [l]; claimId = (l.claim_id as string) ?? claimId; }
   else if (claimId) lines = (await loadClaimLines(ctx, await get(ctx, 'claim', claimId))).filter((l) => n(l.balance) > 0.005);
   if (!lines.length) throw badRequest('There is no balance to write off.');
   await needSecond(ctx, 'write_off');
@@ -524,9 +526,15 @@ export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; servi
   const out: RecordRow[] = [];
   for (const [i, l] of lines.entries()) {
     if (!shares[i]) continue;
-    out.push(await create(ctx, 'billing_transaction', { type: 'write_off', status: 'pending_approval', amount: shares[i], posted_on: today(ctx), claim_id: claimId, service_line_id: l.id, member_id: l.member_id, payer_id: l.payer_id, write_off_reason: reason, reason_text: input.reason.slice(0, 250), notes: input.notes ?? null, requested_by: ctx.user.id }));
+    out.push(await create(ctx, 'billing_transaction', { type: 'write_off', status: 'pending_approval', amount: shares[i], posted_on: today(ctx), claim_id: claimId, service_line_id: l.id, opening_id: input.openingId ?? null, member_id: l.member_id, payer_id: l.payer_id, write_off_reason: reason, reason_text: input.reason.slice(0, 250), notes: input.notes ?? null, requested_by: ctx.user.id }));
   }
   return out;
+}
+
+/** What is still open of an opening balance, less what already waits for approval. */
+async function openingLeft(ctx: Ctx, o: Row, but: string | null = null): Promise<number> {
+  if (o.type !== 'opening_balance' || o.opening_id) throw badRequest('This is not an opening balance.');
+  const [x] = await query<{ total: number }>(`select coalesce(sum(case when type = 'opening_balance' then amount else -amount end), 0)::float as total from o_billing_transaction where agency_id = $1 and opening_id = $2 and deleted_at is null and (status = 'posted' or status = 'pending_approval') and type in ('opening_balance', 'patient_payment', 'refund', 'write_off') and id::text is distinct from $3`, [ctx.agency.id, o.id, but]); return round2(n(o.amount) + (x?.total ?? 0));
 }
 
 /** A second person decides a write-off or a refund (BILL-275). Nothing changes on the balance until it is approved. */
@@ -540,6 +548,7 @@ export async function decideWriteOff(ctx: Ctx, transactionId: string, approve: b
   if (approve && tx.type === 'write_off' && limit !== null && Math.abs(n(tx.amount)) > limit && !ctx.can('billing.write_off_large')) throw forbidden(`Write-offs above ${limit.toFixed(2)} need someone who may approve large write-offs.`);
   const postedOn = today(ctx);
   if (approve) await assertPeriodOpen(ctx, postedOn);
+  if (approve && tx.opening_id && n(tx.amount) > (await openingLeft(ctx, await get(ctx, 'billing_transaction', String(tx.opening_id)), String(tx.id))) + 0.005) throw badRequest('The member paid part of this balance after the request. Reject it and ask for what is left.');
   const saved = await update(ctx, 'billing_transaction', transactionId, { status: approve ? 'posted' : 'rejected', approved_by: ctx.user.id, approved_at: now().toISOString(), posted_on: postedOn, ...(note ? { notes: [tx.notes, note].filter(Boolean).join(' | ') } : {}) }, approve ? `${what === 'refund' ? 'Refund' : 'Write-off'} approved` : `${what === 'refund' ? 'Refund' : 'Write-off'} not approved`);
   if (approve) {
     if (tx.service_line_id) await recomputeLine(ctx, String(tx.service_line_id));
@@ -563,10 +572,10 @@ export async function reverseWriteOff(ctx: Ctx, transactionId: string, reason: s
   if (reason.trim().length < 5) throw badRequest('Reason is required.');
   const postedOn = today(ctx);
   await assertPeriodOpen(ctx, postedOn);
-  const entry = await postEntry(ctx, { type: 'write_off', amount: round2(-n(tx.amount)), posted_on: postedOn, claim_id: tx.claim_id, service_line_id: tx.service_line_id, member_id: tx.member_id, payer_id: tx.payer_id, write_off_reason: tx.write_off_reason, reason_text: `Reversal: ${reason.trim()}`.slice(0, 250), reverses_id: tx.id, requested_by: ctx.user.id });
+  const entry = await postEntry(ctx, { type: 'write_off', amount: round2(-n(tx.amount)), posted_on: postedOn, claim_id: tx.claim_id, service_line_id: tx.service_line_id, opening_id: tx.opening_id ?? null, member_id: tx.member_id, payer_id: tx.payer_id, write_off_reason: tx.write_off_reason, reason_text: `Reversal: ${reason.trim()}`.slice(0, 250), reverses_id: tx.id, requested_by: ctx.user.id });
   if (tx.service_line_id) await recomputeLine(ctx, String(tx.service_line_id));
   if (tx.claim_id) await recomputeClaim(ctx, String(tx.claim_id));
-  const closed = await rows(ctx, 'work_item', `t.status in ('written_off', 'resolved') and t.outcome_code in ('upheld_written_off', 'partially_paid') and ($2::uuid is null or t.service_line_id = $2 or (t.service_line_id is null and t.claim_id = $3))`, [tx.service_line_id ?? null, tx.claim_id ?? null]);
+  const closed = tx.opening_id ? [] : await rows(ctx, 'work_item', `t.status in ('written_off', 'resolved') and t.outcome_code in ('upheld_written_off', 'partially_paid') and ($2::uuid is null or t.service_line_id = $2 or (t.service_line_id is null and t.claim_id = $3))`, [tx.service_line_id ?? null, tx.claim_id ?? null]);
   for (const w of closed) await update(ctx, 'work_item', w.id, { status: 'working', outcome: null }, `Write-off reversed: ${reason.trim()}`);
   return entry;
 }

@@ -1,5 +1,6 @@
 // Reading the audit trail: the list with its filters, a file of it, and who opened one record. Precedents: Salesforce Setup Audit Trail (list, download) and
 // the access report of Epic ("who opened this chart"). The privacy officer reads it as their work; everybody else gives a reason first, which is kept.
+import { hasRole } from '../../platform/by-role.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -23,7 +24,7 @@ registerDdl(`create table if not exists audit_reading (id uuid primary key defau
 
 /** A reason holds for one sitting. */
 const MINUTES = 60;
-const isOfficer = async (ctx: Ctx): Promise<boolean> => { if (ctx.role.key === 'privacy_officer') return true; const s = await settingsFor(ctx.agency.id); return [s.privacy_officer_id, s.backup_officer_id].includes(ctx.user.id); };
+const isOfficer = async (ctx: Ctx): Promise<boolean> => { if (hasRole(ctx, 'privacy_officer')) return true; const s = await settingsFor(ctx.agency.id); return [s.privacy_officer_id, s.backup_officer_id].includes(ctx.user.id); };
 /** Every way of reading the trail asks here: the page, the file, the assistant and the reports. */
 export async function assertAuditOpen(ctx: Ctx): Promise<void> {
   assertCan(ctx, 'audit.view'); if (await isOfficer(ctx)) return;

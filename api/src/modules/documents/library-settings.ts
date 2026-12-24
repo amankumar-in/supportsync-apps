@@ -1,4 +1,5 @@
 // The agency's rules for its document library: what may leave, how long Trash is kept, and which file types are refused.
+import { settingWords } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -31,6 +32,6 @@ export const mayInvite = (s: LibrarySettings, email: string): boolean => s.share
 export async function saveLibrarySettings(ctx: Ctx, patch: Partial<LibrarySettings>): Promise<LibrarySettings> {
   const next = { ...librarySettings(ctx.agency), ...patch };
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{document_library}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed document library settings: ${Object.keys(patch).join(', ')}`, ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed document library settings: ${settingWords(Object.keys(patch))}`, ip: ctx.ip });
   return next;
 }

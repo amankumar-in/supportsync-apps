@@ -1,5 +1,6 @@
 // A dashboard: a grid of widgets, one bar of filters that applies to every widget, auto refresh, full screen, and an edit mode with drag and resize. Used for
 // the home page and /dashboards/:id. Precedent: Looker dashboards and Salesforce Lightning dashboards.
+import { API_URL } from '../../config';
 import { App, Button, Drawer, Grid, Select, Skeleton } from 'antd';
 import type { MenuProps } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
@@ -158,7 +159,7 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     return (
       <section className={`ss-widget ss-widget-${w.kind}${editing ? ' is-editing' : ''}`}>
         <header className="ss-widget-head"><h3>{w.reportId && !editing && !full && !dashboard.run_as ? <Link to={`/reports/${w.reportId}`}>{title}</Link> : title}</h3>{items.length > 0 && !full && <MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={items} />}</header>
-        {w.kind === 'tasks' ? <div className="ss-widget-scroll"><TasksWidget /></div> : w.kind === 'text' ? <p className="ss-longtext">{w.text}</p> : w.kind === 'image' ? <img className="rp-image" src={`/api/dashboards/images/${w.image}`} alt={w.alt ?? ''} /> : <WidgetBody widget={w} reading={reading} onDrill={(target, source) => setDrill({ target, source })} />}
+        {w.kind === 'tasks' ? <div className="ss-widget-scroll"><TasksWidget /></div> : w.kind === 'text' ? <p className="ss-longtext">{w.text}</p> : w.kind === 'image' ? <img className="rp-image" src={`${API_URL}/api/dashboards/images/${w.image}`} alt={w.alt ?? ''} /> : <WidgetBody widget={w} reading={reading} onDrill={(target, source) => setDrill({ target, source })} />}
       </section>
     );
   };

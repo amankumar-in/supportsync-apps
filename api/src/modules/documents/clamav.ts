@@ -1,46 +1,49 @@
-// ClamAV, the free virus scanner, run beside this server by the host. The file goes to it as it is received, over the
-// scanner's own protocol (INSTREAM), and is kept only when the answer is "OK". Set CLAMAV_HOST and CLAMAV_PORT.
+// The virus check of every file that comes in: a ClamAV daemon on our own server, asked over its own protocol
+// (clamd(8), INSTREAM: chunks with a 4-byte length in network order, closed by an empty chunk). Nothing leaves our network.
 import { createReadStream } from 'node:fs';
-import { connect } from 'node:net';
-import { env } from '../../env.js';
-import type { ScanResult, VirusScanner } from './storage.js';
+import { createConnection } from 'node:net';
+import { Readable } from 'node:stream';
+import type { VirusScanner } from './storage.js';
 
-const WAIT_MS = 120_000;
+const CHUNK = 64 * 1024; const WAIT = 60_000;
+const place = (address: string) => { const u = new URL(address); return { host: u.hostname, port: Number(u.port) || 3310 }; };
 
-/** One question to the scanner: a command, optionally followed by a file, and its answer. */
-function ask(host: string, port: number, command: string, filePath?: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const socket = connect({ host, port });
-    const parts: Buffer[] = [];
-    const fail = (error: Error) => { socket.destroy(); reject(error); };
-    socket.setTimeout(WAIT_MS, () => fail(new Error('The virus scanner did not answer in time.')));
-    socket.on('error', fail);
-    socket.on('data', (d: Buffer) => parts.push(d));
-    socket.on('close', () => { const said = Buffer.concat(parts).toString('utf8').replace(/\0/g, '').trim(); if (said) resolve(said); else reject(new Error('The virus scanner closed the connection without an answer.')); });
-    socket.on('connect', () => {
-      socket.write(`z${command}\0`);
-      if (!filePath) return;
-      const length = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-      void (async () => {
-        for await (const chunk of createReadStream(filePath, { highWaterMark: 64 * 1024 })) {
-          if (socket.destroyed) return;
-          socket.write(length((chunk as Buffer).length));
-          if (!socket.write(chunk as Buffer)) await new Promise<void>((next) => { const go = () => { socket.off('drain', go); socket.off('close', go); next(); }; socket.on('drain', go); socket.on('close', go); });
-        }
-        if (!socket.destroyed) socket.write(length(0));
-      })().catch(fail);
-    });
+/** One question to the daemon and its whole answer. It rejects when the daemon does not answer, so a file is never taken as checked. */
+async function ask(address: string, command: string, body?: Readable, wait = WAIT): Promise<string> {
+  const socket = createConnection(place(address)); socket.setTimeout(wait);
+  const answer = new Promise<string>((resolve, reject) => {
+    let text = ''; socket.on('data', (d: Buffer) => { text += d.toString('utf8'); if (text.includes('\0')) resolve(text); });
+    socket.on('timeout', () => { reject(new Error('timeout')); socket.destroy(); }); socket.on('error', reject); socket.on('close', () => (text ? resolve(text) : reject(new Error('closed'))));
   });
+  answer.catch(() => undefined);
+  try {
+    socket.write(`z${command}\0`);
+    if (body) {
+      const send = (async () => {
+        for await (const part of body) {
+          const data = part as Buffer;
+          for (let i = 0; i < data.length; i += CHUNK) {
+            if (socket.destroyed) return; const piece = data.subarray(i, i + CHUNK); const size = Buffer.alloc(4); size.writeUInt32BE(piece.length); socket.write(size);
+            if (!socket.write(piece)) await Promise.race([new Promise((r) => socket.once('drain', r)), answer]);
+          }
+        }
+        socket.write(Buffer.alloc(4));
+      })();
+      // The daemon may answer before the end: a file over its own size limit.
+      await Promise.race([send, answer]);
+    }
+    return (await answer).replace(/\0/g, '').trim();
+  } finally { body?.destroy(); socket.destroy(); }
 }
 
-/** What the scanner's answer means. Anything that is neither "OK" nor "FOUND" is no answer, and the file is not kept. */
-export function readAnswer(said: string): ScanResult {
-  const found = /^stream: (.+) FOUND$/m.exec(said)?.[1];
-  if (found) return { clean: false, scanner: 'ClamAV', detail: found };
-  if (/^stream: OK$/m.test(said)) return { clean: true, scanner: 'ClamAV' };
-  throw new Error(`The virus scanner answered: ${said.slice(0, 200)}`);
-}
-
-export const clamav = (host: string, port: number): VirusScanner => ({ name: 'ClamAV', connected: true, scan: async (filePath) => readAnswer(await ask(host, port, 'INSTREAM', filePath)) });
-/** Whether the scanner of this server answers now. */
-export const clamavAnswers = (): Promise<boolean> => (env.CLAMAV_HOST ? ask(env.CLAMAV_HOST, env.CLAMAV_PORT, 'PING').then((said) => said === 'PONG', () => false) : Promise.resolve(false));
+const read = (reply: string) => {
+  const found = /^stream: (.+) FOUND$/.exec(reply); if (found) return { clean: false, scanner: 'ClamAV', detail: found[1]! };
+  if (reply === 'stream: OK') return { clean: true, scanner: 'ClamAV' };
+  throw new Error(`The virus check answered: ${reply.slice(0, 200)}`);
+};
+export const clamav = (address: string): VirusScanner => ({
+  name: 'ClamAV', connected: true,
+  scan: async (filePath) => read(await ask(address, 'INSTREAM', createReadStream(filePath, { highWaterMark: CHUNK }))),
+  scanBytes: async (data) => read(await ask(address, 'INSTREAM', Readable.from([data]))),
+  answers: async () => (await ask(address, 'PING', undefined, 5000).catch(() => '')) === 'PONG',
+});

@@ -20,7 +20,7 @@ export function QualityPage() {
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Quality measures</Typography.Title><div className="pg-actions">{can('data.export&member.export') && <Button onClick={() => setExporting(true)}>Export results</Button>}{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</div></header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Quality measures</Typography.Title><div className="pg-actions">{can('data.export&member.export') && <Button onClick={() => setExporting(true)}>Export results</Button>}{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</div></header>
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
       <DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No quality measures' }} columns={[

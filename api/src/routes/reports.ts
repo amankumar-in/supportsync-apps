@@ -449,7 +449,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!ctx.can('reports.view')) return { dashboard: null, chosen: false, canBuild: false };
     await ensureLibrary(ctx);
-    const board = await homeDashboard(ctx); const chosen = Boolean(board && ((board as { rank?: number }).rank === 0 || !shippedFor(board.library_key, ctx.role.key)));
+    const board = await homeDashboard(ctx); const chosen = Boolean(board && ((board as { rank?: number }).rank === 0 || ![ctx.role.key, ctx.role.based_on].some((key) => key && shippedFor(board.library_key, key))));
     // Home shows only what the person may see, and not their tasks again: those stand above it. It is changed under Reports, where all of it is shown.
     const seen = board ? await forReader(ctx, board.definition as DashboardDefinition) : null; const widgets = closeUp(seen?.widgets ?? [], (w) => w.kind !== 'tasks' && w.definition?.object !== 'task');
     return { dashboard: board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false, run_as_name: await nameOf(ctx, board.run_as) } : null, chosen, canBuild: ctx.can('reports.build') };

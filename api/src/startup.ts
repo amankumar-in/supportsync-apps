@@ -23,10 +23,11 @@ import { adoptAgreements } from './modules/partners/agreements.js';
 import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { completeStandardRoles } from './modules/setup/standard-roles.js';
-import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, grantRecordRights, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
+import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, keepEligibilityRights, grantRecordRights, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
+import { fillLinkCopies } from './modules/messaging/service.js';
 import { restoreEngagement } from './modules/casework/engagement.js';
 import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
@@ -62,6 +63,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'plan_file_roles', failed: 'Roles for plan files could not be kept', run: keepPlanFileRoles },
   { key: 'report_approvers', failed: 'Roles that approve reports could not be kept', run: keepReportApprovers },
   { key: 'intake_mailbox_roles', failed: 'Roles for the intake mailbox could not be kept', run: keepIntakeMailboxRoles },
+  { key: 'eligibility_rights', failed: 'Roles could not keep their eligibility rights', run: keepEligibilityRights },
   { key: 'task_roles', failed: 'Roles for tasks could not be kept', run: keepTaskRoles },
   { key: 'funding_roles', failed: 'Roles for funding and contracts could not be kept', run: keepFundingRoles },
   { key: 'member_message_roles', failed: 'Roles for member messages could not be kept', run: keepMemberMessageRoles },
@@ -81,6 +83,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'consent_blanks', failed: 'The blanks of consent forms could not be filled in from the agency’s records', run: fillKnownEverywhere },
   { key: 'website_name', failed: 'The member website could not be renamed in consent wording', run: renameMemberWebsite },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
+  { key: 'conversation_links', failed: 'Episodes of older conversations could not be filled in', run: fillLinkCopies },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },
   { key: 'engagement', failed: 'Older engagement statuses could not be restored', run: restoreEngagement },

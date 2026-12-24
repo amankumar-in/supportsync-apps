@@ -26,9 +26,21 @@ describe.skipIf(!url)('pages and server on two addresses', () => {
     expect((await ask('/api/meta', 'GET', 'https://other.example.test')).headers['access-control-allow-origin']).toBeUndefined();
     expect((await app.inject({ method: 'GET', url: '/api/meta', headers: { origin: PAGES } })).statusCode).toBe(401);
   });
-  it('allows every header that our pages send', async () => {
-    const sent = new Set(files('../web/src').flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/['"](x-[a-z-]+)['"]/g)].map((m) => m[1]!))); for (const answered of ['x-unchanged', 'x-document-access']) sent.delete(answered);
-    expect(sent.size).toBeGreaterThan(10); const allowed = String((await ask('/api/meta', 'GET')).headers['access-control-allow-headers']).toLowerCase().split(/,\s*/);
-    expect([...sent].filter((h) => !allowed.includes(h))).toEqual([]);
+  it('answers that question also while the app is closed for maintenance', async () => {
+    const { queryAs } = await import('../../src/db/client.js'); const { forgetNotice } = await import('../../src/modules/platform-console/service.js'); const { now } = await import('../../src/lib/clock.js'); const at = now().getTime();
+    const [w] = await queryAs<{ id: string }>('controls', `insert into pc_maintenance (title, starts_at, ends_at, closed, made_by_name, made_at) values ('ZZTEST', $1, $2, true, 'ZZTEST', $1) returning id`, [new Date(at - 60_000), new Date(at + 600_000)]); forgetNotice();
+    try {
+      const origin = PAGES; expect((await app.inject({ method: 'GET', url: '/api/meta' })).statusCode).toBe(503);
+      expect((await app.inject({ method: 'OPTIONS', url: '/api/meta', headers: { origin, 'access-control-request-method': 'GET' } })).statusCode).toBe(204);
+    } finally { await queryAs('controls', 'delete from pc_maintenance where id = $1', [w!.id]); forgetNotice(); }
+  });
+
+  it('allows every header the web app sends and shows every header it reads', async () => {
+    // The words x-custom and the like in the page about the agency's API are parts of its description, not headers.
+    const text = files('../web/src').filter((f) => !f.endsWith('Reference.tsx')).map((f) => readFileSync(f, 'utf8')).join('\n');
+    const read = new Set([...text.matchAll(/\bget\('(x-[a-z0-9-]+)'\)/g)].map((m) => m[1]!)); const sent = new Set([...text.matchAll(/'(x-[a-z0-9-]+)'/g)].map((m) => m[1]!).filter((h) => !read.has(h))); expect(sent.size).toBeGreaterThan(10); expect(read.size).toBeGreaterThan(3);
+    const origin = PAGES; const list = (v: unknown) => String(v).toLowerCase().split(/,\s*/);
+    const may = list((await app.inject({ method: 'OPTIONS', url: '/api/meta', headers: { origin, 'access-control-request-method': 'GET' } })).headers['access-control-allow-headers']); const shown = list((await app.inject({ method: 'GET', url: '/api/meta', headers: { origin } })).headers['access-control-expose-headers']);
+    expect([...sent].filter((h) => !may.includes(h)), 'sent, and not in allowedHeaders of app.ts').toEqual([]); expect([...read].filter((h) => !shown.includes(h)), 'read, and not in exposedHeaders of app.ts').toEqual([]);
   });
 });

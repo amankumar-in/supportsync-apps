@@ -74,6 +74,16 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
       await q(`drop policy agency_only on zz_new; create policy agency_only on zz_new for all to "${accounts.APP_ROLE}" using (true)`); expect(await isolation.isolationProblems()).toContain('Table zz_new does not have the agency rule.'); await isolation.protectTables(); expect(await scope.inAgency(B.id, () => db.query(`select id from zz_new`))).toEqual([{ id: 2 }]);
     } finally { await q(`drop view if exists zz_view; drop table if exists zz_forgotten; drop table if exists zz_new`); }
   });
+  it('starts on an older database, where a kept table does not have a column yet that the server may update', async () => {
+    const { APPEND_ONLY } = await import('../../src/db/shared-tables.js'); const [name, before] = Object.entries(APPEND_ONLY).find(([, c]) => c.length > 0)!;
+    const may = async (column: string) => (await owner.ownerPool.query(`select has_column_privilege($1, $2, $3, 'update') as ok`, [accounts.APP_ROLE, `public.${name}`, column])).rows[0].ok;
+    try {
+      APPEND_ONLY[name] = [...before, 'zz_later']; await isolation.protectTables(); expect(await may(before[0]!)).toBe(true);
+      // The start-up adds the column, and the rules are put on again after it.
+      await owner.ownerPool.query(`alter table "${name}" add column zz_later text`); expect(await may('zz_later')).toBe(false); await isolation.protectTables(); expect(await may('zz_later')).toBe(true);
+      expect((await owner.ownerPool.query(`select has_table_privilege($1, $2, 'delete') as ok`, [accounts.APP_ROLE, `public.${name}`])).rows[0].ok).toBe(false);
+    } finally { APPEND_ONLY[name] = before; await owner.ownerPool.query(`alter table "${name}" drop column if exists zz_later`); await isolation.protectTables(); }
+  });
   it('shows an agency no row of another one, in any table', async () => {
     const names = await agencyTables(); expect(names.length).toBeGreaterThan(300); let theirs = 0;
     for (const name of names) {

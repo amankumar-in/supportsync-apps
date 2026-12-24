@@ -61,6 +61,7 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-auth-footer p { margin: 0; }
 .ss-auth-links { display: flex; gap: 16px; }
 .ss-auth-links a { font-weight: 500; }
+@media (pointer: coarse), (max-width: 599px) { .ss-auth-links a { display: inline-flex; align-items: center; min-height: var(--ss-touch, 44px); } }
 .ss-auth-panel { position: relative; overflow: hidden; background: var(--ant-color-primary-bg); }
 .ss-auth-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; pointer-events: none; user-select: none; }
 /* The words stand in the open sky of the picture, which is light in both themes. */
@@ -126,7 +127,6 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
 .ss-notice { cursor: pointer; }
-.ss-notice-unread { background: var(--ss-coral-tint); }
 
 /* Pages. The title starts at the same place on every screen and the content ends at the same right edge. */
 .ss-page { box-sizing: border-box; max-width: var(--ss-page); margin: 0; padding: var(--ss-pad-top) var(--ss-pad) var(--ss-48); }
@@ -241,10 +241,10 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 @media (hover: none) { .ss-activity-actions { opacity: 1; } }
 .at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
 .at-start { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
-.at-start .at-open { flex: 1; margin: 0; white-space: nowrap; }
+.at-start .at-open { flex: 1; min-width: 0; margin: 0; white-space: nowrap; }
 .at-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .at-note { display: grid; gap: var(--ss-8); margin: var(--ss-8) 0 var(--ss-24); }
-.at-draft { overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.at-draft { min-width: 0; overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .at-files { display: grid; gap: var(--ss-4); margin: var(--ss-4) 0; padding: 0; list-style: none; }
 .at-files li { display: flex; align-items: center; gap: var(--ss-8); min-width: 0; }
 .at-files li > :nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
@@ -684,7 +684,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* Everything pressed on a phone is at least 32 pixels: the clear mark in a field and the month arrows of the calendar (design rules §10). */
 @media (max-width: 600px) {
   .ant-picker .ant-picker-clear, .ant-select .ant-select-clear { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ss-32); min-height: var(--ss-32); }
-  .ant-select .ant-select-clear { margin-top: calc(var(--ss-32) / -2); }
+  .ant-select .ant-select-clear { margin-block-start: calc(var(--ss-32) / -2); }
   .ant-picker-dropdown .ant-picker-header > button { width: var(--ss-32); height: var(--ss-32); min-width: var(--ss-32); }
   .ant-switch:not(.ant-switch-small) { height: var(--ss-32); line-height: var(--ss-32); min-width: calc(var(--ss-48) + var(--ss-16)); }
   .ant-switch:not(.ant-switch-small) .ant-switch-handle { width: calc(var(--ss-32) - var(--ss-4)); height: calc(var(--ss-32) - var(--ss-4)); }
@@ -755,10 +755,19 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 }
 .ai-optional { color: var(--ant-color-text-secondary); }
 
+/* The page takes the focus after a change of address (lib/spoken-page.ts); it is no control, so it shows no ring. */
+main:focus { outline: none; }
+
+/* The name of a public page that has no frame of its own for it. */
+.ss-page-name { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
+
+/* A small switch is pressed with a finger too: the area around it counts, the look stays. */
+@media (pointer: coarse) { .ant-switch-small { position: relative; } .ant-switch-small::after { content: ''; position: absolute; inset: calc(var(--ss-16) * -0.9) calc(var(--ss-8) * -1); } }
+
 /* Roles, what a person can do, and copying access */
 .rl-gap { margin-top: 24px; }
 .rl-note { margin: 0 0 12px; color: var(--ant-color-text-secondary); }
-.rl-level { width: min(16.25rem, 100%); }
+.rl-level { width: min(var(--ss-side), 100%); }
 .rl-checks { display: grid; gap: 10px; }
 .rl-why { margin: 0; padding-left: 18px; }
 .rl-why li + li { margin-top: 6px; }
@@ -766,8 +775,19 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .rl-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 0; }
 .rl-people span { color: var(--ant-color-text-secondary); }
 
+.ss-file-field { display: flex; gap: 8px; align-items: flex-start; }
+.ss-file-field > :first-child { flex: 1; min-width: 0; }
+
+/* Somebody in training prints nothing: the browser's Print gives one line in place of the page. */
+@media print {
+  body.ss-no-paper > * { display: none !important; }
+  body.ss-no-paper::after { content: 'Trainees read records on the screen. Ask your supervisor for a printed copy.'; display: block; padding: var(--ss-24); }
+}
 /* On a phone a small table that keeps its columns still fits: long words break and fields take the width that is left. */
 @media (max-width: 600px) { .ant-table-wrapper:not(.ss-stack) .ant-table-cell { overflow-wrap: anywhere; } .ant-table-wrapper:not(.ss-stack) .ant-table-cell :is(.ant-select, .ant-input-number, .ant-picker) { min-width: 0; max-width: 100%; } .ant-table-wrapper:not(.ss-stack) .ant-checkbox-label { white-space: normal; overflow-wrap: anywhere; } }
 .ss-form-table { overflow-x: auto; margin-block: var(--ss-8); }
 .ss-form-table table { width: 100%; border-collapse: collapse; }
 .ss-form-table :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--ss-line); text-align: start; vertical-align: top; }
+/* Shown on a phone only. */
+.ss-only-narrow { display: none; }
+@media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }

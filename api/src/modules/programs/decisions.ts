@@ -1,5 +1,6 @@
 // The points where something that happened elsewhere may end a case: the plan denied the authorization, or a transition changed who serves the member. A person decides; the closing then
 // starts with where it came from and why, so that nobody types it again (PROG-067, PROG-102, PROG-119, PROG-127).
+import { hasRole } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -40,9 +41,9 @@ defineAction({
     const [open] = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' ${t.episode_id ? 'and id = $3' : ''} order by created_at desc limit 1`, t.episode_id ? [ctx.agency.id, t.member_id, t.episode_id] : [ctx.agency.id, t.member_id]); if (!open) throw conflict('The member has no open case.');
     const e = await getRecord(ctx, 'episode', open.id); const done = async () => { await updateRecord(ctx, 'transition_event', t.id, { case_decision: i.ends ? 'ends' : 'continues', case_decided_by: ctx.user.id, case_decided_with: withWhom, case_decided_on: agencyToday(ctx), case_decision_reason: i.reason }, SYS); await closeTask(ctx, `transition:${t.id}:decide`); };
     // Staff decide this together with a supervisor, who hears of it (PROG-102).
-    const withWhom = SUPERVISES.includes(ctx.role.key) || type === 'death' ? null : i.supervisor_id ?? null;
-    if (!withWhom && !SUPERVISES.includes(ctx.role.key) && type !== 'death') throw fieldError('supervisor_id', 'Supervisor is required.');
-    if (withWhom) { const [s] = await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and r.key = any($3::text[])`, [ctx.agency.id, withWhom, SUPERVISES]); if (!s || withWhom === ctx.user.id) throw fieldError('supervisor_id', 'Choose a supervisor.'); await notify(ctx.agency.id, withWhom, { event: 'general', title: `${ctx.user.name} recorded a decision made with you: case ${String(e.number)} ${i.ends ? 'ends' : 'goes on'}`, link: `/o/transition_event/${t.id}`, actorId: ctx.user.id }); }
+    const withWhom = hasRole(ctx, ...SUPERVISES) || type === 'death' ? null : i.supervisor_id ?? null;
+    if (!withWhom && !hasRole(ctx, ...SUPERVISES) && type !== 'death') throw fieldError('supervisor_id', 'Supervisor is required.');
+    if (withWhom) { const [s] = await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and held_role_keys(m.agency_id, m.user_id) && $3::text[]`, [ctx.agency.id, withWhom, SUPERVISES]); if (!s || withWhom === ctx.user.id) throw fieldError('supervisor_id', 'Choose a supervisor.'); await notify(ctx.agency.id, withWhom, { event: 'general', title: `${ctx.user.name} recorded a decision made with you: case ${String(e.number)} ${i.ends ? 'ends' : 'goes on'}`, link: `/o/transition_event/${t.id}`, actorId: ctx.user.id }); }
     if (!i.ends) {
       if (i.new_payer_id) throw fieldError('new_payer_id', 'A new referral applies only to a case that ends here.'); await done(); const [plan] = await query<{ id: string }>(`select id from o_care_plan where agency_id = $1 and episode_id = $2 and status = 'active' and deleted_at is null limit 1`, [ctx.agency.id, e.id]);
       if (!plan) return { ends: false, path: `/o/member/${String(e.member_id)}?tab=case` }; const { newVersion } = await import('../clinical/careplans.js'); const next = (await newVersion(ctx, plan.id, `Transition ${String(t.number)}: ${i.reason}`.slice(0, 250)).catch((error) => { if ((error as { status?: number }).status === 409) return null; throw error; })) as { plan?: { id: string }; id?: string } | null; const id = next?.plan?.id ?? next?.id; return { ends: false, path: id ? `/care-plans/${id}` : `/care-plans/${plan.id}` };

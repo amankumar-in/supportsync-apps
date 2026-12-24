@@ -124,6 +124,8 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
   const requestType = auth.status === 'approved' ? 'Renewal' : 'Initial'; const connected = Boolean(partner && !readiness(partner, '278').length);
   if (!connected) { const why = noSimulator(ctx.agency, String(payer.name), 'authorization requests'); if (why) throw conflict(why); }
   if (partner && connected) {
+    // A real request leaves only by a route that was approved for it (ELIG-189).
+    if (partner.envelope.usage === 'P') await (await import('./route-register.js')).requireRoute(ctx, String(payer.id), 'authorization', ['direct_edi', 'clearinghouse']);
     const sent = await sendFile(ctx, String(payer.id), '278', { name: `278_${trace}.x12`, text: request });
     // Submitted only once it has left: a failed send leaves the authorization as it was.
     if (!sent.ok) throw badRequest(sent.message); await submitted();

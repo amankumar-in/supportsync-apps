@@ -139,7 +139,7 @@ function DaySheet() {
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
         {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility'}</Button>}
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
-        <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
+        {can('feature.print') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
         {can('data.export&calendar_event.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
       </>}
     >

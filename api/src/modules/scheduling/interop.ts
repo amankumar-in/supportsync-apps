@@ -3,13 +3,12 @@
 // calendar by its iCal address.
 import { outsideRules } from './outside-rules.js';
 import { randomBytes } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import { query } from '../../db/client.js';
 import { enterAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { assertPublicAddress } from '../../lib/public-address.js';
 import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { audit } from '../../platform/audit.js';
@@ -161,18 +160,6 @@ export async function importParsed(ctx: Ctx, calendar: CalendarRow, parsed: Pars
     }
   }
   return result;
-}
-
-const PRIVATE_V4 = [/^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^0\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^22[4-9]\./, /^2[3-5]\d\./];
-const isPrivateAddress = (address: string) => (isIP(address) === 4 ? PRIVATE_V4.some((p) => p.test(address)) : /^(::1|::|fc|fd|fe80|::ffff:)/i.test(address));
-
-/** Refuses anything but a public https address, so an address typed by a person never reaches our own network. */
-export async function assertPublicAddress(url: string): Promise<void> {
-  let parsed: URL;
-  try { parsed = new URL(url); } catch { throw badRequest('Enter an address that starts with https://'); }
-  if (parsed.protocol !== 'https:') throw badRequest('The outside calendar address must start with https://');
-  const addresses = isIP(parsed.hostname) ? [{ address: parsed.hostname }] : await lookup(parsed.hostname, { all: true }).catch(() => []);
-  if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw badRequest('That calendar address cannot be reached.');
 }
 
 /** Fetches an outside calendar file. Only public https addresses; never an address inside our own network. */

@@ -9,14 +9,24 @@ dayjs.extend(customParseFormat);
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
+/** How dates and numbers read, by the person's choice or the agency's. What is typed stays MM/DD/YYYY, and what is printed keeps its form. */
+const DATE_LOOKS: Record<string, (y: string, m: string, d: string, name: string) => string> = { words: (y, _m, d, name) => `${name} ${Number(d)}, ${y}`, numbers: (y, m, d) => `${m}/${d}/${y}`, day_first: (y, _m, d, name) => `${Number(d)} ${name} ${y}`, iso: (y, m, d) => `${y}-${m}-${d}` };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+let dateLook = 'words'; let numberLook = 'us';
+export const setFormats = (f: { date: string; number: string } | undefined) => { dateLook = f && f.date in DATE_LOOKS ? f.date : 'words'; numberLook = f?.number ?? 'us'; };
+/** The pattern of the chosen date format, for a day that is formatted with dayjs. */
+export const dateLooks = () => ({ words: 'MMM D, YYYY', numbers: 'MM/DD/YYYY', day_first: 'D MMM YYYY', iso: 'YYYY-MM-DD' })[dateLook] ?? 'MMM D, YYYY';
+const dayWords = (iso: string): string => { const [y, m, d] = iso.split('-'); return DATE_LOOKS[dateLook]!(y!, m!, d!, MONTHS[Number(m) - 1] ?? ''); };
+const inLook = (text: string) => (numberLook === 'us' ? text : text.replace(/[,.]/g, (c) => (c === ',' ? (numberLook === 'eu' ? '.' : '\u00a0') : ',')));
+
 export const formatDate = (value: unknown) => {
   if (!value) return '';
   const text = value instanceof Date ? value.toISOString() : String(value);
   // A moment (with a T) is shown on the agency's calendar day, the same day every other screen counts from; a plain date is shown as written.
-  if (!text.includes('T')) return dayjs(text.slice(0, 10)).format('MMM D, YYYY');
+  if (!text.includes('T')) return dayjs(text.slice(0, 10)).isValid() ? dayWords(dayjs(text.slice(0, 10)).format('YYYY-MM-DD')) : 'Invalid Date';
   const moment = new Date(text);
   if (Number.isNaN(moment.getTime())) return '';
-  return new Intl.DateTimeFormat('en-US', { timeZone: displayZone, month: 'short', day: 'numeric', year: 'numeric' }).format(moment);
+  return dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: displayZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(moment));
 };
 /** Times are shown in the agency's time zone everywhere (set once the agency is known), so the same visit reads the same on every screen. */
 let displayZone: string | undefined;
@@ -37,12 +47,12 @@ export const agencyHour = (): number => {
   try { return Number(new Intl.DateTimeFormat('en-US', { timeZone: displayZone, hour: 'numeric', hourCycle: 'h23' }).format(new Date())); }
   catch { return new Date().getHours(); }
 };
-const dateTimeFormat = () => new Intl.DateTimeFormat('en-US', { timeZone: clockZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) });
+const timeOfDay = () => new Intl.DateTimeFormat('en-US', { timeZone: clockZone, hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) });
 export const formatDateTime = (value: unknown) => {
   if (!value) return '';
   const d = new Date(String(value));
   if (Number.isNaN(d.getTime())) return '';
-  return dateTimeFormat().format(d).replace(/, (\d{1,2}:\d{2})/, ' $1').replace(' at ', ' ');
+  return `${dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: clockZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d))} ${timeOfDay().format(d)}`;
 };
 /** A moment in the zone of the times on screen (the agency's, or the person's own), for a pattern of its own ("ddd h:mm A") or a comparison of days. Never format a moment with `dayjs(value)` alone: that is the computer's clock. */
 export const zoned = (value?: unknown) => { const d = value === undefined ? dayjs() : dayjs(value as string); return clockZone && d.isValid() ? d.tz(clockZone) : d; };
@@ -58,8 +68,8 @@ export const formatMoney = (value: unknown) => (value === null || value === unde
 /** Minutes as people say them: 1 h 30 min. */
 export const formatMinutes = (value: unknown) => { const n = Math.round(Number(value)); const h = Math.floor(Math.abs(n) / 60); const m = Math.abs(n) % 60; return `${n < 0 ? '−' : ''}${[h ? `${h} h` : '', m || !h ? `${m} min` : ''].filter(Boolean).join(' ')}`; };
 /** A number with a fixed count of decimals. */
-export const formatDecimals = (value: unknown, decimals: number) => Number(value).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-export const formatNumber = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+export const formatDecimals = (value: unknown, decimals: number) => inLook(Number(value).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }));
+export const formatNumber = (value: unknown) => (value === null || value === undefined || value === '' ? '' : inLook(Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 })));
 /** Whole dollars, for sums and cards where cents say nothing. */
 export const formatDollars = (value: unknown) => Number(value ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 export function formatPhone(value: unknown): string {
@@ -87,4 +97,4 @@ export function agencyToday(): string {
 }
 
 /** A number with its word: "1 day", "3 days". */
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${inLook(n.toLocaleString('en-US'))} ${n === 1 ? one : many}`;

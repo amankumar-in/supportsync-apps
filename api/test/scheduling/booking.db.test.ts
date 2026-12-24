@@ -13,6 +13,7 @@ describe.skipIf(!url)('booking and check-in', () => {
   const setNow = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
   const make = (object: string, data: Record<string, unknown>) => engine.createRecord(admin, object, data, { system: true });
   const run = <T = any>(ctx: Ctx, name: string, input: Record<string, unknown> = {}) => named.runAction(ctx, name, input) as Promise<T>;
+  let bookingForms: typeof import('../../src/modules/scheduling/booking.js').bookingForms;
   const member = async (last: string, more: Record<string, unknown> = {}) => (await make('member', { first_name: 'ZZTEST', last_name: last, date_of_birth: '1980-01-01', phone: `805555${String(Math.floor(Math.random() * 9000) + 1000)}`, email: `${last.toLowerCase()}@example.test`, ok_text: true, ok_email: true, owner_id: ana.user.id, care_manager_id: ana.user.id, ...more })).id;
   const visit = async (day: number, h: number, memberId: string, extra: Record<string, unknown> = {}, who: Ctx = ana) => String((await actions.createEvent(who, { kind: 'appointment', title: 'Visit', appointment_type_id: typeId, member_id: memberId, start_at: at(day, h), end_at: at(day, h + 1), staff_id: who.user.id, ...extra }, { override_reason: 'Test' })).event!.id);
   const outbox = (memberId: string) => db.query<any>(`select * from outbox_message where agency_id = $1 and member_id = $2 order by created_at`, [admin.agency.id, memberId]);
@@ -21,7 +22,7 @@ describe.skipIf(!url)('booking and check-in', () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PUBLIC_WEB_URL: 'https://app.example.test' });
     await import('../../src/objects/index.js');
     db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js'); tz = await import('../../src/modules/scheduling/tz.js');
-    await import('../../src/modules/scheduling/named-actions.js'); await import('../../src/modules/scheduling/booking.js'); await import('../../src/modules/portal/self-booking.js');
+    await import('../../src/modules/scheduling/named-actions.js'); await import('../../src/modules/scheduling/booking.js'); await import('../../src/modules/portal/self-booking.js'); const { bookingForms: bf } = await import('../../src/modules/scheduling/booking.js'); bookingForms = bf; await import('../../src/modules/forms/open.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables(); await (await import('../../src/modules/scheduling/tables.js')).ensureSchedulingTables();
     actions = await import('../../src/modules/scheduling/actions.js'); named = await import('../../src/platform/actions.js'); route = await import('../../src/modules/scheduling/day-route.js'); drive = await import('../../src/modules/scheduling/drive-time.js');
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
@@ -123,6 +124,25 @@ describe.skipIf(!url)('booking and check-in', () => {
     for (let i = 0; i < 15; i++) await checkInHere(token, { last_name: 'Nobody', date_of_birth: '1980-01-01' }, 'ip');
     await expect(checkInHere(token, { last_name: 'Dogwood', date_of_birth: '1980-01-01' }, 'ip')).rejects.toThrow('front desk');
     await run(admin, 'save_check_in_point', { id: point.id, name: 'Front desk', new_address: true }); await expect(checkInHere(token, { last_name: 'Dogwood', date_of_birth: '1980-01-01' }, 'ip')).rejects.toThrow();
+  });
+
+  it('gives the member the forms of the visit to complete themselves at check-in (SCHD-227)', async () => {
+    const { checkInHere } = await import('../../src/modules/scheduling/kiosk.js'); const forms = await import('../../src/modules/clinical/forms.js');
+    const definition = { schema: 1 as const, key: 'zz_door', title: 'ZZTEST At the door', languages: ['en' as const], settings: { whoMayFill: ['staff' as const, 'member' as const] }, pages: [{ key: 'p1', sections: [{ key: 's1', fields: [{ key: 'news', type: 'short_text' as const, label: 'Anything new?' }] }] }] };
+    const made = await forms.createForm(admin, { key: 'zz_door', name: 'ZZTEST At the door', category: 'other', definition: definition as any }); const form = made.form.id as string;
+    await forms.publishForm(admin, form);
+    const type = (await make('appointment_type', { name: 'ZZTEST With a form', required_forms: [form] })).id;
+    const who = await member('Hazel'); await visit(19, 9, who, { appointment_type_id: type }); setNow(at(19, 8, 50));
+    const point = (await run(admin, 'save_check_in_point', { name: 'ZZTEST Side door' })).point; const token = point.url.split('/').pop();
+    const got = await checkInHere(token, { last_name: 'Hazel', date_of_birth: '1980-01-01' }, 'ip');
+    expect(got).toMatchObject({ found: true, paperwork: true, own: { forms_path: expect.stringMatching(/^\/form\//), sign_path: null, desk: false } });
+    // Nothing is filled in for them.
+    const [response] = await db.query<{ status: string; answers: unknown }>(`select status, answers from o_form_response where member_id = $1 and form_id = $2`, [who, form]);
+    expect(response!.status).not.toMatch(/completed|signed/);
+    // The booking page names the form, and links it only once the agency opened it to everybody (SCHD-207).
+    expect(await bookingForms(admin.agency.id, type as string)).toEqual([{ title: 'ZZTEST At the door', url: null }]);
+    await run(admin, 'open_form_to_public', { form_id: form, on: true, challenge: true, owner_id: admin.user.id, notice_url: null });
+    expect((await bookingForms(admin.agency.id, type as string))[0]!.url).toMatch(/\/f\/[A-Za-z0-9_-]{30,}$/);
   });
 
   it('asks once how a visit went and takes one answer', async () => {

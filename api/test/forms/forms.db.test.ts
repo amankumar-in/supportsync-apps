@@ -1,6 +1,6 @@
 // Forms through the real server: publishing rules, limits, files and links, signatures, packets, reminders, time points, responses and PDFs.
 // Every person is made up.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import type { FormDefinition, FormField } from '../../src/modules/clinical/forms-eval.js';
 
 const url = process.env.TEST_DATABASE_URL; const PASS = 'violet-Harbor-lamp-42';
@@ -308,6 +308,7 @@ describe.skipIf(!url)('forms', () => {
   });
 
   it('shows a file of the agency’s own, tells them it arrived without any answer, and prints the table', async () => {
+    clock.setClockOffset(new Date('2026-12-23T20:00:00Z').getTime() - Date.now()); onTestFinished(() => clock.setClockOffset(0)); // noon in California: a run at night would find quiet hours
     const { createDocumentFromBuffer } = await import('../../src/modules/documents/files.js');
     const { PDFDocument } = await import('@cantoo/pdf-lib'); const blank = await PDFDocument.create(); blank.addPage();
     const bytes = Buffer.from(await blank.save());
@@ -327,8 +328,8 @@ describe.skipIf(!url)('forms', () => {
     const shown = await app.inject({ method: 'GET', url: `/api/public/forms/${token}/pdf/read` }); expect(shown.statusCode).toBe(200); expect(shown.headers['content-type']).toBe('application/pdf');
     expect((await app.inject({ method: 'GET', url: `/api/public/forms/${token}/pdf/born` })).statusCode).toBe(404);
     expect((await open('POST', token, { answers: { worry: 'ZZTEST rent' }, submit: true })).s).toBe(200);
-    const [sent] = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where agency_id = $1 and kind = 'form_request' and related_id = $2`, [agencyId, one.id]);
-    const [blocked] = sent ? [] : [await (await import('../../src/modules/messaging/send.js')).sendToPerson({ agencyId, userId: people.ana!.id, to: { memberId: who.id }, channel: 'either', use: 'form_request', words: { en: 'x' }, subject: { en: 'x' }, ask: true })];
+    const [sent] = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where agency_id = $1 and kind = 'form_received' and related_id = $2`, [agencyId, one.id]);
+    const [blocked] = sent ? [] : [await (await import('../../src/modules/messaging/send.js')).sendToPerson({ agencyId, userId: people.ana!.id, to: { memberId: who.id }, channel: 'either', use: 'form_received', words: { en: 'x' }, subject: { en: 'x' }, ask: true })];
     expect(sent, JSON.stringify(blocked ?? 'no receipt queued')).toBeTruthy();
     expect(`${sent!.subject ?? ''} ${sent!.body}`).not.toMatch(/rent|worry|ZZTEST form/);
     const pdf = await app.inject({ method: 'GET', url: `/api/forms/${id}/export?format=pdf`, headers: { cookie: people.admin!.cookie, 'x-agency-id': agencyId } });

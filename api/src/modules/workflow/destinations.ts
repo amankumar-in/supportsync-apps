@@ -6,6 +6,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, fieldError, notFound } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
+import { publicHttps } from '../../lib/public-address.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
 import { registerSetupItem, recordSetupChange } from '../../platform/setup-history.js';
@@ -31,10 +32,6 @@ export async function destinationFor(ctx: Ctx, action: { destinationId?: string;
   if (isAboutMember(object) && !(await baaState(ctx.agency.id, to.organization_id, agencyToday(ctx))).current) return { why: `“${to.name}” gets nothing about members: no business associate agreement with its organization is in effect.` };
   return { to };
 }
-const safe = (raw: string): string | null => {
-  let url: URL; try { url = new URL(raw.trim()); } catch { return null; } const h = url.hostname.toLowerCase();
-  return url.protocol !== 'https:' || url.username || url.password || h === 'localhost' || h === '[::1]' || /\.(local|internal|localhost)$/.test(h) || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) ? null : url.toString();
-};
 const usedBy = (agencyId: string, d: Destination) => query<{ name: string }>(`select name from auto_rule where agency_id = $1 and deleted_at is null and body::text like any($2::text[]) order by name`, [agencyId, [`%${d.id}%`, `%${d.url.replace(/[\\%_]/g, (c) => `\\${c}`)}%`]]);
 const said = async (ctx: Ctx, d: Destination) => ({ Name: d.name, 'Web address': d.url, Organization: d.organization_id ? (await query<{ name: string }>(`select name from o_organization where agency_id = $1 and id = $2`, [ctx.agency.id, d.organization_id]))[0]?.name ?? '' : '', On: d.active ? 'Yes' : 'No' });
 
@@ -43,7 +40,7 @@ defineAction({ name: 'list_rule_destinations', title: 'List destinations of rule
 defineAction({ name: 'save_rule_destination', title: 'Save a destination of rules', description: 'Registers or changes a web address that automation rules may call.', effect: 'final', permission: ['setup.integrations'],
   input: z.object({ id: z.uuid().optional().describe('The destination to change; empty to add one'), name: z.string().max(80).describe('Its name'), url: z.string().max(500).describe('The https address that is called'), organization_id: z.uuid().nullish().describe('The organization that runs it. Needed for anything about members'), active: z.boolean().optional().describe('Whether rules may call it') }),
   run: async (ctx: Ctx, input) => {
-    const name = input.name.trim(); if (!name) throw fieldError('name', 'Name is required.'); if (!input.url.trim()) throw fieldError('url', 'Web address is required.'); const url = safe(input.url); if (!url) throw fieldError('url', 'Enter a public address that starts with https://.');
+    const name = input.name.trim(); if (!name) throw fieldError('name', 'Name is required.'); if (!input.url.trim()) throw fieldError('url', 'Web address is required.'); const url = publicHttps(input.url); if (!url) throw fieldError('url', 'Enter a public address that starts with https://.');
     if (input.organization_id) await getRecord(ctx, 'organization', input.organization_id);
     const all = await query<Destination>(LIVE, [ctx.agency.id]); const before = input.id ? all.find((d) => d.id === input.id) : undefined; if (input.id && !before) throw notFound('Destination');
     if (all.some((d) => d.id !== input.id && d.url.toLowerCase() === url.toLowerCase())) throw fieldError('url', 'This address is already registered.');

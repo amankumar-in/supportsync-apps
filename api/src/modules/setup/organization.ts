@@ -5,6 +5,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, fieldError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { lockOf } from '../../platform/staff-roles.js';
+import { guarded } from '../../platform/guardrails.js';
 import { allPermissionKeys } from '../../platform/permissions.js';
 import { type Branding, checkColor } from './brand.js';
 import { recordSetupChange, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
@@ -41,7 +42,7 @@ export function roleDiff(before: SetupState, after: SetupState): Record<string, 
 }
 export const roleNow = async (ctx: Ctx, id: string) => roleState(await roleOf(ctx.agency.id, id));
 export function checkRole(ctx: Ctx, role: { id: string; key: string; based_on?: string | null }, permissions: string[] | undefined): void {
-  const locked = permissions?.map((p) => lockOf(role, p)).find(Boolean); if (locked) throw badRequest(locked);
+  const locked = permissions?.map((p) => lockOf(role, p)).find(Boolean); if (locked) throw guarded('role_limits', locked, 'permissions');
   if (permissions && role.id === ctx.role.id && (!permissions.includes('setup.roles') || !permissions.includes('setup.users'))) throw badRequest('You cannot remove your own access to manage users and roles.');
 }
 registerSetupItem({

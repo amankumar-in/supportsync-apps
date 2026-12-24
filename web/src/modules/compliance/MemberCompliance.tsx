@@ -1,13 +1,16 @@
 // From a member's record: start a grievance, incident report or records request filled in with the member. What was filed
 // shows only to the people who run compliance, so a complaint never changes how the member is treated.
+import { useQuery } from '@tanstack/react-query';
 import { App, Button, Typography } from 'antd';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { api } from '../../lib/api';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { RecordForm } from '../../platform/RecordForm';
+import { Notice } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { PATHS } from './types';
 
@@ -22,5 +25,10 @@ export function MemberActions({ member }: { member: RecordRow }) {
 }
 export function MemberTab({ member }: { member: RecordRow }) {
   const { can } = useMeta();
-  return <>{KINDS.filter(([o]) => can(`${o}.view`)).map(([object, label]) => <section key={object} className="cp-part"><Typography.Title level={5}>{label}s</Typography.Title><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></section>)}</>;
+  return <>{(can('compliance.manage') || can('compliance.legal_hold')) && <HoldsOf member={member} />}{KINDS.filter(([o]) => can(`${o}.view`)).map(([object, label]) => <section key={object} className="cp-part"><Typography.Title level={5}>{label}s</Typography.Title><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></section>)}</>;
+}
+/** A hold stops every deletion about the member. Only the people who place holds and run compliance are told. */
+function HoldsOf({ member }: { member: RecordRow }) {
+  const q = useQuery({ queryKey: ['member-holds', member.id], queryFn: () => api<{ holds: Array<{ id: string; number: string }> }>(`/api/compliance/holds/of/${member.id}`) }); const holds = q.data?.holds ?? []; if (!holds.length) return null;
+  return <Notice of={[{ tone: 'warn', title: holds.length === 1 ? 'Under legal hold' : `Under ${holds.length} legal holds`, why: <>{holds.map((h, i) => <span key={h.id}>{i > 0 && ', '}<Link to={`/o/legal_hold/${h.id}`}>{h.number}</Link></span>)}. Records about this member cannot be deleted.</> }]} />;
 }

@@ -98,6 +98,14 @@ registerDdl(
      set_by text,
      set_at timestamptz not null
    )`,
+  // Our private key for files a plan encrypts to us, itself encrypted with the agency's key.
+  `create table if not exists exchange_file_key (
+     connection_id uuid primary key,
+     agency_id uuid not null references agency(id) on delete cascade,
+     sealed bytea not null,
+     made_by text,
+     made_at timestamptz not null
+   )`,
   `create table if not exists exchange_connection_event (
      id uuid primary key default gen_random_uuid(),
      agency_id uuid not null references agency(id) on delete cascade,

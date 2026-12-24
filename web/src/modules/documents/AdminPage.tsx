@@ -14,6 +14,7 @@ import { FormPanel } from '../programs/FormPanel';
 import '../../styles/documents-files.css';
 import { act, errorText, formatBytes } from './api';
 import { CopyAccess, Scanners, StoppedFiles } from './Arrivals';
+import { AskAdmin } from '../../platform/denied';
 
 interface Category { value: string; label: string; required_fields: string[]; folders: Record<string, string>; access: Array<{ type: 'role' | 'team' | 'user'; id: string; name: string }> }
 interface CategoryForm { required_fields?: string[]; folders?: Record<string, string>; role?: string[] | null; team?: string[]; user?: string[] }
@@ -44,7 +45,7 @@ export function DocumentAdminPage() {
     finally { setBusy(false); }
   };
 
-  if (!can('setup.customize')) return <Page><Head title="Documents" /><Nothing title="Your role can’t change document settings">An administrator can do this.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Documents" /><Nothing title="Your role can’t change document settings"><AskAdmin /></Nothing></Page>;
   if (q.isLoading) return <Page><Head title="Documents" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (q.error || !q.data) return <Page><Head title="Documents" /><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const d = q.data;

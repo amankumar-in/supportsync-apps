@@ -63,6 +63,8 @@ export function stageProblem(m: StageMove): { message: string; fields: Array<{ p
 /** Called by the engine for every save a person makes that puts a record in another stage. */
 export async function checkStageMove(ctx: Ctx, object: { base: { key: string; stageField?: string; processField?: string }; fields: Array<{ key: string; label: string; custom?: boolean; picklist?: string }> }, next: Row, existing: RecordRow | null, options: (key: string) => Promise<PicklistOption[]>): Promise<void> {
   const { stageField, processField } = object.base; const field = object.fields.find((f) => f.key === stageField);
+  // A referral that was declined is kept as it was (ELIG-092). Only reopening it, a change of status, is let through.
+  if (object.base.key === 'referral' && existing?.status === 'declined' && (next.status === undefined || next.status === 'declined')) throw badRequest('This referral was declined and is kept as it was.');
   const to = stageField ? next[stageField] : undefined;
   if (!stageField || !field?.picklist || blank(to) || (existing && existing[stageField] === to)) return;
   const stages = await options(field.picklist); const custom = (existing?.custom ?? {}) as Row;

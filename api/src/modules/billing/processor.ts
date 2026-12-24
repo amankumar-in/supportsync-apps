@@ -258,15 +258,15 @@ async function decideIt(ctx: Ctx, id: string, approve: boolean, note?: string | 
     const receipt = await get(ctx, 'member_receipt', String(t.receipt_id));
     const entries = await rows(ctx, 'billing_transaction', `t.reference = $2 and t.member_id = $3 and t.status = 'posted' and t.type in ('patient_payment', 'member_credit', 'refund')`, [receipt.number, receipt.member_id], 'order by t.created_at asc');
     const net = new Map<string, { sample: Row; total: number }>();
-    for (const e of entries) { const key = e.service_line_id ? String(e.service_line_id) : ''; const cur = net.get(key) ?? { sample: e, total: 0 }; cur.total = round2(cur.total + n(e.amount)); net.set(key, cur); }
+    for (const e of entries) { const key = String(e.service_line_id ?? e.opening_id ?? ''); const cur = net.get(key) ?? { sample: e, total: 0 }; cur.total = round2(cur.total + n(e.amount)); net.set(key, cur); }
     let left = amount;
     const credit = net.get('');
     const order: Array<[string, { sample: Row; total: number }]> = [...(credit ? [['', credit] as [string, { sample: Row; total: number }]] : []), ...[...net.entries()].filter(([key]) => key !== '').reverse()];
     for (const [key, { sample, total }] of order) {
       if (left <= 0.005 || total <= 0.005) continue;
       const take = round2(Math.min(left, total)); left = round2(left - take);
-      await create(ctx, 'billing_transaction', { status: 'posted', type: key === '' ? 'member_credit' : 'refund', amount: round2(-take), posted_on: day, member_id: receipt.member_id, service_line_id: key || null, claim_id: sample.claim_id ?? null, reference: receipt.number, reason_text: `Refund ${result.reference}: ${t.refund_reason ?? ''}`.slice(0, 250), requested_by: t.refund_requested_by ?? null, approved_by: ctx.user.id, approved_at: now().toISOString() });
-      if (key) { const after = await recomputeLine(ctx, key); if (after.claim_id) await recomputeClaim(ctx, String(after.claim_id)); }
+      await create(ctx, 'billing_transaction', { status: 'posted', type: key === '' ? 'member_credit' : 'refund', amount: round2(-take), posted_on: day, member_id: receipt.member_id, service_line_id: sample.service_line_id ?? null, opening_id: sample.opening_id ?? null, claim_id: sample.claim_id ?? null, reference: receipt.number, reason_text: `Refund ${result.reference}: ${t.refund_reason ?? ''}`.slice(0, 250), requested_by: t.refund_requested_by ?? null, approved_by: ctx.user.id, approved_at: now().toISOString() });
+      if (sample.service_line_id) { const after = await recomputeLine(ctx, key); if (after.claim_id) await recomputeClaim(ctx, String(after.claim_id)); }
     }
   }
   const refunded = round2(n(t.refunded_amount) + amount);

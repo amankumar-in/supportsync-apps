@@ -4,6 +4,7 @@
 // switches), the kind of session (program, role, note type), the member (safety hold, sensitive records, who may agree) and the consents.
 // Nothing overrides a missing item, and every refusal leaves the way by hand open. Precedents: Abridge and Nuance DAX (consent before
 // capture), Epic (Haiku ambient), Zoom for Healthcare (recording question to everyone). Requirements: docs/requirements, TELE-070 to 094.
+import { memberPaused } from '../ai/gate.js';
 import { membersOn } from './who.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -62,8 +63,8 @@ export async function agencyGate(agency: AgencyRow, settings: VisitSettings): Pr
   const on = { recording: settings.features.recording, transcription: c.transcription, notes: c.notes };
   for (const k of CAPTURES) if (!on[k]) out[k].unshift({ key: 'off', text: `${NAMES[k]} is turned off for this agency.`, to: '/admin/video-visits' });
   if (c.stopped) for (const k of CAPTURES) out[k].unshift({ key: 'stopped', text: `The Privacy Officer stopped recording and AI notes for the whole agency. ${c.stopped.reason}`.trim(), to: null });
-  const { switchedOff } = await import('../platform-console/switches.js'); const off = await switchedOff('ai', agency.id);
-  if (off) { out.notes.unshift({ key: 'switch', text: off.message, to: null }); out.transcription.unshift({ key: 'switch', text: off.message, to: null }); }
+  const { switchedOff } = await import('../platform-console/switches.js'); 
+  for (const [k, feature] of [['transcription', 'transcripts'], ['notes', 'notes']] as const) { const off = await switchedOff('ai', agency.id, feature); if (off) out[k].unshift({ key: 'switch', text: off.message, to: null }); }
   return out;
 }
 
@@ -137,6 +138,7 @@ export async function dictationStops(agency: AgencyRow, memberId: string | null,
   const settings = visitSettings(agency); const out = (await agencyGate(agency, settings)).notes.filter((s) => !s.key.startsWith('form_') && s.key !== 'answer');
   if (who.roleId && settings.capture.except.notes.roles.includes(who.roleId)) out.push({ key: 'role', text: `${NAMES.notes} is turned off for your role.` }); if (!memberId) return out;
   const [m] = await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [memberId, agency.id]); if (!m) return [{ key: 'member', text: 'That member is not on file.' }];
+  const paused = await memberPaused(agency.id, m.id, 'notes'); if (paused) out.push({ key: 'switch', text: paused, to: null });
   if ((await aiChoice(agency, m.id)).state === 'declined') out.push({ key: 'ai_consent', text: 'The member said no to AI note-taking.', to: `/o/member/${m.id}?tab=consents` });
   const closed = (await tagsOf(agency.id, [m], null, null)).filter((t) => { const a = settings.capture.tags[t]; return !a?.ai || (t === 'part2' && !a.lawyer); }); if (closed.length) out.push({ key: 'sensitive', text: who.seesTags ? `The Privacy Officer has not allowed this for: ${closed.map((t) => TAGS[t]).join(', ')}.` : 'AI can’t be used for this member. Write the note yourself.' });
   return out;
@@ -159,6 +161,7 @@ export async function sessionGate(agency: AgencyRow, visit: VisitRow, who: Asker
   if (s.tagged) for (const k of ['transcription', 'notes'] as const) out[k].push({ key: 'sensitive', text: AI_CLOSED });
   if (!s.members.length) out.recording.push({ key: 'member', text: 'This session has no member.' });
   for (const m of s.members) {
+    for (const [k, feature] of [['transcription', 'transcripts'], ['notes', 'notes']] as const) { const paused = await memberPaused(agency.id, m.id, feature); if (paused) out[k].push({ key: 'switch', text: paused, to: null }); }
     const basis = await basisStop(agency, m, today); if (basis) for (const k of CAPTURES) out[k].push(basis);
     const choice = await aiChoice(agency, m.id);
     if (choice.state !== 'agreed') for (const k of ['transcription', 'notes'] as const) out[k].push({ key: 'ai_consent', text: choice.state === 'declined' ? 'The member said no to AI note-taking.' : 'The member’s consent to AI note-taking is not on file.', to: `/o/member/${m.id}?tab=consents` });

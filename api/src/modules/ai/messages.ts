@@ -1,6 +1,7 @@
 // AI in the Inbox: a short account of a long conversation, and a translation of what a person typed
 // or received (Front's AI summaries and translation). Read by a person, never sent or saved by itself.
 // A conversation marked as sensitive stays closed to it.
+import { aiMayRead } from './opened.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
@@ -9,13 +10,14 @@ import { threadFor } from '../messaging/service.js';
 import { closedToAi, generate, readerOf } from './generate.js';
 import { aiSettings } from './settings.js';
 import { memberFor, newNumbers } from './write.js';
+import { aiText } from './texts.js';
 
 const LAST = 60;
 
 async function open(ctx: Parameters<typeof readerOf>[0], threadId: string) {
-  if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned off AI writing help.');
+  if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off'));
   const reader = readerOf(ctx); const thread = await threadFor(reader, threadId);
-  if (thread.sensitive) throw forbidden('This conversation is marked as sensitive. AI does not read it.');
+  if (thread.sensitive && !aiMayRead(thread)) throw forbidden(aiText('restricted_conversation'));
   return { reader, thread, who: await memberFor(reader, thread.member_id) };
 }
 
@@ -31,11 +33,11 @@ defineAction({
     if (!messages.length) throw badRequest('There is nothing to summarize yet.');
     const data = { member: who.member, subject: thread.subject, messages_oldest_first: messages.reverse() };
     return generate(reader, {
-      kind: 'summarize_conversation', material: { data, pronouns: who.pronouns }, schema: Summary, form: '{"summary": "what happened, in two to five sentences", "open": ["one thing still waiting, with who has to do it"]}',
+      kind: 'summarize_conversation', about: { object: 'conversation', id: i.thread_id }, material: { data, pronouns: who.pronouns }, schema: Summary, form: '{"summary": "what happened, in two to five sentences", "open": ["one thing still waiting, with who has to do it"]}',
       task: 'Summarize this conversation for a staff member who is taking it over. Use only what the messages say. List what is still open; leave the list empty when nothing is.',
       check: (v) => { const bad = newNumbers(`${v.summary} ${v.open.join(' ')}`, data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; },
     });
-  }),
+  }, { object: 'conversation', id: i.thread_id }),
 });
 
 const LANGUAGES = { english: 'English', spanish: 'Spanish' } as const;
@@ -46,9 +48,9 @@ defineAction({
     const { reader, who } = await open(ctx, i.thread_id);
     const data = { words: i.text };
     return generate(reader, {
-      kind: 'translate_in_conversation', material: { data, pronouns: who.pronouns }, schema: z.object({ text: z.string().trim().min(1).max(16000) }), form: '{"text": "the translation"}',
+      kind: 'translate_in_conversation', about: { object: 'conversation', id: i.thread_id }, material: { data, pronouns: who.pronouns }, schema: z.object({ text: z.string().trim().min(1).max(16000) }), form: '{"text": "the translation"}',
       task: `Translate the words into ${LANGUAGES[i.language]}. Plain everyday words. Keep every name, number, date and time exactly. Add nothing and leave nothing out.`,
       check: (v) => { const bad = newNumbers(v.text, data); return bad.length ? [`These numbers are not in the words: ${bad.join(', ')}.`] : []; },
     });
-  }),
+  }, { object: 'conversation', id: i.thread_id }),
 });

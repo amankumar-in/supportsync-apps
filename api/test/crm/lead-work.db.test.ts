@@ -120,8 +120,8 @@ describe.skipIf(!url)('working on leads', () => {
     const l = await lead({ do_not_contact: true, consent_to_contact: true, sms_ok: true, next_follow_up: '2027-03-10' });
     const { sendToPerson } = await import('../../src/modules/messaging/send.js');
     const sent = await sendToPerson({ agencyId: admin.agency.id, userId: null, to: { person: { object: 'lead', id: l.id } }, channel: 'email', use: 'workflow_notice', subject: 'Hello', words: 'Hello', approved: true });
-    expect(sent.sent).toBe(false); expect(sent.sent ? '' : sent.reasons.join(' ')).toContain('Do not contact');
-    await expect(engine.createRecord(admin, 'task', { subject: 'Call', type: 'call', lead_id: l.id })).rejects.toThrow('Do not contact');
+    expect(sent.sent).toBe(false); expect(sent.sent ? '' : sent.reasons.join(' ')).toContain('asked not to be contacted');
+    await expect(engine.createRecord(admin, 'task', { subject: 'Call', type: 'call', lead_id: l.id })).rejects.toThrow('asked not to be contacted');
     expect(await db.query(`select 1 from o_task where lead_id = $1 and status = 'open'`, [l.id])).toHaveLength(0);
   });
 

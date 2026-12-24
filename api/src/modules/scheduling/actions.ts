@@ -50,6 +50,8 @@ export interface WriteOptions {
   notify?: boolean;
   notify_note?: string | null;
   check_conflicts?: boolean;
+  /** Only the server sets it: the contact takes place now, so a warning about its time is recorded with the reason and needs no right to override. Credentials, authorizations and the agency's rules still do. */
+  under_way?: boolean;
   /** Links only the server sets: the request a booking answers, the session a make-up replaces. */
   /** The recall this visit answers; without it, an open recall of the same type closes. */
   recall_id?: string | null;
@@ -57,11 +59,11 @@ export interface WriteOptions {
 }
 
 // Fields only the server sets. Anything a client sends for them is ignored.
-const SERVER_FIELDS = ['contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'series_until', 'split_from_id', 'confirm_token', 'ics_uid', 'sequence', 'external_source', 'external_id', 'external_etag', 'telehealth_room', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at',
+const SERVER_FIELDS = ['location_start', 'location_end', 'contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'series_until', 'split_from_id', 'confirm_token', 'ics_uid', 'sequence', 'external_source', 'external_id', 'external_etag', 'telehealth_room', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at',
   'note_id', 'cancelled_by', 'cancelled_at', 'late_cancel', 'rescheduled_from_id', 'rescheduled_to_id', 'approved_by', 'booking_page_id', 'booked_online', 'conflict_override_by', 'conflict_override_reason',
   'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'series_id', 'original_start', 'exdates', 'id', 'agency_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'deleted_at'];
 // Not carried over when an entry is copied (duplicate, reschedule, one changed occurrence, split series).
-const COPY_EXCLUDE = new Set(['contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
+const COPY_EXCLUDE = new Set(['location_start', 'location_end', 'safety_user_id', 'safety_started_at', 'safety_expected_end', 'safety_ended_at', 'safety_contact_id', 'safety_alerted_at', 'contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
   'note_id', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'cancel_reason', 'cancel_note', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'rescheduled_from_id', 'rescheduled_to_id',
   'reschedule_reason', 'rescheduled_by', 'confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'conflict_override_reason', 'conflict_override_by', 'number', 'booking_answers']);
 const TIME_OFF_ONCE = 'Time off can’t repeat. For weekly hours off, change working hours or add blocked time.';
@@ -177,6 +179,9 @@ async function requireRow(ctx: Ctx, id: string): Promise<EventRow> {
   return row;
 }
 
+/** Warnings that are only about when something is booked. */
+const ABOUT_TIME = new Set(['staff_double_booked', 'member_double_booked', 'buffer', 'time_off', 'holiday', 'outside_working_hours', 'notice', 'daily_limit', 'weekly_limit', 'block_limit']);
+
 function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOptions): void {
   if (!warnings.length) return;
   // What the agency's rules refuse cannot be overridden with a reason.
@@ -184,6 +189,7 @@ function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOp
   const reason = options.override_reason?.trim();
   if (!reason) throw new ScheduleConflict(warnings);
   if (warnings.some((w) => w.code === 'authorization') && !ctx.can('scheduling.override_authorization')) throw forbidden('Your role does not allow you to book past an authorization. Ask a supervisor.');
+  if (options.under_way && warnings.every((w) => ABOUT_TIME.has(w.code))) return;
   if (!canOverrideConflicts(ctx)) throw forbidden('Your role does not allow scheduling over these warnings. Pick another time or ask a supervisor.');
 }
 
@@ -507,6 +513,12 @@ async function single(ctx: Ctx, id: string, occurrence: string | null | undefine
   if (!t.row.rrule) return t.row;
   if (!t.key) throw badRequest('Select an occurrence of the repeating entry.');
   return materialize(ctx, t.row, t.key, undo);
+}
+
+/** A fact about one visit that has its own rules, such as where it began: the visit gets its own row when it is one of a series, and only somebody who may change the entry gets this far. */
+export async function markVisit(ctx: Ctx, id: string, occurrence: string | null | undefined, summary: string, change: (row: EventRow) => Promise<Record<string, unknown>>): Promise<EventRow> {
+  const undo = new UndoLog(ctx); const t = await target(ctx, id, occurrence); await assertCanEdit(ctx, t.row); const patch = await change(t.row); const row = await single(ctx, id, occurrence, undo);
+  await save(ctx, row.id, patch, summary); return (await freshRow(ctx.agency.id, row.id))!;
 }
 
 /** Moves the start of a whole series by the same amount one of its occurrences was moved. */
@@ -886,7 +898,7 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
 
 // ---------- Completed appointment to draft note ----------
 
-const NOTE_CONTACT: Record<string, string> = { telehealth: 'video', phone: 'phone', site: 'in_person', member_home: 'in_person', community: 'in_person', address: 'in_person' };
+export const NOTE_CONTACT: Record<string, string> = { telehealth: 'video', phone: 'phone', site: 'in_person', member_home: 'in_person', community: 'in_person', address: 'in_person' };
 
 /** One visit as a row of its own, also when it is a day of a repeating appointment. The caller has checked that the person may open it. */
 export const visitRow = (ctx: Ctx, id: string, occurrence?: string | null): Promise<EventRow> => single(ctx, id, occurrence, new UndoLog(ctx));

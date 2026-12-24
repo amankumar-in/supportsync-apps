@@ -39,7 +39,9 @@ const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage
 const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
 const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
 const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
+const BarriersPage = page(() => import('./pages/BarriersPage'), 'BarriersPage');
 const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
+const WordingPage = page(() => import('./pages/WordingPage'), 'WordingPage');
 const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
 const PacksPage = page(() => import('./pages/PacksPage'), 'PacksPage');
 const ServicesPage = page(() => import('./pages/ServicesPage'), 'ServicesPage');
@@ -55,13 +57,13 @@ type Item = { path: string; label: string; needs?: string };
 /** Four areas of work, so that a page is found by what it is for: serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
 const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
   { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
-    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
+    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage|entitlements.edit|readiness.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
   ] },
   { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
   ] },
   { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
-    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' },
+    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/accessibility', label: 'Accessibility reports' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' }, { path: '/console/wording', label: 'Spanish wording' },
   ] },
   { key: 'setup', label: 'Setup', icon: 'settings', pages: [
     { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
@@ -80,7 +82,7 @@ export function ConsoleApp() {
   if (me.isLoading) return <Loading />;
   if (me.error || !me.data) return <div className="ss-center-screen"><LoadError error={me.error} /></div>;
   const operator = me.data;
-  const can = (key?: string) => !key || operator.keys.includes(key);
+  const can = (key?: string) => !key || key.split('|').some((k) => operator.keys.includes(k));
   const areas = AREAS.map((a) => ({ ...a, pages: a.pages.filter((p) => can(p.needs)).map((p) => ({ key: p.path, label: p.label, path: p.path })) })).filter((a) => a.pages.length).map((a) => ({ ...a, path: a.pages[0]!.path }));
   const area = areas.find((a) => a.pages.some((p) => pathname.startsWith(p.path))); const page = area?.pages.find((p) => pathname.startsWith(p.path));
   const openSales = async () => {
@@ -141,6 +143,8 @@ export function ConsoleApp() {
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />
               <Route path="health" element={<HealthPage />} />
               <Route path="incidents" element={<IncidentsPage />} />
+              <Route path="accessibility" element={<BarriersPage />} />
+              <Route path="wording" element={<WordingPage />} />
               <Route path="release-notes" element={<ReleaseNotesPage />} />
               <Route path="packs" element={<PacksPage />} />
               <Route path="prices" element={<PricesPage />} />

@@ -109,8 +109,8 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     if (wrong) { if (wrong.part) setOpen((o) => [...new Set([...o, wrong.part!])]); message.error(wrong.text); return; }
     const next = clean(step);
     if (creating) {
-      next.key = makeKey(next.title, body.steps.map((s) => s.key)); const inPhase = body.steps.filter((s) => s.phase === next.phase);
-      if (!next.layout) next.layout = { col: Math.max(-1, ...inPhase.filter((s) => s.lane === next.lane).map((s) => s.layout?.col ?? 0)) + 1, row: 0 };
+      // It has no position of its own until somebody drags it: the chart places it after the steps that lead to it.
+      next.key = makeKey(next.title, body.steps.map((s) => s.key));
     }
     if (next.evidence) { const taken = next.evidence.map((e) => e.key).filter(Boolean); next.evidence = next.evidence.map((e) => { if (e.key) return e; const key = makeKey(e.label, taken, 'e'); taken.push(key); return { ...e, key }; }); }
     setBusy(true); const ok = await editor.savePart('steps', next); setBusy(false);
@@ -143,7 +143,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
         <Form.Item label="Name" required {...bad(!item.label.trim(), 'Name is required.')}><Input maxLength={200} value={item.label} onChange={(e) => update({ ...item, label: e.target.value })} /></Form.Item>
         <Form.Item label="Kind" required><Select value={item.type} onChange={(type) => update({ ...item, type, picklist: type === 'choices' ? item.picklist : undefined })} options={EVIDENCE} /></Form.Item>
         {item.type === 'choices' && <Form.Item label="List" required {...bad(!item.picklist, 'List is required.')}><Select placeholder="List" value={item.picklist} onChange={(picklist: string) => update({ ...item, picklist })} options={(options?.picklists ?? []).map((p) => ({ value: p.key, label: p.label }))} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>}
-        <Checkbox checked={item.required} onChange={(e) => update({ ...item, required: e.target.checked })}>Needed to finish the step</Checkbox>
+        <Checkbox checked={item.required} onChange={(e) => update({ ...item, required: e.target.checked })}>Required to finish the step</Checkbox>
       </div>)} /></Form.Item>
   </>;
 

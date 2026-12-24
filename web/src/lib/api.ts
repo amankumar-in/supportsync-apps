@@ -3,10 +3,12 @@ import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
-import { once, onlyAsks } from './once';
+import { lost, reached } from './connection';
 import { announceChange, fillsPanel } from './refresh';
+import { once, onlyAsks } from './once';
 import { noteClosed } from './closed';
 import { restrictedHeader } from './restricted';
+import { keepTyped } from './typed';
 
 const AGENCY_KEY = 'supportsync.agencyId';
 export const activeAgency = {
@@ -55,9 +57,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
       headers: headers(json !== undefined, key ? { ...(extra as Record<string, string> | undefined), 'x-request-key': key } : extra),
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
-  } catch {
-    throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
+  } catch (e) {
+    lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
+  reached();
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
@@ -65,7 +68,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     noteClosed(response.status, body);
     // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
     if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
-      location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
+      window.dispatchEvent(new Event('supportsync:ended')); const to = signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined); void keepTyped().finally(() => location.assign(to));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
     if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');
@@ -73,7 +76,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
     // The screen locked: the request waits for the person and then goes again.
     if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return send<T>(path, init, key); }
-    if (response.status === 403 && body?.code === 'passkey_needed') { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl('passkey'))); }
+    // Single sign-on without a second step at the provider: the person's passkey is asked for on a page of its own.
+    if (response.status === 403 && body?.code === 'sso_confirm' && !location.pathname.startsWith('/sign-in')) location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
+    const wrongWay = response.status === 403 ? { passkey_needed: 'passkey', sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
+    if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.

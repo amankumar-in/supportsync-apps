@@ -24,7 +24,7 @@ import { refreshScore } from '../modules/crm/scoring.js';
 import { readPerson } from '../modules/crm/business-card.js';
 import { notSameAs } from '../modules/duplicates/pairs.js';
 import { convertInput, convertLead } from '../modules/crm/convert.js';
-import { checkFileType, discard, receive } from '../modules/documents/storage.js';
+import { assertClean, checkFileType, discard, receive } from '../modules/documents/storage.js';
 import { formConfig, listForms, saveForm, showForm, submitForm, tryForm } from '../modules/crm/forms.js';
 
 registerDdl(
@@ -334,7 +334,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); if (!ctx.can('contact.create') && !ctx.can('lead.create')) throw forbidden(); if (!request.isMultipart()) throw badRequest('Add a photo.');
     const part = await request.file({ limits: { files: 1, fileSize: 15 * 1024 * 1024 } }); if (!part) throw badRequest('Add a photo.'); const got = await receive(part.file);
     try {
-      if (got.truncated) throw badRequest('The photo is larger than 15 MB. Take it again at a lower resolution.'); const { mime } = checkFileType(part.filename || 'card.jpg', got.head); if (mime !== 'image/jpeg' && mime !== 'image/png') throw badRequest('Use a JPG or PNG photo.');
+      if (got.truncated) throw badRequest('The photo is larger than 15 MB. Take it again at a lower resolution.'); const { mime } = checkFileType(part.filename || 'card.jpg', got.head); if (mime !== 'image/jpeg' && mime !== 'image/png') throw badRequest('Use a JPG or PNG photo.'); await assertClean(got);
       const card = readPerson((await readImage(await readFile(got.tmpPath))).lines); if (!Object.keys(card.values).length) throw badRequest('Nothing could be read from this photo. Take it again in good light, or enter the values manually.');
       const [org] = card.values.company && ctx.can('organization.view') ? await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and deleted_at is null and lower(name) = lower($2) limit 1`, [ctx.agency.id, card.values.company]) : [];
       return { ...card, organization: org ?? null };

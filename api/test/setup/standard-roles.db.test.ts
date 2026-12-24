@@ -45,4 +45,17 @@ describe.skipIf(!url)('standard roles of an agency that is already there', () =>
     const [own] = await s.db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions, record_access, system, created_at, updated_at) values ($1, 'custom_zz', 'ZZTEST own', '{task.view}', 'own', false, now(), now()) returning id`, [s.agency.id]);
     await complete(); expect((await s.db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [own!.id]))[0]!.permissions).toEqual(['task.view']);
   });
+
+  it('hold each permission once after two starts, and a start brings back nothing that was taken away', async () => {
+    const { START_STEPS } = await import('../../src/startup.js'); const last = START_STEPS.findIndex((x) => x.key === 'standard_roles'); const first = START_STEPS.findIndex((x) => x.key === 'module_permissions');
+    const start = async () => { for (const step of START_STEPS.slice(first, last + 1)) await step.run(); };
+    await start(); const gone: Array<[string, string]> = [['care_manager', 'authorization.link'], ['biller', 'eligibility.evidence'], ['care_manager', 'messaging.members']];
+    for (const [key, p] of gone) await strip(key, [p]);
+    // A role the agency made is changed by its administrator too: what is taken from it stays away.
+    await s.db.query(`update role set permissions = '{eligibility.run,authorization.edit}' where agency_id = $1 and key = 'custom_zz'`, [s.agency.id]);
+    await start(); await start(); const now = await roles(s.agency.id);
+    for (const [key, p] of gone) if (now[key]) expect(now[key], `${key} ${p}`).not.toContain(p);
+    expect((await s.db.query<{ permissions: string[] }>(`select permissions from role where agency_id = $1 and key = 'custom_zz'`, [s.agency.id]))[0]!.permissions).toEqual(['eligibility.run', 'authorization.edit']);
+    expect(await s.db.query(`select key from role r where agency_id = any($1::uuid[]) and cardinality(permissions) <> (select count(distinct p) from unnest(permissions) p)`, [[s.agency.id, fresh.agency.id]])).toEqual([]);
+  }, 120_000);
 });

@@ -2,6 +2,7 @@
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
 import { withWords } from '../../platform/audit-words.js';
+import { An, an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { openTags } from '../../db/scope.js';
@@ -498,7 +499,7 @@ export async function documentLinks(ctx: Ctx, id: string) {
     if (!def) continue;
     // The name of a record is shown only to people who may open that record.
     const name = (await visibleNames(ctx, row.object, [row.record_id])).get(row.record_id);
-    out.push({ object: row.object, record_id: row.record_id, label: def.label, name: name !== undefined ? name || 'Untitled' : `A ${def.label.toLowerCase()} you cannot open` });
+    out.push({ object: row.object, record_id: row.record_id, label: def.label, name: name !== undefined ? name || 'Untitled' : `${An(def.label.toLowerCase())} you cannot open` });
   }
   return out;
 }
@@ -513,7 +514,7 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
   const had = (doc.sensitive_tags as string[] | null | undefined) ?? []; const tags = new Set([...had, ...(await tagsOfLinks(ctx, [{ object, recordId }]))]); if (tags.size > had.length) await closeFile(ctx, id, [...tags]);
   const memberId = await memberOf(ctx, object, recordId);
   if (memberId && !doc.member_id) await openTags('inherit', () => query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]));
-  await logAccess(ctx, doc, 'link', `Attached to a ${getObject(object)!.label.toLowerCase()}`);
+  await logAccess(ctx, doc, 'link', `Attached to ${an(getObject(object)!.label.toLowerCase())}`);
 }
 
 export async function unlinkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
@@ -523,7 +524,7 @@ export async function unlinkDocument(ctx: Ctx, id: string, object: string, recor
   if (object === 'member' || object === 'episode') await refuseHeld(ctx, 'document', { id });
   await query(`delete from doc_link where agency_id = $1 and document_id = $2 and object = $3 and record_id = $4`, [ctx.agency.id, id, object, recordId]);
   if (object === 'member' && doc.member_id === recordId) await query(`update o_document set member_id = null where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
-  await logAccess(ctx, doc, 'unlink', `Removed from a ${getObject(object)?.label.toLowerCase() ?? 'record'}`);
+  await logAccess(ctx, doc, 'unlink', `Removed from ${an(getObject(object)?.label.toLowerCase() ?? 'record')}`);
 }
 
 // ---------- Trash ----------

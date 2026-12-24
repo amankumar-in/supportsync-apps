@@ -16,7 +16,7 @@ const ask = <T>(text: string, params: unknown[] = []) => queryAs<T>('keys', text
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 /** Under which name the sealed bytes of a table were sealed. A table that is missing here stops the work before a key is deleted. */
 const NAMES: Record<string, (row: Record<string, string>) => string> = {
-  agency_key: () => 'agency key', exchange_secret: (r) => `connection:${r.connection_id}`, doc_thumb: (r) => `thumb:${r.sha256}`, audit_words: (r) => `words:${r.id}`,
+  agency_key: () => 'agency key', api_job: () => 'api job', api_webhook: () => 'webhook', exchange_secret: (r) => `connection:${r.connection_id}`, exchange_file_key: (r) => `file key:${r.connection_id}`, doc_thumb: (r) => `thumb:${r.sha256}`, audit_words: (r) => `words:${r.id}`,
 };
 interface Column { table: string; column: string; kind: string }
 
@@ -40,7 +40,7 @@ async function sealAgain(client: pg.PoolClient, agencyId: string, version: numbe
   const holds = (c: Column) => (c.kind === 'bytea' ? `substring(${quote(c.column)} from 1 for 8) = 'SSSEALED'::bytea` : inBytes(c) ? `${quote(c.column)} like 'U1NTRUFMRU%'` : `${quote(c.column)}::text like '%{{sealed1:%'`);
   // Asked as bytes: words that are asked as text arrive open.
   const raw = (c: Column) => (c.kind === 'bytea' ? quote(c.column) : `convert_to(${c.kind === '_text' ? `to_jsonb(${quote(c.column)})::text` : `${quote(c.column)}::text`}, 'UTF8')`);
-  const { rows } = await client.query<Record<string, Buffer | string | null>>(`select ctid::text as at, ${table === 'exchange_secret' ? 'connection_id::text, ' : table === 'doc_thumb' ? 'sha256, ' : table === 'audit_words' ? 'id, ' : ''}${columns.map((c, i) => `case when ${holds(c)} then ${raw(c)} end as c${i}`).join(', ')} from ${quote(table)} where agency_id = $1 and (${columns.map(holds).join(' or ')})`, [agencyId]);
+  const { rows } = await client.query<Record<string, Buffer | string | null>>(`select ctid::text as at, ${['exchange_secret', 'exchange_file_key'].includes(table) ? 'connection_id::text, ' : table === 'doc_thumb' ? 'sha256, ' : table === 'audit_words' ? 'id, ' : ''}${columns.map((c, i) => `case when ${holds(c)} then ${raw(c)} end as c${i}`).join(', ')} from ${quote(table)} where agency_id = $1 and (${columns.map(holds).join(' or ')})`, [agencyId]);
   const work = rows.flatMap((r) => {
     const sets: Array<[Column, Buffer | string]> = [];
     for (const [i, c] of columns.entries()) {
@@ -65,7 +65,7 @@ async function sealAgain(client: pg.PoolClient, agencyId: string, version: numbe
 /** What finds equal values is made with the oldest key that is left, which is now the new one. */
 async function matchAgain(client: pg.PoolClient, agencyId: string): Promise<number> {
   const { key } = sealingKeyOf(agencyId)!; let n = 0; if (matchingKeyOf(agencyId)!.equals(key)) return 0;
-  for (const def of allObjects()) for (const f of def.fields) if (f.sealed) {
+  for (const def of allObjects()) for (const f of def.fields) if (f.sealed === true) {
     const { rows } = await client.query<{ id: string; value: string }>(`select id, ${quote(f.key)} as value from ${tableOf(def)} where agency_id = $1 and ${quote(f.key)} is not null`, [agencyId]);
     for (const r of rows) { await client.query(`update ${tableOf(def)} set ${quote(`${f.key}__match`)} = $2 where id = $1`, [r.id, matchKeyWith(key, f.key, r.value)]); n += 1; }
   }

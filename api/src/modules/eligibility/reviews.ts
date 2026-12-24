@@ -1,6 +1,7 @@
 // Coverage changes: one open item per member and payer, worked by a person. Precedents: athenahealth and Availity coverage
 // discovery (differences side by side, accepted one at a time) and the research rules for a change of plan: the payer on the case is
 // never switched by the product, nothing is authorized, and charges after the change wait.
+import { holdersOf } from '../../platform/by-role.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { z } from 'zod';
@@ -48,7 +49,7 @@ async function team(ctx: Ctx, memberId: string, fallback: string | null | undefi
   const active = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])).map((r) => r.user_id));
   const first = (...ids: Array<string | null | undefined>) => ids.find((id): id is string => Boolean(id && active.has(id))) ?? null;
   const owner = first(m?.cm, m?.lead, m?.backup, referral?.owner_id, fallback, ctx.user.id);
-  const billing = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('billing_specialist', 'billing_manager')`, [ctx.agency.id])).map((r) => r.user_id);
+  const billing = (await holdersOf(ctx.agency.id, ['billing_specialist', 'billing_manager'])).map((r) => r.user_id);
   return { owner, backup: first(m?.backup) === owner ? null : first(m?.backup), supervisor: await supervisorFor(ctx.agency.id, owner, m?.episode), billing, episode: m?.episode ?? null };
 }
 
@@ -78,7 +79,7 @@ export async function openChange(ctx: Ctx, f: Found): Promise<{ id: string; task
   await notifyMany(ctx.agency.id, uniq([...told, ...(urgent ? also : [])]).filter((x): x is string => Boolean(x)), { kind: 'eligibility', event: 'eligibility.change', title: subject, body: urgent ? 'A member’s coverage changed. Open it to decide what happens next.' : 'Open it to see what the payer shows.', link: changePath(record.id) });
   // Billing looks at what it has not sent yet, and intake asks the member, beside the care manager's decision.
   if (urgent && people.billing[0]) await createTask(ctx, { subject: 'Review the charges after a coverage change', due_date: today, priority: 'high', assignee_id: people.billing[0], member_id: f.memberId, episode_id: people.episode, type: 'follow_up', source: 'eligibility', source_key: `coverage_change:${record.id}:billing` });
-  const held = await recheckCharges(ctx, f.memberId, f.payerId, f.endedOn ?? f.serviceDate ?? today, kinds); const [intake] = held ? await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [ctx.agency.id]) : [];
+  const held = await recheckCharges(ctx, f.memberId, f.payerId, f.endedOn ?? f.serviceDate ?? today, kinds); const [intake] = held ? await holdersOf(ctx.agency.id, 'intake_coordinator') : [];
   if (intake) await createTask(ctx, { subject: 'Ask the member about their coverage: charges are on hold', due_date: today, priority: 'high', assignee_id: intake.user_id, member_id: f.memberId, episode_id: people.episode, type: 'follow_up', source: 'eligibility', source_key: `coverage_change:${record.id}:intake` });
   return { id: record.id, taskId: task.id };
 }
@@ -114,7 +115,7 @@ type S = null;
 const isOpen = (r: RecordRow) => r.status === 'open';
 const edits = (ctx: Ctx) => ctx.can('coverage.edit');
 /** Ending coverage and confirming a new plan belong to a supervisor or an administrator (ELIG-118). */
-const confirms = (ctx: Ctx) => edits(ctx) && (ctx.can('notes.cosign') || ctx.can('setup.agency'));
+const confirms = (ctx: Ctx) => edits(ctx) && ctx.can('coverage.confirm_change');
 const kindsOf = (r: RecordRow) => (r.kinds as string[] | null) ?? [];
 const openProposals = (r: RecordRow) => ((r.proposals as Proposal[] | null) ?? []).filter((p) => p.state === 'open');
 async function closeTasks(ctx: Ctx, id: string): Promise<void> { for (const k of [key(id), `coverage_change:${id}:billing`, `coverage_change:${id}:intake`]) await closeTask(ctx, k); }
@@ -253,7 +254,7 @@ export async function escalateChanges(): Promise<number> {
     const late = await query<{ id: string; number: string; member_id: string; owner_user_id: string | null; backup_user_id: string | null }>(`select id, number, member_id, owner_user_id, backup_user_id from o_coverage_change where agency_id = $1 and deleted_at is null and status = 'open' and escalated_at is null and found_on <= $2::date - $3::int`, [a.id, today, limit]);
     if (!late.length) return; const ctx = await systemCtx(a.id);
     for (const l of late) {
-      const people = await team(ctx, l.member_id, null); const supervisors = people.supervisor ? [people.supervisor] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [a.id])).map((x) => x.user_id);
+      const people = await team(ctx, l.member_id, null); const supervisors = people.supervisor ? [people.supervisor] : (await holdersOf(a.id, 'supervisor')).map((x) => x.user_id);
       await sysUpdate(ctx, CHANGE, l.id, { escalated_at: now().toISOString() }, 'Open too long: sent to the backup and the supervisor');
       for (const id of uniq([l.backup_user_id, ...supervisors].filter((x): x is string => Boolean(x) && x !== l.owner_user_id))) await notify(ctx, id, `Coverage change ${l.number} is still open`, `It has waited more than ${limit} days. Open it to decide or to help the owner.`, changePath(l.id));
       n += 1;

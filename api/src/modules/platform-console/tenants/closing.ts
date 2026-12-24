@@ -2,6 +2,7 @@
 // records are kept and by whom, its connections are cut, and only then nobody can sign in. Nothing is deleted here (deletion.ts does it, on the agency's written choice). Precedents: Google Workspace
 // subscription end (export first), Okta deactivate before delete. Research: CONS-207 to CONS-211, 45 CFR 164.504(e)(2)(ii)(J) for the end of an agreement.
 import { operatorWork } from '../../../db/scope.js';
+import { holdersOf } from '../../../platform/by-role.js';
 import { query } from '../../../db/client.js';
 import { dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
@@ -23,7 +24,7 @@ const COLUMNS = `c.*, to_char(c.last_day, 'YYYY-MM-DD') as last_day, to_char(c.k
 const openOne = async (agencyId: string): Promise<Closing> => { const [c] = await query<Closing>(`select ${COLUMNS} from pc_closing c where agency_id = $1 and state = 'open'`, [agencyId]); if (!c) throw notFound('Closing'); return c; };
 /** The closing that is open, or the last one that ended with the agency closed. */
 export async function lastClosing(agencyId: string): Promise<Closing | null> { const [c] = await query<Closing>(`select ${COLUMNS} from pc_closing c where agency_id = $1 and state <> 'stopped' order by started_at desc limit 1`, [agencyId]); return c ?? null; }
-async function tell(agencyId: string, title: string, body: string): Promise<void> { const people = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('agency_admin', 'privacy_officer')`, [agencyId]); const { notifyMany } = await import('../../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title, body, link: '/admin/data-export' }); }
+async function tell(agencyId: string, title: string, body: string): Promise<void> { const people = await holdersOf(agencyId, ['agency_admin', 'privacy_officer']); const { notifyMany } = await import('../../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title, body, link: '/admin/data-export' }); }
 
 /** Ways in and out that are cut: each is told by kind and count. A thing that was already off is not counted. */
 const CUT: Array<[string, string]> = [

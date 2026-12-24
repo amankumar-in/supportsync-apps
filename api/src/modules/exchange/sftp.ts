@@ -134,7 +134,7 @@ export const release = (agencyId: string, key: string) => query(`delete from exc
 export const pullKey = (connectionId: string, remotePath: string) => `pull:${connectionId}:${remotePath}`;
 
 /** Lists and downloads the files in the plan's folder that have not been fetched before (by name, size and date). */
-export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { nameContains?: string | null; /** Leaves every other file in the folder for the part of the product that reads it. */ only?: (data: Buffer) => boolean; /** Judged by the name before anything is downloaded. What it refuses stays in the folder and is named in `left`. */ accept?: (name: string) => boolean; left?: string[] } = {}): Promise<Array<{ name: string; remotePath: string; data: Buffer }>> {
+export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { /** Decrypts a file before it is looked at. */ open?: (data: Buffer) => Promise<Buffer>; nameContains?: string | null; /** Leaves every other file in the folder for the part of the product that reads it. */ only?: (data: Buffer) => boolean; /** Judged by the name before anything is downloaded. What it refuses stays in the folder and is named in `left`. */ accept?: (name: string) => boolean; left?: string[] } = {}): Promise<Array<{ name: string; remotePath: string; data: Buffer }>> {
   const folder = String(connection.inbound_folder ?? '').trim();
   if (!folder) throw badRequest('This connection has no folder to collect files from. Add the folder the plan puts files in.');
   const already = new Set((await query<{ remote_path: string }>(
@@ -143,13 +143,13 @@ export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { name
   const files = await withTransfer(connection, ctx, 'Collect files', async (t) => {
     const out: Array<{ name: string; remotePath: string; data: Buffer }> = [];
     for (const f of (await t.list(folder)).sort((a, b) => a.modifiedAt - b.modifiedAt)) {
-      if (!/\.(csv|xlsx|txt|x12|edi|dat|835|999|277|834|278|271)$/i.test(f.name)) continue;
+      if (!/\.(csv|xlsx|txt|x12|edi|dat|835|999|277|834|278|271|ta1|pgp|gpg|asc)$/i.test(f.name)) continue;
       if (options.only && /\.(csv|xlsx)$/i.test(f.name)) continue;
       if (options.nameContains && !f.name.toLowerCase().includes(options.nameContains.toLowerCase())) continue;
       const remotePath = `${remoteJoin(folder, f.name)}#${f.size}-${f.modifiedAt}`;
       if (options.accept && !options.accept(f.name)) { if (!already.has(remotePath) && /\.(csv|xlsx|txt)$/i.test(f.name)) options.left?.push(f.name); continue; }
       if (already.has(remotePath) || !(await claim(ctx.agency.id, pullKey(connection.id, remotePath)))) continue;
-      try { const data = await t.get(remoteJoin(folder, f.name)); if (options.only && !options.only(data)) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); continue; } out.push({ name: f.name, remotePath, data }); } catch (error) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); throw error; }
+      try { const got = await t.get(remoteJoin(folder, f.name)); const data = options.open ? await options.open(got) : got; if (options.only && !options.only(data)) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); continue; } out.push({ name: f.name, remotePath, data }); } catch (error) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); throw error; }
       if (out.length >= 25) break;
     }
     return out;

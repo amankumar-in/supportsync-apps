@@ -87,6 +87,14 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
     expect(told).toHaveLength(1); expect(told[0].title).not.toContain('Rivera');
   });
 
+  it('shows a meeting the person was invited to here once, though the invitation also sits in their outside calendar', async () => {
+    const meeting = String((await actions.createEvent(ben, { kind: 'event', title: 'ZZTEST planning', start_at: at(12, 15), end_at: at(12, 16), attendees: [{ type: 'staff', user_id: ana.user.id }] as never }, { override_reason: 'Test' })).event!.id);
+    const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where agency_id = $1`, [ana.agency.id]))[0]!.n);
+    changed.push({ id: 'invited-1', etag: '"1"', uid: `${meeting}@supportsync`, title: 'ZZTEST planning', status: 'confirmed', start: { dateTime: at(12, 15), timeZone: LA }, end: { dateTime: at(12, 16), timeZone: LA } });
+    await syncNow();
+    expect(Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where agency_id = $1`, [ana.agency.id]))[0]!.n)).toBe(before);
+  });
+
   it('puts the outside entry back when the change is declined, whether it was moved or deleted', async () => {
     const id = await visit(4, 9); await syncNow(); const out = await outsideIdOf(id);
     editOutside(out, { start: { dateTime: at(4, 14), timeZone: LA }, end: { dateTime: at(4, 15), timeZone: LA } }); await syncNow();
@@ -199,6 +207,13 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
     const attempt = actions.createEvent(ana, { kind: 'appointment', title: 'Visit', appointment_type_id: typeId, member_id: memberId, start_at: soon.toISOString(), end_at: new Date(soon.getTime() + 3_600_000).toISOString() });
     const error = await attempt.then(() => null, (e) => e as InstanceType<typeof actions.ScheduleConflict>);
     expect(error?.warnings.map((w) => w.message)).toContain('“Care visit” needs 1 day’s notice.');
+  });
+
+  it('warns when a visit is booked further ahead than its type allows', async () => {
+    const type = (await make('appointment_type', { name: 'Short notice only', default_duration: 60, max_advance_days: 14 })).id;
+    const later = new Date(clock.now().getTime() + 40 * 86_400_000);
+    const error = await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', appointment_type_id: type, member_id: memberId, start_at: later.toISOString(), end_at: new Date(later.getTime() + 3_600_000).toISOString() }).then(() => null, (e) => e as InstanceType<typeof actions.ScheduleConflict>);
+    expect(error?.warnings.map((w) => w.message)).toContain('“Short notice only” is booked no more than 14 days ahead.');
   });
 
   it('never erases an appointment from the trash, erases other entries, and empties old ones', async () => {

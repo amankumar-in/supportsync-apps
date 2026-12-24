@@ -3,6 +3,7 @@
 // Anything less waits for staff to confirm the member.
 import { matchKey } from '../../db/tags.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { zonedTime } from '../clinical/rules.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -15,7 +16,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { memberCandidates } from '../../routes/crm.js';
 import { closeTask, createTask, logEvent, notify, sysCreate, sysUpdate, todayOf } from '../clinical/common.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
-import { cleanName, keepIncoming, readBlob, sha256Of } from '../documents/storage.js';
+import { assertClean, cleanName, keepUpload, readBlob, sha256Of } from '../documents/storage.js';
 import { part2Arrived } from '../security/part2-mode.js';
 import { fileMatchedResults } from './file-results.js';
 import { DOCUMENT_NAMES, readCcda, readCcr, type Zoned } from './ccda-read.js';
@@ -86,7 +87,7 @@ export async function suggestions(ctx: Ctx, p: Person | null): Promise<Suggestio
 
 // ---------- Receiving ----------
 
-export interface Incoming { data: Buffer; fileName: string; memberId?: string | null; connection?: { id: string; name: string } | null }
+export interface Incoming { data: Buffer; fileName: string; memberId?: string | null; connection?: { id: string; name: string } | null; /** Every entry is restricted, because the whole file is. */ restricted?: boolean }
 
 /** Reads and keeps a file. `ctx` is the person uploading, or the system for a connected system. Returns one record per person and message. */
 export async function receiveRecord(ctx: Ctx, input: Incoming): Promise<{ records: RecordRow[]; repeated: boolean }> {
@@ -98,7 +99,7 @@ export async function receiveRecord(ctx: Ctx, input: Incoming): Promise<{ record
     if (input.connection) return { records: [await getRecord(ctx, RECORD, again.id, { system: true })], repeated: true };
     throw conflict(`This file was already received as ${again.number}.`);
   }
-  const { format, summaries } = readAny(input.data, ctx.agency.timezone); const kept = await keepIncoming(ctx.agency.id, input.data, MIME[format].mime);
+  await assertClean(input.data); const { format, summaries } = readAny(input.data, ctx.agency.timezone); const kept = await keepUpload(ctx.agency.id, input.data, MIME[format].mime);
   if (input.memberId) await getRecord(ctx, 'member', input.memberId);
   const records: RecordRow[] = [];
   for (const s of summaries) records.push(await keepSummary(ctx, s, format, kept.sha256, input));
@@ -122,7 +123,7 @@ async function keepSummary(ctx: Ctx, s: Summary, format: Format, sha256: string,
     file_name: cleanName(input.fileName), mime: MIME[format].mime, warnings: [...new Set(warnings)], items: s.entries.length, to_review: s.entries.filter((e) => OBJECT_OF[e.kind]).length,
   });
   const PROTECTED = ['sud_part2', 'sud_other', 'hiv', 'reproductive_health', 'gender_affirming_care', 'genetic', 'minor_consent_service'];
-  for (const [i, e] of s.entries.entries()) await query(`insert into outside_item (agency_id, record_id, position, kind, entry, restricted) values ($1,$2,$3,$4,$5,$6)`, [ctx.agency.id, made.id, i, e.kind, JSON.stringify(e), PROTECTED.includes(categoryOf(e))]);
+  for (const [i, e] of s.entries.entries()) await query(`insert into outside_item (agency_id, record_id, position, kind, entry, restricted) values ($1,$2,$3,$4,$5,$6)`, [ctx.agency.id, made.id, i, e.kind, JSON.stringify(e), input.restricted === true || PROTECTED.includes(categoryOf(e))]);
   if (s.entries.some((e) => categoryOf(e) === 'sud_part2')) await part2Arrived(ctx);
   if (member) return confirmMember(ctx, String(made.id), member, how!, true);
   const owner = await reviewerFor(ctx, null);
@@ -151,7 +152,10 @@ export async function confirmMember(ctx: Ctx, id: string, memberId: string, how:
   if (!bySystem) await chosenMember(ctx, memberId, 'document', id);
   const data = await readBlob(ctx.agency.id, String(r.sha256)); const items = await query<{ restricted: boolean }>(`select restricted from outside_item where agency_id = $1 and record_id = $2`, [ctx.agency.id, id]);
   // The file as received is filed on the member. It is sensitive when any entry in it is.
-  const doc = await createDocumentFromBuffer(ctx, data, { name: `${r.title}${r.sender ? `, ${r.sender}` : ''}.${MIME[r.format as Format].ext}`.replace(/[\\/:]/g, '-'), mime: String(r.mime), category: 'clinical', memberId, links: [{ object: RECORD, recordId: id }], sensitive: items.some((i) => i.restricted), documentDate: (r.document_date as string | null) ?? null, source: 'outside_record', text: `${r.title} ${r.sender ?? ''} ${r.number}` });
+  const file = { name: `${r.title}${r.sender ? `, ${r.sender}` : ''}.${MIME[r.format as Format].ext}`.replace(/[\\/:]/g, '-'), mime: String(r.mime), category: 'clinical', memberId, links: [{ object: RECORD, recordId: id }], sensitive: items.some((i) => i.restricted), documentDate: (r.document_date as string | null) ?? null, source: 'outside_record', text: `${r.title} ${r.sender ?? ''} ${r.number}` };
+  // The same file came in as a restricted record of the prior system: the copy is as closed as that one.
+  const [prior] = await openTags('inherit', () => query<{ restricted: boolean; tags: string[] | null }>(`select restricted, sensitive_tags as tags from o_legacy_record where agency_id = $1 and member_id = $2 and sha256 = $3 and restricted and deleted_at is null limit 1`, [ctx.agency.id, memberId, r.sha256]));
+  const doc = await createDocumentFromBuffer(ctx, data, { ...file, sensitive: file.sensitive || Boolean(prior), sensitiveTags: (prior?.tags ?? undefined) as never });
   const owner = await reviewerFor(ctx, memberId);
   const saved = await sysUpdate(ctx, RECORD, id, { member_id: memberId, status: 'review', document_id: doc.id, matched_by: bySystem ? null : ctx.user.id, matched_at: now().toISOString(), matched_how: how.slice(0, 300), owner_user_id: owner }, 'Member confirmed');
   await closeTask(ctx, `${RECORD}:${id}:match`);

@@ -1,6 +1,7 @@
 // The assistant's own routes: conversations, asking (answered as a stream), the person's click on a card, stop.
 import { fileReport, knowledgeRelease, myReports } from '../modules/guidance/reports.js';
 import '../modules/ai/index.js';
+import '../platform/rules-why.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -45,7 +46,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     const files = await Promise.all((b.documents ?? []).map(async (d) => { const r = await getRecord(ctx, 'document', d); return { id: r.id, name: String(r.name ?? r._name ?? 'File') }; }));
     await assertAssistant(ctx); let cid = b.conversation_id ?? null;
     if (!cid) cid = (await query<Conversation>(`insert into assistant_conversation (agency_id, user_id, title, created_at, updated_at) values ($1, $2, $3, $4, $4) returning id`, [ctx.agency.id, ctx.user.id, b.text.replace(/\s+/g, ' ').slice(0, 80), now()]))[0]!.id;
-    reply.header('x-conversation', cid).header('access-control-expose-headers', 'x-conversation');
+    reply.header('x-conversation', cid);
     return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, b.page ?? null, emit, files, b.about ?? null));
   });
   app.addContentTypeParser('audio/l16', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_request, body, done) => done(null, body));

@@ -133,7 +133,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media (min-width: 601px) and (max-width: 900px) {
   .fr-fold { display: none; }
   .fr-where { display: inline-flex; flex: 0 0 auto; max-width: 24%; }
-  .fr-search { min-width: calc(var(--ss-48) * 2); }
+  .fr-search { min-width: 0; }
   .fr-back, .fr-where { flex-shrink: 1; min-width: 0; }
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
   .fr-menu .fr-mark { display: flex; }

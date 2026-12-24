@@ -18,6 +18,7 @@ import {
 } from './service.js';
 import { checkDuplicateFunding, decideOutcome, listFlags, proposeOutcome, recordReportCorrection } from './double-funding.js';
 import './time-overlap.js';
+import { every, once, type Job } from '../../../lib/jobs.js';
 
 const idParam = z.object({ id: z.string().uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
@@ -48,7 +49,7 @@ onRecordEvent(async (event) => {
   }
 });
 
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 /** Once a day: grants past their period start closing, and every open grant is swept for possible duplicate funding. */
 async function nightly(log: { warn: (o: object, m: string) => void }) {
   try {
@@ -66,8 +67,8 @@ async function nightly(log: { warn: (o: object, m: string) => void }) {
 
 export async function fundingRoutes(app: FastifyInstance) {
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') {
-    app.addHook('onReady', async () => { timer = setInterval(() => void nightly(app.log), 24 * 60 * 60 * 1000); timer.unref(); setTimeout(() => void nightly(app.log), 90_000).unref(); });
-    app.addHook('onClose', async () => { if (timer) clearInterval(timer); });
+    app.addHook('onReady', async () => { timer = every(() => void nightly(app.log), 24 * 60 * 60 * 1000); once(() => void nightly(app.log), 90_000); });
+    app.addHook('onClose', async () => { if (timer) timer.stop(); });
   }
 
   app.get('/api/funding/overview', async (request) => fundingOverview(await requireMember(request)));

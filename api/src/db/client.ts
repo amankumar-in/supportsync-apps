@@ -17,7 +17,7 @@ openAnswers();
 
 /** Teaches a new connection the words that travel with every question, before anybody gets it. A connection that cannot learn them is not used. */
 async function prepareConnection(client: pg.ClientBase): Promise<void> {
-  await client.query(`prepare ss_scope(text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true)`);
+  await client.query(`prepare ss_scope(text, text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true), set_config('app.user', $6, true)`);
   await new Promise<void>((resolve, reject) => { client.query(new PreparedSteps((error) => { if (error) reject(error); else resolve(); }) as unknown as pg.Submittable); });
 }
 const POOL = { connectionString: appUrl(), max: env.DATABASE_POOL, onConnect: prepareConnection,
@@ -65,7 +65,7 @@ const Base = pg.Query as unknown as new (config: { text: string; values: unknown
  *  can never stay on the connection for the next person, and nothing is added to the time on the way. */
 class ScopedQuery extends Base {
   private before: number; private answered = false;
-  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string], private readonly alone: boolean, done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); this.before = alone ? 2 : 1; }
+  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string, user: string], private readonly alone: boolean, done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); this.before = alone ? 2 : 1; }
   override prepare(c: Wire) { step(c, 'ss_scope', this.scope); if (this.alone) step(c, 'ss_save'); super.prepare(c); }
   // Inside a transaction each question is a step of its own, so that one that fails and is answered for (`catch`) does not spoil the rest.
   override _getRows(c: Wire) { c.execute({ portal: '', rows: 0 }); if (this.alone) step(c, 'ss_free'); c.sync(); }
@@ -89,7 +89,7 @@ function scoped(): Scope {
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown; alone?: boolean } = {}): Promise<pg.QueryResult> {
   const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more;
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope)], alone, (error, result) => {
+    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? ''], alone, (error, result) => {
       if (!error) return resolve(result);
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);

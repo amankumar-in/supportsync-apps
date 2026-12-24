@@ -1,6 +1,7 @@
 // The chart on paper: the parts and days a person chooses become one PDF, with who printed it and page numbers on every page (CLIN-276).
 // It holds the same pages as the fixed copies in Documents. Precedent: Epic's Release of Information "print chart", for use inside the agency.
 // A copy that leaves the agency goes through a records request, which checks what may be shared.
+import { keepTags, saveTagged } from '../../lib/tagged-pdf.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -43,7 +44,7 @@ export async function chartPaper(ctx: Ctx, memberId: string, ask: { parts: Chart
   if (ask.from && ask.to && ask.from > ask.to) throw badRequest('“From” cannot be after “To”.');
   for (const p of ask.parts) assertCan(ctx, NEEDS[p]); const member = await getRecord(ctx, 'member', memberId, { audit: true }); if (!member) throw notFound('Member');
   const letterhead = await letterheadOf(ctx.agency); const out = await PDFDocument.create(); let left = 0; let records = 0; const open: Array<[number, number]> = [];
-  const add = async (bytes: Uint8Array | Buffer, waiting = false) => { const src = await PDFDocument.load(bytes, { updateMetadata: false }); const start = out.getPageCount(); for (const p of await out.copyPages(src, src.getPageIndices())) out.addPage(p); if (waiting) open.push([start, out.getPageCount()]); };
+  const add = async (bytes: Uint8Array | Buffer, waiting = false) => { const src = await PDFDocument.load(bytes, { updateMetadata: false }); keepTags(src); const start = out.getPageCount(); for (const p of await out.copyPages(src, src.getPageIndices())) out.addPage(p); if (waiting) open.push([start, out.getPageCount()]); };
   if (ask.parts.includes('summary')) { const s = await summary(ctx, memberId); left += s.left; records += 1; await add(await textToPdf({ title: 'Chart summary', agencyName: ctx.agency.name, letterhead, fontSize: 10, noFooter: true, body: `# Chart summary\nMember: ${member.first_name} ${member.last_name}\nDate of birth: ${member.date_of_birth ? usDay(String(member.date_of_birth).slice(0, 10)) : 'Not recorded'}\nMember number: ${String(member.number ?? '')}\nAs of: ${usDay(agencyToday(ctx))}\n\n${s.body}` })); }
   const sources = [
     { part: 'care_plans', object: 'care_plan', day: 'start_date', filters: [{ field: 'status', op: 'not_in', value: ['draft', 'in_review', 'returned'] }] },
@@ -71,5 +72,5 @@ export async function chartPaper(ctx: Ctx, memberId: string, ask: { parts: Chart
   });
   out.setTitle('Chart'); out.setProducer('SupportSync'); out.setCreator('SupportSync');
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: 'member', recordId: memberId, recordLabel: String(member._name ?? ''), summary: `Printed ${count(records, 'record')} of the chart${ask.from || ask.to ? `, ${[ask.from && `from ${usDay(ask.from)}`, ask.to && `to ${usDay(ask.to)}`].filter(Boolean).join(' ')}` : ''}`, rows: records, ip: ctx.ip, userAgent: ctx.userAgent });
-  return { name: `Chart ${String(member.number ?? '')}.pdf`, bytes: await out.save(), records, left };
+  return { name: `Chart ${String(member.number ?? '')}.pdf`, bytes: await saveTagged(out), records, left };
 }

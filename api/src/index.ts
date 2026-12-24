@@ -8,6 +8,7 @@ import { checkServerKey, NoKey } from './db/keyring.js';
 import { env } from './env.js';
 import { startClockSync } from './lib/clock.js';
 import { guardConsole, safeLogger } from './lib/safe-log.js';
+import { startJobs } from './lib/jobs.js';
 import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 import { prepareKeys, startKeyJobs } from './platform/keys.js';
@@ -23,7 +24,7 @@ try { checkServerKey(); } catch (error) { orStop(error); }
 await runMigrations();
 // The application's own database account, which the app needs while it is built. Made at the first start; later starts find it.
 await prepareAccounts().catch(orStop);
-// Timers are set while the app is built, and what they start works over all agencies.
+// Jobs are noted while the app is built (lib/jobs.ts). None runs before the tables are done.
 const app = await across('jobs', () => buildApp({ logger: safeLogger }));
 await syncObjectTables(); tablesDone();
 // Every agency's key is at hand before anybody is answered, or the server does not start.
@@ -34,6 +35,7 @@ await across('start-up', repairs);
 await across('jobs', () => app.ready());
 // From here on nothing can use the account that owns the tables.
 await ownerPool.end();
+await across('jobs', async () => startJobs());
 await app.listen({ port: env.PORT, host: env.HOST });
 
 /** What is made or corrected once, after the tables stand. Not indented, so that the builders who add a line here do not all change the same block. */

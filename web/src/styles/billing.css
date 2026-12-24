@@ -166,8 +166,9 @@
 .bl-code-option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bl-star.ant-btn { color: var(--ant-color-warning); }
 .bl-tpl-lines { display: grid; gap: 4px; margin-bottom: 20px; justify-items: start; }
-.bl-tpl-line { display: grid; grid-template-columns: 90px 110px 80px minmax(0, 1fr) 130px 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
+.bl-tpl-line { display: grid; grid-template-columns: 90px 150px 120px minmax(0, 1fr) 150px 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
 .bl-tpl-line .ant-form-item { margin-bottom: 12px; }
+@media (max-width: 1023px) { .bl-tpl-line { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 767px) { .bl-tpl-head, .bl-tpl-line { grid-template-columns: minmax(0, 1fr); } }
 
 .bl-drug-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -290,6 +291,8 @@ td .bl-needs { min-width: 16rem; }
 .ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under { margin-inline-start: 0; }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under::before { content: ', '; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-needs > .bl-under { margin-inline-start: 0; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-needs > .bl-under::before { content: ', '; }
 
 .bl-packet-wide { overflow-x: auto; }
 .bl-closed { margin: 0 0 var(--ss-24); color: var(--ant-color-text-secondary); }
@@ -397,4 +400,3 @@ td .bl-needs { min-width: 16rem; }
 /* Naming a second person, inside a notice. */
 .bl-second { display: grid; gap: var(--ant-margin-xs); }
 .bl-second .bl-row > .ant-select { flex: 0 1 auto; min-width: min(100%, 50%); }
-.bl-why { max-width: 340px; } .bl-why p { margin: 0 0 var(--ss-8); }

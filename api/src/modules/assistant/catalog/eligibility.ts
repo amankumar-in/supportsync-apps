@@ -1,5 +1,5 @@
 // Assistant catalog: Insurance eligibility checks (/api/eligibility).
-import { route, skip } from '../catalog.js';
+import { card, route, skip } from '../catalog.js';
 
 route('GET /api/eligibility/options', 'get_eligibility_options', 'Get eligibility options', 'read', 'Returns health plans, service types, statuses and settings used to run checks.');
 route('GET /api/eligibility/overview', 'get_eligibility_overview', 'Get eligibility overview', 'read', 'Returns counts of verified, unverified and problem coverages.');
@@ -16,4 +16,9 @@ route('POST /api/eligibility/batches', 'run_eligibility_batch', 'Run eligibility
 route('GET /api/eligibility/batches', 'list_eligibility_batches', 'List eligibility batches', 'read', 'Lists eligibility check batches.');
 route('GET /api/eligibility/batches/:id', 'get_eligibility_batch', 'Get an eligibility batch', 'read', 'Returns a batch, its members and progress. id: the batch.');
 route('POST /api/eligibility/batches/:id/cancel', 'cancel_eligibility_batch', 'Stop an eligibility batch', 'change', 'Stops the checks still waiting in a batch. id: the batch.');
+route('POST /api/eligibility/batches/:id/answers', 'add_eligibility_answer_file', 'Add an eligibility answer file', 'final', 'Reads a 271, 999 or TA1 text a person downloaded from the payer and matches it to the questions sent. id: the batch.', { fields: { content: 'the file text', file_name: 'name of the file', payer_id: 'health plan id' } });
+route('POST /api/eligibility/batches/:id/files/:file/sent', 'mark_eligibility_file_sent', 'Mark a batch file as uploaded', 'change', 'Records that a person uploaded a batch file to the payer’s website. id: the batch. file: the file.');
+card('GET /api/eligibility/messages/:id/file', 'download_eligibility_file', 'Download an eligibility file', 'One file sent to or received from a payer for eligibility. id: the file.', { does: 'file', button: 'Download' });
+route('GET /api/eligibility/unmatched', 'list_unmatched_eligibility_answers', 'List eligibility answers that matched no question', 'read', 'Lists answers from payers that matched no question sent. reviewed: true also shows reviewed ones.');
+route('POST /api/eligibility/unmatched/:id/review', 'review_unmatched_eligibility_answer', 'Mark an unmatched answer reviewed', 'change', 'Records what a person did about an answer that matched no question. id: the answer.');
 route('POST /api/eligibility/batches/:id/retry', 'retry_eligibility_batch', 'Retry an eligibility batch', 'final', 'Sends a batch\'s unfinished or failed checks again. id: the batch.');

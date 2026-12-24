@@ -19,17 +19,17 @@ export function TeamsSetup() {
   return (
     <Page>
       <Head title="Teams" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>New team</Button>} />
-      {teams.length > 7 && <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search teams or people" aria-label="Search teams or people" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
+      {teams.length > 7 && <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search teams or staff" aria-label="Search teams or staff" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
       <DataTable<Team> opens={{ run: setOpen }} rowKey="id" dataSource={rows} pagination={false} cards={['lead', 'people']} locale={{ emptyText: <Nothing title={teams.length ? 'No teams found' : 'No teams'} /> }} columns={[
         { title: 'Team', key: 'name', width: '26%', render: (_, t) => <b>{t.name}</b> },
         { title: 'Team lead', key: 'lead', width: '22%', render: (_, t) => (t.lead_user_id ? personName(t.lead_user_id) : 'None') },
-        { title: 'People', key: 'people', render: (_, t) => people(t.id).map((p) => p.name).join(', ') || 'Nobody' },
+        { title: 'Staff', key: 'people', render: (_, t) => people(t.id).map((p) => p.name).join(', ') || 'Nobody' },
         { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, t) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'delete', label: 'Delete', danger: true, onClick: () => remove(t) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${t.name}`} /></Dropdown> },
       ]} />
       {open && <FormPanel title={team ? 'Edit team' : 'New team'} ok={team ? 'Save' : 'Create team'} done={team ? 'Team saved' : 'Team created'} onClose={() => setOpen(null)} initial={{ name: team?.name, leadUserId: team?.lead_user_id ?? undefined, people: team ? people(team.id).map((p) => p.id) : [] }} run={async (v) => { await api(team ? `/api/setup/teams/${team.id}` : '/api/setup/teams', { method: team ? 'PATCH' : 'POST', json: { name: v.name.trim(), leadUserId: v.leadUserId ?? null, people: v.people ?? [] } }); await refresh(); }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={80} /></Form.Item>
         <Form.Item name="leadUserId" label="Team lead"><UserInput /></Form.Item>
-        <Form.Item name="people" label="People" extra="A person is on one team. Somebody who is on another team moves to this one."><UserInput multiple /></Form.Item>
+        <Form.Item name="people" label="Staff" extra="Adding someone removes them from their current team."><UserInput multiple /></Form.Item>
       </FormPanel>}
     </Page>
   );

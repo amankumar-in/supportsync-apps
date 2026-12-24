@@ -72,7 +72,7 @@ export interface StaffInfo { id: string; name: string; image: string | null; tit
 
 export interface ScheduleSet { name: string; staff_ids: string[]; resource_ids: string[] }
 export interface SavedFilters {
-  other_calendars?: string[]; staff_columns?: string[]; room_columns?: string[]; schedule_sets?: ScheduleSet[]; show_tasks?: boolean; show_holidays?: boolean;
+  other_calendars?: string[]; staff_columns?: string[]; room_columns?: string[]; schedule_sets?: ScheduleSet[]; show_tasks?: boolean; show_expirations?: boolean; show_holidays?: boolean;
   statuses?: string[]; type_ids?: string[]; kinds?: string[]; program_ids?: string[]; team_ids?: string[]; staff_ids?: string[]; calendar_colors?: Record<string, string>;
   zoom?: number; rail_open?: boolean; tz_prompt_dismissed?: string; booked_only?: boolean; reminders?: string[]; open_slots?: boolean; hidden_calendars?: string[];
 }

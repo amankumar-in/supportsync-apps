@@ -176,7 +176,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(can('document.purge') ? [{ type: 'divider' as const }, { key: 'purge', label: 'Delete permanently', danger: true, onClick: () => purge([doc.id]) }] : []),
   ] : [
     { key: 'open', label: 'Open', onClick: () => setPreview(docs.findIndex((d) => d.id === doc.id)) },
-    { key: 'download', label: 'Download', onClick: () => void download([doc.id]) },
+    ...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download([doc.id]) }] : []),
     ...(canEdit ? [{ key: 'share', label: 'Share', onClick: () => setSharing({ type: 'file', id: doc.id, name: doc.name }) }] : []),
     { key: 'details', label: 'Details', onClick: () => setDetails({ id: doc.id }) },
     { key: 'comments', label: 'Comments', onClick: () => setDetails({ id: doc.id, tab: 'comments' }) },
@@ -359,7 +359,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
             </>
           ) : (
             <>
-              <Button size="small" onClick={() => void download(selected)}>Download{selected.length > 1 ? ' as zip' : ''}</Button>
+              {can('feature.print') && <Button size="small" onClick={() => void download(selected)}>Download{selected.length > 1 ? ' as zip' : ''}</Button>}
               {!scope.record && canEdit && <Button size="small" onClick={() => setMoving({ ids: selected, as: 'move' })}>Move</Button>}
               {canEdit && picked.length > 0 && <Button size="small" onClick={() => (picked.length === 1 ? setSharing({ type: 'file', id: picked[0]!.id, name: picked[0]!.name }) : setSharingMany(picked))}>Share</Button>}
               {canEdit && <Button size="small" onClick={() => { form.setFieldsValue({ tag: '' }); setTagging(selected); }}>Add tag</Button>}

@@ -8,6 +8,7 @@ export const LOCKS = {
   'outside calendars': 81502,
   'calendar sync': 81503,
   'assistant drafts': 81504,
+  'rule documents': 81524,
   'required reports': 81505,
   'record copies': 81506,
   'follow-ups': 81507,
@@ -23,6 +24,9 @@ export const LOCKS = {
   'bulk changes': 81523,
   viewers: 81613,
   keys: 81617,
+  'own domains': 81614,
+  'email logging': 81615,
+  'single sign-on': 81616,
 } as const;
 export type LockName = keyof typeof LOCKS;
 

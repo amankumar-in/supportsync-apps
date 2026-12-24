@@ -1,11 +1,13 @@
 // Who reads a conversation about a member (COMM-130), who may be brought into one (COMM-060), and what a change of hands says (COMM-057, 067).
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)('conversations and who may open them', () => {
   let db: typeof import('../../src/db/client.js'); let agencyId = ''; let threadId = ''; let queueId = '';
   const people: Record<string, string> = {};
 
+  /** The time of day decides what may be sent: noon in California, so that a run at night finds no quiet hours. */
+  const noon = async () => (await import('../../src/lib/clock.js')).setClockOffset(new Date('2026-12-23T20:00:00Z').getTime() - Date.now()); afterEach(async () => { (await import('../../src/lib/clock.js')).setClockOffset(0); });
   const ctxOf = async (role: string) => (await (await import('../../src/modules/reports/store.js')).ctxForUser(agencyId, people[role]!))!;
 
   beforeAll(async () => {
@@ -24,7 +26,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     queueId = queue.id;
     threadId = (await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST about a member' })).id;
   }, 120_000);
-  afterAll(async () => { await db?.pool.end().catch(() => undefined); });
+  afterAll(async () => { (await import('../../src/lib/clock.js')).setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
   it('keeps what is said about a member from billing, in the inbox and in the record lists', async () => {
     const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
@@ -129,7 +131,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(out).not.toContain('url(');
   });
 
-  it('sends a secure email as a link only, opens it with the password, and ends it when withdrawn', async () => {
+  it('sends a secure email as a link only, opens it with the password, and ends it when withdrawn', async () => { await noon();
     const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
     const secure = await import('../../src/modules/messaging/secure-email.js'); const { runAction } = await import('../../src/platform/actions.js');
     const admin = await ctxOf('agency_admin');
@@ -245,7 +247,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const { threadId } = await add('%PDF-1.4 ZZTEST') as { threadId: string };
     const [t] = await db.query<{ queue_id: string; subject: string }>(`select queue_id, subject from o_conversation where id = $1`, [threadId]);
     expect(t).toMatchObject({ queue_id: queue.id, subject: 'Fax from 805-555-0100' });
-    expect(await db.query(`select 1 from msg_message where thread_id = $1 and jsonb_array_length(attachments) = 1`, [threadId])).toHaveLength(1);
+    expect(await db.query(`select 1 from msg_message where thread_id = $1 and channel = 'fax' and direction = 'in' and jsonb_array_length(attachments) = 1`, [threadId])).toHaveLength(1);
   });
 
   it('does not send a text again by itself when the server stopped while handing it over', async () => {
@@ -254,7 +256,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const [row] = await db.query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, kind, meta, created_at) values ($1,'sms','+18055550199','+18055550199','ZZTEST','queued','message','{"handed_over":"2026-01-01"}', now() - interval '1 hour') returning id`, [admin.agency.id]);
     for (let i = 0; i < 20; i++) { await sender.deliverDue(50); const [m] = await db.query<{ status: string }>(`select status from outbox_message where id = $1`, [row!.id]); if (m!.status !== 'queued') break; }
     const [m] = await db.query<{ status: string; error: string }>(`select status, error from outbox_message where id = $1`, [row!.id]);
-    expect(m!.status).toBe('failed'); expect(m!.error).toContain('check before sending again');
+    expect(m!.status).toBe('failed'); expect(m!.error).toContain('before you send it again');
   });
 
   it('keeps the words of a secure email as the message and never shows its link to staff', async () => {

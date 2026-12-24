@@ -3,6 +3,7 @@
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import { badRequest, conflict, notFound } from '../../../lib/errors.js';
+import { audit } from '../../../platform/audit.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { allObjects, getObject, slug } from '../../../platform/registry.js';
@@ -10,12 +11,14 @@ import { STARTER_PROGRAMS, starterProgram, starterTaskValues, starterValues } fr
 import { starterRules } from '../../workflow/automation.js';
 import { forgetAgencyWorkflows } from '../../workflow/runtime.js';
 import { ensureWorkflowTables } from '../../workflow/store.js';
-import { templates as workflowTemplates } from '../../workflow/templates/index.js';
+import { templates as workflowTemplates, templateSummary } from '../../workflow/templates/index.js';
 import { workflowBodySchema } from '../../workflow/types.js';
 import { assertAgencyScope, consoleAudit, type Operator } from '../access.js';
 import { isFictionalOnly, loadAgency, platformInfo, TENANT_KINDS, type AgencyRecord } from '../tenant-info.js';
+import { CRM_SECTIONS } from './crm-starter.js';
+import { rulesForType, startOf, ruleEntry } from '../../programs/rule-catalog.js';
 import { diffSection, itemHash, previewToken, rollbackDecision, totalsOf, type SectionDiff, type SnapshotEntry } from './diff.js';
-import { hashOf, PACK_FORMAT, refusalMessage, scanPack, SECTION_KEYS, SECTION_LABELS, type LeftOut, type PackContent, type PackItem, type SectionKey } from './safety.js';
+import { hashOf, PACK_FORMAT, refusalMessage, scanPack, SECTION_KEYS, SECTION_LABELS, type LeftOut, type ItemSource, type PackContent, type PackItem, type SectionKey } from './safety.js';
 import { APPLY_ORDER, HANDLERS, loadEnv, type Env } from './sections.js';
 
 registerDdl(
@@ -202,7 +205,7 @@ export async function updatePack(operator: Operator, id: string, patch: { name?:
 
 // ---------- Preview (differences and validation) ----------
 
-async function buildPreview(env: Env, content: PackContent, sections: SectionKey[]): Promise<{ diffs: SectionDiff[]; current: Partial<Record<SectionKey, PackItem[]>> }> {
+export async function buildPreview(env: Env, content: PackContent, sections: SectionKey[]): Promise<{ diffs: SectionDiff[]; current: Partial<Record<SectionKey, PackItem[]>> }> {
   const diffs: SectionDiff[] = []; const current: Partial<Record<SectionKey, PackItem[]>> = {};
   for (const key of APPLY_ORDER) {
     const items = content.sections[key];
@@ -233,21 +236,24 @@ export async function previewInstall(operator: Operator, packId: string, input: 
 
 export interface InstallResult { agencyId: string; agencyName: string; ok: boolean; installId?: string; applied?: number; skipped?: Array<{ section: string; label: string; reason: string }>; message?: string }
 
-export async function installIntoAgency(operator: Operator, packId: string, input: { version?: number | null; agencyId: string; sections?: SectionKey[]; token?: string | null; confirm: boolean; /** Only for an agency made a moment ago: starter items its source does not have are taken out. */ exact?: boolean }): Promise<InstallResult> {
+/** An agency that installs a starter package itself: its own setup, written under the person's name, and only the items they chose. */
+export interface OwnInstall { env: Env; pack: PackRow; version: VersionRow; /** `<section>:<key>` of each chosen item. */ chosen: Set<string> }
+export async function installIntoAgency(operator: Pick<Operator, 'user' | 'ip' | 'scopeAgencyId' | 'reference'>, packId: string, input: { own?: OwnInstall; version?: number | null; agencyId: string; sections?: SectionKey[]; token?: string | null; confirm: boolean; /** Only for an agency made a moment ago: starter items its source does not have are taken out. */ exact?: boolean }): Promise<InstallResult> {
   if (!input.confirm) throw badRequest('Review the differences and confirm before installing.');
-  assertAgencyScope(operator, input.agencyId);
-  const pack = await getPack(packId); const version = await getVersionRow(pack.id, input.version);
+  assertAgencyScope(operator as Operator, input.agencyId); const own = input.own;
+  const pack = own?.pack ?? await getPack(packId); const version = own?.version ?? await getVersionRow(pack.id, input.version);
   const agency = await loadAgency(input.agencyId);
-  const env = await loadEnv(agency, operator);
+  const env = own?.env ?? await loadEnv(agency, operator);
   const sections = input.sections?.length ? input.sections : sectionsIn(version.content);
   const { diffs, current } = await buildPreview(env, version.content, sections);
   if (input.token && input.token !== previewToken(diffs)) throw conflict(`${agency.name} changed after you reviewed the differences. Review them again before installing.`);
-  const snapshot: SnapshotEntry[] = []; const skipped: NonNullable<InstallResult['skipped']> = [];
+  const snapshot: SnapshotEntry[] = []; const skipped: NonNullable<InstallResult['skipped']> = []; const kept: string[] = [];
   for (const diff of diffs) {
     if (diff.section !== 'programs' && snapshot.some((s) => s.section === 'programs')) env.programs = await query(`select id, name, code, type from o_program where agency_id = $1 and deleted_at is null`, [agency.id]);
     const handler = HANDLERS[diff.section];
     for (const item of diff.items) {
       if (item.change === 'unchanged') continue;
+      if (own && !own.chosen.has(`${diff.section}:${item.key}`)) { kept.push(`${diff.section}:${item.key}`); continue; }
       if (item.problems.length) { skipped.push({ section: diff.label, label: item.label, reason: item.problems.join(' ') }); continue; }
       const packItem = version.content.sections[diff.section]!.find((i) => i.key === item.key)!;
       const before = current[diff.section]?.find((i) => i.key === item.key) ?? null;
@@ -267,13 +273,14 @@ export async function installIntoAgency(operator: Operator, packId: string, inpu
     for (const entry of snapshot.filter((s) => s.section === section)) { const item = after.find((i) => i.key === entry.key); entry.afterHash = item ? itemHash(item) : ''; }
   }
   if (!snapshot.length) return { agencyId: agency.id, agencyName: agency.name, ok: skipped.length === 0, applied: 0, skipped, message: skipped.length ? 'Nothing was installed. Every item that differs has a problem.' : 'Nothing to install: this agency already matches the pack.' };
-  const summary = { added: snapshot.filter((s) => s.action === 'added').length, changed: snapshot.filter((s) => s.action === 'changed').length, skipped, bySection: Object.fromEntries([...new Set(snapshot.map((s) => s.section))].map((k) => [k, snapshot.filter((s) => s.section === k).length])) };
+  const summary = { ...(own ? { kept } : {}), added: snapshot.filter((s) => s.action === 'added').length, changed: snapshot.filter((s) => s.action === 'changed').length, skipped, bySection: Object.fromEntries([...new Set(snapshot.map((s) => s.section))].map((k) => [k, snapshot.filter((s) => s.section === k).length])) };
   const [install] = await query<{ id: string }>(
     `insert into pc_pack_install (pack_id, version_id, version, agency_id, sections, status, summary, snapshot, installed_at, installed_by, installed_by_name) values ($1,$2,$3,$4,$5,'applied',$6,$7,$8,$9,$10) returning id`,
     [pack.id, version.id, version.version, agency.id, sections, JSON.stringify(summary), JSON.stringify(snapshot), now(), operator.user.id, operator.user.name],
   );
   const words = Object.entries(summary.bySection).map(([k, n]) => `${n} ${SECTION_LABELS[k as SectionKey].toLowerCase()}`).join(', ');
-  await consoleAudit(operator, {
+  if (own) await audit({ agencyId: agency.id, userId: operator.user.id, userName: operator.user.name, action: 'setup', object: 'setup_change', summary: `Installed the starter package “${pack.name}” (version ${version.version}): ${words}`, ip: operator.ip });
+  else await consoleAudit(operator, {
     action: 'pack.install', area: 'packs', agencyId: agency.id, target: `${pack.key}@${version.version}`,
     summary: `Installed the pack “${pack.name}” version ${version.version} into ${agency.name}: ${summary.added} added, ${summary.changed} changed, ${skipped.length} skipped.`,
     after: { installId: install!.id, ...summary, hash: version.hash },
@@ -330,13 +337,13 @@ export async function rollbackPreview(operator: Operator, installId: string) {
   return { install: { id: install.id, status: install.status, version: install.version, installed_at: install.installed_at }, items, canRollBack: install.status === 'applied' && items.some((i) => i.ok), blocked: items.filter((i) => !i.ok).length };
 }
 
-export async function rollbackInstall(operator: Operator, installId: string, input: { confirm: boolean; reason: string }) {
+export async function rollbackInstall(operator: Operator, installId: string, input: { confirm: boolean; reason: string; own?: { env: Env; pack: PackRow } }) {
   if (!input.confirm) throw badRequest('Confirm the rollback.');
   if (input.reason.trim().length < 5) throw badRequest('Reason for rolling back is required.');
   const install = await loadInstall(operator, installId);
   if (install.status !== 'applied') throw badRequest('This install has already been rolled back.');
-  const agency = await loadAgency(install.agency_id); const pack = await getPack(install.pack_id);
-  const env = await loadEnv(agency, operator);
+  const agency = await loadAgency(install.agency_id); const pack = input.own?.pack ?? await getPack(install.pack_id);
+  const env = input.own?.env ?? await loadEnv(agency, operator);
   const restored: string[] = []; const kept: Array<{ section: string; label: string; reason: string }> = [];
   // Undo in the opposite order to the install, so a layout goes before the field it shows.
   for (const section of [...APPLY_ORDER].reverse()) {
@@ -355,7 +362,8 @@ export async function rollbackInstall(operator: Operator, installId: string, inp
   if (!restored.length) throw conflict(`Nothing was rolled back. ${kept.map((k) => `${k.label}: ${k.reason}`).slice(0, 5).join(' ')}`);
   const status = kept.length ? 'partly_rolled_back' : 'rolled_back';
   await query(`update pc_pack_install set status = $2, rolled_back_at = $3, rolled_back_by = $4, rolled_back_by_name = $5, rollback_result = $6 where id = $1`, [install.id, status, now(), operator.user.id, operator.user.name, JSON.stringify({ restored, kept, reason: input.reason.trim() })]);
-  await consoleAudit(operator, {
+  if (input.own) await audit({ agencyId: agency.id, userId: operator.user.id, userName: operator.user.name, action: 'setup', object: 'setup_change', summary: `Took back the starter package “${pack.name}” (version ${install.version}): ${restored.length} put back, ${kept.length} left because they changed since`, reason: input.reason.trim(), ip: operator.ip });
+  else await consoleAudit(operator, {
     action: 'pack.rollback', area: 'packs', agencyId: agency.id, target: `${pack.key}@${install.version}`, reason: input.reason.trim(),
     summary: `Rolled back the install of “${pack.name}” version ${install.version} in ${agency.name}: ${restored.length} restored, ${kept.length} kept because they changed since.`,
     after: { installId: install.id, restored: restored.length, kept },
@@ -366,15 +374,28 @@ export async function rollbackInstall(operator: Operator, installId: string, inp
 
 // ---------- Starter packs shipped as data ----------
 
-const referralRules = () => starterRules.filter((r) => r.object === 'referral').map((r): PackItem => ({ key: r.seedKey, label: r.name, data: { name: r.name, description: r.description, object: r.object, category: r.category, body: r.body as unknown as Record<string, unknown> } }));
+/** The edition of the starter packages. It goes up when their content changes, so that an agency sees what is new. */
+export const STARTER_EDITION = '2026.12';
+const OWN: ItemSource = { kind: 'supportsync', document: 'SupportSync practice', edition: STARTER_EDITION, confirmed: true };
+/** The rules of a program that apply to every plan, with the document each starting value was read in. Nobody at the agency has confirmed them yet. */
+const ruleItems = (start: { type: string; code: string; name: string }): PackItem[] => rulesForType(start.type).flatMap((e): PackItem[] => {
+  const v = startOf(e, start.type); if (!v.value || !v.source) return [];
+  return [{ key: `${start.type}:${slug(start.code)}:every_plan:${e.key}`, label: `${start.name}: ${ruleEntry(e.key)!.label}`, data: { rule_key: e.key, value: v.value, source_document: v.source }, refs: { program: { kind: 'program', name: start.name, code: start.code, type: start.type } }, source: { kind: v.label === 'LAW' ? 'law' : v.label === 'PLAN' ? 'plan' : 'supportsync', document: v.source, edition: 'Edition not recorded', confirmed: false } }];
+});
 
-function workflowItem(key: string): PackItem | null {
+const referralRules = () => starterRules.filter((r) => r.object === 'referral').map((r): PackItem => ({ key: r.seedKey, label: r.name, data: { name: r.name, description: r.description, object: r.object, category: r.category, body: r.body as unknown as Record<string, unknown> }, source: OWN }));
+
+function workflowSource(t: (typeof workflowTemplates)[number]): ItemSource {
+  const sources = Object.values((t.body as { sources?: Record<string, { publisher: string; title: string }> }).sources ?? {}); const open = templateSummary(t); const steps = open.unconfirmedSteps + open.unconfirmedClocks;
+  return { kind: t.payerName ? 'plan' : 'supportsync', document: sources[0] ? `${sources[0].publisher}, ${sources[0].title}${sources.length > 1 ? ` and ${sources.length - 1} more` : ''}` : 'SupportSync practice', edition: t.version, confirmed: steps === 0, ...(steps ? { open: `${open.unconfirmedSteps} of ${open.steps} steps and ${open.unconfirmedClocks} of ${open.clocks} deadlines are not confirmed.` } : {}) };
+}
+export function workflowItem(key: string): PackItem | null {
   const t = workflowTemplates.find((w) => w.key === key);
   if (!t) return null;
   const parsed = workflowBodySchema.safeParse(t.body);
   if (!parsed.success) return null;
   return {
-    key: t.key, label: t.name, data: { name: t.name, description: t.description, subjectObject: t.subject, autoStart: true, body: parsed.data as unknown as Record<string, unknown> },
+    key: t.key, label: t.name, source: workflowSource(t), data: { name: t.name, description: t.description, subjectObject: t.subject, autoStart: true, body: parsed.data as unknown as Record<string, unknown> },
     // The workflow is tied to the agency's program of this type. The health plan is left for the agency to set.
     ...(t.programType ? { refs: { program: { kind: 'program' as const, name: t.programType === 'ecm' ? 'Enhanced Care Management' : t.programType === 'cs' ? 'Community Supports' : t.programType, type: t.programType } } } : {}),
   };
@@ -386,13 +407,15 @@ export function starterPackContents(): Array<{ key: string; name: string; descri
     const start = type ? starterProgram(type) : undefined;
     const workflows = workflowKeys.map(workflowItem).filter((w): w is PackItem => Boolean(w));
     const rules = referralRules();
-    const content: PackContent = { format: PACK_FORMAT, formatVersion: 1, name, description, sections: { ...(start ? { programs: [{ key: `${start.type}:${slug(start.code)}`, label: start.name, data: starterValues(start) }], task_templates: start.tasks.map((x) => ({ key: slug(x.name), label: x.name, data: starterTaskValues(x) })) } : {}), ...(workflows.length ? { workflows } : {}), ...(rules.length ? { automation_rules: rules } : {}) }, leftOut: [] };
+    const content: PackContent = { format: PACK_FORMAT, formatVersion: 1, name, description, sections: { ...(start ? { programs: [{ key: `${start.type}:${slug(start.code)}`, label: start.name, data: starterValues(start), source: OWN }], program_rules: ruleItems(start), task_templates: start.tasks.map((x) => ({ key: slug(x.name), label: x.name, data: starterTaskValues(x), source: OWN })) } : {}), ...(workflows.length ? { workflows } : {}), ...(rules.length ? { automation_rules: rules } : {}) }, leftOut: [] };
     return { key, name, description, content };
   };
+  const crm: PackContent = { format: PACK_FORMAT, formatVersion: 1, name: 'CRM and referral development starter', description: '', sections: Object.fromEntries(Object.entries(CRM_SECTIONS).map(([k, list]) => [k, list!.map((i) => ({ ...i, source: OWN }))])), leftOut: [] };
   return [
-    make('starter_ecm', 'ECM starter', 'The program with its words, closing checklist and task templates, the Enhanced Care Management workflow, referral-to-enrollment workflow, and referral follow-up rules from the SupportSync template library. Unconfirmed steps and deadlines are marked “to verify”.', ['cencal_ecm', 'cencal-ecm', 'referral_to_enrollment'], 'ecm'),
-    make('starter_community_supports', 'Community Supports starter', 'The program with its words, closing checklist and task templates, the housing transition navigation outline, referral-to-enrollment workflow and the referral follow-up rules. Every step is marked “to verify” until the agency checks it against its contract.', ['cs_housing_navigation', 'referral_to_enrollment'], 'cs'),
-    ...STARTER_PROGRAMS.filter((s) => !['ecm', 'cs'].includes(s.type)).map((s) => make(`starter_${s.type}`, `${s.name} starter`, 'The program with its words, closing checklist and task templates, the general referral-to-enrollment workflow and the referral follow-up rules. Every answer that belongs to a health plan is empty.', ['referral_to_enrollment'], s.type)),
+    { key: 'starter_crm', name: crm.name, description: 'For staff who work with referral partners and leads: task templates, partner emails, follow-up views, and rules that create a task when a follow-up is due, an opportunity changes stage or a lead has not been answered. Rules are installed turned off. Emails need your approval before use.', content: crm },
+    make('starter_ecm', 'ECM starter', 'The ECM program with its closing checklist and task templates, the ECM workflow, the referral-to-enrollment workflow, and referral follow-up rules. Steps and deadlines that nobody has confirmed are marked “to verify”.', ['cencal_ecm', 'cencal-ecm', 'referral_to_enrollment'], 'ecm'),
+    make('starter_community_supports', 'Community Supports starter', 'The Community Supports program with its closing checklist and task templates, a housing transition navigation workflow, the referral-to-enrollment workflow, and referral follow-up rules. Check each step marked “to verify” against your contract.', ['cs_housing_navigation', 'referral_to_enrollment'], 'cs'),
+    ...STARTER_PROGRAMS.filter((s) => !['ecm', 'cs'].includes(s.type)).map((s) => make(`starter_${s.type}`, `${s.name} starter`, 'The program with its closing checklist and task templates, the referral-to-enrollment workflow, and referral follow-up rules. Health plan requirements are blank for you to enter.', ['referral_to_enrollment'], s.type)),
   ].filter((p) => Object.keys(p.content.sections).length > 0);
 }
 

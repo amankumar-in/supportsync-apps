@@ -15,6 +15,7 @@ import { systemCtxFor } from '../workflow/store.js';
 import { publicBaseUrl } from './access.js';
 import { changeStatus } from './actions.js';
 import { expandRows, loadRows } from './events.js';
+import { ownPaperwork, type OwnPaperwork } from './kiosk-paperwork.js';
 import { localDate, startOfDay } from './tz.js';
 import { visitNeeds } from './visit-rules.js';
 
@@ -37,7 +38,7 @@ export async function checkInPage(token: string) {
 }
 
 /** Marks the member's visits of today at this site as arrived. The same words come back for "no such person" and "no visit today". */
-export async function checkInHere(token: string, input: { last_name: string; date_of_birth: string }, ip: string): Promise<{ found: boolean; time: string | null; early: boolean; paperwork: boolean }> {
+export async function checkInHere(token: string, input: { last_name: string; date_of_birth: string }, ip: string): Promise<{ found: boolean; time: string | null; early: boolean; paperwork: boolean; own?: OwnPaperwork }> {
   const { point, agency } = await pointOf(token);
   const at = now();
   if (point.paused_until && point.paused_until > at) throw conflict('Please see the front desk.');
@@ -62,8 +63,10 @@ export async function checkInHere(token: string, input: { last_name: string; dat
   // Two visits back to back are one arrival.
   for (const v of visits) if (v.row.status !== 'checked_in' && v.start.getTime() - next.start.getTime() <= 3 * 3_600_000) await changeStatus(ctx, v.row.id, 'check_in', { occurrence: v.exception ? null : v.key, note: `Self check-in at ${point.name}` });
   await query(`update check_in_point set misses = 0, paused_until = null, last_used_at = $2 where id = $1`, [point.id, at]);
-  const paperwork = (await visitNeeds(ctx, next.row, memberId)).some((n) => !n.done);
-  return { found: true, time: new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(next.start), early: next.start.getTime() - at.getTime() > 60 * 60_000, paperwork };
+  const needs = await visitNeeds(ctx, next.row, memberId);
+  const paperwork = needs.some((n) => !n.done);
+  const own = paperwork ? await ownPaperwork(ctx, memberId, needs) : undefined;
+  return { found: true, time: new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(next.start), early: next.start.getTime() - at.getTime() > 60 * 60_000, paperwork, ...(own ? { own } : {}) };
 }
 
 const link = (p: { token: string }) => `${publicBaseUrl()}/check-in/${p.token}`;

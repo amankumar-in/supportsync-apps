@@ -21,6 +21,7 @@ import { getRecord, invalidateAgencySetup, onRecordEvent, updateRecord, visibleI
 import { systemCtx } from '../workflow/store.js';
 import { VACCINES } from './vaccines.js';
 import { buildVxu, outcomeOf, problemsOf, readAck, suffixOf, type Dose, type Patient, type Problem, type StaffName } from './vxu.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
   `create table if not exists immunization_report (immunization_id uuid primary key, agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, state text not null, action text not null default 'A', known boolean not null default false, messages jsonb not null default '[]', dose jsonb, changed_at timestamptz not null, sent_at timestamptz, message_id uuid)`,
@@ -139,16 +140,16 @@ export async function testRegistry(ctx: Ctx, via: Post = post): Promise<{ ok: bo
     const a = soapAnswer(r.text); return a.message?.includes(word) ? { ok: true, message: 'The registry answered.' } : { ok: false, message: a.fault ?? 'The registry returned an unexpected response.' };
   } catch (e) { return { ok: false, message: e instanceof HttpError ? e.message : 'The registry could not be reached.' }; }
 }
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 export function startImmunizationJobs(log: { error: (o: object, m: string) => void }): void {
   if (timer) return;
-  timer = setInterval(() => void (async () => {
+  timer = every(() => void (async () => {
     for (const a of await query<{ id: string }>(`select id from agency where ${moduleOpen('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) await inAgency(a.id, async () => {
       // A send cut off by a restart goes back in line; the registry treats a repeated dose as the same dose.
       await query(`update immunization_report set state = 'ready' where agency_id = $1 and state = 'sending' and changed_at < $2`, [a.id, new Date(now().getTime() - 15 * 60_000)]);
       const ctx = await systemCtx(a.id); const s = registrySettings(ctx.agency); if (s.auto && connected(s)) await sendReady(ctx);
     });
-  })().catch((e: Error) => log.error({ error: e.message }, 'Immunization registry job failed')), 5 * 60_000); timer.unref();
+  })().catch((e: Error) => log.error({ error: e.message }, 'Immunization registry job failed')), 5 * 60_000);
 }
 
 // ---------- Actions ----------

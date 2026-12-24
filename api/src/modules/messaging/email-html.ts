@@ -2,6 +2,7 @@
 // an agency without a logo gets its initials in its color). Mail programs know only old HTML: tables, styles on each element, and no picture that must be seen to understand the email.
 // Outlook on Windows ignores rounded corners and the widths of phones; Apple Mail and Outlook on the web follow the dark setting through the styles in the head, Gmail turns the colors by itself.
 import { env } from '../../env.js';
+import { isOurPage } from '../portal/links.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { type Branding, checkColor, DEFAULT_BRAND, headLine, secondOf, uploaded } from '../setup/brand.js';
@@ -64,7 +65,7 @@ export function emailHtml(agency: Sender, body: string, base: string, o: Look = 
   // An agency may send under a neutral name, so that an email gives nothing away on a shared screen. Then neither its logo nor its address may.
   const shown = product ? 'SupportSync' : messagingSettings(agency).displayName; const own = !product && shown === agency.name; const b = (agency.branding ?? {}) as Branding;
   const color = product ? CORAL : own && /^#[0-9a-f]{6}$/i.test(b.primaryColor ?? '') ? checkColor(b.primaryColor!).nearest : DEFAULT_BRAND; const band = (own && secondOf(b)) || color;
-  const at = body.lastIndexOf('\n\n--\n'); const [words, foot] = at < 0 ? [body, ''] : [body.slice(0, at), body.slice(at + 5)]; const ours = [base, publicBaseUrl()].filter(Boolean); const mine = (url: string) => ours.some((x) => url.startsWith(`${x}/`));
+  const at = body.lastIndexOf('\n\n--\n'); const [words, foot] = at < 0 ? [body, ''] : [body.slice(0, at), body.slice(at + 5)]; const mine = (url: string) => isOurPage(url) || (base !== '' && url.startsWith(`${base}/`));
   const mail = o.mail && mailText(o.mail).trim() === words.trim() ? o.mail : { ...mailOf(words, mine), ...(o.title ? { title: o.title } : {}) }; const spanish = mail.lang === 'es' || (!o.mail && isSpanish(words));
   const c = { color: product ? '#2a5bd7' : color, fill: color, round: product ? 24 : 8 };
   const copies = mail.blocks.flatMap((x) => (x.kind === 'button' && x.copy ? [x.url] : []));
