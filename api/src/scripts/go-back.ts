@@ -1,0 +1,18 @@
+// Before the server goes back to a version from before the agencies' keys (docs/setup/encryption-keys.md, "Going back to an earlier version"). Stop the server first, then:
+//   node dist/scripts/go-back.js --server-is-stopped
+// Safe to run again after a stop in the middle: an agency that is finished has no key any more and is passed over.
+import '../db/as-script.js';
+import '../objects/index.js';
+import { across, inAgency } from '../db/scope.js';
+import { pool, queryAs } from '../db/client.js';
+import { ownerPool } from '../db/owner.js';
+import { count } from '../lib/words.js';
+import { goBack } from '../platform/go-back.js';
+
+if (!process.argv.includes('--server-is-stopped')) { console.error('Stop the server, then run this again with --server-is-stopped. A server that is running would go on encrypting.'); process.exit(1); }
+const left = await across('script', () => queryAs<{ id: string }>('keys', `select agency_id as id from data_key group by agency_id`));
+for (const a of left) { const d = await inAgency(a.id, () => goBack(a.id)); console.log(`${a.id}: ${count(d.values, 'value')} and ${count(d.files, 'file')} written as before`); }
+// A rule of the tables that the earlier version does not know; it would name it in its log at each start.
+for (const t of (await ownerPool.query<{ name: string }>(`select quote_ident(tablename) as name from pg_policies where schemaname = 'public' and policyname = 'no_operator'`)).rows) await ownerPool.query(`drop policy no_operator on ${t.name}`);
+console.log(`${count(left.length, 'agency', 'agencies')} done. The earlier version can start now.`);
+await pool.end(); await ownerPool.end();

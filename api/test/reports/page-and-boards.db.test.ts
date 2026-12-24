@@ -39,7 +39,7 @@ describe.skipIf(!url)('report page and dashboards (needs a test database)', () =
   it('finds words in what is shown, and never in a column that is closed to the reader', async () => {
     const r = await saved('ZZTEST Member numbers', { object: 'member', columns: [{ field: 'first_name' }, { field: 'last_name' }, { field: 'ssn' }] }); const closed: Ctx = { ...admin, can: (p: string) => p !== 'phi.sensitive' && admin.can(p) };
     const rows = async (ctx: Ctx, search: string) => (await service.runSaved(ctx, r, { search, details: {} })).details!.rows.length;
-    expect(await rows(admin, 'testthree')).toBe(1); expect(await rows(admin, '212113')).toBe(1); expect(await rows(closed, 'testthree')).toBe(1); expect(await rows(closed, '212113')).toBe(0);
+    expect(await rows(admin, 'testthree')).toBe(1); expect(await rows(admin, '212-11-3333')).toBe(1); expect(await rows(closed, 'testthree')).toBe(1); expect(await rows(closed, '212113333')).toBe(0);
   });
 
   it('puts two kinds of records side by side, and leaves out, by name, what the reader may not open', async () => {

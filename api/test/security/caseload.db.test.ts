@@ -159,7 +159,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     expect((await see('admin')).recipients).toHaveLength(1); const ana = await see('ana'); expect(ana).toMatchObject({ recipients: [], hidden: 1 }); expect(JSON.stringify(ana)).not.toContain(MARK);
   });
   other('does not give away a masked value through a filter, a sort order or a total', async () => {
-    const ssn = { filters: [{ field: 'ssn', op: 'starts_with', value: '1' }] };
+    const ssn = { filters: [{ field: 'ssn', op: 'eq', value: '123-45-6789' }] };
     for (const who of ['billing', 'ana']) for (const [path, body] of [['query', ssn], ['query', { sort: [{ field: 'ssn', dir: 'asc' }] }], ['aggregate', { groupBy: ['ssn'] }], ['aggregate', ssn], ['lookup', { q: '', ...ssn }]] as const) { const r = await call(who, 'POST', `/api/o/member/${path}`, body); expect(r.s, `${who} ${path}`).toBe(403); expect(r.text).not.toContain('123456789'); }
     expect((await call('admin', 'POST', '/api/o/member/query', ssn)).b.total).toBe(1);
   });
@@ -176,6 +176,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     '/api/reports/how-counted': () => [...REPORTS.map((definition) => ({ definition })), { definition: { ...REPORTS[1], filters: [{ field: 'member_id', op: 'eq', value: ids.member }] } }], '/api/compliance/reports/grievance-log': () => [SPAN], '/api/compliance/downtime-kit': () => [{ parts: ['due'], sheets: 1 }],
     '/api/clinical/members/:id/chart-paper': () => [{ parts: ['summary', 'care_plans', 'notes', 'assessments'] }], '/api/dashboards/run-widget': () => [{ dashboardId: ids.dashboard, widgetId: 'w1' }, ...REPORTS.map((definition, i) => ({ widget: { id: `w${i}`, kind: 'report', definition, x: 0, y: 0, w: 6, h: 6 } }))],
     '/api/reports/run': () => REPORTS.map((definition) => ({ definition })), '/api/reports/:id/run': () => [{}], '/api/reports/ecm-summary': () => [SPAN], '/api/reports/export': () => REPORTS.map((definition) => ({ definition, format: 'csv' })), '/api/reports/:id/export': () => [{ format: 'csv' }], '/api/reports/ecm-summary/export': () => [{ ...SPAN, format: 'xlsx' }], '/api/dashboards/:id/export': () => [{}], 
+    '/api/authorizations/:id/packet': () => [{ documentIds: [ids.document] }], '/api/calendar/booked-time/export': () => [{ ...SPAN, format: 'csv' }], '/api/reports/required/:id/file': () => [{}],
     '/api/documents/zip': () => [{ ids: [ids.document] }], '/api/billing/statements/mail-file': () => [{ ids: [ids.member_statement ?? ids.member] }], '/api/o/:object/export': () => [{ format: 'csv' }, { format: 'csv', q: MARK }], ...Object.fromEntries(['open-balances', 'member-accounts', 'expected-charges'].map((list) => [`/api/billing/lists/${list}/file`, () => [{ format: 'csv' }]])), '/api/billing/months/2099-12/file': () => [{ kind: 'unbilled', format: 'csv' }], '/api/foster/homes/:id/licensing-file': () => [{ ...SPAN, reason: 'ZZTEST' }], '/api/compliance/privacy/:id/affected/report': () => [{}], '/api/compliance/privacy/:id/evidence/:row': () => [{}],
   };
   const REPORTS = ['member', 'task', 'note', 'claim'].map((object) => ({ object, type: 'detail', columns: [{ field: object === 'member' ? 'last_name' : 'member_id' }], filters: [] })); const SPAN = { from: '2026-01-01', to: '2026-12-31' }; const VISIT = { start: '', end: '' }; const WORDS = '<p>{{member.first_name}} {{member.last_name}}</p>';

@@ -1,7 +1,7 @@
 // Tables that have no agency_id of their own, each with the reason. Every other table must have one, and the tests fail until it does.
 
-/** `everyone`: read inside an agency too. `ways`: only over the named ways of db/scope.ts, so work inside an agency is refused by the database. */
-type Who = 'everyone' | 'ways';
+/** `everyone`: read and written inside an agency too. `read`: the reference tier, of the state, a plan or SupportSync; an agency reads it, and the database refuses every change made inside one. `ways`: only over the named ways of db/scope.ts, so work inside an agency is refused by the database. */
+type Who = 'everyone' | 'read' | 'ways';
 export const SHARED: Record<string, [who: Who, reason: string]> = {
   user: ['everyone', 'A person can work for more than one agency; names are shown beside what they did'],
   account: ['ways', 'Password of a person'],
@@ -20,21 +20,21 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   signing_try: ['ways', 'Failed signing checks of a person'],
   sig_staff_signature: ['ways', 'Drawn signature of a person'],
 
-  coding_edit_pair: ['everyone', 'National coding edits'],
-  wording_review: ['everyone', 'Who read the Spanish of the member website'],
-  growth_reference: ['everyone', 'National growth charts'],
-  coding_unit_limit: ['everyone', 'National unit limits'],
-  ref_icd10_all: ['everyone', 'Diagnosis codes of an edition'],
-  guidance_source: ['everyone', 'Public guidance documents'],
-  guidance_passage: ['everyone', 'Pages of public guidance documents'],
+  coding_edit_pair: ['read', 'National coding edits'],
+  wording_review: ['read', 'Who read the Spanish of the member website'],
+  growth_reference: ['read', 'National growth charts'],
+  coding_unit_limit: ['read', 'National unit limits'],
+  ref_icd10_all: ['read', 'Diagnosis codes of an edition'],
+  guidance_source: ['read', 'Public guidance documents'],
+  guidance_passage: ['read', 'Pages of public guidance documents'],
   plan_form_edition_check: ['everyone', 'Whether a plan has a newer edition of its form'],
-  pf_rule: ['everyone', 'Which form each health plan asks for, and when'],
-  pf_template: ['everyone', 'Library of plan and state forms'],
-  pf_map: ['everyone', 'What each box of a form is filled from'],
-  pf_memory: ['everyone', 'Labels a plan uses on its forms'],
+  pf_rule: ['read', 'Which form each health plan asks for, and when'],
+  pf_template: ['read', 'Library of plan and state forms'],
+  pf_map: ['read', 'What each box of a form is filled from'],
+  pf_memory: ['read', 'Labels a plan uses on its forms'],
   pf_log: ['ways', 'Changes to the library of forms'],
-  exchange_layout_edition: ['everyone', 'Editions of the state’s layouts for plan files'],
-  exchange_value_list: ['everyone', 'Code lists the state names in its layouts for plan files'],
+  exchange_layout_edition: ['read', 'Editions of the state’s layouts for plan files'],
+  exchange_value_list: ['read', 'Code lists the state names in its layouts for plan files'],
   mig_template: ['everyone', 'Field matching for a prior system, without data'],
 
   platform_admin: ['ways', 'Operators'],
@@ -56,8 +56,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_release_note: ['ways', 'Release notes'],
   pc_barrier: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
   pc_barrier_event: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
-  pc_seat_type: ['everyone', 'Kinds of seats'],
-  pc_package: ['everyone', 'What a package holds'],
+  pc_seat_type: ['read', 'Kinds of seats'],
+  pc_package: ['read', 'What a package holds'],
   pc_pack: ['ways', 'Setup packs'],
   pc_pack_version: ['ways', 'Setup packs'],
   pc_pack_setting: ['ways', 'Which setup a new agency starts with'],
@@ -65,7 +65,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_readiness_setting: ['ways', 'Readiness of health plans'],
   pc_price: ['ways', 'Prices'],
   pc_sponsor: ['ways', 'Prices'],
-  pc_processor: ['everyone', 'Companies that process data for SupportSync'],
+  pc_processor: ['read', 'Companies that process data for SupportSync'],
 };
 
 /** Tables with an agency_id where a row without one is meant for every agency to read. Only a named way can write such a row. */

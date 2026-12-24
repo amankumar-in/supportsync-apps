@@ -1,5 +1,6 @@
 // What the server's log may hold: the kind of request, never who asked, from where, or about whom. An address can carry a record's ID, a search or an email address, and a message of
 // the database can carry the value that did not fit. A log line therefore has the pattern of the address, and an error its kind, its code and the place in our code.
+import type { FastifyBaseLogger } from 'fastify';
 
 /** The words of an error without the values in it: what stands in quotes or parentheses, addresses and long numbers are left out. */
 export const maskValues = (words: string): string => words.replace(/"[^"]*"|'[^']*'|\([^)]*\)/g, '…').replace(/\S+@\S+/g, '…').replace(/https?:\/\/\S+/g, '…').replace(/\+?\d[\d ().-]{5,}\d/g, '…').slice(0, 300);
@@ -14,6 +15,9 @@ export function safeError(error: Error): LoggedError {
 }
 
 const loggedError = (error: unknown): LoggedError => (error instanceof Error ? safeError(error) : { type: 'Error', message: maskValues(String(error)), stack: '' });
+/** From here on every line of this request names the agency and the person, by their IDs only. */
+const named = new WeakSet<object>();
+export function nameInLog(request: { log: FastifyBaseLogger }, agency: string, person: string): void { if (named.has(request)) return; named.add(request); request.log = request.log.child({ agency, person }); }
 /** For Fastify's own logger. */
 export const safeLogger = {
   serializers: {

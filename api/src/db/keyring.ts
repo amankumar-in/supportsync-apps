@@ -39,8 +39,10 @@ function keysOf(agencyId: string): DataKey[] {
   // An agency that another server made a moment ago: its first key follows from the server's own.
   return [{ version: 0, key: firstOf(server, agencyId.toLowerCase()), from: 0 }];
 }
+/** For going back to a version from before the keys (platform/go-back.ts): what seals is again what follows from the server's own key, for the rest of this process. */
+let likeBefore = false; export const sealLikeBefore = (): void => { likeBefore = true; };
 /** What seals now. A key becomes the one to use some time after it was made, so that every running server knows it by then. */
-export function sealingKeyOf(agencyId: string): { version: number; key: Buffer } | null { const at = Date.now(); return keysOf(agencyId).filter((k) => k.from <= at).at(-1) ?? null; }
+export function sealingKeyOf(agencyId: string): { version: number; key: Buffer } | null { if (likeBefore) return { version: 0, key: firstOf(serverKey()!, agencyId.toLowerCase()) }; const at = Date.now(); return keysOf(agencyId).filter((k) => k.from <= at).at(-1) ?? null; }
 export const keyOfVersion = (agencyId: string, version: number): Buffer | null => keysOf(agencyId).find((k) => k.version === version)?.key ?? null;
 /** What finds equal values (`matchKey`): the oldest one that is left, so that a yearly change leaves every stored match as it is. */
 export const matchingKeyOf = (agencyId: string): Buffer | null => keysOf(agencyId)[0]?.key ?? null;

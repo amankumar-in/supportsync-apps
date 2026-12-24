@@ -16,7 +16,7 @@ import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 import { fromNodeHeaders } from 'better-auth/node';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 import './lib/zod-messages.js';
 import './objects/index.js';
@@ -44,7 +44,7 @@ const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/f
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
 /** The headers our own pages send. They stand on another address than the server, so the browser asks first whether each is allowed; one that is missing here stops the whole request. */
-export const OWN_HEADERS = ['x-device-time', 'Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view',
+export const OWN_HEADERS = ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view',
   'x-form-proof', 'x-partner-session', 'x-pay-check', 'x-remember-device', 'x-request-reference', 'x-visit-ticket'];
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
 const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|sso\/|ok$|error)/;
@@ -53,8 +53,10 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   validateRegistry();
   // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
   // A signed link carries what it is about (an unsubscribe link holds the email address), so a part of an address can be long.
-  const app = Fastify({ routerOptions: { maxParamLength: 600 }, trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
+  const app = Fastify({ routerOptions: { maxParamLength: 600 }, trustProxy: true, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
 
+  // One line for each request, with the number that every line of the request carries. Who asked and for which agency stand there as IDs once they are known (lib/safe-log.ts, nameInLog).
+  app.addHook('onResponse', (request, reply, done) => { if (request.url !== '/health') request.log.info({ req: request, status: reply.statusCode, ms: Math.round(reply.elapsedTime) }, 'request'); done(); });
   // Fastify's own answer writes the whole address into the log.
   app.setNotFoundHandler((request, reply) => reply.code(404).send({ code: 'not_found', message: sentenceIn(request.headers, 'This page was not found.') }));
 

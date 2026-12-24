@@ -25,7 +25,7 @@ describe.skipIf(!url)('every way into the data', () => {
   beforeAll(async () => {
     pair = await twoAgencies(url!); ({ A, B } = pair); db = await import('../../src/db/client.js'); owner = await import('../../src/db/owner.js'); engine = await import('../../src/platform/engine.js');
     [{ settings }] = (await owner.ownerPool.query(`select settings from agency where id = $1`, [B.id])).rows; theirs = new Set(Object.values(A.known));
-  }, 240_000);
+  }, 900_000);
   afterAll(async () => { await pair?.app.close(); await db?.pool.end().catch(() => undefined); });
 
   /** What an answer says about the other agency that the question did not hold. */

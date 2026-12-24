@@ -3,7 +3,8 @@
 // `src/scripts/load-growth.ts` loads them on a server that may use them.
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { query } from '../../db/client.js';
+import { outside, query } from '../../db/client.js';
+import { across } from '../../db/scope.js';
 
 export const GROWTH_SOURCE = 'CDC growth charts (2000), ages 2 to 20';
 async function load(): Promise<void> {
@@ -15,4 +16,4 @@ async function load(): Promise<void> {
 }
 let ready: Promise<void> | null = null;
 /** Loads the charts once for this server. A failed try is made again at the next reading. */
-export const growthReady = () => (ready ??= load().catch((e: unknown) => { ready = null; throw e; }));
+export const growthReady = () => (ready ??= outside(() => across('start-up', load)).catch((e: unknown) => { ready = null; throw e; }));

@@ -4,7 +4,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { query } from '../../db/client.js';
+import { outside, query } from '../../db/client.js';
+import { across } from '../../db/scope.js';
 import { registerDdl } from '../../platform/ddl.js';
 
 export const RELEASE = 'ICD-10-CM 2027';
@@ -30,7 +31,7 @@ async function load(): Promise<number> {
 let ready: Promise<number> | null = null;
 /** Loads the codes when this release is not in the database yet. Safe to call at the same time from many places. */
 export function ensureCodes(): Promise<number> {
-  ready ??= load().catch((e: unknown) => { ready = null; throw e; });
+  ready ??= outside(() => across('start-up', load)).catch((e: unknown) => { ready = null; throw e; });
   return ready;
 }
 

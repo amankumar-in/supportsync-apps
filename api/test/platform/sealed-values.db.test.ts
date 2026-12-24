@@ -17,7 +17,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('protected values', () => {
     expect(plain(x.raw)).toMatch(/^\{\{sealed1:/); expect(plain(x.raw)).not.toContain('512346789'); expect(x.raw).not.toBe(y.raw); expect(x.match).toBe(y.match);
     const seen = await f.engine.getRecord({ ...f.officer, can: () => true } as never, 'member', a.id, { system: true }); expect(seen.ssn).toBe('512346789'); expect(Object.keys(seen).some((k) => k.endsWith('__match'))).toBe(false);
     expect((await f.engine.getRecord(f.worker, 'member', a.id).catch(() => null))?.ssn ?? '•').not.toContain('51234');
-    await expect(f.engine.listRecords({ ...f.officer, can: () => true } as never, 'member', { filters: [{ field: 'ssn', op: 'eq', value: '512346789' }] } as never)).rejects.toThrow('stored encrypted');
+    const find = (op: string, value: string) => f.engine.listRecords({ ...f.officer, can: () => true } as never, 'member', { filters: [{ field: 'ssn', op, value }] } as never);
+    expect((await find('eq', '512-34-6789')).records.map((r: { id: string }) => r.id).sort()).toEqual([a.id, b.id].sort()); await expect(find('starts_with', '512')).rejects.toThrow('stored encrypted');
     expect(JSON.stringify(await f.db.query(`select changes from audit_log where record_id = $1`, [a.id]))).not.toContain('512346789');
     await f.engine.updateRecord(f.officer, 'member', b.id, { ssn: null }, sys); expect(await stored(b.id)).toEqual({ raw: null, match: null });
   });

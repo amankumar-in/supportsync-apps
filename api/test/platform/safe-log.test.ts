@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { guardConsole, safeLogger, maskValues, safeError } from '../../src/lib/safe-log.js';
+import { guardConsole, nameInLog, safeLogger, maskValues, safeError } from '../../src/lib/safe-log.js';
 
 /** An app that logs like the server does, and what it wrote. */
 function logging() {
@@ -11,6 +11,11 @@ function logging() {
 }
 
 describe('what the server writes in its log', () => {
+  it('names the agency and the person of a request by their IDs, on every line after they are known', async () => {
+    const lines: string[] = []; const app = Fastify({ logger: { level: 'info', ...safeLogger, stream: { write: (line: string) => { lines.push(line); } } } });
+    app.get('/api/x', async (r) => { nameInLog(r, 'agency-1', 'person-1'); r.log.info('Saved'); return {}; }); await app.inject('/api/x'); await app.close();
+    const line = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l.msg === 'Saved')!; expect(line).toMatchObject({ agency: 'agency-1', person: 'person-1' }); expect(line.reqId).toBeTruthy();
+  });
   it('names the pattern of an address, never the address, its search or where it came from', async () => {
     const { app, said } = logging();
     await app.inject({ url: '/api/unsubscribe/rosa@zztest.example?search=ZZTEST', remoteAddress: '203.0.113.9' }); await app.inject({ url: '/api/nowhere/ZZTEST-Rosa', remoteAddress: '203.0.113.9' }); await app.close();

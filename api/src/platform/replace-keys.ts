@@ -1,6 +1,6 @@
 // After a key may have been seen: the agency gets a new one, everything it protects is sealed again with it, and the earlier keys are deleted. Run by src/scripts/replace-keys.ts;
 // docs/setup/encryption-keys.md says when, in which order, and what else is replaced on that day. The yearly change needs none of this.
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type pg from 'pg';
 import { queryAs } from '../db/client.js';
@@ -18,37 +18,46 @@ const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NAMES: Record<string, (row: Record<string, string>) => string> = {
   agency_key: () => 'agency key', api_job: () => 'api job', api_webhook: () => 'webhook', exchange_secret: (r) => `connection:${r.connection_id}`, exchange_file_key: (r) => `file key:${r.connection_id}`, doc_thumb: (r) => `thumb:${r.sha256}`, audit_words: (r) => `words:${r.id}`,
 };
-interface Column { table: string; column: string; kind: string }
+export interface Column { table: string; column: string; kind: string }
+/** What becomes of a stored value: the new one, or null when it stays. `text` gets the column as text, in JSON its whole text. */
+export interface Change { text(c: Column, stored: string, tagged: boolean): string; bytes(c: Column, name: string, sealed: Buffer): Buffer | null }
+/** Every column of an agency's tables that can hold something sealed. */
+export const columnsThatHold = async (): Promise<Column[]> => (await ownerPool.query<Column>(`select c.table_name as table, c.column_name as column, c.udt_name as kind from information_schema.columns c join information_schema.columns a on a.table_schema = c.table_schema and a.table_name = c.table_name and a.column_name = 'agency_id'
+    join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE' where c.table_schema = 'public' and c.udt_name in ('text', 'varchar', 'jsonb', '_text', 'bytea') and c.is_generated = 'NEVER' order by 1, 2`)).rows.filter((c) => c.table !== 'data_key');
 
 export interface Replaced { values: number; files: number; matches: number }
 export async function replaceKeys(agencyId: string, waits = 0): Promise<Replaced> {
   await nextKey(ask, agencyId, 'replaced', waits); if (waits) await new Promise((r) => { setTimeout(r, waits + 1000); });
   const { version } = sealingKeyOf(agencyId)!; const done: Replaced = { values: 0, files: 0, matches: 0 };
-  const columns = (await ownerPool.query<Column>(`select c.table_name as table, c.column_name as column, c.udt_name as kind from information_schema.columns c join information_schema.columns a on a.table_schema = c.table_schema and a.table_name = c.table_name and a.column_name = 'agency_id'
-    join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE' where c.table_schema = 'public' and c.udt_name in ('text', 'varchar', 'jsonb', '_text', 'bytea') and c.is_generated = 'NEVER' order by 1, 2`)).rows.filter((c) => c.table !== 'data_key');
+  const columns = await columnsThatHold();
+  const again: Change = {
+    text: (_c, stored) => tokensIn(stored, (words, of) => (of.agency === agencyId.toLowerCase() && of.version !== version ? sealValue(agencyId, words, of.kind) : null)),
+    bytes: (_c, name, sealed) => (fileVersion(sealed) === version ? null : sealFile(agencyId, name, openFile(agencyId, name, sealed))),
+  };
   const tables = [...new Set(columns.map((c) => c.table))]; const client = await ownerPool.connect();
   try {
     // Two rounds: what was saved with the earlier key while the first one ran is found by the second.
-    for (let round = 0; round < 2; round++) for (const table of tables) done.values += await sealAgain(client, agencyId, version, table, columns.filter((c) => c.table === table));
+    for (let round = 0; round < 2; round++) for (const table of tables) done.values += await changeSealed(client, agencyId, table, columns.filter((c) => c.table === table), again);
     done.matches = await matchAgain(client, agencyId);
   } finally { client.release(); }
   done.files = await filesAgain(agencyId, version); await dropEarlierKeys(ask, agencyId); return done;
 }
 
-async function sealAgain(client: pg.PoolClient, agencyId: string, version: number, table: string, columns: Column[]): Promise<number> {
+export async function changeSealed(client: pg.PoolClient, agencyId: string, table: string, columns: Column[], change: Change): Promise<number> {
   const inBytes = (c: Column) => c.kind === 'bytea' || (table === 'audit_words' && c.column === 'body');
   const holds = (c: Column) => (c.kind === 'bytea' ? `substring(${quote(c.column)} from 1 for 8) = 'SSSEALED'::bytea` : inBytes(c) ? `${quote(c.column)} like 'U1NTRUFMRU%'` : `${quote(c.column)}::text like '%{{sealed1:%'`);
+  const tagged = columns.some((c) => c.column === 'sensitive_tags') ? `(coalesce(cardinality(sensitive_tags), 0) > 0)::text as tagged, ` : '';
   // Asked as bytes: words that are asked as text arrive open.
   const raw = (c: Column) => (c.kind === 'bytea' ? quote(c.column) : `convert_to(${c.kind === '_text' ? `to_jsonb(${quote(c.column)})::text` : `${quote(c.column)}::text`}, 'UTF8')`);
-  const { rows } = await client.query<Record<string, Buffer | string | null>>(`select ctid::text as at, ${['exchange_secret', 'exchange_file_key'].includes(table) ? 'connection_id::text, ' : table === 'doc_thumb' ? 'sha256, ' : table === 'audit_words' ? 'id, ' : ''}${columns.map((c, i) => `case when ${holds(c)} then ${raw(c)} end as c${i}`).join(', ')} from ${quote(table)} where agency_id = $1 and (${columns.map(holds).join(' or ')})`, [agencyId]);
+  const { rows } = await client.query<Record<string, Buffer | string | null>>(`select ctid::text as at, ${tagged}${['exchange_secret', 'exchange_file_key'].includes(table) ? 'connection_id::text, ' : table === 'doc_thumb' ? 'sha256, ' : table === 'audit_words' ? 'id, ' : ''}${columns.map((c, i) => `case when ${holds(c)} then ${raw(c)} end as c${i}`).join(', ')} from ${quote(table)} where agency_id = $1 and (${columns.map(holds).join(' or ')})`, [agencyId]);
   const work = rows.flatMap((r) => {
     const sets: Array<[Column, Buffer | string]> = [];
     for (const [i, c] of columns.entries()) {
       const was = r[`c${i}`] as Buffer | null; if (!was) continue;
       if (inBytes(c)) {
-        const sealed = c.kind === 'bytea' ? was : Buffer.from(was.toString('utf8'), 'base64'); if (fileVersion(sealed) === version) continue; const name = NAMES[table] ?? (/^(visit|offline)_/.test(table) ? () => 'visit' : null); if (!name) throw new Error(`${table}.${c.column} holds sealed bytes that replace-keys.ts does not know. No key was deleted.`);
-        const again = sealFile(agencyId, name(r as Record<string, string>), openFile(agencyId, name(r as Record<string, string>), sealed)); sets.push([c, c.kind === 'bytea' ? again : again.toString('base64')]);
-      } else { const text = was.toString('utf8'); const again = tokensIn(text, (words, of) => (of.agency === agencyId.toLowerCase() && of.version !== version ? sealValue(agencyId, words, of.kind) : null)); if (again !== text) sets.push([c, again]); }
+        const sealed = c.kind === 'bytea' ? was : Buffer.from(was.toString('utf8'), 'base64'); const name = NAMES[table] ?? (/^(visit|offline)_/.test(table) ? () => 'visit' : null); if (!name) throw new Error(`${table}.${c.column} holds sealed bytes that replace-keys.ts does not know. No key was deleted.`);
+        const now = change.bytes(c, name(r as Record<string, string>), sealed); if (now) sets.push([c, c.kind === 'bytea' ? now : now.toString('base64')]);
+      } else { const text = was.toString('utf8'); const now = change.text(c, text, r.tagged === 'true'); if (now !== text) sets.push([c, now]); }
     }
     return sets.length ? [{ at: r.at as string, sets }] : [];
   });
@@ -71,14 +80,15 @@ async function matchAgain(client: pg.PoolClient, agencyId: string): Promise<numb
   }
   return n;
 }
+/** The staging area of a migration names its files itself. */
+export async function stagedFiles(agencyId: string): Promise<Array<{ file: string; name: string }>> {
+  const all = await readdir(path.join(agencyFolders(agencyId)[0]!, 'staging'), { recursive: true, withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
+  return all.filter((e) => e.isFile()).map((e) => ({ file: path.join(e.parentPath, e.name), name: `staged:${e.name.replace(/\.sealed$/, '')}` }));
+}
 async function filesAgain(agencyId: string, version: number): Promise<number> {
-  let n = 0;
-  for await (const file of filesOf(agencyId)) { const data = await readFile(file); const has = fileVersion(data); if (has === null || has === version) continue; await keepSealed(agencyId, file, openFile(agencyId, path.basename(file), data)); n += 1; }
-  // The staging area of a migration names its files itself.
-  const staged = path.join(agencyFolders(agencyId)[0]!, 'staging'); const { readdir, writeFile } = await import('node:fs/promises');
-  for (const e of await readdir(staged, { recursive: true, withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) if (e.isFile()) {
-    const file = path.join(e.parentPath, e.name); const data = await readFile(file); const has = fileVersion(data); if (has === null || has === version) continue; const name = `staged:${e.name.replace(/\.sealed$/, '')}`; await writeFile(file, sealFile(agencyId, name, openFile(agencyId, name, data)), { mode: 0o600 }); n += 1;
-  }
+  let n = 0; const due = (data: Buffer) => { const has = fileVersion(data); return has !== null && has !== version; };
+  for await (const file of filesOf(agencyId)) { const data = await readFile(file); if (!due(data)) continue; await keepSealed(agencyId, file, openFile(agencyId, path.basename(file), data)); n += 1; }
+  for (const { file, name } of await stagedFiles(agencyId)) { const data = await readFile(file); if (!due(data)) continue; await writeFile(file, sealFile(agencyId, name, openFile(agencyId, name, data)), { mode: 0o600 }); n += 1; }
   return n;
 }
 /** Every agency, one after the other. */

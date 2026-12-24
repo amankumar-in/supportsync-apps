@@ -28,6 +28,7 @@ import { across, enterAgency, inAgency, enterTags, enterWay } from '../../db/sco
 import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { nameInLog } from '../../lib/safe-log.js';
 import { approvedWords } from '../platform-console/wording-review.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
@@ -270,7 +271,7 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
 export async function requireView(request: FastifyRequest): Promise<View> {
   const view = await across('member-website', () => viewOf(request)); await refuseWhileReadOnly(request, view.agency.id);
   view.seen = views.get(request)?.seen ?? new Map(); views.set(request, view);
-  enterAgency(view.agency.id);
+  enterAgency(view.agency.id); nameInLog(request, view.agency.id, view.viewer.kind === 'member' ? view.viewer.memberId : view.viewer.accountId);
   // The member reads their own records, tagged or not. A helper, and staff looking at the page, never do.
   if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS);
   return view;
