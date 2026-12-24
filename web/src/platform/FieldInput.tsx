@@ -1,3 +1,4 @@
+import { DocumentInput } from './DocumentInput';
 import { cinNote, mbiNote } from '../lib/cin';
 import { agencyToday } from '../lib/format';
 import { Button, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
@@ -182,7 +183,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
-    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} filters={filters} initialLabel={initialLabel} />;
+    case 'lookup': return field.ref === 'document' ? <DocumentInput {...(props as InputProps<string>)} filters={filters} initialLabel={initialLabel} /> : <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} filters={filters} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} members={['care_manager_id', 'backup_care_manager_id'].includes(field.key)} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'phone': return <Typed {...(p as object)} kind="phone" inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} value={props.value as string} onChange={(v) => props.onChange?.(v)} />;

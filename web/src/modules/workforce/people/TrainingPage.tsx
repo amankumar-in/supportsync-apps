@@ -17,6 +17,7 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { downloadDocument, uploadFile } from '../../documents/api';
 import { Loading, errorText, useActions, usePick } from './helpers';
 import { count, PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { DateInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 import { Icon } from '../../../ui/Icon';
@@ -274,7 +275,7 @@ function TeamTab({ manage }: { manage: boolean }) {
   const [siteId, setSiteId] = useState<string>();
   const sites = useRecords('site', { pageSize: 100 });
   const [q, setQ] = useState('');
-  const [syncing, setSyncing] = useState(false);
+  const [syncing, setSyncing] = useState(false); const [exporting, setExporting] = useState(false);
   const programs = useRecords('program', { pageSize: 100 });
   const qs = new URLSearchParams({ ...(role ? { role } : {}), ...(programId ? { programId } : {}), ...(siteId ? { siteId } : {}) }).toString();
   const data = useWorkforce<Matrix>(`training/matrix${qs ? `?${qs}` : ''}`);
@@ -306,16 +307,33 @@ function TeamTab({ manage }: { manage: boolean }) {
               <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roleOptions} />
               <Select allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgramId} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name ?? '') }))} />
               {(sites.data?.records.length ?? 0) > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={siteId} onChange={setSiteId} options={(sites.data?.records ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name ?? '') }))} />}
-              {(manage || can('workforce.manage')) && <Button icon={<Icon name="download" />} onClick={() => void act.download('/api/workforce/training/compliance.csv')}>Export CSV</Button>}
+              {(manage || can('workforce.manage')) && <Button icon={<Icon name="download" />} onClick={() => setExporting(true)}>Export</Button>}
               {can('training.manage') && <Button icon={<SyncOutlined />} loading={syncing} onClick={() => { setSyncing(true); void act.save(() => api<{ created: number; closed: number; updated: number }>('/api/workforce/training/sync', { json: {} }), (r: { created: number; closed: number; updated: number }) => `Assignments synced: ${r.created} added, ${r.updated} updated, ${r.closed} closed`).then(() => { refresh(); setSyncing(false); }); }}>Sync assignments</Button>}
             </div>
             {totals.length > 0 && <div className="wf-filters">{totals.map(([status, n]) => (status === 'overdue' ? <Status key={status} tone="bad">{n} overdue</Status> : <span key={status}>{n} {(labelOf.get(status) ?? status).toLowerCase()}</span>))}</div>}
             <DataTable opens={{ to: (r) => `/workforce/training?person=${r.user_id}` }} rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
             {d.courses.length === 0 && <Typography.Text type="secondary">No courses</Typography.Text>}
+            {exporting && <ExportDialog courses={d.courses} filters={qs} onClose={() => setExporting(false)} />}
           </div>
         );
       }}
     </Loading>
+  );
+}
+
+/** The list for a plan or an auditor: the filters of the screen, and one course or completion dates when wanted. */
+function ExportDialog({ courses, filters, onClose }: { courses: Matrix['courses']; filters: string; onClose: () => void }) {
+  const act = useActions(); const [form] = Form.useForm<{ courseId?: string; from?: string; to?: string }>(); const from = Form.useWatch('from', form);
+  return (
+    <Modal open title="Export training records" okText="Download CSV" onCancel={onClose} destroyOnHidden onOk={() => void form.validateFields().then(async (v) => {
+      const q = new URLSearchParams(filters); for (const [k, x] of Object.entries(v)) if (x) q.set(k, x); await act.download(`/api/workforce/training/compliance.csv${q.size ? `?${q}` : ''}`); onClose();
+    }).catch(() => null)}>
+      <Form form={form} layout="vertical">
+        <Form.Item name="courseId" label="Course"><Select allowClear placeholder="All courses" showSearch={{ optionFilterProp: 'label' }} options={courses.map((c) => ({ value: c.id, label: c.title }))} /></Form.Item>
+        <Form.Item name="from" label="Completed from"><DateInput /></Form.Item>
+        <Form.Item name="to" label="Completed to" rules={[{ validator: (_, to: string | undefined) => (from && to && to < from ? Promise.reject(new Error('Completed to must be on or after Completed from.')) : Promise.resolve()) }]}><DateInput /></Form.Item>
+      </Form>
+    </Modal>
   );
 }
 

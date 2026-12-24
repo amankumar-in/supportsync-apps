@@ -6,7 +6,7 @@ import { Button, Card, Checkbox, Form, Input, InputNumber, Modal, Progress, Sele
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -57,10 +57,10 @@ function RunsTable({ runs }: { runs: Run[] }) {
   const [q, setQ] = useState('');
   const shown = runs.filter((r) => (!kind || r.kind === kind) && (status === 'all' || r.status === status) && (!q.trim() || r.name.toLowerCase().includes(q.trim().toLowerCase())));
   const columns: ColumnsType<Run> = [
-    { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.name}</Link> },
+    { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}${r.kind === 'offboarding' && r.status === 'in_progress' ? '?tab=leaving' : ''}`}>{r.name}</Link> },
     { title: 'Type', key: 'k', render: (_, r) => <Status tone={r.kind === 'offboarding' ? 'warn' : 'info'}>{pick('wf_checklist_kind', r.kind)}</Status> },
     { title: 'Template', dataIndex: 'template', responsive: ['lg'] },
-    { title: 'Start date', key: 'a', defaultSortOrder: 'descend', sorter: (a, b) => a.anchor_date.localeCompare(b.anchor_date), render: (_, r) => formatDate(r.anchor_date) },
+    { title: 'Start or last day', key: 'a', defaultSortOrder: 'descend', sorter: (a, b) => a.anchor_date.localeCompare(b.anchor_date), render: (_, r) => formatDate(r.anchor_date) },
     { title: 'Progress', key: 'p', sorter: (a, b) => (a.total ? a.done / a.total : 0) - (b.total ? b.done / b.total : 0), render: (_, r) => (r.total ? <span className="wf-progress"><Progress percent={Math.round((r.done / r.total) * 100)} size="small" showInfo={false} /> <Typography.Text type="secondary">{r.done} of {r.total}</Typography.Text></span> : <Typography.Text type="secondary">No items</Typography.Text>) },
     { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'completed' ? 'good' : r.status === 'in_progress' ? 'info' : 'none'}>{pick('wf_checklist_status', r.status)}</Status> },
   ];
@@ -84,7 +84,7 @@ function RunsTable({ runs }: { runs: Run[] }) {
   );
 }
 
-function StartDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function StartDialog({ kind, userId: given, onClose, onDone }: { kind?: 'onboarding' | 'offboarding'; userId?: string; onClose: () => void; onDone: () => void }) {
   const { meta } = useMeta();
   const act = useActions();
   const [form] = Form.useForm();
@@ -97,20 +97,23 @@ function StartDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const offboarding = template?.kind === 'offboarding';
   const warnings = useWorkforce<{ warnings: string[] }>(`staff/${userId}/departure-warnings`, Boolean(offboarding && userId));
   const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }));
+  const offered = (templates.data?.records ?? []).filter((t) => !kind || t.kind === kind);
+  // One template of the kind that was asked for needs no choice.
+  useEffect(() => { if (kind && offered[0] && !form.getFieldValue('templateId')) form.setFieldValue('templateId', offered[0].id); });
   return (
-    <Modal open title="Start checklist" okText="Start checklist" confirmLoading={busy} onCancel={onClose} destroyOnHidden
+    <Modal open title={kind === 'offboarding' ? 'Start offboarding' : 'Start checklist'} okText={kind === 'offboarding' ? 'Start offboarding' : 'Start checklist'} confirmLoading={busy} onCancel={onClose} destroyOnHidden
       onOk={() => void form.validateFields().then(async (v) => {
         setBusy(true);
-        const ok = await act.save(() => api('/api/workforce/checklists', { json: { userId: v.userId, templateId: v.templateId, anchorDate: v.anchorDate.format('YYYY-MM-DD'), hrUserId: v.hrUserId, itUserId: v.itUserId } }), (r: { tasks: number }) => `Checklist started with ${r.tasks} ${r.tasks === 1 ? 'item' : 'items'}`);
+        const ok = await act.save(() => api('/api/workforce/checklists', { json: { userId: v.userId, templateId: v.templateId, anchorDate: v.anchorDate.format('YYYY-MM-DD'), hrUserId: v.hrUserId, itUserId: v.itUserId, takeoverId: v.takeoverId ?? null } }), (r: { tasks: number }) => `Checklist started with ${r.tasks} ${r.tasks === 1 ? 'item' : 'items'}`);
         setBusy(false);
         if (ok) { onDone(); onClose(); }
       }).catch(() => null)}>
-      <Form form={form} layout="vertical" initialValues={{ anchorDate: dayjs(agencyToday()), hrUserId: meta.user.id, itUserId: meta.user.id }}>
-        <Form.Item name="userId" label="Staff member" rules={[{ required: true, message: 'Staff member is required.' }]}>
+      <Form form={form} layout="vertical" initialValues={{ userId: given, anchorDate: kind === 'offboarding' ? undefined : dayjs(agencyToday()), hrUserId: meta.user.id, itUserId: meta.user.id }}>
+        <Form.Item name="userId" label="Staff member" hidden={Boolean(given)} rules={[{ required: true, message: 'Staff member is required.' }]}>
           <Select showSearch optionFilterProp="label" loading={directory.isLoading} options={(directory.data?.people ?? []).filter((p) => p.account_status === 'active' && p.status !== 'former').map((p) => ({ value: p.user_id, label: p.name }))} />
         </Form.Item>
         <Form.Item name="templateId" label="Template" rules={[{ required: true, message: 'Template is required.' }]}>
-          <Select loading={templates.isLoading} options={(templates.data?.records ?? []).map((t) => ({ value: t.id, label: `${String(t.name)} · ${t.kind === 'offboarding' ? 'Offboarding' : 'Onboarding'}` }))} notFoundContent="No templates" />
+          <Select loading={templates.isLoading} options={offered.map((t) => ({ value: t.id, label: kind ? String(t.name) : `${String(t.name)} · ${t.kind === 'offboarding' ? 'Offboarding' : 'Onboarding'}` }))} notFoundContent="No templates" />
         </Form.Item>
         {offboarding && userId && (
           <div className="wf-form-gap">
@@ -119,7 +122,8 @@ function StartDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
               : <Notice of={[{ tone: 'info', title: 'No open dependencies' }]} />}
           </div>
         )}
-        <Form.Item name="anchorDate" label={offboarding ? 'Last day' : 'Start date'} rules={[{ required: true, message: 'Date is required.' }]}><DatePicker format={DATE_FORMATS} /></Form.Item>
+        <Form.Item name="anchorDate" label={offboarding ? 'Last day' : 'Start date'} rules={[{ required: true, message: offboarding ? 'Last day is required.' : 'Start date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={offboarding ? (day) => day.format('YYYY-MM-DD') < agencyToday() : undefined} /></Form.Item>
+        {offboarding && <Form.Item name="takeoverId" label="Takes over the work"><Select allowClear showSearch optionFilterProp="label" options={people.filter((p) => p.value !== userId)} /></Form.Item>}
         <Form.Item name="hrUserId" label="HR owner"><Select showSearch optionFilterProp="label" options={people} /></Form.Item>
         <Form.Item name="itUserId" label="IT owner"><Select showSearch optionFilterProp="label" options={people} /></Form.Item>
       </Form>

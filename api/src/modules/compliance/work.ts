@@ -14,7 +14,7 @@ import { MOVES_DATES, onGrievance } from './grievances.js';
 import { onIncident } from './incidents.js';
 import { syncNotices } from './notices.js';
 import { onPrivacyIncident } from './privacy.js';
-import { accessReviewDue, actionTask, countHeld } from './program.js';
+import { accessReviewDue, actionTask, askPolicies, countHeld } from './program.js';
 import { onRecordsRequest } from './requests.js';
 import { endApprovals } from '../security/sensitive-records.js';
 import { passwordReminders } from '../security/sign-in.js';
@@ -105,6 +105,7 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
     await createTask(ctx, { subject: `Review safety hold for ${h.number}`, assignee_id: boss, due_date: due, source: 'Compliance', source_key: `safety_hold:${h.id}:review` });
     await notify(ctx, boss, 'A compliance item needs your attention', 'Open it to see what is needed.', '/compliance?tab=safety'); reviews += 1;
   }
+  await askPolicies(ctx);
   return { escalated, duties, reviews };
 }
 export async function runComplianceJobs(): Promise<void> {

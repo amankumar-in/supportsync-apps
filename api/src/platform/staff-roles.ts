@@ -31,6 +31,12 @@ registerDdl(
        select unnest(r.permissions) as p from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2
        union all select unnest(r.permissions) from staff_role s join role r on r.id = s.role_id where s.agency_id = $1 and s.user_id = $2
          and (s.starts_on is null or s.starts_on <= agency_day($1, now())) and (s.ends_on is null or s.ends_on >= agency_day($1, now()))) x $f$`,
+  // The keys of those roles, with the standard role a copy was made from: what is asked of a role is asked of its copies and of a second role too.
+  `create or replace function held_role_keys(agency uuid, who text) returns text[] language sql stable as $f$
+     select coalesce(array_agg(distinct k) filter (where k is not null), '{}') from (
+       select r.key as k from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 union all select r.based_on from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2
+       union all select unnest(array[r.key, r.based_on]) from staff_role s join role r on r.id = s.role_id where s.agency_id = $1 and s.user_id = $2
+         and (s.starts_on is null or s.starts_on <= agency_day($1, now())) and (s.ends_on is null or s.ends_on >= agency_day($1, now()))) x $f$`,
 );
 
 export type Reach = 'own' | 'team' | 'all';

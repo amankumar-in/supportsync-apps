@@ -1,5 +1,6 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
+import { HEALTH_TYPES } from '../workforce/objects-people.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
 import { getRecord, resolveObject } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
@@ -54,6 +55,18 @@ async function tasksInRange(ctx: Ctx, fromDate: string, toDate: string, staffIds
   });
 }
 
+/** Days on which something runs out: a person's own credentials, and with the permission to keep them those of all staff, and the agency's contracts. Health items are for HR and the person. */
+async function expirationsInRange(ctx: Ctx, from: string, to: string): Promise<Array<Record<string, unknown>>> {
+  const all = ['credentialing.manage', 'credentialing.read', 'workforce.manage'].some((p) => ctx.can(p)); const contracts = ctx.can('workforce.manage') || ctx.can('compliance.manage');
+  const rows = await query<{ id: string; title: string; day: string; link: string; staff_id: string | null }>(`select c.id::text as id, concat_ws(': ', c.name || ' expires', u.name) as title, c.expiry_date::text as day, '/o/staff_credential/' || c.id as link, c.user_id as staff_id from o_staff_credential c left join "user" u on u.id = c.user_id
+       where c.agency_id = $1 and c.deleted_at is null and c.expiry_date between $2::date and $3::date and (c.user_id = $4 or $6 or ($5 and c.type is distinct from all($8::text[]))) and (c.user_id is null or exists (select 1 from membership m where m.agency_id = c.agency_id and m.user_id = c.user_id and m.status <> 'deactivated'))
+     union all select k.id::text, k.name || ' ends', k.end_date::text, '/o/agency_contract/' || k.id, k.owner_id from o_agency_contract k where $7 and k.agency_id = $1 and k.deleted_at is null and k.end_date between $2::date and $3::date
+     union all select k.id::text || ':notice', 'Last day to give notice: ' || k.name, (k.end_date - k.notice_days::int)::text, '/o/agency_contract/' || k.id, k.owner_id from o_agency_contract k where $7 and k.agency_id = $1 and k.deleted_at is null and k.notice_days > 0 and k.end_date - k.notice_days::int between $2::date and $3::date
+     order by day limit 2000`, [ctx.agency.id, from, to, ctx.user.id, all, ctx.can('workforce.hr'), contracts, HEALTH_TYPES]);
+  const tz = ctx.agency.timezone;
+  return rows.map((r) => ({ id: `expiry_${r.id}`, kind: 'task', link: r.link, title: r.title, status: 'open', all_day: true, start_date: r.day, end_date: r.day, start_at: startOfDay(r.day, tz).toISOString(), end_at: new Date(startOfDay(r.day, tz).getTime() + 86_400_000).toISOString(), staff_id: r.staff_id, member_id: null, done: false }));
+}
+
 export async function listEvents(ctx: Ctx, q: EventQuery) {
   const calendars = await calendarsWithLevels(ctx);
   const visible = new Map(calendars.map((c) => [c.id, c]));
@@ -77,7 +90,7 @@ export async function listEvents(ctx: Ctx, q: EventQuery) {
   const fromDate = localDate(q.from, tz); const toDate = localDate(q.to.getTime() - 1, tz);
   if (include.has('holidays')) out.holidays = (await holidaysBetween(ctx.agency.id, fromDate, toDate)).map((h) => ({ id: `holiday_${h.id}_${h.date}`, holiday_id: h.id, kind: 'holiday', title: h.name, all_day: true, start_date: h.date, end_date: h.date, closed: h.closed, site_id: h.site_id }));
   if (include.has('reminders')) { const states = await reminderStates(ctx, instances.filter((i) => rowOpened(i.row))); out.events = events.map((e) => ({ ...e, ...(states.has(String(e.instance_id)) ? { reminder_state: states.get(String(e.instance_id)) } : {}) })); }
-  if (include.has('tasks')) out.tasks = await tasksInRange(ctx, fromDate, toDate, q.staffIds);
+  if (include.has('tasks') || include.has('expirations')) out.tasks = [...(include.has('tasks') ? await tasksInRange(ctx, fromDate, toDate, q.staffIds) : []), ...(include.has('expirations') ? await expirationsInRange(ctx, fromDate, toDate) : [])];
   if (include.has('working_hours') && q.staffIds?.length) {
     const working = await workingFor(ctx.agency.id, q.staffIds, q.from, q.to, tz);
     out.working_hours = Object.fromEntries(Object.entries(working).map(([id, blocks]) => [id, blocks ? blocks.map((b) => ({ start: new Date(b.start).toISOString(), end: new Date(b.end).toISOString(), location: b.block.location ?? null, site_id: b.block.site_id ?? null })) : null]));
