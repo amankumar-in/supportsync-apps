@@ -276,7 +276,7 @@ export function ProgressModal({ goal, onClose, onSaved }: { goal: GoalRow | null
 }
 
 // ----- Member signature -----
-export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps & { planId: string }) {
+export function SignatureModal({ open, onClose, onSaved, planId, member }: DrawerProps & { planId: string; member: string | null }) {
   const [form] = Form.useForm();
   const declined = Form.useWatch('declined', form);
   const { saving, run } = useSaver(() => { onSaved(); onClose(); });
@@ -287,7 +287,7 @@ export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps &
   }, 'Recorded');
   return (
     <Modal open={open} onCancel={onClose} title="Record signature" okText={declined ? 'Save reason' : 'Record signature'} confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ declined: false }}>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ declined: false, signerName: member ?? undefined }}>
         <Form.Item name="declined" valuePropName="checked"><Checkbox>The member does not sign</Checkbox></Form.Item>
         {declined && <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><PicklistInput picklist="signature_decline_reason" /></Form.Item>}
         {!declined && (
