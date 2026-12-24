@@ -17,6 +17,7 @@ import '../../styles/relationships.css';
 import { CoverageAuthorizations } from './CoverageAuthorizations';
 import { EligibilityMarker } from '../eligibility/Marker';
 import { registerSectionAction } from '../registry';
+import { RenewalRules } from './RenewalRules';
 import { CopyFromMember } from './CopyFromMember';
 
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
@@ -44,6 +45,7 @@ registerRecordExtras('member_contact', (record) => ({ banner: <MayTell helper={r
 registerRecordExtras('coverage', (record, _def, can) => ({ tabs: can('authorization.view') && record.member_id && record.payer_id ? [{ key: 'authorizations', label: 'Authorizations', children: <CoverageAuthorizations coverage={record} /> }] : [] }));
 registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, shown: SAID(record), filledOnly: true, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
+registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs: [{ key: 'renewal', label: 'Renewal packet', ownWork: true, children: <RenewalRules payer={record} /> }] } : {}));
 registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
 registerRecordExtras('member', (record, def) => ({ head: memberHead(record), banner: <><p><EligibilityMarker memberId={record.id} /></p><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }] }));
 

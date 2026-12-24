@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { rulesOf, ruleStates, type Tick } from './renewal-rules.js';
 import { hasAgreed } from './engagement.js';
 import { isEcmSql } from './program-rules.js';
 import { fieldError } from '../../platform/actions.js';
@@ -47,7 +48,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const sentForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['sent', 'acknowledged'].includes(f.status));
   const finalForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['finalized', 'sent', 'acknowledged'].includes(f.status));
   const formsPath = (kind: string) => `/plan-forms/for?episode=${String(episode.id)}&kind=${kind}`;
-  const items: Array<{ key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm' }> = [
+  const items: Array<{ key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm'; tickable?: boolean }> = [
     { key: 'engaged', label: 'The member was reached and agreed to take part', done: hasAgreed(episode), detail: hasAgreed(episode) ? `Recorded ${day(episode.engagement_status_date) ?? ''}`.trim() : 'Engagement status is not “Accepted” yet.', fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
     { key: 'eligible', label: 'Coverage is active with this plan', done: check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= 30 * 86_400_000, detail: check ? `Last checked ${agencyDay(ctx, check.run_at)}${check.active === true ? '' : ': not active'}` : 'Never checked.', fix: { label: 'Check eligibility', path: `/eligibility?member=${memberId}` } },
     { key: 'pof', label: 'A qualified reviewer confirmed at least one Population of Focus', done: Array.isArray(episode.populations_confirmed) && episode.populations_confirmed.length > 0, fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
@@ -79,6 +80,10 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
       items.push({ key: `extra_${index}`, label: line, done: false, optional: true, state: extra?.ref ? 'missing' : 'to_confirm', detail: extra?.ref ? `The plan confirmed this list: ${extra.ref}. Attach it to the request.` : 'To confirm with the plan: it has not said in writing that a renewal needs this.', fix: { label: 'Open the payer', path: `/o/payer/${String(episode.payer_id)}` } });
     }
     if (!String(extra?.items ?? '').trim() && !extra?.ref) items.push({ key: 'extra_unknown', label: 'Anything else the plan wants with a renewal', done: false, optional: true, state: 'to_confirm', detail: 'To confirm with the plan. Only the care management plan is published as required; record the plan’s answer on the payer.', fix: { label: 'Open the payer', path: `/o/payer/${String(episode.payer_id)}` } });
+  }
+  if (kind === 'reauthorization') {
+    const [own] = await query<{ ticks: Record<string, Tick> | null }>(`select packet_ticks as ticks from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and type = 'reauthorization' and status = 'draft' order by created_at desc limit 1`, [A, memberId]);
+    items.push(...ruleStates(await rulesOf(A, (episode.payer_id as string | null) ?? null), own?.ticks ?? {}, today));
   }
   for (const item of items) if (!item.state) item.state = item.done ? 'ready' : 'missing';
   return { items, ready: items.every((i) => i.done || i.optional), today };
@@ -217,6 +222,15 @@ export async function requestPacketReview(ctx: Ctx, memberId: string, reviewerId
   return { ok: true };
 }
 
+/** Sends a ready packet to the member's supervisor by itself. Says whether it did. */
+export async function reviewWhenReady(ctx: Ctx, memberId: string): Promise<boolean> {
+  const { draft, episode } = await renewalDraft(ctx, memberId);
+  if (draft.packet_review_status) return false;
+  if ((await checklist(ctx, memberId, episode, 'reauthorization')).items.some((i) => !i.done && !i.optional)) return false;
+  const { supervisorOf } = await import('../clinical/common.js'); const reviewer = await supervisorOf(ctx, ctx.user.id, String(episode.id));
+  if (!reviewer || reviewer === ctx.user.id) return false;
+  await requestPacketReview(ctx, memberId, reviewer); return true;
+}
 /** The supervisor's decision on a renewal packet. Approving sends nothing to the plan. */
 export async function decidePacketReview(ctx: Ctx, authorizationId: string, decision: 'approved' | 'returned', comment?: string | null) {
   if (!ctx.can('notes.cosign')) throw forbidden('Your role cannot review a renewal packet.');

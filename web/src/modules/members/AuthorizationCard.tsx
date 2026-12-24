@@ -9,6 +9,7 @@ import { ProofFields, type ProofFile } from '../planforms/ProofFields';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { act } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatDate, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -18,7 +19,7 @@ import { Icon } from '../../ui/Icon';
 import { Facts, Fold, Notice, Nothing, Section, Status, type Tone } from '../../ui/Page';
 import '../../styles/members.css';
 
-interface Item { key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm' }
+interface Item { key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm'; tickable?: boolean }
 interface Auth {
   id: string; number: string; type: string; status: string; plan_reference: string | null; requested_on: string | null; expedited: boolean; decision_due: string | null; decision_on: string | null; start_date: string | null; end_date: string | null;
   units_authorized: number | null; units_used: number | null; submitted_via: string | null; request_reference: string | null; denial_reason: string | null; info_requested: string | null; info_requested_on: string | null; info_due: string | null;
@@ -114,6 +115,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
                   <Icon name={i.optional ? 'info' : 'warning'} className={i.optional ? 'cs-maybe' : 'cs-no'} />
                   <span><strong>{i.label}</strong> {i.state === 'out_of_date' && <Status tone="warn">Out of date</Status>}{i.state === 'to_confirm' ? <Status tone="warn">Confirm with plan</Status> : i.optional && <Status tone="none">Optional</Status>}{i.detail && <Typography.Text type="secondary" className="cs-auth-detail">{plainDates(i.detail)}</Typography.Text>}</span>
                   {i.fix && <Link to={i.fix.path}>{i.fix.label}</Link>}
+                  {i.tickable && d.canEdit && d.renewal?.draft_id && <Button size="small" loading={busy} onClick={() => void run(() => act('mark_renewal_item', { member_id: memberId, key: i.key, ready: true }), 'Marked ready')}>Mark ready</Button>}
                 </li>
               ))}
             </ul>}

@@ -2,6 +2,7 @@
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
+import '../modules/casework/renewal-rules.js';
 import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
