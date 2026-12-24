@@ -22,6 +22,6 @@ export async function shownValueRoutes(app: FastifyInstance): Promise<void> {
     }
     const record = await getRecord(ctx, object, id, { shown: key });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object, recordId: id, recordLabel: String(record._name ?? ''), summary: `Opened the protected field “${field.label}”`, reason: reason || null, restricted: Boolean(field.kind), ip: ctx.ip, userAgent: ctx.userAgent });
-    return { value: record[key] ?? null, label: record._labels?.[key] ?? null };
+    return { value: record[key] ?? null, label: (record._labels as Record<string, string> | undefined)?.[key] ?? null };
   });
 }
