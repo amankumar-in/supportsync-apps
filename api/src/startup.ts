@@ -18,7 +18,7 @@ import { moveReferralPaths } from './modules/clinical/referrals.js';
 import { adoptAgreements } from './modules/partners/agreements.js';
 import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
-import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole, keepPortalContentRoles, keepIntakeMailboxRoles, keepMemberMessageRoles } from './modules/compliance/role-sync.js';
+import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole, keepPortalContentRoles, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
@@ -49,6 +49,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'partner_role', failed: 'Referrals could not be taken from the partner role', run: removeReferralsFromPartnerRole },
   { key: 'plan_form_roles', failed: 'Roles for plan forms could not be kept', run: keepPlanFormRoles },
   { key: 'intake_mailbox_roles', failed: 'Roles for the intake mailbox could not be kept', run: keepIntakeMailboxRoles },
+  { key: 'task_roles', failed: 'Roles for tasks could not be kept', run: keepTaskRoles },
   { key: 'member_message_roles', failed: 'Roles for member messages could not be kept', run: keepMemberMessageRoles },
   { key: 'portal_content_roles', failed: 'Roles for member website content could not be kept', run: keepPortalContentRoles },
   { key: 'group_sessions', failed: 'Group sessions could not be moved to the calendar', run: () => moveGroupsToCalendar() },

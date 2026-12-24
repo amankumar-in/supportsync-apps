@@ -40,6 +40,8 @@ export interface TaskInput {
   type?: string; description?: string | null; source: string; source_key?: string | null;
   /** The subject repeats what somebody wrote or an agency named. In a restricted case it moves to the details, which only open with the case. */
   words?: true;
+  /** For a date that is the plan’s or the state’s: what it is and where it comes from, shown on the task. */
+  deadline?: { label: string; source: string };
   /** The organization, contact, lead or opportunity it is about. */
   links?: Partial<Record<'organization_id' | 'contact_id' | 'lead_id' | 'opportunity_id' | 'referral_id', string>>;
 }
@@ -61,7 +63,7 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
   return createRecord(ctx, 'task', {
     subject: usDays(input.subject).slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
     member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ? usDays(input.description) : null,
-    source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links,
+    source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links, ...(input.deadline ? { deadline_label: input.deadline.label, deadline_source: input.deadline.source } : {}),
   }, { system: true });
 }
 export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {

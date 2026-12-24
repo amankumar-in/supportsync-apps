@@ -263,4 +263,14 @@ describe.skipIf(!url)('referral inbox', () => {
     expect((await intake.detail(intakeUser, fresh.id)).matches).toEqual([]);
     expect(String((await intake.linkMember(intakeUser, fresh.id, { create: true })).identity_confirmed_how)).toMatch(/nobody on file matched/);
   });
+  it('remembers "different person" and gives "not sure" to a supervisor as a task', async () => {
+    const onFile = await engine.createRecord(intakeUser, 'member', { first_name: 'Perpetua', last_name: 'Zztestanswer', date_of_birth: '1955-04-03', phone: '8055550171' }, { system: true });
+    const r = await hospitalReferral({ person_first_name: 'Perpetua', person_last_name: 'Zztestanswer', person_dob: '1955-04-03', person_phone: '8055550172' });
+    await act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'not_sure' });
+    expect((await intake.detail(intakeUser, r.id)).matches).toHaveLength(1);
+    const tasks = await engine.listRecords(intakeUser, 'task', { filters: [{ field: 'referral_id', op: 'eq', value: r.id }], page: 1, pageSize: 20 });
+    expect(tasks.records.map((t) => String(t.subject)).join(' ')).toMatch(/already on file/);
+    await act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'different' });
+    expect((await intake.detail(intakeUser, r.id)).matches).toEqual([]);
+  });
 });

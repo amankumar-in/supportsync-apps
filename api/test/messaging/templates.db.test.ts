@@ -68,7 +68,7 @@ describe.skipIf(!url)('message templates', () => {
   it('sends the agency’s own appointment words, and tells the day by text only after the warning', async () => {
     const { composeMemberMessage } = await import('../../src/modules/scheduling/notify.js'); const { loadAgency } = await import('../../src/modules/messaging/settings.js'); const agency = async () => (await loadAgency(agencyId))!;
     const m = await member({ phone: '8055550123', ok_text: true, first_name: 'ZZTEST Rosa' }); const row = { id: 'x', member_id: m.id, start_at: new Date('2026-12-28T18:00:00Z'), confirm_token: 'abc', all_day: false } as any; const text = async (use: any = 'reminder') => (await composeMemberMessage(await agency(), row, m.id, use)) as any;
-    expect((await text()).body).toBe('ZZTEST Harbor: you have an appointment coming up. Reply 1 to confirm, 2 to change. Details: http://localhost:5183/appointment/abc');
+    expect((await text()).body).toBe(`ZZTEST Harbor: you have an appointment coming up. Reply 1 to confirm, 2 to change. Details: ${(await import('../../src/modules/scheduling/access.js')).publicBaseUrl()}/appointment/abc`);
     expect((await act('allow_text_details', { member_id: m.id, how: 'told', agreed: true })).body.message).toMatch(/not approved/);
     const w = await template({ name: 'ZZTEST warning', used_for: 'text_warning', body: 'Texts are not encrypted. Other people may be able to read them.' }); expect((await decide(w.id)).body.message).toMatch(/counsel/); expect((await decide(w.id, { counsel_name: 'ZZTEST Lawyer' })).code).toBe(200);
     expect((await act('allow_text_details', { member_id: m.id, how: 'told', agreed: true })).code).toBe(200); expect((await text()).body).toMatch(/Mon, Dec 28(?: at|,) 10:00 AM/);

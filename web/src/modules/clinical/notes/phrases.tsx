@@ -21,7 +21,7 @@ export function PhraseArea({ value, onChange, autoSize = { minRows: 3, maxRows: 
   if (!phrases.length || rest.disabled) return <Input.TextArea {...rest} autoSize={autoSize} value={value} onChange={(e) => onChange(e.target.value)} />;
   return (
     <Mentions
-      {...rest} prefix="." split=" " autoSize={autoSize} value={value} onChange={(v) => onChange(expand(value, v, phrases))}
+      {...rest} prefix={['.', '#']} split=" " autoSize={autoSize} value={value} onChange={(v) => onChange(expand(value, v, phrases))}
       validateSearch={(text) => /^[a-z0-9_-]{0,30}$/i.test(text)} filterOption={(text, o) => String(o.value).startsWith(text.toLowerCase())} notFoundContent={null}
       options={phrases.map((p) => ({ value: p.shortcut, label: <span className="cln-phrase"><strong>.{p.shortcut}</strong><span>{p.text}</span></span> }))}
     />

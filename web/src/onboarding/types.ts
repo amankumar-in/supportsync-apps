@@ -4,7 +4,7 @@ export type TaskStatus = 'not_started' | 'in_progress' | 'done' | 'not_needed';
 export interface Task { id: string; stage: string; title: string; description: string | null; side: Side; link: string | null; auto_key: string | null; required: boolean; assignee_name: string | null; assignee_email: string | null; due_on: string | null; status: TaskStatus; completed_at: string | null; completed_by: string | null; automatic: boolean }
 export interface Project { id: string; agency_id: string; agency_name: string; status: 'active' | 'on_hold' | 'complete'; started_on: string; target_on: string | null; owner_id: string | null; owner_name: string | null; contact_name: string | null; contact_email: string | null; hold_reason: string | null; health: 'on_track' | 'at_risk' | 'late' | 'complete'; done: number; total: number; late: number; late_client: number; stage: string | null; next: Task | null; today: string }
 export interface Note { id: string; task_id: string | null; at: string; by_name: string; side: Side; internal: boolean; body: string }
-export interface ProjectView { project: Project; tasks: Task[]; notes: Note[]; link: string | null; questionnaire?: QuestionnaireView }
+export interface ProjectView { project: Project; tasks: Task[]; notes: Note[]; link: string | null; questionnaire?: QuestionnaireView; handover?: { organization: string | null; items: Array<[string, string]> } | null }
 
 export interface Option { value: string; label: string }
 export interface Question { id: string; section: string; text: string; why: string; type: 'text' | 'list' | 'yes_no' | 'yes_no_unsure' | 'per_plan' | 'file' | 'number' | 'table'; required: boolean; blocksGoLive: boolean; options?: Option[]; columns?: Array<{ key: string; label: string }>; standard: boolean }

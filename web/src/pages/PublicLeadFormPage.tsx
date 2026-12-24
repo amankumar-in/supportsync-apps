@@ -1,5 +1,6 @@
 // The public form an agency links from its website, shows inside it or opens over it. No sign-in; nothing about the agency's records is exposed,
 // and nothing of another company is loaded.
+import { cameFrom } from '../lib/came-from';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, ConfigProvider, Form, Input, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -26,7 +27,7 @@ export function PublicLeadFormPage() {
     setBusy(true); setProblem(null);
     const hidden = Object.fromEntries(data.questions.filter((q) => q.hidden && q.param && params.get(q.param)).map((q) => [q.key, params.get(q.param!)]));
     try {
-      await api(`/api/public/lead-forms/${token}`, { json: { ...values, ...hidden, answered: before } });
+      await api(`/api/public/lead-forms/${token}`, { json: { ...values, ...hidden, answered: before, referrer: cameFrom() } });
       const answered = data.questions.filter((q) => q.once && values[q.key] !== undefined && values[q.key] !== null && values[q.key] !== '').map((q) => q.key);
       if (answered.length) try { localStorage.setItem(`supportsync.form.${token}`, JSON.stringify([...new Set([...before, ...answered])])); } catch { /* a browser that keeps nothing asks again */ }
       // Inside the agency's own page the whole window goes there, not only the frame.

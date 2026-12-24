@@ -7,6 +7,7 @@
 //
 // Team queues follow Salesforce queues: the queue holds a task until a member takes it. Task settings follows the
 // benchmark EHR's To Do Configuration (statuses mapped to fixed categories, colored categories, templates, subjects).
+import { taskSeenSql } from './sensitive.js';
 import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -68,10 +69,11 @@ export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed
   const byKey = new Map(sections.filter((s) => s.builtin).map((s) => [s.builtin!, s]));
   const today = dayIn(now(), ctx.agency.timezone);
   const statusSql = input.show === 'incomplete' ? `and t.status in ('open','in_progress','waiting')` : input.show === 'completed' ? `and t.status = 'done' and t.completed_at >= now() - interval '30 days'` : `and (t.status in ('open','in_progress','waiting') or (t.status = 'done' and t.completed_at >= now() - interval '30 days'))`;
+  const boardParams: unknown[] = [ctx.agency.id, ctx.user.id, ctx.agency.timezone]; const boardParam = (value: unknown) => `$${boardParams.push(value)}`;
   const rows = await query<{ id: string; due: string | null; start: string | null; section_id: string | null; position: number | null; placed_on: string | null }>(
     `select t.id, to_char(t.due_date, 'YYYY-MM-DD') as due, to_char(t.start_date, 'YYYY-MM-DD') as start, p.section_id, p.position, to_char(p.placed_at at time zone $3, 'YYYY-MM-DD') as placed_on
        from o_task t left join task_placement p on p.agency_id = t.agency_id and p.user_id = $2 and p.task_id = t.id
-      where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 ${statusSql}`, [ctx.agency.id, ctx.user.id, ctx.agency.timezone]);
+      where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 ${statusSql} and ${taskSeenSql(ctx, 't', boardParam)}`, boardParams);
   const placements = rows.map((r) => {
     const placed = sections.find((s) => s.id === r.section_id) ?? null;
     let section = placed ?? byKey.get(byDate(r.due, r.start, today) ?? 'later')!;

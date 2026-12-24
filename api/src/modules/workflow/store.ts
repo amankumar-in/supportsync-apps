@@ -135,6 +135,8 @@ export interface WorkflowSettings {
   /** Record types whose signed records count as a signed form, and the fields that say which form and whether it is signed. */
   formObjects: Array<{ object: string; formField: string; statusField: string; signedValues: string[]; link?: string }>;
   webhookSecret?: string;
+  /** The only hosts an automation may call. Empty: none. */
+  webhookHosts?: string[];
 }
 
 export const defaultSettings = (): WorkflowSettings => ({

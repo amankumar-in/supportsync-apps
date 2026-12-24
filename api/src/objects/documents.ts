@@ -28,7 +28,7 @@ definePicklist('consent_basis', 'Consent basis', [
 ], true);
 definePicklist('document_category', 'Document category', [
   c('consent', 'Consent', 'green'), c('release', 'Release of information', 'green'), c('id', 'Identification', 'blue'), c('insurance', 'Insurance card', 'blue'),
-  c('referral', 'Referral', 'purple'), c('authorization', 'Authorization', 'purple'), c('plan_form', 'Plan form', 'purple'),
+  c('referral', 'Referral', 'purple'), c('authorization', 'Authorization', 'purple'), c('plan_form', 'Plan form', 'purple'), c('order_form', 'Order form', 'gold'), c('baa', 'Business associate agreement', 'gold'),
   c('assessment', 'Assessment', 'cyan'), c('care_plan', 'Care plan', 'cyan'), c('clinical', 'Clinical record', 'cyan'),
   c('billing', 'Billing', 'gold'), c('correspondence', 'Letters and correspondence', 'default'), c('legal', 'Legal and court papers', 'red'),
   c('policy', 'Policy or procedure', 'default'), c('template', 'Template', 'default'), c('other', 'Other', 'default'),

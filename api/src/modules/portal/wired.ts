@@ -68,6 +68,9 @@ export async function listAppointments(view: View): Promise<{ available: boolean
       && (view.self || !isDvService(r.group_service)));
     const { instances } = await expandRows(view.agency.id, rows, from, to, view.agency.timezone, { perSeriesLimit: 60 });
     const staff = await staffNames(view.agency.id, instances.map((i) => i.row.staff_id));
+    const { officeAddress } = await import('../scheduling/booking.js');
+    const offices = new Map<string, string | null>();
+    for (const i of instances) if (i.row.location_type === 'site' && i.row.site_id && !offices.has(i.row.site_id)) offices.set(i.row.site_id, await officeAddress(view.agency.id, i.row));
     const roleOf = await teamRole(view);
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
     const types = typeIds.length ? await query<{ id: string; name: string; member_prep: string | null; member_prep_es: string | null }>(`select id, name, member_prep, member_prep_es from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
@@ -92,7 +95,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           // The kind of visit is shown to the member only. A helper sees "Appointment".
           kind_name: view.self && row.appointment_type_id && !isDvService(row.group_service) ? typeName.get(row.appointment_type_id) ?? null : null,
           ...prepFor(view, types.find((t) => t.id === row.appointment_type_id && !isDvService(row.group_service)) ?? null),
-          how: row.location_type, where: isDvService(row.group_service) ? null : (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
+          how: row.location_type, where: isDvService(row.group_service) ? null : (row.address as string | null) || (row.location_type === 'site' ? offices.get(row.site_id!) ?? null : null), video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
           response: group ? 'no_reply' : row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
           waiting_for_approval: !group && row.status === 'requested' && !row.proposed_at, past,
           offered: !past && !group && row.status === 'requested' && Boolean(row.proposed_at),

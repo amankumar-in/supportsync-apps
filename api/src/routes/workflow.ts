@@ -314,6 +314,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       workweek: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(), holidays: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'), name: z.string().min(1).max(120) })).max(500).optional(),
       settings: z.object({
         overrideRoles: z.array(z.string()).max(30).optional(), defaultReminderDays: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalateAfterDays: z.number().min(0).max(365).optional(),
+        webhookHosts: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}(:\d{2,5})?$/, 'Enter a host name such as hooks.example.com.')).max(20).optional(),
         formObjects: z.array(z.object({ object: z.string(), formField: z.string(), statusField: z.string(), signedValues: z.array(z.string()), link: z.string().optional() })).max(20).optional(),
       }).optional(),
     }).parse(request.body);

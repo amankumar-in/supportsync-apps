@@ -233,6 +233,8 @@ export interface SchedulingSettings {
   offer_expires_hours: number | null;
   /** Minutes between two readings of a subscribed calendar. Proposed default. */
   feed_refresh_minutes: number;
+  /** How often changes are exchanged with a connected outside calendar. */
+  sync_minutes: number;
   /** Ask members once, after a completed visit, how it went. */
   feedback_after_visit: boolean;
   /** Read contact details and coverage back to the member when the front desk checks them in. */
@@ -266,7 +268,8 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     participation_evidence_required: saved.participation_evidence_required === true,
     agency_statuses: Array.isArray(saved.agency_statuses) ? saved.agency_statuses : [], status_rules: saved.status_rules && typeof saved.status_rules === 'object' ? saved.status_rules : {},
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
-    member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
+    member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [{ minutes: 1440, channel: 'sms', audience: 'member' }],
+    sync_minutes: positive(saved.sync_minutes) ?? 2,
     outside_detail: (() => { const o = (saved.outside_detail ?? {}) as Partial<SchedulingSettings['outside_detail']>; const agreement = typeof o.agreement === 'string' && o.agreement.trim() ? o.agreement.trim() : null; return { allowed: o.allowed === true && Boolean(agreement), agreement, by: o.by ?? null, at: o.at ?? null }; })(),
     not_confirmed: ['late_cancel_hours', 'missing_note_days', 'contact_from', 'feed_refresh_minutes'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
   };

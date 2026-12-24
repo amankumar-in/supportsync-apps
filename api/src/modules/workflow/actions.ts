@@ -8,7 +8,7 @@ import { query, rehearsing } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { createRecord, picklistOptions, resolveObject, updateRecord } from '../../platform/engine.js';
 import { tableOf } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -46,6 +46,9 @@ export interface ActionsOutcome { results: ActionResult[]; waiting?: { resumeAt:
 export async function lockedForRules(agencyId: string, object: string, id: string, values: Record<string, unknown>): Promise<string | null> {
   const keys = Object.keys(values);
   if (keys.some((k) => /^(signed|cosigned|co_signed|attested|verified)(_|$)|_(signed|attested|verified)_(at|by|on)$/.test(k))) return 'A rule cannot sign, attest or mark something as verified. A person does that.';
+  // What the product fills in is read-only for everybody, a rule included (SCRM-165).
+  const def = await resolveObject(agencyId, object); const filled = keys.find((k) => def.fieldMap.get(k)?.readOnly);
+  if (filled) return `A rule cannot change ${def.fieldMap.get(filled)!.label}. The product fills it in.`;
   if (['claim', 'remittance'].includes(object) && keys.includes('status')) return 'A rule cannot release or send a claim. A person does that.';
   if (object === 'task' && keys.includes('due_date')) {
     const [step] = await query<{ label: string | null; confirmed: boolean | null }>(`select deadline->>'label' as label, (deadline->>'confirmed')::boolean as confirmed from wf_step where agency_id = $1 and task_id = $2`, [agencyId, id]);
@@ -316,6 +319,8 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       let url: URL;
       try { url = new URL(action.url); } catch { return { ...base, status: 'failed', detail: 'The web address is not valid.', error: 'bad_url' }; }
       if (env.NODE_ENV === 'production' && (url.protocol !== 'https:' || !safeHost(url))) return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
+      const approved = (await agencySetup(agencyId)).settings.webhookHosts ?? [];
+      if (!approved.includes(url.host.toLowerCase())) return { ...base, status: 'failed', detail: `${url.host} is not on the list of approved web addresses. An administrator adds it in Workflow settings.`, error: 'host_not_approved' };
       // Only identifiers leave the system. The receiver reads the record through the API with its own access, so no member details travel in the call.
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
       if (dryRun) return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) as Record<string, unknown> });

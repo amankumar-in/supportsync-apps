@@ -4,14 +4,15 @@ import { AddToCampaign, CampaignPeople, CampaignResults, CampaignsOf } from './C
 import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
 import { HiddenLeads } from './HiddenLeads';
+import { LeadAttempts } from './LeadAttempts';
 import { leadHead } from './LeadHead';
 import { useDealNext, useLeadNext } from './next-activity';
 import { LeadEligibility } from './LeadSide';
-import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam } from './PartnerTabs';
+import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam, ReferralVolume } from './PartnerTabs';
 import { Relationships } from './Relationships';
 import { RestrictedLeads } from './RestrictedLeads';
 
-registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
+registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><LeadAttempts lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
 registerRecordExtras('organization', (record) => ({
   actions: <SendToCareTeam organizationId={record.id} organizationName={String(record._name ?? '')} />,
   tabs: [
@@ -25,7 +26,7 @@ registerRecordLayout('organization', [
 ]);
 registerRecordExtras('contact', (record) => ({
   actions: record.organization_id ? <SendToCareTeam organizationId={String(record.organization_id)} organizationName={String((record._labels as Record<string, string | null> | undefined)?.organization_id ?? '')} contactId={record.id} contactName={String(record._name ?? '')} /> : null,
-  tabs: [{ key: 'relationships', label: 'Relationships', children: <Relationships object="contact" id={record.id} /> }], side: <CampaignsOf object="contact" id={record.id} />,
+  tabs: [{ key: 'relationships', label: 'Relationships', children: <Relationships object="contact" id={record.id} /> }, ...(record.type === 'referral_partner' ? [{ key: 'referrals', label: 'Referrals', children: <ReferralVolume record={record} of="contact" /> }] : [])], side: <CampaignsOf object="contact" id={record.id} />,
 }));
 registerRecordExtras('campaign', (record) => ({ tabs: [{ key: 'people', label: 'People', children: <CampaignPeople campaign={record} /> }, { key: 'results', label: 'Results', children: <CampaignResults campaign={record} /> }] }));
 registerRecordLayout('campaign', [
@@ -62,6 +63,7 @@ registerModule({
     { path: 'duplicates', element: lazy(() => import('./DuplicatesPage').then((m) => ({ default: m.DuplicatesPage }))) },
     { path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) },
     { path: 'crm/lead-forms/:id', element: lazy(() => import('./LeadFormPage').then((m) => ({ default: m.LeadFormPage }))) },
+    { path: 'crm/activities', element: lazy(() => import('./ActivitiesPage').then((m) => ({ default: m.ActivitiesPage }))) },
     { path: 'crm/forecast', element: lazy(() => import('./ForecastPage').then((m) => ({ default: m.ForecastPage }))) },
     { path: 'admin/crm/pipelines', element: lazy(() => import('./PipelinesPage').then((m) => ({ default: m.PipelinesPage }))) },
     { path: 'admin/crm/scoring', element: lazy(() => import('./ScoringPage').then((m) => ({ default: m.ScoringPage }))) },

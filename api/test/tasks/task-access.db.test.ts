@@ -66,6 +66,16 @@ describe.skipIf(!url)('task access and links', () => {
     expect([own.due_date ?? null, own.backup_assignee_id ?? null]).toEqual([null, null]);
   });
 
+  it('gives one type of task its own field, asked for only on that type (TASK-007)', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/setup/fields.js');
+    await runAction(admin, 'add_record_field', { object: 'task', label: 'ZZTEST document wanted', type: 'text', settings: { required: true, visibleWhen: { field: 'type', in: ['follow_up'] } } });
+    const key = (await engine.agencyObjects(admin.agency.id)).find((o) => o.key === 'task')!.fields.find((f) => f.label === 'ZZTEST document wanted')!.key;
+    await expect(engine.createRecord(admin, 'task', { subject: 'Zztest office', type: 'call' })).resolves.toMatchObject({ type: 'call' });
+    await expect(engine.createRecord(admin, 'task', { subject: 'Zztest office', type: 'follow_up' })).rejects.toThrow('ZZTEST document wanted is required');
+    await expect(engine.createRecord(admin, 'task', { subject: 'Zztest office', type: 'follow_up', [key]: 'ZZTEST pay stub' })).resolves.toMatchObject({ [key]: 'ZZTEST pay stub' });
+  });
+
   it('gives a task about a member only to people who can open the member', async () => {
     const m = await member({ care_manager_id: ana.user.id });
     await expect(engine.createRecord(admin, 'task', { subject: 'Zztest call', member_id: m.id, assignee_id: ben.user.id })).rejects.toThrow(/Ben Cho cannot open this member/);
@@ -253,5 +263,51 @@ describe.skipIf(!url)('task access and links', () => {
     await engine.updateRecord(admin, 'task', b.id, { status: 'done' });
     expect((await service.subtaskCounts(admin))[task.id]).toEqual([1, 2]);
   });
-});
 
+  it('finds tasks by whether they carry a file (TASK-114)', async () => {
+    const withFile = await engine.createRecord(admin, 'task', { subject: 'Zztest carries a file', assignee_id: ana.user.id });
+    const without = await engine.createRecord(admin, 'task', { subject: 'Zztest carries nothing', assignee_id: ana.user.id });
+    const file = await engine.createRecord(admin, 'document', { name: 'ZZTEST note.txt' }, { system: true, skipHooks: true });
+    await db.query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,'task',$3,$4,$5)`, [admin.agency.id, file.id, withFile.id, admin.user.id, clock.now()]);
+    const found = async (value: boolean) => (await engine.listRecords(admin, 'task', { filters: [{ field: 'has_files', op: 'eq', value }, { field: 'subject', op: 'contains', value: 'carries' }] })).records.map((r) => r.id);
+    expect(await found(true)).toEqual([withFile.id]); expect(await found(false)).toEqual([without.id]);
+  });
+
+  it('lets an agency take assigning, completing and canceling away from a role (TASK-241)', async () => {
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest whose job', assignee_id: ana.user.id });
+    const held: Ctx = { ...ana, can: (p: string) => !['task.assign', 'task.complete', 'task.cancel'].includes(p) && ana.can(p) };
+    await expect(engine.updateRecord(held, 'task', task.id, { assignee_id: ben.user.id })).rejects.toThrow('does not assign');
+    await expect(engine.createRecord(held, 'task', { subject: 'Zztest for another', assignee_id: ben.user.id })).rejects.toThrow('does not assign');
+    await expect(engine.updateRecord(held, 'task', task.id, { status: 'done' })).rejects.toThrow('does not complete');
+    await expect(engine.updateRecord(held, 'task', task.id, { status: 'cancelled', cancel_reason: 'ZZTEST not needed' })).rejects.toThrow('does not cancel');
+    // The rest of the work stays, and what the product does by itself is not asked.
+    expect((await engine.updateRecord(held, 'task', task.id, { priority: 'high' })).priority).toBe('high');
+    expect((await engine.updateRecord(held, 'task', task.id, { status: 'done' }, { system: true })).status).toBe('done');
+    expect(ana.can('task.assign') && ana.can('task.complete') && ana.can('task.cancel')).toBe(true);
+  });
+
+  it('keeps a description’s headings, checklist, table and pictures, and never a mentioned record’s name (TASK-009)', async () => {
+    const m = await member({ care_manager_id: ana.user.id }); const file = '11111111-2222-3333-4444-555555555555';
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest formatted', description_rich: `<h3>Plan</h3><ul data-check="list"><li data-done="yes">Bring the form</li></ul><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table><pre>code</pre><img src="https://example.org/x.png" onerror="alert(1)"><img data-doc="${file}" src="blob:x"><a data-ref="member:${m.id}">@Person Zztest</a> <span data-ref="user:${ben.user.id}">@Ben Cho</span><span>plain</span><a href="javascript:alert(1)">bad</a>` });
+    const rich = String(task.description_rich);
+    for (const kept of ['<h3>Plan</h3>', '<ul data-check="list"><li data-done="yes">', '<td>a</td>', '<pre>code</pre>', `<img data-doc="${file}" alt="Image">`, `<a data-ref="member:${m.id}">@member</a>`, `<span data-ref="user:${ben.user.id}">@Ben Cho</span>`]) expect(rich).toContain(kept);
+    expect(rich).not.toMatch(/Zztest Person|Person Zztest|onerror|example\.org|javascript|blob:/);
+    expect(String(task.description)).toContain('- (done) Bring the form');
+    expect(String(task.description)).not.toContain('Person');
+    // The colleague named in it is told once.
+    await expect.poll(async () => (await inbox(ben)).filter((n) => n === 'Avery Admin mentioned you on a task | Zztest formatted').length).toBe(1);
+    await engine.updateRecord(admin, 'task', task.id, { description_rich: `${rich}<div>more</div>` });
+    await new Promise((done) => setTimeout(done, 300));
+    expect((await inbox(ben)).filter((n) => n === 'Avery Admin mentioned you on a task | Zztest formatted')).toHaveLength(1);
+  });
+
+  it('hears on the task what became of a signature asked for from it (TASK-205)', async () => {
+    const { completedListeners, declinedListeners } = await import('../../src/modules/documents/sign-events.js');
+    const m = await member({ care_manager_id: ana.user.id }); const task = await engine.createRecord(admin, 'task', { subject: 'Zztest get it signed', member_id: m.id });
+    const asked = { object: 'task', record_id: task.id, title: 'ZZTEST release', signed_document_id: null } as never;
+    for (const listener of completedListeners) await listener(admin, asked).catch(() => undefined);
+    for (const listener of declinedListeners) await listener(admin, asked, {} as never, 'ZZTEST no').catch(() => undefined);
+    const words = (await db.query<{ subject: string }>(`select subject from activity where object = 'task' and record_id = $1 and type = 'note' order by subject`, [task.id])).map((r) => r.subject);
+    expect(words).toEqual(['Declined to sign: “ZZTEST release”', 'Signed: “ZZTEST release”']);
+  });
+});

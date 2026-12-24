@@ -72,6 +72,13 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
     const list = await listOptions(ctx, String(standard?.picklist ?? c.picklist)); const map = Object.fromEntries(Object.entries(d.map ?? {}).filter((x): x is [string, string[]] => Array.isArray(x[1])).map(([k, v]) => [k, v.map(String).filter((x) => list.some((o) => o.value === x))]));
     if (!Object.keys(map).length) bad('dependsOn', `Choose at least one answer of ${parent.label} and the values that go with it.`); c.dependsOn = { field: parent.key, map };
   }
+  // A field of one kind of record (a task type, say) is shown, and asked for, only while another answer says that kind (TASK-007).
+  if (c.visibleWhen !== undefined) {
+    const w = c.visibleWhen as { field?: unknown; in?: unknown[] }; const parent = other(w.field); if (!parent || parent.key === key || !['picklist', 'boolean'].includes(parent.type) || parent.visibleWhen) return bad('visibleWhen', 'Choose another list or yes/no field of this record that is always shown.');
+    const list = parent.type === 'boolean' ? [] : await listOptions(ctx, String(parent.picklist));
+    const values = (Array.isArray(w.in) ? w.in : []).map((v) => (parent.type === 'boolean' ? v === true || v === 'true' : String(v))).filter((v) => parent.type === 'boolean' || list.some((o) => o.value === v));
+    if (!values.length) bad('visibleWhen', `Choose the answers of ${parent.label} that show this field.`); c.visibleWhen = { field: parent.key, in: values };
+  }
   if (c.default !== undefined) {
     const v = c.default; const wrong = () => bad('default', 'The default does not fit this field.');
     if (DATES.includes(type) ? !(v === '$today' && type === 'date') && !(v === '$now' && type === 'datetime') && !/^\d{4}-\d{2}-\d{2}/.test(String(v)) : type === 'user' ? v !== '$me' : NUMBERS.includes(type) ? typeof v !== 'number' : type === 'boolean' ? typeof v !== 'boolean' : ['lookup', 'json', 'tags'].includes(type) ? true : false) wrong();

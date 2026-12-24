@@ -4,4 +4,5 @@ import './messages.js';
 import './kinds-care.js';
 import './kinds-work.js';
 import './report.js';
+import './tasks.js';
 export { prepareDraftsEverywhere } from './drafts.js';

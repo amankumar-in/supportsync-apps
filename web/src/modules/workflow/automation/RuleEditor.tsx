@@ -1,7 +1,7 @@
 // The rule builder: when (trigger), only if (conditions), then (actions), with a test against a real record,
 // versions and restore. Nothing takes effect until the rule is saved and turned on.
 import { CheckCircleFilled, CloseCircleFilled, CopyOutlined, DeleteOutlined, ExperimentOutlined, HistoryOutlined, MinusCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, Result, Segmented, Select, Skeleton, Space, Switch, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, Result, Segmented, Select, Skeleton, Switch, Tag, Timeline, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
@@ -17,6 +17,7 @@ import { ACTION_STATUS, CATEGORIES, triggerProblem, triggerSentence, useRefreshA
 import { DataTable } from '../../../platform/DataTable';
 
 export interface RuleDraft { name: string; description: string; object: string; category: Rule['category']; enabled: boolean; body: RuleBody }
+const TIMED: string[] = ['date_reached', 'schedule', 'inactivity'];
 export const emptyDraft = (object = ''): RuleDraft => ({ name: '', description: '', object, category: 'automation', enabled: false, body: { trigger: { type: 'record_created' }, actions: [] } });
 
 const SYSTEM_FIELDS_FOR_TRIGGER: FieldDef[] = [{ key: 'owner_id', label: 'Owner', type: 'user' }, { key: 'created_at', label: 'Created', type: 'datetime' }, { key: 'updated_at', label: 'Last modified', type: 'datetime' }];
@@ -207,11 +208,11 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
   const def = draft.object ? getObject(draft.object) : undefined;
   const dirty = JSON.stringify(draft) !== saved;
   const optionLabel = (list: string | undefined, value: unknown) => option(list, value)?.label ?? String(value);
-  const body = useMemo<RuleBody>(() => ({ trigger: draft.body.trigger, ...(cleanConditions(draft.body.conditions) ? { conditions: cleanConditions(draft.body.conditions) } : {}), actions: cleanActions(draft.body.actions) }), [draft.body]);
+  const body = useMemo<RuleBody>(() => ({ trigger: draft.body.trigger, ...(draft.body.more?.length ? { more: draft.body.more } : {}), ...(draft.body.otherwise?.length ? { otherwise: cleanActions(draft.body.otherwise) } : {}), ...(cleanConditions(draft.body.conditions) ? { conditions: cleanConditions(draft.body.conditions) } : {}), actions: cleanActions(draft.body.actions) }), [draft.body]);
   const problem = !draft.object ? 'Record type is required.'
     : triggerProblem(draft.body.trigger, def)
     ?? (draft.body.actions.length === 0 ? 'Add at least one action.' : null)
-    ?? conditionProblem(draft.body.conditions) ?? actionsProblem(draft.body.actions);
+    ?? (draft.body.more ?? []).map((t) => triggerProblem(t, def)).find(Boolean) ?? conditionProblem(draft.body.conditions) ?? actionsProblem(draft.body.actions) ?? actionsProblem(draft.body.otherwise ?? []);
   const nameProblem = draft.name.trim().length < 2 ? 'Rule name is required.' : null;
   const patchBody = (patch: Partial<RuleBody>) => setDraft((d) => ({ ...d, body: { ...d.body, ...patch } }));
 
@@ -264,7 +265,6 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
     <Drawer
       open={open} onClose={close} size={wide ? 880 : 'large'} className="au-rule-drawer" destroyOnHidden mask={{ closable: !dirty }}
       title={ruleId ? 'Edit rule' : 'New rule'}
-      extra={<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={loading || Boolean(failed)} onClick={() => void save()}>Save</Button></Space>}
       footer={(
         <div className="au-rule-footer">
           {ruleId ? <Button danger type="text" icon={<DeleteOutlined />} onClick={remove}>Delete</Button> : <span />}
@@ -299,7 +299,19 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
             <Collapse
               className="au-sections" defaultActiveKey={['when', 'if', 'then', 'test']}
               items={[
-                { key: 'when', label: <span className="au-section-title"><Tag color="blue" variant="filled">When</Tag> Trigger</span>, children: <TriggerEditor def={def} value={draft.body.trigger} kinds={kinds} onChange={(trigger) => patchBody({ trigger })} /> },
+                { key: 'when', label: <span className="au-section-title"><Tag color="blue" variant="filled">When</Tag> Trigger</span>, children: (
+                  <>
+                    <TriggerEditor def={def} value={draft.body.trigger} kinds={kinds} onChange={(trigger) => patchBody(TIMED.includes(trigger.type) ? { trigger, more: undefined } : { trigger })} />
+                    {(draft.body.more ?? []).map((t, i) => (
+                      <div key={i} className="ss-gap-top">
+                        <Typography.Text type="secondary">Or</Typography.Text>
+                        <TriggerEditor def={def} value={t} kinds={kinds.filter((k) => !TIMED.includes(k.key))} onChange={(next) => patchBody({ more: draft.body.more!.map((x, j) => (j === i ? next : x)) })} />
+                        <Button type="link" onClick={() => patchBody({ more: draft.body.more!.filter((_, j) => j !== i) })}>Remove trigger</Button>
+                      </div>
+                    ))}
+                    {!TIMED.includes(draft.body.trigger.type) && (draft.body.more?.length ?? 0) < 4 && <Button className="ss-gap-top" onClick={() => patchBody({ more: [...(draft.body.more ?? []), { type: 'record_updated' }] })}>Add trigger</Button>}
+                  </>
+                ) },
                 { key: 'if', label: <span className="au-section-title"><Tag color="gold" variant="filled">Only if</Tag> Conditions {draft.body.conditions?.conditions.length ? <Tag>{draft.body.conditions.conditions.length}</Tag> : null}</span>, children: <ConditionEditor object={draft.object} value={draft.body.conditions} check={tried} onChange={(conditions) => patchBody({ conditions })} allowChanged={['record_updated', 'field_changed', 'stage_changed'].includes(draft.body.trigger.type)} emptyText="No conditions" /> },
                 { key: 'then', label: <span className="au-section-title"><Tag color="green" variant="filled">Then</Tag> Actions {draft.body.actions.length ? <Tag>{draft.body.actions.length}</Tag> : null}</span>, children: (
                   <>
@@ -307,6 +319,7 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
                     <Typography.Paragraph type="secondary" className="au-hint ss-gap-top">Rules never sign forms, tick attestations, verify member answers, clear holds, or release claims. Those need a person.</Typography.Paragraph>
                   </>
                 ) },
+                ...(draft.body.conditions?.conditions.length ? [{ key: 'else', label: <span className="au-section-title"><Tag variant="filled">Otherwise</Tag> Actions {draft.body.otherwise?.length ? <Tag>{draft.body.otherwise.length}</Tag> : null}</span>, children: <ActionsEditor object={draft.object} value={draft.body.otherwise ?? []} onChange={(otherwise) => patchBody({ otherwise })} context="rule" check={tried} /> }] : []),
                 { key: 'test', label: <span className="au-section-title"><ExperimentOutlined /> Test</span>, children: <TestPanel object={draft.object} def={def} body={body} problem={problem} /> },
                 ...(ruleId ? [{ key: 'versions', label: <span className="au-section-title"><HistoryOutlined /> Versions {loaded.data ? <Tag>{loaded.data.versions.length}</Tag> : null}</span>, children: <Versions versions={loaded.data?.versions ?? []} current={loaded.data?.rule.version ?? 0} busy={busy} onRestore={restore} /> }] : []),
               ]}

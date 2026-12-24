@@ -91,6 +91,28 @@ export async function tenantRoutes(app: FastifyInstance) {
     const [platform] = await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id]);
     return { company: true, operator: Boolean(platform), requests: await listRequests({ opportunityId: id }) };
   });
+  // The order form and BAA of a sale: the file, its signature request and whether both sides have signed (SCRM-234, 235).
+  app.get('/api/sales/papers', async (request) => {
+    const ctx = await requireMember(request);
+    if (!platformInfo(ctx.agency).company) return { papers: [] };
+    const id = z.uuid().parse((request.query as { opportunity?: string }).opportunity);
+    await getRecord(ctx, 'opportunity', id);
+    const { SIGNED_PAPERS, signedPapers } = await import('../sales/company.js');
+    const signed = await signedPapers(ctx.agency.id, id);
+    const files = await query<{ category: string; document_id: string; name: string; request_id: string | null; status: string | null }>(
+      `select distinct on (d.category) d.category, d.id as document_id, d.name, r.id as request_id, r.status from doc_link l join o_document d on d.id = l.document_id and d.agency_id = l.agency_id and d.deleted_at is null and d.kind <> 'signed'
+         left join o_signature_request r on r.agency_id = l.agency_id and r.document_id = d.id and r.deleted_at is null and r.status <> 'voided'
+        where l.agency_id = $1 and l.object = 'opportunity' and l.record_id = $2 and d.category = any($3) order by d.category, (r.status = 'completed') desc nulls last, d.created_at desc, r.created_at desc`,
+      [ctx.agency.id, id, SIGNED_PAPERS.map(([c]) => c)]);
+    return { papers: SIGNED_PAPERS.map(([category]) => ({ category, signed: signed.has(category), file: files.find((f) => f.category === category) ?? null })) };
+  });
+  app.get('/api/sales/account', async (request) => {
+    const ctx = await requireMember(request);
+    if (!platformInfo(ctx.agency).company) return { agencies: [], requests: [], renewal: null };
+    const id = z.uuid().parse((request.query as { organization?: string }).organization);
+    await getRecord(ctx, 'organization', id); assertCan(ctx, 'opportunity.view');
+    return (await import('../sales/account.js')).accountOf(ctx.agency.id, id);
+  });
   app.post('/api/sales/requests', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'opportunity.edit');
@@ -230,7 +252,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
       try {
-        await runTenantEndDates(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings();
+        await runTenantEndDates(); await (await import('../sales/company.js')).runRenewals(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings();
         const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now()));
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }

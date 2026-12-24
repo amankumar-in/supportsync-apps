@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { taskOfCase, taskSeenSql } from '../modules/tasks/sensitive.js';
 import { ageOn } from '../modules/portal/access.js';
 import { openTags } from '../db/scope.js';
 import { readNote } from '../platform/notes.js';
@@ -151,7 +152,7 @@ defineObject({
     bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_text', 'OK to text'), bool('ok_email', 'OK to email'), bool('ok_mail', 'OK to mail'),
     pick('reminder_channel', 'Reminder channel', 'reminder_channel', { }), bool('reminders_exempt', 'Reminders off', { default: false }),
     time('quiet_start', 'Quiet hours start'), time('quiet_end', 'Quiet hours end'),
-    pick('spoken_language', 'Spoken language', 'language', { default: 'english' }), pick('written_language', 'Written language', 'language', { default: 'english' }), bool('interpreter_needed', 'Interpreter needed'),
+    pick('spoken_language', 'Spoken language', 'language', { default: 'english' }), pick('written_language', 'Written language', 'language', { default: 'english' }), bool('interpreter_needed', 'Interpreter needed'), bool('transportation_needed', 'Transportation needed'),
     ...address(), pick('county', 'County', 'county_ca'), date('mail_returned_on', 'Mail returned on', { help: 'Set when post comes back from this address. Cleared when the address changes.' }), bool('no_fixed_address', 'No fixed address'), text('location_notes', 'Location notes'), text('location_times', 'Days and times usually there'), text('location_ask_for', 'Who to ask for'),
     bool('statement_hold', 'Statement hold', { }), text('statement_hold_reason', 'Statement hold reason', { maxLength: 300 }), bool('no_email_statements', 'No emailed statements'),
     ...address('mailing'), bool('confidential_address', 'Confidential address', { }),
@@ -174,7 +175,7 @@ defineObject({
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'contact_checked'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'transportation_needed', 'contact_checked'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'mail_returned_on', 'no_fixed_address', 'location_notes', 'location_times', 'location_ask_for', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
@@ -760,7 +761,7 @@ defineObject({
     { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'evidence_reference', 'coverage_ended_on', 'notes'] },
     { key: 'info', label: 'Information request', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
-  related: [{ object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
+  related: [{ object: 'task', field: 'authorization_id', label: 'Tasks' }, { object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -922,7 +923,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Template name', { required: true, searchable: true }), text('subject', 'Subject', { required: true }), pick('type', 'Category', 'task_type'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    num('due_in_days', 'Due after (days)', { min: 0, max: 365 }), area('description', 'Details'), area('subtask_list', 'Subtasks, one per line'), { key: 'checklist', label: 'Checklist', type: 'json' }, ref('queue_id', 'Queue', 'task_queue'), bool('active', 'Active', { default: true }),
+    num('due_in_days', 'Due after (days)', { min: 0, max: 365 }), area('description', 'Details'), area('subtask_list', 'Subtasks, one per line', { help: 'End a line with a number of days, such as "Call the plan, 3 days", to set when that subtask is due.' }), { key: 'checklist', label: 'Checklist', type: 'json' }, ref('queue_id', 'Queue', 'task_queue'), bool('active', 'Active', { default: true }),
   ],
   sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'queue_id', 'active', 'description', 'subtask_list'] }],
   listColumns: ['name', 'subject', 'type', 'priority', 'due_in_days', 'active'],
@@ -930,28 +931,33 @@ defineObject({
 });
 
 defineObject({
+  // Work on a tagged case is seen only by who is approved for its tag (modules/tasks/sensitive.ts). A task about a tagged referral says only which one.
+  rowFilter: (ctx, p) => taskSeenSql(ctx, 't', p),
   key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', numberPrefix: 'T', stageField: 'status', dateField: 'due_date', route: '/tasks',
   description: 'Tasks',
   nameField: 'subject',
   fields: [
     text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    date('due_date', 'Due date'), text('due_date_basis', 'Due date basis', { readOnly: true }),
+    date('due_date', 'Due date', { quickAdd: true }), text('due_date_basis', 'Due date basis', { readOnly: true }),
     text('deadline_label', 'Deadline rests on', { readOnly: true }), text('deadline_source', 'Deadline source', { readOnly: true }),
     // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
     date('snoozed_until', 'Snoozed until', { readOnly: true }), date('working_date', 'Working date', { readOnly: true }), text('extension_reason', 'Reason for the extension', { readOnly: true, maxLength: 500 }),
     datetime('escalated_backup_at', 'Backup told', { readOnly: true }), datetime('escalated_supervisor_at', 'Supervisor told', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
-    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { withCase: true }), pick('subject_code', 'Standard subject', 'task_subject'),
-    ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
+    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true, quickAdd: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { withCase: true }), pick('subject_code', 'Standard subject', 'task_subject'),
+    ref('member_id', 'Member', 'member', { quickAdd: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
+    ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
     area('description', 'Details', { withCase: true }), json('description_rich', 'Formatted details', { withCase: true }), { key: 'checklist', label: 'Checklist', type: 'json', withCase: true }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
     taskCoverField,
+    /** For finding work that carries a file (TASK-114): worked out, never typed. */
+    { key: 'has_files', label: 'Has files', type: 'boolean', readOnly: true, sql: (a: string) => `exists (select 1 from doc_link l join o_document d on d.id = l.document_id and d.deleted_at is null where l.agency_id = ${a}.agency_id and l.object = 'task' and l.record_id = ${a}.id)` },
   ],
   sections: [
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
-    { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
+    { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'authorization_id', 'claim_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
     { key: 'detail', label: 'Details', columns: 1, fields: ['description', 'labels'] },
     { key: 'done', label: 'Completion', columns: 2, fields: ['completed_at', 'completed_by', 'source', 'due_date_basis'] },
   ],
@@ -988,8 +994,21 @@ defineObject({
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
       if (!existing && next.source_key) { plainWords('A task', next.subject as string, next.description as string); for (const k of ['subject', 'description'] as const) if (typeof next[k] === 'string') next[k] = await inOwnWords(ctx.agencyId, next[k]); }
+      // Which roles assign, complete and cancel is the agency's choice (TASK-241). What the product does by itself is not asked, and taking a task for yourself is not assigning it.
+      if (!ctx.system && ctx.userId !== 'system-automation') {
+        const given = typeof next.assignee_id === 'string' && next.assignee_id && next.assignee_id !== ctx.userId && next.assignee_id !== existing?.assignee_id && !next.source_key;
+        if (given && !ctx.can('task.assign')) throw forbidden('Your role does not assign tasks to other people.');
+        if (next.status === 'done' && existing?.status !== 'done' && !ctx.can('task.complete')) throw forbidden('Your role does not complete tasks.');
+        if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !ctx.can('task.cancel')) throw forbidden('Your role does not cancel tasks.');
+      }
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
       if (!existing && !next.source) next.source = 'person';
+      // A task on an authorization or a claim is about that record's member, with the same privacy.
+      for (const [field, table] of [['authorization_id', 'o_authorization'], ['claim_id', 'o_claim']] as const) {
+        if (typeof next[field] !== 'string' || !next[field] || next[field] === existing?.[field] || (next.member_id ?? existing?.member_id)) continue;
+        const [of] = await ctx.query<{ member_id: string | null }>(`select member_id from ${table} where agency_id = $1 and id = $2`, [ctx.agencyId, next[field]]);
+        if (of?.member_id) next.member_id = of.member_id;
+      }
       await taskDefaults(ctx, next, existing);
       // A task put in a team queue waits there for someone to take it: it is not given to whoever created it.
       if (!existing && typeof next.queue_id === 'string' && next.queue_id && next.assignee_id === ctx.userId) next.assignee_id = null;
@@ -1013,6 +1032,7 @@ defineObject({
       if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
       if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
       await quietTask(ctx, next, existing);
+      await taskOfCase(ctx, next, existing);
       await checkTaskLinks(ctx, next, existing);
     },
   },

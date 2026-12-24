@@ -64,13 +64,21 @@ export function checkRule(object: string, raw: unknown): RuleBody {
     const field = def.fields.find((f) => f.key === trigger.field) ?? (['created_at', 'updated_at'].includes(trigger.field) ? { type: 'datetime' } : null);
     if (!field || !['date', 'datetime'].includes(field.type)) throw badRequest('Choose a date field for the trigger.');
   }
-  const missing = messageProblems(body.actions)[0]; if (missing) throw badRequest(missing);
+  // Several triggers are all things that happen to a record: a date or a schedule is a rule of its own.
+  if (body.more?.length && [trigger, ...body.more].some((t) => TIMED.includes(t.type))) throw badRequest('A rule that waits for a date, a schedule or no activity has that one trigger.');
+  for (const t of body.more ?? []) {
+    if (t.type === 'field_changed' && !fields.has(t.field)) throw badRequest(`The field this rule waits for no longer exists on ${def.plural.toLowerCase()}. Choose it again.`);
+    if (t.type === 'stage_changed' && !def.stageField) throw badRequest(`${def.plural} do not have stages.`);
+  }
+  const missing = messageProblems([...body.actions, ...(body.otherwise ?? [])])[0]; if (missing) throw badRequest(missing);
+  // A waiting run is picked up again in the main list of actions.
+  if (body.otherwise?.some((a) => a.type === 'wait')) throw badRequest('The Otherwise actions cannot wait. Put the wait under Then.');
   if (body.actions.filter((a) => a.type === 'wait').length > 5) throw badRequest('A rule can wait at most five times.');
   return body;
 }
 
 export async function saveRule(ctx: Ctx, id: string | null, input: { name: string; description?: string | null; object: string; category?: string; enabled?: boolean; body: unknown; seedKey?: string }, source: SetupSource = 'change'): Promise<RuleRow> {
-  const body = checkRule(input.object, input.body); const wording = (await templateProblems(ctx.agency.id, input.object, body.actions))[0]; if (wording) throw badRequest(wording);
+  const body = checkRule(input.object, input.body); const wording = (await templateProblems(ctx.agency.id, input.object, [...body.actions, ...(body.otherwise ?? [])]))[0]; if (wording) throw badRequest(wording);
   const at = now();
   let rule: RuleRow; let before: Said | null = null;
   if (id) {
@@ -95,6 +103,8 @@ export async function saveRule(ctx: Ctx, id: string | null, input: { name: strin
 async function ruleStates(rule: RuleRow): Promise<Said> {
   const told = { agencyId: rule.agency_id, object: rule.object };
   const steps = Object.fromEntries(await Promise.all(rule.body.actions.map(async (a, i) => [`Step ${i + 1}`, await actionWords(told, a)] as const)));
+  for (const [i, a] of (rule.body.otherwise ?? []).entries()) steps[`Otherwise, step ${i + 1}`] = await actionWords(told, a);
+  for (const [i, t] of (rule.body.more ?? []).entries()) steps[`Also starts ${i + 1}`] = await describeTrigger(rule.agency_id, t, rule.object);
   return { Name: rule.name, Description: rule.description ?? '', 'Record type': await typeName(rule.agency_id, rule.object), Starts: await describeTrigger(rule.agency_id, rule.body.trigger, rule.object), 'Only if': (await conditionWords(rule.agency_id, rule.object, rule.body.conditions)) || 'Always', ...steps, On: rule.enabled ? 'Yes' : 'No' };
 }
 
@@ -164,6 +174,10 @@ export async function runRule(rule: RuleRow, record: Record<string, unknown>, in
   const { scope, relatedObjects } = await recordScope(ctx, rule.object, record, rule.body, input.event);
   const conditions = explain(rule.body.conditions, scope, options);
   const conditionsMet = input.skipConditions || evaluate(rule.body.conditions, scope, options);
+  if (!conditionsMet && rule.body.otherwise?.length) {
+    // The other branch is a run like any other: the same loop checks, log and history.
+    return runRule({ ...rule, body: { ...rule.body, conditions: undefined, actions: rule.body.otherwise, otherwise: undefined } }, record, input);
+  }
   if (!conditionsMet) {
     // A record that does not match is not logged for ordinary saves (it would bury the log); test runs show why.
     return { runId: null, status: 'conditions_not_met', conditionsMet: false, conditions, results: [] };
@@ -224,12 +238,17 @@ export async function handleAutomationEvent(event: { type: 'created' | 'updated'
   // Assignment rules run in their order, and the first one that assigns a new record ends it (precedent: Salesforce lead assignment rules).
   let assigned = false;
   for (const rule of rules) {
-    if (!matchesTrigger(rule.body.trigger, trigger, stageField)) continue;
+    if (![rule.body.trigger, ...(rule.body.more ?? [])].some((t) => matchesTrigger(t, trigger, stageField))) continue;
     const assigns = event.type === 'created' && rule.category === 'assignment' && rule.body.actions.some((a) => a.type === 'assign_owner' || a.type === 'assign_queue');
     if (assigns && assigned) continue;
     try {
       const outcome = await runRule(rule, event.record, { triggerType: rule.body.trigger.type, event: trigger, triggeredBy: isSystem(event.ctx) ? null : event.ctx.user.id });
-      if (assigns && outcome.results.some((r) => r.status === 'done' && (r.type === 'assign_owner' || r.type === 'assign_queue'))) assigned = true;
+      if (assigns && outcome.results.some((r) => r.status === 'done' && (r.type === 'assign_owner' || r.type === 'assign_queue'))) {
+        assigned = true;
+        // A new lead says which rule gave it to whom (SCRM-019).
+        if (event.object === 'lead') await query(`insert into activity (agency_id, object, record_id, type, subject, meta, occurred_at, user_id, created_at, updated_at) values ($1,'lead',$2,'note',$3,$4,$5,null,$5,$5)`,
+          [event.ctx.agency.id, String(event.record.id), `Assigned by the rule “${rule.name}”`, JSON.stringify({ rule_id: rule.id }), now()]);
+      }
     } catch (error) {
       console.error('Automation rule failed', rule.id, error);
       await logRun(rule, String(event.record.id), { triggerType: rule.body.trigger.type }, 'failed', [], { error: error instanceof Error ? error.message : String(error) }).catch(() => undefined);
@@ -248,11 +267,11 @@ export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordI
   const { scope, relatedObjects } = await recordScope(system, object, record, body);
   const conditions = explain(body.conditions, scope, options);
   const conditionsMet = evaluate(body.conditions, scope, options);
-  const triggerNote = await describeTrigger(ctx.agency.id, body.trigger, object);
-  if (!conditionsMet) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote };
+  const triggerNote = (await Promise.all([body.trigger, ...(body.more ?? [])].map((t) => describeTrigger(ctx.agency.id, t, object)))).join(', or ');
+  if (!conditionsMet && !body.otherwise?.length) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote };
   const setup = await agencySetup(ctx.agency.id);
   const env: ActionEnv = { ctx: system, object, record: { ...record }, scope, options, calendar: setup.calendar, timezone: ctx.agency.timezone, dryRun: true, triggeringUserId: ctx.user.id, relatedObjects, source: { kind: 'automation', key: `rule:${stand.id}`, label: `Automation rule “${stand.name}”` } };
-  const outcome = await executeActions(body.actions, env);
+  const outcome = await executeActions(conditionsMet ? body.actions : body.otherwise!, env);
   const runId = rule ? await logRun(stand, recordId, { triggerType: 'test', dryRun: true, triggeredBy: ctx.user.id }, 'dry_run', outcome.results) : null;
   return { runId, status: 'dry_run', conditionsMet, conditions, results: outcome.results, triggerNote };
 }

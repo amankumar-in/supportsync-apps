@@ -3,10 +3,11 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, fieldError, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, fieldError, forbidden, logFailure, notFound } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
-import { agencyPicklists } from '../../platform/engine.js';
+import { agencyPicklists, updateRecord } from '../../platform/engine.js';
+import { tableOf } from '../../platform/ddl.js';
 import { getPicklist, slug } from '../../platform/registry.js';
 import { latestNumber, refuseStale } from '../../platform/setup-history.js';
 import type { PicklistOption } from '../../platform/types.js';
@@ -70,11 +71,11 @@ defineAction({
 });
 defineAction({
   name: 'change_picklist_value', title: 'Change a picklist value', effect: 'change', permission, description: 'Changes one value of a picklist: its label, color, the days on which it can be chosen, or whether it is active. Records keep their value, under its new label.',
-  input: z.object({ key: KEY, value: VALUE, label: z.string().max(120).nullish().describe('New label. The stored value stays the same.'), color: z.string().max(20).nullish().describe('Color name, or default for none.'), start_date: DAY.describe('First day on which the value can be chosen. Null for no limit.'), end_date: DAY.describe('Last day on which the value can be chosen. Null for no limit.'), active: z.boolean().nullish().describe('False: no longer offered. Records keep it.'), reverse: z.string().max(120).nullish().describe('For relationships: how the other record reads the link.'), counts_as: COUNTS, version: VERSION }),
+  input: z.object({ key: KEY, value: VALUE, label: z.string().max(120).nullish().describe('New label. The stored value stays the same.'), color: z.string().max(20).nullish().describe('Color name, or default for none.'), icon: z.string().max(20).nullish().describe('Small picture shown with a task type: phone, video, chat, mail, visit, group, place, car, documents, signature, clock, flag, or none.'), start_date: DAY.describe('First day on which the value can be chosen. Null for no limit.'), end_date: DAY.describe('Last day on which the value can be chosen. Null for no limit.'), active: z.boolean().nullish().describe('False: no longer offered. Records keep it.'), reverse: z.string().max(120).nullish().describe('For relationships: how the other record reads the link.'), counts_as: COUNTS, version: VERSION }),
   run: async (ctx, i) => {
     const options = await open(ctx, i.key, i.version); const at = options.findIndex((o) => o.value === i.value); if (at < 0) throw notFound('Value'); const next = { ...options[at]! };
     if (i.label !== undefined && i.label !== null) { const label = i.label.trim(); if (!label) throw fieldError('label', 'Label is required.'); free(options, label, 'label', i.value); next.label = label; }
-    if (i.color) next.color = i.color; if (i.active !== undefined && i.active !== null) next.active = i.active; if (i.reverse !== undefined) next.reverse = i.reverse?.trim() || undefined;
+    if (i.color) next.color = i.color; if (i.icon) next.icon = i.icon === 'none' ? undefined : i.icon; if (i.active !== undefined && i.active !== null) next.active = i.active; if (i.reverse !== undefined) next.reverse = i.reverse?.trim() || undefined;
     for (const k of ['start_date', 'end_date'] as const) if (i[k] !== undefined) { if (i[k]) next[k] = i[k]; else delete next[k]; }
     if (i.counts_as) { if (getPicklist(i.key)?.options.some((b) => b.value === i.value)) throw fieldError('counts_as', 'A standard value counts as itself.'); next.counts_as = builtInOf(i.key, i.counts_as); }
     options[at] = next; return save(ctx, i.key, options);
@@ -88,6 +89,27 @@ defineAction({
     if (by_label) return save(ctx, key, [...options].sort((a, b) => Number(/^other\b/i.test(a.label)) - Number(/^other\b/i.test(b.label)) || a.label.localeCompare(b.label)));
     const wanted = values ?? []; const moved = wanted.map((v) => options.find((o) => o.value === v)); if (!wanted.length || new Set(wanted).size !== wanted.length || moved.some((o) => !o)) throw conflict('The list changed since you opened it. Reload and try again.');
     let n = 0; return save(ctx, key, options.map((o) => (wanted.includes(o.value) ? moved[n++]! : o)));
+  },
+});
+// SCRM-173: before a value is retired its records can be moved to another one, each through the engine, so rules and the audit trail see it.
+defineAction({
+  name: 'replace_picklist_value', title: 'Replace a picklist value on records', effect: 'final', permission, description: 'Puts another value of the list on every record that holds this value. Stages are changed on the records themselves.',
+  input: z.object({ key: KEY, value: VALUE, with: VALUE.describe('The active value the records get.') }),
+  run: async (ctx, i) => {
+    if (STAGE_LISTS[i.key]) throw badRequest('A stage is changed on the records themselves.');
+    const list = await listOf(ctx, i.key); const from = list.options.find((o) => o.value === i.value); const to = list.options.find((o) => o.value === i.with);
+    if (!from) throw notFound('Value'); if (!to || to.active === false || to.value === from.value) throw fieldError('with', 'Choose another active value.');
+    let changed = 0; let left = 0;
+    for (const { object, field } of await fieldsWith(ctx.agency.id, i.key)) {
+      const many = field.type === 'multipicklist'; const column = field.custom ? (many ? `t.custom->'${field.key}'` : `t.custom->>'${field.key}'`) : `t."${field.key}"`;
+      const has = many ? (field.custom ? `${column} ? $2` : `$2 = any(${column})`) : `${column} = $2`;
+      const rows = await query<{ id: string; held: unknown }>(`select t.id, ${column} as held from ${tableOf(object.key)} t where t.agency_id = $1 and t.deleted_at is null and ${has}`, [ctx.agency.id, from.value]);
+      for (const row of rows) {
+        const next = many ? [...new Set((row.held as string[]).map((v) => (v === from.value ? to.value : v)))] : to.value;
+        try { await updateRecord(ctx, object.key, row.id, { [field.key]: next }, { system: true, quiet: true, reason: `Picklist value ${from.label} replaced by ${to.label}` }); changed++; } catch (error) { left++; logFailure('Replacing a picklist value on one record')(error); }
+      }
+    }
+    return { changed, left };
   },
 });
 defineAction({
