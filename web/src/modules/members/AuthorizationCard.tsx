@@ -13,6 +13,7 @@ import { act } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatDate, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { PacketDialog } from './AuthorizationPacket';
 import { RenewalSteps, type Renewal } from './AuthorizationRenewal';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
@@ -32,7 +33,7 @@ interface Panel {
   current: Auth | null; history: Auth[]; checklist: { items: Item[]; ready: boolean } | null;
   presumptive: { engaged_on: string; ends_on: string; request_by: string; late: boolean; source: string } | null; rules?: { routine: string; urgent: string; renewal: string; expected: string; public_guide: string }; canEdit: boolean; today?: string; renewal?: Renewal | null;
 }
-type Dialog = null | 'send' | 'info' | 'reply' | 'decision';
+type Dialog = null | 'send' | 'info' | 'reply' | 'decision' | 'packet';
 const ROUTES = [{ value: 'portal', label: 'Plan portal' }, { value: 'x12_278', label: 'Electronic (278)' }, { value: 'fax', label: 'Fax' }, { value: 'secure_email', label: 'Secure email' }, { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'In person' }];
 const iso = (d?: Dayjs | null) => (d ? d.format('YYYY-MM-DD') : null);
 const toneOf = (status: string): Tone => (['approved', 'partial'].includes(status) ? 'good' : status === 'denied' ? 'bad' : status === 'pended' ? 'warn' : status === 'submitted' ? 'info' : 'none');
@@ -128,6 +129,8 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
           </>
         )}
 
+        {a && d.canEdit && <div className="cs-auth-actions"><Button onClick={() => open('packet')}>Request packet</Button></div>}
+
         {earlier.length > 0 && (
           <Fold title="Earlier requests" summary={earlier.map((h) => `${h.number} ${option('auth_status', h.status)?.label ?? h.status}`).join(', ')}>
             <ul className="cs-auth-list is-plain">{earlier.map((h) => <li key={h.id}><span><Link to={`/o/authorization/${h.id}`}>{h.number}</Link> {said(h.status)}<Typography.Text type="secondary" className="cs-auth-detail">{[h.requested_on && `Submitted ${formatDate(h.requested_on)}`, h.decision_on && `Decision ${formatDate(h.decision_on)}`, h.denial_reason].filter(Boolean).join(' · ')}</Typography.Text></span></li>)}</ul>
@@ -135,6 +138,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         )}
       </Section>
 
+      {dialog === 'packet' && a && <PacketDialog authorizationId={a.id} memberId={memberId} onClose={() => setDialog(null)} />}
       <Modal open={dialog === 'send'} title="Record submission" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; requestedTime?: Dayjs | null; portalUser?: string; expedited?: boolean; unitsRequested?: number; reference?: string; proof?: ProofFile; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { planFormId: d.sent_form?.id ?? null, route: v.route, portalUser: v.route === 'portal' ? v.portalUser?.trim() || null : null, requestedOn: iso(v.requestedOn), requestedTime: v.requestedTime?.format('HH:mm') ?? null, expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null, overrideReason: v.overrideReason?.trim() || null } }), 'Submission recorded.'))}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />

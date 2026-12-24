@@ -525,6 +525,12 @@ export async function setupRoutes(app: FastifyInstance) {
     reply.code(201);
     return auth.submitRequest(ctx, z.string().uuid().parse(request.params.id), body);
   });
+  /** The request packet to upload to a plan's form or portal (ELIG-180). */
+  app.post<{ Params: { id: string } }>('/api/authorizations/:id/packet', async (request, reply) => {
+    const body = z.object({ documentIds: z.array(z.string().uuid()).max(30), reason: z.string().max(300).optional() }).parse(request.body);
+    const packet = await (await import('../modules/casework/auth-packet.js')).requestPacket(await requireMember(request), z.string().uuid().parse(request.params.id), body.documentIds, body.reason);
+    return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${packet.name.replace(/[^\w. -]/g, '')}"`).send(packet.zip);
+  });
   /** Closing a case (flow phase 14). */
   const closing = async () => closingModule;
   const uid = z.string().uuid();
