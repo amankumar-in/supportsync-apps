@@ -40,6 +40,11 @@ async function contactDays(agencyId: string, episode: RecordRow): Promise<number
   const [p] = await query<{ days: number | null }>(`select contact_days_${level} as days from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id]);
   return Number(p?.days) > 0 ? Number(p!.days) : NEXT_CONTACT_DAYS;
 }
+/** Where the date of the next contact comes from, in words, for the label beside it (PROG-008). */
+export async function contactSource(agencyId: string, episode: RecordRow): Promise<{ next_contact_due: { label: string; text: string } }> {
+  const days = await contactDays(agencyId, episode); const own = days !== NEXT_CONTACT_DAYS;
+  return { next_contact_due: { label: 'agency', text: own ? `${days} days after the last contact, as set on the program for this acuity` : `${days} days after the last contact, the usual setting` } };
+}
 /** Medi-Cal county codes (as returned in 271 answers) for the counties in the agency's county list. */
 const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 'san_luis_obispo', '56': 'ventura', '15': 'kern', '19': 'los_angeles', '33': 'riverside', '36': 'san_bernardino', '30': 'orange', '37': 'san_diego', '27': 'monterey', '10': 'fresno' };
 

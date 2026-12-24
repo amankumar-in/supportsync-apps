@@ -51,7 +51,7 @@ export interface Cadence { every: 'month' | 'week' | 'two_weeks' | 'as_agreed'; 
 export interface ExtraColumn { header: string; mutuallyAgreed: boolean; agreementRef?: string; position?: 'start' | 'end'; source?: string }
 export interface FilePackaging { enabled?: boolean; format?: 'csv' | 'xlsx'; sheet?: string; delimiter?: string; header?: 'label' | 'id'; order?: string[]; rename?: Record<string, string>; extraColumns?: ExtraColumn[]; dateFormat?: string; valueMaps?: Record<string, Record<string, string>>; fileName?: string; cadences?: Cadence[]; route?: string; notes?: string }
 export interface ProfileDetail {
-  profile: { id: string; name: string; payer_id: string | null; status: ProfileStatus; is_reference: boolean | null; confirmation_ref: string | null; confirmed_on: string | null; notes: string | null; schema_version: string | null; files: Partial<Record<FileKind, FilePackaging>> };
+  profile: { id: string; delivery_route?: string | null; name: string; payer_id: string | null; status: ProfileStatus; is_reference: boolean | null; confirmation_ref: string | null; confirmed_on: string | null; notes: string | null; schema_version: string | null; files: Partial<Record<FileKind, FilePackaging>> };
   payerName: string | null; problems: string[]; warning: string | null; headers: Record<FileKind, Array<{ header: string; columnId: string | null; extra: boolean }>>; cadenceText: Record<FileKind, string[]>; exampleNames: Record<FileKind, string>;
 }
 

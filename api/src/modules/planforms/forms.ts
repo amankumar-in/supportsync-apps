@@ -706,7 +706,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
     if (electronic && electronic.payload?.values !== fingerprint(state.values)) throw conflict('The form was changed after it was signed. Ask for a new signature.');
     if (same || signed.sha256 === generatedSha) throw badRequest(signs ? 'That file is the unsigned copy made here. Attach the copy a person signed.' : 'That file was made here. Attach the plan’s own form as a person completed it.');
     if (signed.sha256 === form.sha256) throw badRequest('That file is the empty blank. Attach the completed copy.');
-    if (signs && !(form.kind === 'consent' && !input.consent)) signer = whoSigns(ctx, electronic ? { name: electronic.signers, at: electronic.completed_at } : null, form.kind === 'consent' ? { name: input.consent?.signerName, on: input.consent?.signedOn } : { name: input.signerName, credential: input.signerCredential, on: input.signedOn });
+    if (signs && !(form.kind === 'consent' && !input.consent)) signer = whoSigns(ctx, electronic ? { name: electronic.signers, at: electronic.completed_at } : null, form.kind === 'consent' ? { name: input.consent?.signerName, on: input.consent?.signedOn } : { name: input.signerName, credential: input.signerCredential, on: input.signedOn }, form.kind === 'assessment');
     // A signed consent form becomes the consent record, with each answer as the member marked it. The consent's own
     // rules decide whether it is complete; if they refuse, nothing is finalized.
     if (form.kind === 'consent') {

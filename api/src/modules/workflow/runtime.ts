@@ -9,7 +9,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { count, usDay } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query, rehearsing } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { sameState } from '../../platform/setup-history.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -47,6 +47,8 @@ export interface StoredDeadline {
   date: string | null; at: string | null; from?: string | null; edition?: string; warnDays?: number; atRiskTold?: boolean; reminders: number[]; escalateAfterDays: number; escalateTo: string | null; weekendsOnly?: boolean;
   overridden?: { by: string; byName: string; at: string; reason: string; previous: string | null };
   /** The workflow version whose rule gave this date, and what it was counted from (PROG-006, PROG-033). */
+  /** Business days: whether the holidays counted are the plan's own, with their source on file. */
+  planHolidays?: boolean;
   version?: string; anchor?: { what: string; on: string | null };
   /** Dates this one replaced, newest last. A date that had passed stays on record as passed. */
   was?: Array<{ date: string; replaced: string; passed: boolean; from: string | null }>;
@@ -57,6 +59,12 @@ export interface StepRow {
   status: StepStatus; iteration: number; outcome: string | null; owner_id: string | null; owner_note: string | null; due_date: string | null; due_at: Date | null; deadline: StoredDeadline | null;
   task_id: string | null; available_at: Date | null; started_at: Date | null; completed_at: Date | null; completed_by: string | null; completed_via: string | null; skip_reason: string | null;
   blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null;
+}
+
+/** The health plan of the case, referral or authorization a workflow runs on. */
+async function payerOfSubject(inst: InstanceRow): Promise<string | null> {
+  if (!['episode', 'referral', 'authorization', 'referral_out'].includes(inst.subject_object)) return null;
+  const [r] = await openTags('follow-up', () => query<{ payer_id: string | null }>(`select payer_id from o_${inst.subject_object} where id = $1 and agency_id = $2`, [inst.subject_id, inst.agency_id])); return r?.payer_id ?? null;
 }
 
 const OPEN: StepStatus[] = ['available', 'in_progress', 'blocked'];
@@ -135,13 +143,17 @@ export class Run {
 
   private constructor(public inst: InstanceRow, public def: LoadedVersion, public ctx: Ctx, public setup: AgencySetup, public actor: Actor) {}
 
+  /** Whether the holidays counted here are the plan's own, with their source on file. */
+  planHolidays = false;
+
   get body() { return this.def.body; }
 
   static async load(instanceId: string, actor: Actor): Promise<Run> {
     const [inst] = await query<InstanceRow>(`select * from wf_instance where id = $1`, [instanceId]);
     if (!inst) throw notFound('Workflow');
     const [def, ctx, setup] = await Promise.all([loadVersion(inst.version_id), systemCtx(inst.agency_id), agencySetup(inst.agency_id)]);
-    const run = new Run(inst, def, ctx, setup, actor);
+    // Business days follow the holidays of the case's health plan, as recorded on the plan (PROG-034).
+    const { planCalendar } = await import('../clinical/plan-contact.js'); const plan = await planCalendar(inst.agency_id, await payerOfSubject(inst)); const run = new Run(inst, def, ctx, { ...setup, calendar: plan.calendar }, actor); run.planHolidays = plan.confirmed;
     for (const row of await query<StepRow>(`select * from wf_step where instance_id = $1`, [instanceId])) run.rows.set(row.step_key, row);
     return run;
   }
@@ -235,7 +247,7 @@ export class Run {
       clock: clock.clockKey, name: clock.name, label: clock.label, text: clock.text ?? '', confirmed: clock.confirmed, amount: clock.amount, unit: clock.unit, direction: clock.direction, party: clock.party,
       date: due?.date ?? null, at: due?.at ? due.at.toISOString() : null, from, ...(clock.edition ? { edition: clock.edition } : {}), ...(clock.warnDays !== undefined ? { warnDays: clock.warnDays } : {}), ...(previous?.atRiskTold && previous.date === due?.date ? { atRiskTold: true } : {}), reminders: def.reminders ?? (clock.leadTimes.length ? clock.leadTimes : settings.defaultReminderDays),
       escalateAfterDays: def.escalation?.afterDays ?? settings.escalateAfterDays, escalateTo,
-      ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
+      ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(['business_days', 'working_days'].includes(clock.unit) ? { planHolidays: this.planHolidays } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
     };
     // The rule stays the one that made the clock: its version changes only when the rule itself does.
     const same = previous?.version && previous.clock === next.clock && previous.amount === next.amount && previous.unit === next.unit && previous.text === next.text && previous.confirmed === next.confirmed;
@@ -1275,7 +1287,7 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     // A plan's or the state's own deadline passing is not a staff member running late (TASK-141).
     overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today && (row.deadline?.party ?? 'agency') === 'agency'), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
     ruleVersion: deadline?.version ?? `${run.def.name}, version ${run.def.version}`,
-    deadline: deadline ? { version: deadline.version ?? null, anchor: deadline.anchor ?? null, was: deadline.was ?? [], sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
+    deadline: deadline ? { planHolidays: deadline.planHolidays ?? null, version: deadline.version ?? null, anchor: deadline.anchor ?? null, was: deadline.was ?? [], sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
       state: clockState({ status: row.status, dueDate: row.due_date ?? deadline.date, confirmed: deadline.confirmed, warnDays: deadline.warnDays, doneOn: row.completed_at ? dateInZone(new Date(row.completed_at), run.ctx.agency.timezone) : null }, today),
       clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),

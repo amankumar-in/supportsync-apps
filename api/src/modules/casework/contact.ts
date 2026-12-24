@@ -100,10 +100,13 @@ export async function contactContext(ctx: Ctx, memberId: string) {
     notes, cautions, helpers: await withSharing(ctx, memberId, helpers),
     episode: episode ? { agreed: hasAgreed(episode), id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
     referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), cadence: episode ? await outreachRule(query, ctx.agency.id, episode, agencyToday(ctx)) : null, today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
+    startable: await (await import('../programs/from-contact.js')).startable(ctx, memberId),
   };
 }
 
 export interface ContactInput {
+  /** Programs to start a referral to, from a contact in person, and why. */
+  startPrograms?: string[] | null; startReason?: string | null;
   tookPlace?: 'in_person' | 'phone' | 'electronic' | null; method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null; mobileTeam?: boolean | null;
   source?: string; messageId?: string | null; staffId?: string | null;
   /** Why a contact was made a way the member had not agreed to. */
@@ -132,6 +135,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   // What the Inbox sent has passed the sending rules already. A contact made by hand against the member's answers is recorded with its reason (MEMB-187).
   const gap = options.system ? null : await consentGap(ctx.agency.id, member, input.method, input.outcome);
   if (gap && !input.consentException?.trim()) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
+  if (input.startPrograms?.length && !['in_person', 'street'].includes(input.method)) throw badRequest('A referral is started here from a contact in person.');
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
   // The program's spacing between attempts gives the next date when the person names none (MEMB-193).
   const cadence = episode ? await outreachRule(query, ctx.agency.id, episode, agencyToday(ctx)) : null;
@@ -165,6 +169,8 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (input.outcome === 'declined' && episode && ['referral', 'outreach'].includes(stage)) next.push({ label: 'Continue closing the case', path: `/closing/${String(episode.id)}` });
   if (input.outcome === 'wrong_number') next.push({ label: 'Correct the member’s phone number', path: `/o/member/${memberId}?edit=1` });
   if (input.outcome === 'deceased') next.push({ label: 'Record the date of death', path: `/o/member/${memberId}?edit=1` });
+  // From a contact in the field, a referral to another program (PROG-177).
+  if (input.startPrograms?.length && !options.system) for (const r of await (await import('../programs/from-contact.js')).startFromContact(ctx, member, input.startPrograms, input.startReason?.trim() || null)) next.push({ label: `Referral ${r.number} to ${r.program}`, path: `/referrals/${r.id}` });
   return { attempt, next, episodeId: episode?.id ?? null };
 }
 

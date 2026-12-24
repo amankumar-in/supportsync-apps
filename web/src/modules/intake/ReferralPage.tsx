@@ -33,8 +33,9 @@ import { ProgramCriteria } from './ProgramCriteria';
 import { Original } from './Original';
 import '../../styles/intake.css';
 
-interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
+interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; mayLink?: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
 interface Detail {
+  matchAsked: { name: string | null } | null; mayDecideMatch: boolean; ackSource: string | null;
   planVerified: boolean | null;
   referral: RecordRow; missing: Array<{ key: string; label: string; section: string }>;
   duplicates: Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>; matches: Match[];
@@ -199,7 +200,7 @@ export function ReferralPage() {
           </section>
           <section className="ri-card" aria-label="Deadlines">
             <Typography.Title level={5}>Deadlines</Typography.Title>
-            <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <FieldValue field={field('referral', k)!} record={r} /> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text> }))} />
+            <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <><FieldValue field={field('referral', k)!} record={r} />{k === 'acknowledge_by' && d.ackSource && <Typography.Text type="secondary" className="ri-small"> {d.ackSource}</Typography.Text>}</> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text> }))} />
             {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
           </section>
       </div>}>
@@ -312,21 +313,22 @@ export function ReferralPage() {
               { title: 'Phone', key: 'phone', render: (_, m) => <span className={`ri-nowrap${m.same.phone ? ' ri-same' : ''}`}>{m.phone ? formatPhone(m.phone) : ''}</span> },
               { title: 'Match reason', key: 'why', render: (_, m) => <Space size={4} wrap>{m.reasons.map((reason) => <Tag key={reason} color={m.strong ? 'red' : 'gold'} variant="filled">{reason}</Tag>)}</Space> },
               { title: <span className="ss-sr-only">Actions</span>, key: 'act', align: 'right', render: (_, m) => <Space size={4} wrap>
-                <Button size="small" type="primary" loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId: m.id } }))}>Link member</Button>
-                <Button size="small" onClick={() => void act('Marked as a different person', () => actions('answer_referral_match', { referral_id: id, member_id: m.id, answer: 'different' }))}>Different person</Button>
-                <Button size="small" onClick={() => void act('A supervisor will decide', () => actions('answer_referral_match', { referral_id: id, member_id: m.id, answer: 'not_sure' }))}>Not sure</Button>
+                {m.mayLink !== false && <Button size="small" loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId: m.id } }))}>Link member</Button>}
+                {(d.mayDecideMatch || !m.strong) && <Button size="small" onClick={() => void act('Marked as a different person', () => actions('answer_referral_match', { referral_id: id, member_id: m.id, answer: 'different' }))}>Different person</Button>}
+                {!d.mayDecideMatch && !d.matchAsked && <Button size="small" loading={busy} onClick={() => void act('A supervisor will decide', () => actions('answer_referral_match', { referral_id: id, member_id: m.id, answer: 'not_sure' }))}>Ask a supervisor</Button>}
               </Space> },
             ]} />
           )}
           {d.matches.length > 0 && <Typography.Text type="secondary" className="ri-small">Bold values match the referral.</Typography.Text>}
-          <div className="ri-match-row">
+          {d.matchAsked && <Typography.Text type="secondary" className="ri-small">Waiting for {d.matchAsked.name ?? 'a supervisor'} to decide.</Typography.Text>}
+          {d.mayDecideMatch && <div className="ri-match-row">
             <Typography.Text strong>Another member</Typography.Text>
             <div className="ri-match-pick"><LookupInput purpose="intake" object="member" value={memberId} onChange={(v) => setMemberId((v as string) ?? undefined)} placeholder="Search by name, Medi-Cal ID, or phone" /></div>
             <Button disabled={!memberId} loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId } }))}>Link member</Button>
-          </div>
+          </div>}
           <div className="ri-match-new">
             <Typography.Text strong>New member</Typography.Text>
-            {d.matches.some((m) => m.same.cin) ? <Alert type="error" showIcon title="Medi-Cal ID already in use" description="Link the referral to that member, or correct the ID on the referral." /> : (
+            {d.matches.some((m) => m.same.cin) ? <Alert type="error" showIcon title="Medi-Cal ID already in use" description="Link the referral to that member, or correct the ID on the referral." /> : !d.mayDecideMatch && d.matches.some((m) => m.strong) ? <Typography.Text type="secondary">A supervisor decides whether this is a new person, because a match is close.</Typography.Text> : (
               <>
                 {d.matches.length > 0 && <Checkbox checked={notSame} onChange={(e) => setNotSame(e.target.checked)}>{d.matches.length === 1 ? 'The match above is' : `None of the ${d.matches.length} matches above is`} not the member on this referral.</Checkbox>}
                 {d.matches.some((m) => m.strong) && <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} maxLength={400} autoSize={{ minRows: 2 }} placeholder="Reason" aria-label="Reason" />}

@@ -701,6 +701,8 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
   if (file.direction !== 'inbound' || !isInboundKind(file.kind)) throw badRequest('Only a file received from a plan can be applied.');
   if (file.status === 'blocked') throw badRequest('This file could not be read, so it cannot be applied. Fix the plan’s file setup or ask the plan for a corrected file.');
   if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
+  // The way the plan delivers its files is part of what it confirms (PROG-044). Until it is on record, assigned members are keyed by hand.
+  if (!isFictionalOnly(ctx.agency) && file.profile_id && !(await getRecord(ctx, 'exchange_profile', String(file.profile_id), { system: true })).delivery_route) throw conflict('It is not recorded how this plan delivers its files, so its files can’t be applied. Record the delivery route under File setup. Until then, enter the members by hand.');
   if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Tick the box to say you understand before applying.`);
   const a = await applyContext(ctx, file);
   const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);

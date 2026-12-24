@@ -62,6 +62,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
           !ended && ['Due', <Due key="d" step={step} />],
           !ended && Boolean(step.deadline?.text) && ['Deadline rule', step.deadline!.text],
           !ended && Boolean(step.deadline?.sourceWords) && ['Deadline rests on', `${step.deadline!.sourceWords}${step.deadline!.edition ? `, ${step.deadline!.edition}` : ''}`],
+          !ended && typeof step.deadline?.planHolidays === 'boolean' && ['Holidays', step.deadline.planHolidays ? 'The health plan’s calendar' : 'Your agency’s calendar. The health plan’s holidays are not on file.'],
           Boolean(step.deadline?.anchor) && ['Counted from', `${step.deadline!.anchor!.what}${step.deadline!.anchor!.on ? `, ${formatDate(step.deadline!.anchor!.on)}` : ''}`],
           Boolean(step.ruleVersion) && ['Rule version', step.ruleVersion!],
           Boolean(step.deadline?.was?.length) && ['Earlier dates', <span key="was">{step.deadline!.was!.map((w, i) => <div key={i}>{`${formatDate(w.date)}, replaced ${formatDate(w.replaced)}${w.passed ? ' after it had passed' : ''}`}</div>)}</span>],

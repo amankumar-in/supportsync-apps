@@ -96,12 +96,12 @@ export async function updateProfile(ctx: Ctx, id: string, patch: { name?: string
   return saved;
 }
 
-export async function confirmProfile(ctx: Ctx, id: string, input: { confirmationRef: string; confirmedOn?: string | null }): Promise<RecordRow> {
+export async function confirmProfile(ctx: Ctx, id: string, input: { confirmationRef: string; confirmedOn?: string | null; deliveryRoute?: string | null }): Promise<RecordRow> {
   const record = await getRecord(ctx, 'exchange_profile', id, { system: true });
   if (record.is_reference) throw badRequest('The DHCS statewide layout is a reference and is not confirmed by a plan.');
   const problems = checkProfile({ ...toProfile(record), status: 'confirmed', confirmationRef: input.confirmationRef });
   if (problems.length) throw badRequest(problems[0]!);
-  const saved = await updateRecord(ctx, 'exchange_profile', id, { status: 'confirmed', confirmation_ref: input.confirmationRef.trim(), confirmed_on: input.confirmedOn ?? todayIn(ctx.agency.timezone, now()), confirmed_by: ctx.user.id }, { system: true });
+  const saved = await updateRecord(ctx, 'exchange_profile', id, { status: 'confirmed', ...(input.deliveryRoute ? { delivery_route: input.deliveryRoute } : {}), confirmation_ref: input.confirmationRef.trim(), confirmed_on: input.confirmedOn ?? todayIn(ctx.agency.timezone, now()), confirmed_by: ctx.user.id }, { system: true });
   await logEvent(ctx, null, 'profile_confirmed', `Recorded that the plan confirmed the file setup "${String(saved.name)}": ${input.confirmationRef.trim()}`, { profileId: id });
   return saved;
 }

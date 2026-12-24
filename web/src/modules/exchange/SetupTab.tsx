@@ -9,6 +9,8 @@ import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { api, download } from '../../lib/api';
 import { formatDate, agencyDay } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { Choose } from '../../ui/Choose';
 import { useExchangeRefresh, useProfile, useSchemas } from './data';
 import { errorText, plural, ProfileTag } from './shared';
 import type { Cadence, ExtraColumn, FileKind, FilePackaging, Options, ProfileDetail, SchemaColumn, Schemas } from './types';
@@ -140,17 +142,18 @@ function Columns({ kind, spec, schemas, onChange, disabled }: { kind: FileKind; 
 function ConfirmModal({ detail, onClose }: { detail: ProfileDetail; onClose: (done: boolean) => void }) {
   const { message } = App.useApp();
   const [ref, setRef] = useState('');
-  const [on, setOn] = useState<Dayjs>(agencyDay());
+  const [on, setOn] = useState<Dayjs>(agencyDay()); const [route, setRoute] = useState<string | null>(detail.profile.delivery_route ?? null); const { picklist } = useMeta();
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
     setBusy(true);
-    try { await api(`/api/exchange/profiles/${detail.profile.id}/confirm`, { json: { confirmationRef: ref, confirmedOn: on.format('YYYY-MM-DD') } }); onClose(true); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+    try { await api(`/api/exchange/profiles/${detail.profile.id}/confirm`, { json: { confirmationRef: ref, confirmedOn: on.format('YYYY-MM-DD'), deliveryRoute: route } }); onClose(true); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal title={`Record layout confirmation: ${detail.payerName ?? 'plan'}`} open onCancel={() => onClose(false)} onOk={() => void confirm()} okText="Record confirmation" okButtonProps={{ disabled: ref.trim().length < 5 }} confirmLoading={busy} destroyOnHidden>
+    <Modal title={`Record layout confirmation: ${detail.payerName ?? 'plan'}`} open onCancel={() => onClose(false)} onOk={() => void confirm()} okText="Record confirmation" okButtonProps={{ disabled: ref.trim().length < 5 || !route }} confirmLoading={busy} destroyOnHidden>
       <Typography.Paragraph>Record this only when the plan has confirmed in writing the file type, headers, column order, dates, file names, timing, and route. Changing the layout later marks it unconfirmed.</Typography.Paragraph>
       <Form layout="vertical">
         <Form.Item label="Confirmation reference" required extra="Who confirmed, and where the document is kept"><Input.TextArea value={ref} onChange={(e) => setRef(e.target.value)} rows={3} maxLength={250} /></Form.Item>
+        <Form.Item label="Delivery route" required><Choose label="Delivery route" value={route} onChange={(v) => setRoute(v)} options={(picklist('exchange_route')?.options ?? []).filter((o) => ['sftp', 'portal', 'secure_email'].includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item label="Confirmation date"><DatePicker allowClear={false} value={on} format={DATE_FORMATS} onChange={(v) => v && setOn(v)} /></Form.Item>
       </Form>
     </Modal>

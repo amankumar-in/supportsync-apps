@@ -8,7 +8,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, fieldError, logFailure } from '../../lib/errors.js';
+import { badRequest, conflict, fieldError, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, onRecordEvent, openSql, picklistOptions, updateRecord } from '../../platform/engine.js';
 import type { PicklistOption, RecordRow } from '../../platform/types.js';
@@ -90,13 +90,30 @@ async function afterSending(ctx: Ctx, referral: RecordRow, how: Sending): Promis
   return sysUpdate(ctx, 'referral_out', referral.id, patch);
 }
 
+/** A transfer, warm handoff or crisis escalation: who took over and when, and never a second open one for the same service. The case here stays as it is (PROG-233). */
+async function handoverReady(ctx: Ctx, r: Row, id?: string): Promise<void> {
+  const kind = String(r.handover ?? 'referral'); if (kind === 'referral') return;
+  if (kind !== 'transfer') { if (!String(r.taken_over_by ?? '').trim()) throw fieldError('taken_over_by', 'Taken over by is required.'); if (!r.taken_over_at) throw fieldError('taken_over_at', 'Taken over is required.'); if (new Date(String(r.taken_over_at)).getTime() > now().getTime() + 300_000) throw fieldError('taken_over_at', 'Taken over cannot be in the future.'); }
+  if (kind === 'crisis_escalation') r.priority = 'urgent';
+  const [same] = await query<{ number: string }>(`select number from o_referral_out where agency_id = $1 and member_id = $2 and service = $3 and deleted_at is null and sent_on is not null and closed_on is null and coalesce(handover, 'referral') = $4 and ($5::uuid is null or id <> $5::uuid) limit 1`, [ctx.agency.id, r.member_id, r.service, kind, id ?? null]);
+  if (same) throw conflict(`${same.number} already records this for the same service and is still open. Add what is new there.`);
+}
+/** CenCal Health sends adults and children to different case management teams, so the referral waits until the age on its date is known (PROG-204). */
+async function caseManagementTeam(ctx: Ctx, r: Row): Promise<Row> {
+  if (r.service !== 'case_management') return {}; const { planOfPayer } = await import('../platform-console/send-gate.js');
+  const [m] = await query<{ dob: string | null; payer_id: string | null }>(`select to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, (select c.payer_id from o_coverage c where c.member_id = m.id and c.agency_id = m.agency_id and c.deleted_at is null and c.status = 'active' order by c.rank nulls last limit 1) as payer_id from o_member m where m.id = $1 and m.agency_id = $2`, [r.member_id, ctx.agency.id]);
+  const payer = (r.payer_id as string | null) ?? m?.payer_id ?? null; if (!payer || (await planOfPayer(ctx.agency, payer)) !== 'P06') return {};
+  if (!m?.dob) throw conflict('This referral waits: the member’s date of birth is missing, and the plan has one team for adults and another for children. Record the date of birth on the member first.');
+  const on = toDay(r.sent_on) ?? todayOf(ctx); const age = Number(on.slice(0, 4)) - Number(m.dob.slice(0, 4)) - (on.slice(5) < m.dob.slice(5) ? 1 : 0);
+  return { case_management_team: age >= 21 ? 'Adults, 21 and over' : 'Children and youth, 0 to 20' };
+}
 /** Creates a referral out, sent today or on the day given, or as a draft (`sent_on: null`). A referral that may not be sent as described is refused before anything is saved. */
 export async function createReferralOut(ctx: Ctx, input: Row & Sending) {
   assertCan(ctx, 'referral_out.create');
   const { shared_categories, part2_notice, screening_response_id, ...fields } = input; const how = { shared_categories, part2_notice };
   const screened = async (r: RecordRow) => (typeof screening_response_id === 'string' ? (await import('./forms.js')).attachToReferral(ctx, screening_response_id, r.id) : r);
   if (fields.sent_on === null) return { referral: await screened(await sysUpdate(ctx, 'referral_out', (await createRecord(ctx, 'referral_out', { ...fields, need_id: (await needOf(ctx, fields))?.id ?? null, sent_by: null })).id, { shared_kinds: shared_categories ?? [] })), sharingCheck: [] };
-  const { patch, decisions } = await readyToSend(ctx, fields, how);
+  await handoverReady(ctx, fields); const { patch, decisions } = await readyToSend(ctx, fields, how); Object.assign(patch, await caseManagementTeam(ctx, fields));
   return { referral: await screened(await afterSending(ctx, await createRecord(ctx, 'referral_out', sys({ ...fields, sent_on: fields.sent_on ?? todayOf(ctx), sent_by: ctx.user.id, ...patch })), how)), sharingCheck: decisions };
 }
 /** Changes a draft, with what is meant to be shared. Nothing is checked for sending yet. */
@@ -112,7 +129,7 @@ defineAction({
 export async function sendDraft(ctx: Ctx, id: string, input: Row & Sending) {
   assertCan(ctx, 'referral_out.edit'); const draft = await getRecord(ctx, 'referral_out', id); if (draft.sent_on) throw badRequest('This referral was sent already.'); if (!open(draft)) throw badRequest('This referral is closed.');
   const { shared_categories, part2_notice, ...fields } = input; const how = { shared_categories, part2_notice }; const next = { ...draft, ...fields, sent_on: fields.sent_on ?? todayOf(ctx) } as Row;
-  const { patch, decisions } = await readyToSend(ctx, next, how); const follow = next.follow_up_date ?? addDays(String(next.sent_on), settingsOf(ctx).referralFollowUpDays);
+  await handoverReady(ctx, next, id); const { patch, decisions } = await readyToSend(ctx, next, how); Object.assign(patch, await caseManagementTeam(ctx, next)); const follow = next.follow_up_date ?? addDays(String(next.sent_on), settingsOf(ctx).referralFollowUpDays);
   return { referral: await afterSending(ctx, await updateRecord(ctx, 'referral_out', id, sys({ ...fields, ...patch, sent_on: next.sent_on, sent_by: ctx.user.id, follow_up_date: follow })), how), sharingCheck: decisions };
 }
 

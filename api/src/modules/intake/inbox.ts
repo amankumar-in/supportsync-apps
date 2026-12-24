@@ -24,6 +24,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
 import { openCoverage, resolveCoverage } from '../billing/lines.js';
 import { notify } from '../messaging/notify.js';
+import { supervisorsOn } from '../workforce/supervision.js';
 import { memberCandidates } from '../../routes/crm.js';
 import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
@@ -319,6 +320,7 @@ export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): P
 
 /** Creates the member from the referral's details, or links an existing member, so the referral can be accepted. */
 export interface MemberMatch {
+  /** This person may link it now; otherwise a supervisor compares the two first. */ mayLink?: boolean;
   id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null;
   score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean };
 }
@@ -343,7 +345,7 @@ export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch
       cin: Boolean(r.person_cin) && flat(m.cin) === flat(r.person_cin), phone: digits(r.person_phone).length === 10 && digits(m.phone) === digits(r.person_phone),
     };
     return { id: m.id, number: m.number, name: [m.first_name, m.last_name].filter(Boolean).join(' '), date_of_birth: m.dob, cin: f.open || same.cin ? m.cin : null, phone: f.open || same.phone ? m.phone : null, city: f.open ? m.city : null, status: m.status, score: f.score, reasons: f.reasons, strong: same.cin || f.score >= 85, same };
-  });
+  }).map((m) => ({ ...m, mayLink: mayDecideMatch(ctx) || certain(m, r) }));
 }
 
 /** The member's plan, once the plan has verified it; the referral's plan is taken from there (MEMB-089). */
@@ -352,12 +354,20 @@ async function verifiedPlan(ctx: Ctx, memberId: string): Promise<string | null> 
   return cover?.plan_verified_on ? String(cover.payer_id) : null;
 }
 
+/** The question put to a supervisor is answered. */
+async function matchDecided(ctx: Ctx, id: string): Promise<void> {
+  for (const t of await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and referral_id = $2 and source_key like $3 and status not in ('done', 'cancelled') and deleted_at is null`, [ctx.agency.id, id, `referral:${id}:match:%`])) await closeTask(ctx, t.source_key);
+}
+/** Certain: the Medi-Cal ID agrees, or the name, birth date and phone all do and no other ID speaks against it. Everything else a supervisor decides (PROG-047). */
+export const certain = (m: Pick<MemberMatch, 'same' | 'cin'>, r: RecordRow): boolean => m.same.cin || (m.same.name && m.same.dob && m.same.phone && !(r.person_cin && m.cin));
+export const mayDecideMatch = (ctx: Ctx): boolean => ctx.user.id.startsWith('system') || ['supervisor', 'agency_admin'].includes(ctx.role.key);
 export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean; notSamePerson?: boolean; reason?: string | null }) {
   const r = await referralFor(ctx, id);
   if (input.memberId) {
     await chosenMember(ctx, input.memberId, 'referral', id);
+    if (!mayDecideMatch(ctx) && !(await memberMatches(ctx, r)).some((m) => m.id === input.memberId && certain(m, r))) throw new HttpError(409, 'uncertain_match', 'These details do not prove that it is the same person. A supervisor compares them and links the referral.');
     await carryToMember(ctx, r, input.memberId);
-    const planId = await verifiedPlan(ctx, input.memberId);
+    const planId = await verifiedPlan(ctx, input.memberId); await matchDecided(ctx, id);
     return updateRecord(ctx, 'referral', id, { ...(planId ? { payer_id: planId } : {}), member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { system: true, reason: 'Member linked from the referral' });
   }
   if (!input.create) throw badRequest('Choose a member or create one.');
@@ -368,6 +378,7 @@ export async function linkMember(ctx: Ctx, id: string, input: { memberId?: strin
   const strong = matches.filter((m) => m.strong);
   if (matches.some((m) => m.same.cin)) throw badRequest(`${matches.find((m) => m.same.cin)!.name} (${matches.find((m) => m.same.cin)!.number}) already has this Medi-Cal ID. Link the referral to that member, or correct the ID.`);
   if (matches.length && !input.notSamePerson) throw badRequest(`${matches.length === 1 ? 'Someone on file may be' : `${matches.length} people on file may be`} this person: ${matches.slice(0, 4).map((m) => `${m.name} (${m.number}), ${m.reasons.join(', ').toLowerCase()}`).join('; ')}. Choose the member, or confirm that none of them is the same person.`);
+  if (strong.length && !mayDecideMatch(ctx)) throw new HttpError(409, 'uncertain_match', 'A close match is on file. A supervisor compares the two and decides whether this is a new person.');
   if (strong.length && !input.reason?.trim()) throw badRequest('Say how you know this is a different person from the close match on file.');
   const how = matches.length ? `${ctx.user.name} confirmed a new person after looking at ${matches.length} possible ${matches.length === 1 ? 'match' : 'matches'}${input.reason?.trim() ? `: ${input.reason.trim()}` : ''}` : `${ctx.user.name} confirmed a new person (nobody on file matched)`;
   const member = await createRecord(ctx, 'member', {
@@ -375,6 +386,7 @@ export async function linkMember(ctx: Ctx, id: string, input: { memberId?: strin
     spoken_language: r.person_language ?? null, status: 'prospect',
   }, { reason: `Created from referral ${String(r.number)}` });
   await carryToMember(ctx, r, String(member.id));
+  await matchDecided(ctx, id);
   return updateRecord(ctx, 'referral', id, { member_id: member.id, identity_confirmed_at: now().toISOString(), identity_confirmed_how: how.slice(0, 500) }, { system: true, reason: 'Member created from the referral' });
 }
 
@@ -396,6 +408,9 @@ export async function detail(ctx: Ctx, id: string) {
   const conflicts = member ? pairs.filter(([a, b]) => r[a] && member[b] && norm(r[a]) !== norm(member[b])).map(([a, b, label]) => ({ field: a, memberField: b, label, referral: r[a], member: member[b] })) : [];
   return {
     planVerified: member ? (await verifiedPlan(ctx, String(member.id))) === r.payer_id : null,
+    ackSource: r.acknowledge_by && r.payer_id ? await (async () => { const [p] = await query<{ name: string; days: number | null }>(`select name, ack_window_days as days from o_payer where id = $1 and agency_id = $2`, [r.payer_id, ctx.agency.id]); return p?.days ? `${p.days} days after it was received, as set for ${p.name}` : null; })() : null,
+    // Who was asked to compare an uncertain match (PROG-047).
+    matchAsked: r.member_id ? null : (await query<{ name: string | null }>(`select u.name from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.referral_id = $2 and t.source_key like $3 and t.status not in ('done', 'cancelled') and t.deleted_at is null limit 1`, [ctx.agency.id, id, `referral:${id}:match:%`]))[0] ?? null, mayDecideMatch: mayDecideMatch(ctx),
     referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
     planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: intakeSettings(ctx),
@@ -459,11 +474,14 @@ defineAction({
   run: async (ctx, i) => {
     const r = await referralFor(ctx, i.referral_id);
     if (i.answer === 'different') {
+      if (!mayDecideMatch(ctx) && (await memberMatches(ctx, r)).some((m) => m.id === i.member_id && m.strong)) throw new HttpError(409, 'uncertain_match', 'This match is close, so a supervisor decides. Ask a supervisor instead.');
       const ids = [...new Set([...(Array.isArray(r.not_same_ids) ? (r.not_same_ids as string[]) : []), i.member_id])];
       await updateRecord(ctx, 'referral', r.id, { not_same_ids: ids }, { system: true, reason: 'Marked as a different person' });
       return { answered: i.answer };
     }
-    const [supervisor] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor' order by m.user_id limit 1`, [ctx.agency.id]);
+    const boss = (await supervisorsOn(ctx.agency.id, ctx.user.id, agencyToday(ctx)))[0]?.supervisor_id ?? null;
+    const [supervisor] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'agency_admin') order by (m.user_id = $2) desc, (r.key = 'supervisor') desc, m.user_id limit 1`, [ctx.agency.id, boss]);
+    if ((await query(`select 1 from o_task where agency_id = $1 and referral_id = $2 and source_key like $3 and status not in ('done', 'cancelled') and deleted_at is null`, [ctx.agency.id, r.id, `referral:${r.id}:match:%`])).length) return { answered: i.answer };
     await createRecord(ctx, 'task', { subject: `Decide whether referral ${String(r.number)} is a person already on file`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
     return { answered: i.answer };
   },

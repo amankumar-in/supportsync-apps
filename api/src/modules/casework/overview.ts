@@ -3,6 +3,7 @@
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
 import { clockSources } from './due-dates.js';
+import { contactSource } from './engine.js';
 import { ifMissing } from '../../lib/errors.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
@@ -119,7 +120,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       id: String(episode.id), number: episode.number, stage, ecm: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).ecm : false, program_type: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).type : null, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,
       care_manager_id: episode.care_manager_id ?? null, backup_care_manager_id: episode.backup_care_manager_id ?? null, supervisor_id: episode.supervisor_id ?? null,
       billable_status: episode.benefit_start_suggested ? await billableStatus(ctx.agency.id, String(episode.id), String(day(episode.benefit_start_suggested))) : null,
-      clock_sources: await clockSources(ctx.agency.id, episode as RecordRow),
+      clock_sources: { ...(await clockSources(ctx.agency.id, episode as RecordRow)), ...(await contactSource(ctx.agency.id, episode as RecordRow)) },
       key_dates: await keyDates(ctx.agency.id, episode), documents: await caseDocuments(ctx, episode),
       enrolled_on: day(episode.enrolled_on), benefit_start_suggested: day(episode.benefit_start_suggested), outreach_period: stage === 'outreach' ? await outreachPeriod(query, ctx.agency.id, episode, today) : null, outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
