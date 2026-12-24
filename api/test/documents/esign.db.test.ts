@@ -33,7 +33,7 @@ describe.skipIf(!url)('signature requests', () => {
       const m = await person(); const r = await draft(m); const link = await refusal(r);
       expect(link).toMatchObject({ delivered: false, url: null }); expect(link.refused).toContain('not agreed'); expect(link.refused).toContain('on paper'); expect(await sent(r.id)).toEqual([]);
       const [s] = await db.query<any>(`select id, not_sent, token_hash from sig_signer where request_id = $1`, [r.id]); expect(s.not_sent).toBe(link.refused); expect(s.token_hash).toBeNull();
-      await expect(esign.issueLink(ana, r.id, s.id)).rejects.toThrow('Not sent'); await expect(esign.remind(ana, r.id)).rejects.toThrow('Nobody could be reminded');
+      await expect(esign.issueLink(ana, r.id, s.id)).rejects.toThrow('Not sent'); await expect(esign.remind(ana, r.id)).rejects.toThrow('No one could be reminded');
     });
     it('stops everything under a safety hold, whatever was agreed', async () => {
       const m = await person({ ok_text: true, ok_email: true, safety_hold: true }); const r = await draft(m); const link = await refusal(r);
@@ -62,7 +62,7 @@ describe.skipIf(!url)('signature requests', () => {
       await recordWithdrawal(ana, give);
       expect((await agreement.agreementOf(ana.agency, m.id as string)).state).toBe('withdrawn');
       expect((await db.query<any>(`select notes from o_consent where member_id = $1 and type = 'electronic_records'`, [m.id]))[0].notes).toContain('by phone, recorded by Ana Ortiz');
-      await expect(esign.sendRequest(ana, (await draft(m)).id)).rejects.toThrow('takes documents on paper');
+      await expect(esign.sendRequest(ana, (await draft(m)).id)).rejects.toThrow('This member chose paper documents (they withdrew their electronic-documents agreement)');
       await expect(recordWithdrawal(ana, give)).rejects.toThrow('no agreement');
     });
   });
@@ -91,8 +91,8 @@ describe.skipIf(!url)('signature requests', () => {
       const fresh = await draft(m);
       await refused(esign.sendRequest(ana, fresh.id)); await refused(esign.sendRequest(ana, fresh.id, { inPerson: true })); await refused(esign.sendRequest(ana, fresh.id, { quiet: true }));
       await refused(esign.remind(ana, out.id)); await refused(esign.startInPerson(ana, out.id, outSigner));
-      await expect(esign.issueLink(ana, out.id, outSigner)).rejects.toThrow('takes documents on paper');
-      const { after } = await modules(); expect(await after.correctSigner(ana, out.id, outSigner, { language: 'es' })).toMatchObject({ delivered: false, refused: expect.stringContaining('on paper') });
+      await expect(esign.issueLink(ana, out.id, outSigner)).rejects.toThrow('This member chose paper documents (they withdrew their electronic-documents agreement)');
+      const { after } = await modules(); expect(await after.correctSigner(ana, out.id, outSigner, { language: 'es' })).toMatchObject({ delivered: false, refused: expect.stringContaining('paper documents') });
       const before = (await sent(out.id)).length; await db.query(`update o_signature_request set sent_at = now() - interval '10 days', last_reminded_at = null where id = $1`, [out.id]); await esign.signatureSweep(); expect(await sent(out.id)).toHaveLength(before);
     });
     it('send to many leaves them out by name, and makes no draft for them', async () => {
@@ -155,8 +155,8 @@ describe.skipIf(!url)('signature requests', () => {
     it('refuses boxes that contradict themselves', async () => {
       const r = await draft(await person(), [outsider('Pat One') as any]);
       const save = (f: any) => esign.saveSetup(ana, r.id, { fields: [f] });
-      await expect(save(box(0, 'signature', 0.5, { props: { value: 'Pat' } }))).rejects.toThrow('starts empty');
-      await expect(save(box(0, 'name', 0.5, { props: { prefill: 'member.first_name' } }))).rejects.toThrow('starts empty');
+      await expect(save(box(0, 'signature', 0.5, { props: { value: 'Pat' } }))).rejects.toThrow('can’t have a default value');
+      await expect(save(box(0, 'name', 0.5, { props: { prefill: 'member.first_name' } }))).rejects.toThrow('can’t have a default value');
       await expect(save(box(0, 'dropdown', 0.5, { props: { options: ['one'] } }))).rejects.toThrow('at least two');
       await expect(save(box(0, 'text', 0.5, { props: { showWhen: { field: 'nothing', value: 'x' } } }))).rejects.toThrow('no field has that name');
     });
@@ -395,8 +395,8 @@ describe.skipIf(!url)('signature requests', () => {
       const link = await byMessage(made);
       await db.query(`update o_member set safety_hold = true where id = $1`, [m.id]);
       expect(await esign.publicState(link)).toMatchObject({ problem: 'call' });
-      await expect(esign.startInPerson(ana, made.r.id, made.signer)).rejects.toThrow(/safety hold/);
-      await expect(esign.recordPaper(ana, made.r.id, made.signer, await scanOf(m, made.r))).rejects.toThrow(/safety hold/);
+      await expect(esign.startInPerson(ana, made.r.id, made.signer)).rejects.toThrow(/Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign/);
+      await expect(esign.recordPaper(ana, made.r.id, made.signer, await scanOf(m, made.r))).rejects.toThrow(/Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign/);
     });
 
     it('the person agrees to electronic records on a staff device themselves; staff cannot do it for them (PORT-103)', async () => {

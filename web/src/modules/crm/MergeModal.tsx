@@ -106,7 +106,7 @@ export function MergeModal({ def, master, duplicateId, others = [], onClose }: {
             { title: 'Field', dataIndex: 'label', width: 170 },
             ...ids.map((id) => {
               const record = records.find((r) => r.id === id);
-              return { key: id, title: <Radio checked={kept === id} onChange={() => { setKept(id); setChoice({}); }}>{kept === id ? 'Keeps:' : 'Keep '}{record?._name ?? ''}{record?.number ? ` ${String(record.number)}` : ''}</Radio>, render: (_: unknown, row: Row) => cell(row, record) };
+              return { key: id, title: <Radio checked={kept === id} onChange={() => { setKept(id); setChoice({}); }}>{kept === id ? 'Keeps: ' : 'Keep '}{record?._name ?? ''}{record?.number ? ` ${String(record.number)}` : ''}</Radio>, render: (_: unknown, row: Row) => cell(row, record) };
             }),
           ]} />
       )}

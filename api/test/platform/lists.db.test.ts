@@ -63,7 +63,7 @@ describe.skipIf(!url)('lists', () => {
   it('makes a task for each chosen record once, for its owner or one person', async () => {
     const { ids } = await s.engine.listIds(admin, 'organization', {}); const ask = { object: 'organization', ids, subject: 'ZZTEST Call them', assign_to: 'owner' }; expect(await run(admin, 'create_record_tasks', ask)).toEqual({ tasks: 4, assigned_to_you: 0, left_out: 0 }); await run(admin, 'create_record_tasks', ask);
     const tasks = (await s.engine.listRecords(admin, 'task', { filters: [f('subject', 'eq', 'ZZTEST Call them')], pageSize: 50 } as never)).records; expect(tasks).toHaveLength(4); expect(tasks.filter((t) => t.assignee_id === ana.user.id)).toHaveLength(1); expect(tasks.every((t) => ids.includes(String(t.organization_id)))).toBe(true);
-    await expect(run(admin, 'create_record_tasks', { ...ask, assign_to: 'nobody' })).rejects.toThrow('Choose a person'); await expect(run(admin, 'create_record_tasks', { ...ask, object: 'payer' })).rejects.toThrow('cannot be about');
+    await expect(run(admin, 'create_record_tasks', { ...ask, assign_to: 'nobody' })).rejects.toThrow('Choose a staff member'); await expect(run(admin, 'create_record_tasks', { ...ask, object: 'payer' })).rejects.toThrow('can’t create tasks for');
   });
   it('holds leads with health information back from an export without the permission for them', async () => {
     await make('lead', { first_name: 'ZZTEST', last_name: 'Person', type: 'member', source: 'phone_call' }); await make('lead', { first_name: 'ZZTEST', last_name: 'Partner', type: 'partner', company: 'ZZTEST Clinic', source: 'phone_call' });

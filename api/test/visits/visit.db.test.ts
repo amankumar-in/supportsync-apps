@@ -186,7 +186,7 @@ describe.skipIf(!url)('video visits', () => {
     await visits.setLock(ana, id, false);
     await visits.setPasscode(ana, id, 'blue42');
     expect(await visits.publicInfo(room)).toMatchObject({ needsPasscode: true });
-    await expect(visits.publicJoin(room, { name: 'Late Guest' })).rejects.toThrow(/passcode is not right/);
+    await expect(visits.publicJoin(room, { name: 'Late Guest' })).rejects.toThrow(/Incorrect passcode/);
     await expect(visits.setPasscode(ben, id, 'x')).rejects.toThrow(/Only the staff on this appointment|4 to 12/);
     await visits.setPasscode(ana, id, null);
 
@@ -238,7 +238,7 @@ describe.skipIf(!url)('video visits', () => {
     // An agency that asks for two identifiers gets two.
     await db.query(`update agency set settings = jsonb_set(settings, '{visits}', '{"identifiersRequired": 2}'::jsonb) where id = $1`, [ana.agency.id]);
     const strict: Ctx = { ...ana, agency: { ...ana.agency, settings: { ...ana.agency.settings, visits: { identifiersRequired: 2 } } } };
-    await expect(visits.saveChecks(strict, id, { identity: { identifiers: ['Full name'] } })).rejects.toThrow(/asks for 2 ways/);
+    await expect(visits.saveChecks(strict, id, { identity: { identifiers: ['Full name'] } })).rejects.toThrow(/This agency requires 2 forms of identity verification/);
     await db.query(`update agency set settings = settings - 'visits' where id = $1`, [ana.agency.id]);
     // Video to phone: logged with the time, and the consent that applies changes with it.
     v = await visits.setModality(ana, id, 'audio_only');
@@ -319,7 +319,7 @@ describe.skipIf(!url)('video visits', () => {
     expect((note.visit_facts as any).checks).toMatchObject({ consent: 'Verbal consent given at the start', location: { at_home: true, state: 'CA' } });
     v = await visits.visitView(ana, id);
     expect(v.note).toMatchObject({ id: started.id, status: 'draft' });
-    await expect(care.saveStaffNotes(ana, id, 'more')).rejects.toThrow(/Write in the note/);
+    await expect(care.saveStaffNotes(ana, id, 'more')).rejects.toThrow(/Continue in the note/);
     // The history finds it by member, outcome and note status; someone with no access to the member does not see it.
     const found = await care.sessionHistory(ana, { memberId, outcome: 'completed', noteStatus: 'draft' });
     expect(found.sessions.find((x) => x.id === id)).toMatchObject({ minutes: 25, attendees: 3, outcome_label: 'Completed', note: { number: started.number } });

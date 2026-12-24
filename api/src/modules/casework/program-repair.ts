@@ -12,7 +12,7 @@ export async function repairProgramRequirements(): Promise<{ tasks: number; case
   const why = 'This was required by ECM rules, but the case is in another program.';
   const tasks = await query<{ id: string; agency_id: string }>(
     `select t.id, t.agency_id from o_task t join o_episode e on e.id = t.episode_id join o_program p on p.id = e.program_id
-      where t.deleted_at is null and t.status in ('open', 'in_progress', 'waiting') and e.deleted_at is null and not ${isEcmSql('p')} and (t.subject like 'Enrollment is waiting%' or t.source_key = 'episode:' || e.id::text || ':enroll')`);
+      where t.deleted_at is null and t.status in ('open', 'in_progress', 'waiting') and e.deleted_at is null and not ${isEcmSql('p')} and (t.subject like 'Enrollment on hold:%' or t.subject like 'Enrollment is waiting%' or t.source_key = 'episode:' || e.id::text || ':enroll')`);
   for (const t of tasks) await inAgency(t.agency_id, async () => { await updateRecord(await systemCtx(t.agency_id), 'task', t.id, { status: 'cancelled', cancel_reason: why }, { system: true, reason: why }); });
   const cases = await query<{ id: string; agency_id: string; program_id: string; payer_id: string | null }>(
     `select e.id, e.agency_id, e.program_id, e.payer_id from o_episode e join o_program p on p.id = e.program_id where e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and not ${isEcmSql('p')} and (e.outreach_attempts_required is not null or e.outreach_minimum_met is not null)`);

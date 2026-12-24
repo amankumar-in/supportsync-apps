@@ -226,11 +226,11 @@ describe.skipIf(!url)('case engine', () => {
     const first = await logContact(admin, m.id, { method: 'phone', outcome: 'no_answer' });
     await db.query(`update o_staff_profile set staff_classification = 'non_clinical' where agency_id = $1 and user_id = $2`, [admin.agency.id, admin.user.id]);
     expect(await get('outreach_attempt', String(first.attempt.id))).toMatchObject({ staff_classification: 'clinical' });
-    await expect(engine.updateRecord(admin, 'outreach_attempt', String(first.attempt.id), { outcome: 'reached' })).rejects.toThrow(/not changed/);
+    await expect(engine.updateRecord(admin, 'outreach_attempt', String(first.attempt.id), { outcome: 'reached' })).rejects.toThrow(/You can’t edit a logged attempt/);
     const fixed = await logContact(admin, m.id, { method: 'phone', outcome: 'left_message', correctsId: String(first.attempt.id), consentException: 'ZZTEST the member asked us to' });
     expect(await get('outreach_attempt', String(fixed.attempt.id))).toMatchObject({ corrects_id: String(first.attempt.id) });
     // Before the minimum, a proposal needs the reason for not waiting.
-    await expect(proposeUnableToReach(admin, m.id, 'Number is gone')).rejects.toThrow(/say why it cannot wait/);
+    await expect(proposeUnableToReach(admin, m.id, 'Number is gone')).rejects.toThrow(/explain why it can’t wait/);
     const todo = await db.query<{ id: string }>(`insert into portal_todo (agency_id, member_id, episode_id, kind, title, created_by, created_by_name, created_at, updated_at) values ($1, $2, $3, 'other', 'ZZTEST to-do', 'zztest', 'ZZTEST', $4, $4) returning id`, [admin.agency.id, m.id, e.id, clock.now()]);
     await logContact(admin, m.id, { method: 'in_person', placeOfService: '12', outcome: 'declined', comment: 'ZZTEST not now', wantsOtherPrograms: true });
     await expect.poll(async () => (await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [todo[0]!.id]))[0]!.status).toBe('cancelled');

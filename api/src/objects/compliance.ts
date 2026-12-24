@@ -89,7 +89,7 @@ const viaSteps = (label: string, closed: (existing: RecordRow) => boolean, check
       if (found) throw badRequest(`Remove the ${found}. People without member access can see this register. Link the member instead.`);
     }
   },
-  beforeDelete: () => { throw badRequest(`You can’t delete a ${label}. Close it instead.`); },
+  beforeDelete: () => { throw badRequest(`You can’t delete ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}. Close it instead.`); },
 });
 
 /** The legal clocks count from the day of discovery, which follows from the moment in the agency's time zone. */

@@ -66,7 +66,7 @@ describe.skipIf(!url)('forms', () => {
     expect((await read('form_response', one.id)).history.at(-1)).toMatchObject({ reason: 'Wrong code', answers: { code: 'A-1' } });
     expect((await db.query<{ changes: unknown }>(`select changes from audit_log where record_id = $1 and summary like 'Corrected an answer%'`, [one.id]))[0]?.changes).toEqual({ Code: { from: 'A-1', to: 'A-2' } });
     await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: true } });
-    expect((await start(id)).b.message).toMatch(/once for each member/);
+    expect((await start(id)).b.message).toMatch(/can have it only once/);
     await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: false, closesOn: '2020-01-01' } });
     expect((await start(id)).b.message).toMatch(/closed on/);
   });
@@ -207,7 +207,7 @@ describe.skipIf(!url)('forms', () => {
     expect(saved.answers.pic).toHaveLength(1); expect(saved.answers.sig).toBeUndefined();
     expect(saved).toMatchObject({ status: 'completed', verified: false, signature_status: 'waiting', review_status: 'pending' });
     expect(saved.signature_request_id).toBeTruthy(); expect(sent.b.sign).toMatch(/^\/sign\//);
-    const note = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 and title = 'A form was sent in'`, [agencyId, people.sol!.id]);
+    const note = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 and title = 'Form submitted'`, [agencyId, people.sol!.id]);
     expect(note.length).toBe(1);
     expect((await open('POST', token, { submit: true, answers: {} }, proof)).s).toBe(410);
     const other = (await start(id)).b.response; const second = await link(other.id);

@@ -71,10 +71,10 @@ describe.skipIf(!url)('member app journey', () => {
     // "I'd rather talk to someone": one call, however often it is pressed, with what staff need before they dial.
     for (let i = 0; i < 2; i++) expect((await call('POST', `/api/portal/invite/${token}/call-me`, { 'x-language': 'es' }, {})).json().message).toBe('Le llamaremos.');
     const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member website'`, [memberId]);
-    expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Spoken language: English.*Voicemail: Do not leave one/s);
+    expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Spoken language: English.*Voicemail: Do not leave voicemail/s);
     const body = { password: 'amber-Window-tree-1!', date_of_birth: '1988-08-08', accept_terms: true, code: setupCode };
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, code: setupCode === '000000' ? '111111' : '000000' })).json().message).toMatch(/does not match/);
-    expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, accept_terms: false })).json().message).toMatch(/tick the box/);
+    expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, accept_terms: false })).json().message).toMatch(/check the box/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, date_of_birth: '1988-08-09' })).json().message).toMatch(/does not match/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, password: 'short' })).json().message).toMatch(/12 characters/);
     const done = await call('POST', `/api/portal/invite/${token}`, {}, body);
@@ -371,7 +371,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', '/api/portal/electronic-documents', member, { on: false, password: 'not-the-password' })).json().message).toMatch(/does not match/);
     expect((await call('POST', '/api/portal/electronic-documents', member, { on: false, password: 'amber-Window-tree-1!' })).json()).toEqual({ on: false });
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> };
-    expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'send' })).json().message).toMatch(/took back their agreement/);
+    expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'send' })).json().message).toMatch(/withdrew consent to electronic documents/);
     // On the member website too: a paper request can be seen there, and nothing on it can be signed on the screen.
     expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'paper' })).statusCode).toBe(200);
     const onPaper = await openMine(/ZZTEST services/);
@@ -389,7 +389,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await prefs()).toMatchObject({ texts: true, text_form: false, text_topics: ['Appointments', 'Follow-up after a visit or hospital stay', 'Answers from staff'] }); expect(await open()).toMatchObject([{ basis: 'number_given', how: 'website' }]);
     const body = starter.body.replace(/\[[^\]]+\]/g, 'Filled in by the agency.'); const saved = await act('save_consent_form', { form_key: key, name: 'Text messages', consent_type: 'text_messaging', body, questions: starter.questions, summary: starter.summary, what_it_means: starter.what_it_means, check_question: starter.check_question, check_options: starter.check_options, check_answer: starter.check_answer }); expect(saved.statusCode, saved.body).toBe(200); const okd = await act('approve_consent_wording', { form_key: key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' }); expect(okd.statusCode, okd.body).toBe(200);
     expect((await prefs()).text_form).toBe(true); const path = (await call('POST', '/api/portal/prefs/texts', member, {})).json().path as string; const token = path.split('/').pop()!; expect((await call('POST', `/api/public/sign/${token}/identity`, {}, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200); const done = await (await signWith(token, ['Yes', 'Yes', 'Yes', 'No', 'No'])).sign(); expect(done.statusCode, done.body).toBe(200);
-    expect(await open()).toMatchObject([{ basis: 'written', how: 'consent_form', topics: ['appointments', 'todos', 'secure_notice'], address: '+18055550199' }]); expect(await prefs()).toMatchObject({ text_form: false, text_topics: expect.arrayContaining(['Things to do and documents to sign']) });
+    expect(await open()).toMatchObject([{ basis: 'written', how: 'consent_form', topics: ['appointments', 'todos', 'secure_notice'], address: '+18055550199' }]); expect(await prefs()).toMatchObject({ text_form: false, text_topics: expect.arrayContaining(['Tasks and documents to sign']) });
     const [consent] = (await consentRows('text_messaging')).slice(-1); expect((await call('POST', `/api/portal/consents/${consent!.id}/stop`, member, {})).statusCode).toBe(200); await expect.poll(async () => (await open()).length).toBe(0); expect((await prefs()).texts).toBe(false);
     expect((await call('PUT', '/api/portal/prefs', member, { safe_number: '123' })).statusCode).toBe(400); await call('PUT', '/api/portal/prefs', member, { safe_number: '(805) 555-0177', unsafe_to_text: true }); expect((await db.query<Record<string, unknown>>(`select safe_phone, unsafe_to_text from o_member where id = $1`, [memberId]))[0]).toEqual({ safe_phone: '+18055550177', unsafe_to_text: true });
     await call('PUT', '/api/portal/prefs', member, { safe_number: null, unsafe_to_text: false });
@@ -515,7 +515,7 @@ describe.skipIf(!url)('member app journey', () => {
     const profile = (await call('GET', '/api/portal/profile', member)).json();
     expect(profile).toMatchObject({ name: 'Mila Zztestportal', emergency: null });
     const put = (json: Record<string, unknown>, headers = member) => call('PUT', '/api/portal/profile', headers, json);
-    expect((await put({ phone: '555' }, { ...member, 'x-language': 'es' })).json().message).toBe('Escriba un teléfono de 10 números.');
+    expect((await put({ phone: '555' }, { ...member, 'x-language': 'es' })).json().message).toBe('Escriba un teléfono de 10 dígitos.');
     expect((await put({ emergency: { first_name: 'Rosa', last_name: '', relationship: null, phone: '8055550161' } })).json().message).toMatch(/emergency contact/);
     const change = { preferred_name: 'Mimi', phone: '(805) 555-0162', street: '100 Example St', city: 'Santa Maria', state: 'CA', zip: '93454', emergency: { first_name: 'Rosa', last_name: 'Zztestportal', relationship: 'sibling', phone: '805-555-0161' } };
     const saved = await put(change); expect(saved.statusCode, saved.body).toBe(200);

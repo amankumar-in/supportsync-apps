@@ -41,7 +41,7 @@ export function ImportExport({ calendar, canImport }: { calendar: CalendarInfo; 
     setBusy(true);
     try {
       const r = await act<{ created: number; updated: number; skipped: number }>('import_calendar_entries', { calendar_id: calendar.id, file_type: file.type, text: file.text, kind });
-      void message.success(`${r.created} added · ${r.updated} updated${r.skipped ? `· ${r.skipped} skipped` : ''}`, 6);
+      void message.success(`${r.created} added · ${r.updated} updated${r.skipped ? ` · ${r.skipped} skipped` : ''}`, 6);
       refresh(); close();
     } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };

@@ -112,7 +112,7 @@ export function businessDaysAfter(from: Date, days: number): Date {
   return out;
 }
 
-export const stopConfirmation = (agencyName: string, startRestores = false, phone?: string | null) => `${agencyName}: You will not get more texts from us.${startRestores ? 'Reply START to resume.' : ` To get them again, call ${phone || 'our office'}.`}`;
+export const stopConfirmation = (agencyName: string, startRestores = false, phone?: string | null) => `${agencyName}: You will not get more texts from us.${startRestores ? ' Reply START to resume.' : ` To get them again, call ${phone || 'our office'}.`}`;
 export const startConfirmation = (agencyName: string) => `${agencyName}: You will get texts from us again. Reply STOP to opt out.`;
 export const helpReply = (agencyName: string, phone: string | null | undefined) => `${agencyName}: For help${phone ? ` call ${phone}` : ' call our office'}. Reply STOP to opt out.`;
 

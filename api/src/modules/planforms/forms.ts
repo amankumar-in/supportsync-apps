@@ -683,7 +683,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   // On a signed copy a person may have completed a blank by hand, so missing facts are theirs to accept; on a copy
   // made here they are simply missing.
   if (missing.length && !(hasSignature && input.acceptMissing)) {
-    throw conflict(`${missing.length === 1 ? 'One item is' : `${count(missing.length, 'item')} are`} still missing: ${missing.slice(0, 6).map((t) => t.label).join(', ')}${missing.length > 6 ? ' and more' : ''}.${hasSignature ? 'If they were completed by hand on the signed copy, confirm that when finalizing.' : ''}`);
+    throw conflict(`${missing.length === 1 ? 'One item is' : `${count(missing.length, 'item')} are`} still missing: ${missing.slice(0, 6).map((t) => t.label).join(', ')}${missing.length > 6 ? ' and more' : ''}.${hasSignature ? ' If they were completed by hand on the signed copy, confirm that when finalizing.' : ''}`);
   }
   const made = await fill(await blank(set, form), form, state.values);
   if (made.problems.length) throw conflict(`The form could not be completed: ${made.problems.map((p) => `${p.control}: ${p.message}`).join(' ')}`);

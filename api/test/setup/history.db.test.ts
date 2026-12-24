@@ -32,8 +32,8 @@ describe.skipIf(!url)('setup history', () => {
     expect((await at.act(worker, 'list_setup_changes', {})).entries).toEqual([]);
     await expect(at.act(worker, 'restore_setup_change', { change_id: first.id, state: 'after' })).rejects.toThrow(/permission/);
     await at.act(admin, 'restore_setup_change', { change_id: first.id, state: 'after' }); expect(live.get('one')).toEqual({ a: 1, b: 2 });
-    await expect(at.act(admin, 'restore_setup_change', { change_id: first.id, state: 'after' })).rejects.toThrow(/set up now/);
-    expect((await at.act(admin, 'list_setup_changes', { kind: 'zz_thing' })).entries[0]).toMatchObject({ number: 3, source: 'restore', note: 'Put back version 1' });
+    await expect(at.act(admin, 'restore_setup_change', { change_id: first.id, state: 'after' })).rejects.toThrow(/current setup/);
+    expect((await at.act(admin, 'list_setup_changes', { kind: 'zz_thing' })).entries[0]).toMatchObject({ number: 3, source: 'restore', note: 'Restored version 1' });
   });
   it('keeps a draft apart until it is published, and says when the live version moved on', async () => {
     const draft = await h.saveDraftOf(admin, 'zz_thing', 'one', { a: 9 }); expect(live.get('one')).toEqual({ a: 1, b: 2 });

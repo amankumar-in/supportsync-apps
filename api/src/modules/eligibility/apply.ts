@@ -22,7 +22,7 @@ export async function applyAnswer(ctx: Ctx, member: Row, coverage: Row | null, p
   const today = agencyToday(ctx); const type = str(payer.type); const medicare = type.startsWith('medicare'); const definitive = ['active', 'inactive', 'not_found'].includes(a.status); const s = a.summary; const byHand = a.source === 'portal';
   const payerName = str(payer.short_name) || str(payer.name); const proposals = [...a.differences]; const kinds: string[] = []; const said: string[] = [];
   if (coverage && definitive) {
-    const patch: Row = { last_verified_on: today, last_verified_result: `${statusLabels[a.status] ?? a.status}${byHand ? '(manual)' : ''}`, last_check_id: a.check.id };
+    const patch: Row = { last_verified_on: today, last_verified_result: `${statusLabels[a.status] ?? a.status}${byHand ? ' (manual)' : ''}`, last_check_id: a.check.id };
     // The state's word on Medi-Cal and the plan's word on enrollment are two facts with their own dates (ELIG-010).
     if (a.status === 'active') { patch.imported_unverified = false; if (type === 'medi_cal_ffs') patch.state_verified_on = today; if (type === 'medi_cal_mcp') patch.plan_verified_on = today; }
     if (a.status === 'active' && s) {

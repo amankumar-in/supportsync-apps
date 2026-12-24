@@ -74,7 +74,7 @@ describe.skipIf(!url)('one contact log', () => {
 
   it('records a contact made without consent only with its reason, and never counts it as an attempt', async () => {
     const other = String((await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Sinpermiso', date_of_birth: '1981-03-03', phone: '8055550122', phone_no_calls: true }, { system: true })).id);
-    await expect(contact.logContact(admin, other, { method: 'text', outcome: 'reached' })).rejects.toThrow(/If this contact did take place, say why/);
+    await expect(contact.logContact(admin, other, { method: 'text', outcome: 'reached' })).rejects.toThrow(/If this contact did happen, explain why/);
     await expect(engine.createRecord(admin, 'outreach_attempt', { member_id: other, method: 'phone', outcome: 'reached' })).rejects.toThrow(/do not call/);
     const { attempt } = await contact.logContact(admin, other, { method: 'text', outcome: 'reached', consentException: 'The member texted first' });
     expect(attempt).toMatchObject({ consent_exception: 'The member texted first', billable: false, not_billable_reason: 'no_contact_consent' });
@@ -130,7 +130,7 @@ describe.skipIf(!url)('one contact log', () => {
     // Returned: the proposer gets a task with what was asked, and may propose again later.
     contact.installContactLog();
     await supervision.decideReview(supervisor, reviewId, 'returned', 'Try the emergency contact first.');
-    const [task] = await db.query<{ description: string; assignee_id: string }>(`select description, assignee_id from o_task where agency_id = $1 and episode_id = $2 and subject like 'More outreach asked%'`, [admin.agency.id, e2.id]);
+    const [task] = await db.query<{ description: string; assignee_id: string }>(`select description, assignee_id from o_task where agency_id = $1 and episode_id = $2 and subject like 'More outreach requested%'`, [admin.agency.id, e2.id]);
     expect(task).toMatchObject({ description: 'Try the emergency contact first.', assignee_id: admin.user.id });
     expect((await engine.getRecord(admin, 'episode', e2.id, { system: true })).stage).toBe('outreach');
     // Approved: closing starts with the DHCS reason "unable to connect after multiple attempts".

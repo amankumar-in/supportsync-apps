@@ -71,7 +71,7 @@ describe.skipIf(!url)('month end', () => {
   });
   it('never deletes billing evidence, whoever asks', async () => {
     const { KEPT_BILLING } = await import('../../src/objects/billing.js'); const { classOf } = await import('../../src/modules/compliance/keeping.js'); expect(KEPT_BILLING.length).toBeGreaterThan(25); for (const key of KEPT_BILLING) expect([key, classOf(key)]).toEqual([key, 'billing']);
-    await expect(b.engine.deleteRecord(b.ctx, 'claim', november.claim.id)).rejects.toThrow('A claim is kept.'); await expect(b.engine.deleteRecord(b.ctx, 'service_line', november.line.id)).rejects.toThrow('A charge is kept.');
+    await expect(b.engine.deleteRecord(b.ctx, 'claim', november.claim.id)).rejects.toThrow('Claims can’t be deleted.'); await expect(b.engine.deleteRecord(b.ctx, 'service_line', november.line.id)).rejects.toThrow('Charges can’t be deleted.');
     expect(figures.nextMonth('2026-12')).toBe('2027-01');
   });
 });

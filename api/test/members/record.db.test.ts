@@ -48,7 +48,7 @@ describe.skipIf(!url)('member record', () => {
     expect(off.inactive_on).toBeTruthy();
     const back = await engine.updateRecord(admin, 'member', m.id, { status: 'active' });
     expect(back).toMatchObject({ inactive_on: null, inactive_reason: null });
-    await expect(engine.updateRecord(admin, 'member', m.id, { date_of_death: '2027-02-20' })).rejects.toThrow('how the death was learned');
+    await expect(engine.updateRecord(admin, 'member', m.id, { date_of_death: '2027-02-20' })).rejects.toThrow('How the agency learned of the death is required');
   });
 
   it('keeps a CIN of the wrong length, and says so before an eligibility check', async () => {
@@ -112,7 +112,7 @@ describe.skipIf(!url)('member record', () => {
 
   it('says why an address or number is confidential, and keeps who marked it', async () => {
     const m = await engine.createRecord(admin, 'member', person({ last_name: 'Quiet', street: '1 Fictional Way' }));
-    await expect(engine.updateRecord(admin, 'member', m.id, { confidential_address: true })).rejects.toThrow('why it is confidential');
+    await expect(engine.updateRecord(admin, 'member', m.id, { confidential_address: true })).rejects.toThrow('Reason for confidentiality');
     const marked = await engine.updateRecord(admin, 'member', m.id, { confidential_address: true, confidential_reason: 'Asked by the member', mailing_street: 'PO Box 100' });
     expect(marked).toMatchObject({ confidential_by: admin.user.id });
     expect(marked.confidential_on).toBeTruthy();

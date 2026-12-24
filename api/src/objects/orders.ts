@@ -49,7 +49,7 @@ const stepsOnly = (what: string, free: string[] = []): ObjectHooks => ({
     const touched = Object.keys(next).filter((k) => !free.includes(k) && !['updated_at', 'updated_by'].includes(k));
     if (!existing || touched.length) throw badRequest(`${what} cannot be changed here. Open it and choose a step.`);
   },
-  beforeDelete: () => { throw badRequest(`You can’t delete a ${what}. Correct or cancel it to keep the history.`); },
+  beforeDelete: () => { throw badRequest(`${what} can’t be deleted. Correct or cancel it to keep the history.`); },
 });
 const ro = { readOnly: true };
 const clinical = { group: 'clinical', phi: true, hidden: true, noClone: true } as const;

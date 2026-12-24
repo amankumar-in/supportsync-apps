@@ -138,7 +138,7 @@ describe.skipIf(!url)('working through charges', () => {
     await expect(act(ctx, 'place_group_hold', { scope: 'member', target: m.member.id, reason: 'waiting_for_answer' })).rejects.toThrow('already on hold');
     const second = await signedNote(m.member.id, { service_date: '2026-11-05' }); expect(second.line).toMatchObject({ status: 'held', hold_reason: 'waiting_for_answer' });
     expect((await act(ctx, 'get_group_holds', {})).holds.find((h: any) => h.id === placed.id)).toMatchObject({ charges: 2, amount: 150 });
-    expect(await act(ctx, 'release_group_holds', { ids: [placed.id], reason: 'The plan answered' })).toEqual({ released: 1, charges: 2, ready: 2 }); expect((await read('service_line', first.line!.id)).status).toBe('ready');
+    expect(await act(ctx, 'release_group_holds', { ids: [placed.id], reason: 'Plan response' })).toEqual({ released: 1, charges: 2, ready: 2 }); expect((await read('service_line', first.line!.id)).status).toBe('ready');
     const old = await act(ctx, 'place_group_hold', { scope: 'member', target: m.member.id, reason: 'waiting_for_answer' }); await sql(`update billing_hold set until = '2020-01-01' where id = $1`, [old.id]);
     const { endPastHolds } = await import('../../src/modules/billing/agency-checks.js'); expect(await endPastHolds(ctx)).toBe(1); expect((await read('service_line', first.line!.id)).status).toBe('ready');
   });

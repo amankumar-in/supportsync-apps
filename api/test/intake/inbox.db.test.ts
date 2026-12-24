@@ -146,7 +146,7 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(page.rows.find((x) => x.id === second.id)!.duplicates[0]).toMatchObject({ object: 'referral', id: first.id, why: 'Same last name and birth date' });
     await intake.markDuplicate(intakeUser, second.id, { ofReferralId: first.id, note: 'Same person, called in by her daughter' });
     expect((await engine.getRecord(intakeUser, 'referral', second.id))).toMatchObject({ status: 'duplicate', duplicate_of_id: first.id });
-    await expect(intake.decline(intakeUser, first.id, { reason: ' ' })).rejects.toThrow(/Say why/);
+    await expect(intake.decline(intakeUser, first.id, { reason: ' ' })).rejects.toThrow(/Decline reason is required/);
   });
 
   it('sends a referral nobody opened within the agency’s time to the backup and the supervisors, once', async () => {
@@ -217,7 +217,7 @@ describe.skipIf(!url)('referral inbox', () => {
     const { id } = await act('add_intake_email', { file });
     expect(await act('add_intake_email', { file })).toMatchObject({ id, added: false });
     expect(await act('get_intake_email', { message_id: id })).toMatchObject({ subject: 'Referral', original: file });
-    await expect(act('settle_intake_email', { message_id: id })).rejects.toThrow(/Say why/);
+    await expect(act('settle_intake_email', { message_id: id })).rejects.toThrow(/Reason it’s not a referral is required/);
     await act('settle_intake_email', { message_id: id, reason: 'Not about a referral' });
     expect((await act('list_intake_emails', {})).emails).toEqual([]);
   });
@@ -246,7 +246,7 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(seen[0]).toMatchObject({ id: onFile.id, strong: true, same: { name: true, dob: true, cin: false, phone: false } });
     expect(seen[0]!.reasons.join(' ')).toMatch(/name and date of birth/i);
     await expect(intake.linkMember(intakeUser, twin.id, { create: true })).rejects.toThrow(/may be this person: Marisol Zztestortega/);
-    await expect(intake.linkMember(intakeUser, twin.id, { create: true, notSamePerson: true })).rejects.toThrow(/how you know this is a different person/);
+    await expect(intake.linkMember(intakeUser, twin.id, { create: true, notSamePerson: true })).rejects.toThrow(/why this is a different person/);
     const made = await intake.linkMember(intakeUser, twin.id, { create: true, notSamePerson: true, reason: 'Cousins with the same name; confirmed with the referrer by phone.' });
     expect(made.member_id).not.toBe(onFile.id);
     expect(String(made.identity_confirmed_how)).toMatch(/after looking at 1 possible match: Cousins with the same name/);
@@ -261,6 +261,6 @@ describe.skipIf(!url)('referral inbox', () => {
     // Nobody alike on file: the member is simply made.
     const fresh = await hospitalReferral({ person_first_name: 'Xiomara', person_last_name: 'Zztestquispe', person_dob: '1971-03-03', person_phone: '8055550195' });
     expect((await intake.detail(intakeUser, fresh.id)).matches).toEqual([]);
-    expect(String((await intake.linkMember(intakeUser, fresh.id, { create: true })).identity_confirmed_how)).toMatch(/nobody on file matched/);
+    expect(String((await intake.linkMember(intakeUser, fresh.id, { create: true })).identity_confirmed_how)).toMatch(/no matches found/);
   });
 });
