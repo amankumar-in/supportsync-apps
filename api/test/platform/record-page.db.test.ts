@@ -43,6 +43,6 @@ describe.skipIf(!url)('the record page', () => {
   });
   it('keeps in the audit log who printed a record', async () => {
     const org = await make('organization', { name: 'ZZTEST Paper' }); await run(admin, 'record_print', { object: 'organization', id: org.id }); expect((await s.db.query(`select user_name, summary from audit_log where record_id = $1 and action = 'print'`, [org.id]))[0]).toEqual({ user_name: 'Ada Admin', summary: 'Printed the record' });
-    await expect(run({ ...admin, can: (p: string) => p !== 'data.export' && admin.can(p) } as Ctx, 'record_print', { object: 'organization', id: org.id })).rejects.toThrow();
+    await expect(run({ ...admin, can: (p: string) => p !== 'organization.print' && admin.can(p) } as Ctx, 'record_print', { object: 'organization', id: org.id })).rejects.toThrow();
   });
 });

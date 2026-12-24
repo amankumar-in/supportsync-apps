@@ -118,6 +118,7 @@ describe.skipIf(!url)('forms', () => {
     const signed = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: process.env.BETTER_AUTH_URL! }, payload: { email: who!.email, password: PASS } });
     people.toni = { id: trainee, cookie: String([signed.headers['set-cookie']].flat()[0]).split(';')[0]! };
     await db.query(`update o_member set care_manager_id = $2 where id = $1`, [member.id, trainee]);
+    await db.query(`update o_episode set backup_care_manager_id = $2 where id = $1`, [episode.id, trainee]); // the case is a circle of its own (PROG-038)
     const found = async (who: string) => (await request(who, 'GET', '/api/forms/lookup/member?q=ZZTEST')).b.options.map((o: { id: string }) => o.id);
     expect(await found('admin')).toContain(hidden.id);
     expect(await found('toni')).not.toContain(hidden.id);
@@ -125,7 +126,7 @@ describe.skipIf(!url)('forms', () => {
 
     const id = await published([{ key: 'rel', type: 'lookup', label: 'Relative', lookup: { object: 'member' } }]);
     const one = (await start(id)).b.response;
-    expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: hidden.id, name: 'x' } } })).s).toBe(400);
+    const refused = await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: hidden.id, name: 'x' } } }); expect(refused.s, JSON.stringify(refused.b)).toBe(400);
     // The name comes from the record, never from what was sent.
     const chosen = await request('ana', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: member.id, name: 'made up' } } });
     expect(chosen.b.response.answers.rel.name).toContain('Formperson');

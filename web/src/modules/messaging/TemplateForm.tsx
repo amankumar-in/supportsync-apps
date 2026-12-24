@@ -8,7 +8,7 @@ import { FieldInput, PicklistInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Notice } from '../../ui/Page';
 import { errorText, type MergeField, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, smsCount } from './data';
-import { CHANNEL_NAME, type TemplateRow, useFits } from './templates';
+import { CHANNEL_NAME, fitsChannel, type TemplateRow } from './templates';
 import { WriteWithAi } from '../ai/WriteWithAi';
 import { fieldGroups, WordsEditor } from './Words';
 
@@ -28,7 +28,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
   const v = { ...initial, ...(Form.useWatch([], form) ?? {}) } as Partial<TemplateRow>; const channel = v.channel ?? 'sms'; const toDo = channel === 'todo'; const push = channel === 'push'; const label = toDo ? BODY_LABEL[v.todo_kind ?? ''] ?? 'Details' : 'Message';
   // A secure notice or a sensitive matter takes only the agency's name, the link and the writer's or reader's first name (COMM-257, 259).
   const narrow = v.purpose === 'secure_prompt' || v.purpose === 'sensitive' || push;
-  const groups = useMemo(() => fieldGroups(push ? fields.filter((f) => f.key === 'agency.name') : narrow ? fields.filter((f) => /^(agency\.name|link\.|me\.|(person|member)\.(first_name|preferred_name))/.test(f.key)) : fields, { appointment: Boolean(v.used_for?.startsWith('appointment_')) }), [fields, v.used_for, narrow, push]); const size = smsCount(v.body ?? '');
+  const groups = fieldGroups(push ? fields.filter((f) => f.key === 'agency.name') : narrow ? fields.filter((f) => /^(agency\.name|link\.|me\.|(person|member)\.(first_name|preferred_name))/.test(f.key)) : fields, { appointment: Boolean(v.used_for?.startsWith('appointment_')) }); const size = smsCount(v.body ?? '');
   const close = () => { if (dirty) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const submit = async (values: Record<string, unknown>) => {
     setProblem(null); const { _purpose, ...rest } = values as Record<string, unknown> & { _purpose?: unknown }; void _purpose;
@@ -40,7 +40,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
       const known = e instanceof ApiError ? e.fields.filter((f) => f.path in form.getFieldsValue(true)) : []; if (known.length) { form.setFields(known.map((f) => ({ name: f.path, errors: [f.message] }))); form.scrollToField(known[0]!.path); } else setProblem(errorText(e, 'The template could not be saved.'));
     }
   };
-  const uses = (picklist('template_use')?.options ?? []).filter((o) => o.active !== false && useFits(o.value, channel)).map((o) => ({ value: o.value, label: o.label }));
+  const uses = (picklist('template_use')?.options ?? []).filter((o) => o.active !== false && fitsChannel(o.value, channel)).map((o) => ({ value: o.value, label: o.label }));
   const action = root ? 'Add language' : start.record ? 'Save template' : 'Create template';
   return (
     <Drawer open size={720} className="ss-form-drawer" title={root ? `Add a language to ${root.name}` : start.record ? `Edit ${start.record.name}` : 'New template'} onClose={close} footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => form.submit()}>{action}</Button></div>}>

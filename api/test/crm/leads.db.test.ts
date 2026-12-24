@@ -31,7 +31,8 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     const { createAgency } = await import('../../src/lib/agencies.js');
     const made = await createAgency({ name: 'ZZTEST CRM Agency', slug: `zztest-crm-${Date.now()}`, timezone: 'America/Los_Angeles' });
     const [agency] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [made.id]);
-    admin = await person(agency!, made.roles, 'ZZTEST Avery', 'agency_admin'); privacyId = (await person(agency!, made.roles, 'ZZTEST Pat', 'privacy_officer')).user.id;
+    // An ECM referral needs a second person behind it.
+    admin = await person(agency!, made.roles, 'ZZTEST Avery', 'agency_admin'); await person(agency!, made.roles, 'ZZTEST Blair', 'agency_admin'); privacyId = (await person(agency!, made.roles, 'ZZTEST Pat', 'privacy_officer')).user.id;
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     programId = (await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true })).id;
   });
