@@ -274,11 +274,11 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
 export const TOPICS = {
   appointments: { label: 'Appointments', es: 'Citas', given: true },
   care_notices: { label: 'Follow-up after a visit or hospital stay', es: 'Seguimiento después de una visita o estancia en el hospital', given: true },
-  conversation: { label: 'Answers from staff', es: 'Respuestas del personal', given: true },
+  conversation: { label: 'Staff replies', es: 'Respuestas del personal', given: true },
   todos: { label: 'Tasks and documents to sign', es: 'Tareas y documentos por firmar', given: false },
   secure_notice: { label: 'Notice of a new secure message', es: 'Aviso de un nuevo mensaje seguro', given: false },
   notices: { label: 'Agency news and notices', es: 'Avisos de la agencia', given: false },
-  safety_call: { label: 'Requests to call us', es: 'Avisos para que nos llame', given: false },
+  safety_call: { label: 'Asking the person to call us', es: 'Avisos para que nos llame', given: false },
   billing: { label: 'Payments and statements', es: 'Pagos y estados de cuenta', given: false, never: true },
 } as const satisfies Record<string, { label: string; es: string; given: boolean; never?: true }>;
 export type Topic = keyof typeof TOPICS;

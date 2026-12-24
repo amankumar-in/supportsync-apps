@@ -27,6 +27,8 @@ export const setDisplayTimeZone = (tz: string | undefined, named = false) => {
   // Date pickers take "today" from here too, so the day they mark is the agency's day wherever the person is sitting.
   try { if (tz) dayjs.tz.setDefault(tz); else dayjs.tz.setDefault(); } catch { /* an unknown zone leaves the browser's own */ }
 };
+/** The zone that moments are shown in; undefined until the agency is known. */
+export const displayTimeZone = () => displayZone;
 /** The agency's day as a date object (midnight), for date pickers, default dates and day comparisons. */
 export const agencyDay = () => dayjs(agencyToday());
 /** The hour of the day (0 to 23) at the agency. */

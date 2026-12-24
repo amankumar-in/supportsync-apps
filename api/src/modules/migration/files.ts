@@ -27,7 +27,7 @@ const place = (agencyId: string, id: string) => path.join(path.resolve(env.UPLOA
 async function keep(agencyId: string, id: string, data: Buffer): Promise<void> { const file = place(agencyId, id); await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, seal(await agencyKey(agencyId), data), { mode: 0o600 }); }
 /** The bytes of a staged file, checked against the fingerprint of the manifest. */
 export async function stagedBytes(agencyId: string, f: Pick<FileRow, 'id' | 'sha256' | 'state'>): Promise<Buffer> {
-  if (f.state === 'disposed') throw badRequest('This file was destroyed after sign-off.'); let data: Buffer;
+  if (f.state === 'disposed') throw badRequest('This file was deleted after sign-off.'); let data: Buffer;
   try { data = unseal(await agencyKey(agencyId), await readFile(place(agencyId, f.id))); } catch { throw new HttpError(409, 'integrity', 'This file can no longer be read from staging. Upload it again.'); }
   if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file has changed since it was saved. Stop and tell the privacy approver.'); return data;
 }

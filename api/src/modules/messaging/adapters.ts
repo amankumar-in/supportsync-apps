@@ -141,8 +141,8 @@ export function channelStatus(channel: 'sms' | 'email'): ChannelStatus {
     : (['ZEPTOMAIL_TOKEN', 'ZEPTOMAIL_API_URL', 'MAIL_FROM'] as const).filter((k) => !env[k]);
   const word = channel === 'sms' ? 'Texting' : 'Email';
   if (adapter?.live) return { channel, connected: true, mode: 'live', provider: adapter.label, from: adapter.from, message: `${word} is connected.`, missing: [] };
-  if (adapter) return { channel, connected: false, mode: 'simulator', provider: null, from: adapter.from, message: `${word} is not connected yet. Messages are simulated on this computer and do not reach anyone.`, missing };
-  return { channel, connected: false, mode: 'off', provider: null, from: null, message: `${word} is not connected yet. Nothing can be sent until it is.`, missing };
+  if (adapter) return { channel, connected: false, mode: 'simulator', provider: null, from: adapter.from, message: `${word} is not connected. Messages are not sent.`, missing };
+  return { channel, connected: false, mode: 'off', provider: null, from: null, message: `${word} is not connected. Messages cannot be sent.`, missing };
 }
 
 // ---------- Checking that a webhook really came from the carrier ----------

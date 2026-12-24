@@ -1,4 +1,4 @@
-// Message figures (messaging/figures.ts): how fast members' messages are opened, what was held back, and opt-outs.
+// Messaging metrics (messaging/figures.ts): how fast members' messages are opened, what was held back, and opt-outs.
 import { useQuery } from '@tanstack/react-query';
 import { Button, Segmented, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
@@ -16,22 +16,22 @@ interface Figures {
 const span = (minutes: number | null) => (minutes === null ? 'No data' : minutes < 1 ? 'Immediately' : minutes < 90 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`);
 interface Line { name: string; value: string | number; note: string }
 const lines = (f: Figures): Line[] => [
-  { name: 'Median time to first opening', value: span(f.minutes_to_open), note: `${f.opened} of ${f.received} incoming messages opened by staff` },
-  { name: 'Conversations escalated', value: f.escalated, note: 'Conversations whose reply target passed' },
-  { name: 'Texts sent', value: f.texts_sent, note: 'Texts that left SupportSync' },
+  { name: 'Median time to first open', value: span(f.minutes_to_open), note: `${f.opened} of ${f.received} incoming messages opened by staff` },
+  { name: 'Overdue conversations', value: f.escalated, note: 'Conversations past the reply target' },
+  { name: 'Texts sent', value: f.texts_sent, note: 'In this period' },
   { name: 'Texts blocked', value: f.texts_blocked, note: 'Stopped by a sending rule' },
   { name: 'Opt-outs', value: f.opt_outs, note: 'Numbers that replied STOP or asked to stop texts' },
   { name: 'Opt-out rate', value: f.opt_out_percent === null ? 'No data' : `${f.opt_out_percent}%`, note: 'Numbers that opted out, of the numbers texted' },
-  { name: 'Median time to apply STOP', value: span(f.stop_minutes), note: 'From the STOP to the last text blocked. Target: immediately' },
-  { name: 'Longest time to apply STOP', value: span(f.stop_longest), note: 'The slowest one in this period' },
+  { name: 'Median opt-out processing time', value: span(f.stop_minutes), note: 'Time from a STOP reply until texts are blocked. Target: immediately' },
+  { name: 'Longest opt-out processing time', value: span(f.stop_longest), note: 'In this period' },
 ];
 const PERIODS = [{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }, { value: 90, label: '90 days' }, { value: 365, label: '1 year' }];
 
 export function FiguresPage() {
   const { can } = useMeta(); const [days, setDays] = useState(30); const mayView = can('messaging.members') && can('conversation.view');
   const figures = useQuery({ queryKey: ['messaging', 'figures', days], queryFn: () => api<Figures>(`/api/messaging/figures?days=${days}`), enabled: mayView });
-  if (!mayView) return <Page><Nothing title="Your role cannot see message figures" /></Page>;
-  if (figures.error) return <Page><Nothing title="Message figures could not load" action={<Button onClick={() => void figures.refetch()}>Try again</Button>}>{errorText(figures.error)}</Nothing></Page>;
+  if (!mayView) return <Page><Nothing title="Your role cannot see messaging metrics" /></Page>;
+  if (figures.error) return <Page><Nothing title="Messaging metrics could not load" action={<Button onClick={() => void figures.refetch()}>Try again</Button>}>{errorText(figures.error)}</Nothing></Page>;
   const f = figures.data;
   return (
     <Page>

@@ -11,7 +11,7 @@ import { errorText } from '../imports/data';
 import { Icon } from '../../ui/Icon';
 
 interface Entry { id: number; at: string; user_name: string; action: string; file_name: string | null; detail: string | null; ip: string | null }
-const ACTION: Record<string, string> = { refused: 'Refused', upload: 'Uploaded', view_row: 'Opened a row', preview: 'Opened a file', download: 'Downloaded', download_rows: 'Downloaded rows', export_report: 'Exported a report', export_log: 'Exported the log', dispose: 'Destroyed', postpone: 'Postponed', decide: 'Decided', reopen: 'Reopened', sign: 'Approved', snapshot: 'Saved a report', sample: 'Sample', exception: 'Exception', check: 'Checklist', ask_person: 'Requested access', billing: 'Billing', cut_over: 'Cutover' };
+const ACTION: Record<string, string> = { refused: 'Refused', upload: 'Uploaded', view_row: 'Opened a row', preview: 'Opened a file', download: 'Downloaded', download_rows: 'Downloaded rows', export_report: 'Exported a report', export_log: 'Exported the log', dispose: 'Deleted', postpone: 'Postponed', decide: 'Review decision', reopen: 'Reopened', sign: 'Approved', snapshot: 'Saved a report', sample: 'Sample', exception: 'Exception', check: 'Checklist', ask_person: 'Requested access', billing: 'Billing', cut_over: 'Cutover' };
 const words = (a: string) => ACTION[a] ?? a.charAt(0).toUpperCase() + a.slice(1).replace(/_/g, ' ');
 export function LogTab({ id }: { id: string }) {
   const { message } = App.useApp(); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const log = useQuery({ queryKey: ['migration', id, 'log', q, page], queryFn: () => act<{ entries: Entry[]; total: number }>('list_migration_log', { migration_id: id, q: q || null, page }) });

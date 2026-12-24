@@ -7,6 +7,7 @@ import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
+import { count } from '../../lib/words.js';
 import { visibleIds } from '../../platform/engine.js';
 import { hashOf } from '../platform-console/packs/safety.js';
 import { blobExists, readBlob } from '../documents/storage.js';
@@ -81,7 +82,7 @@ const LOOKS_AT: Record<Slot, string[]> = { clinical: ['member', 'episode', 'lega
 export async function drawSample(ctx: Ctx, projectId: string, slot: Slot): Promise<{ drawn: number }> {
   const p = await openProject(ctx, projectId, { slot }); const size = p.settings.sample_size; if (!size) throw badRequest('Set the sample size first.'); let drawn = 0;
   for (const object of LOOKS_AT[slot]) { const rows = await query<{ external_id: string }>(`select external_id from mig_record r where project_id = $1 and object = $2 and not exists (select 1 from mig_sample s where s.project_id = $1 and s.slot = $3 and s.object = $2 and s.external_id = r.external_id) order by random() limit greatest(0, $4 - (select count(*)::int from mig_sample s where s.project_id = $1 and s.slot = $3 and s.object = $2))`, [p.id, object, slot, size]); for (const r of rows) { await query(`insert into mig_sample (project_id, slot, object, external_id) values ($1,$2,$3,$4) on conflict do nothing`, [p.id, slot, object, r.external_id]); drawn++; } }
-  await log(ctx, p.id, 'sample', `${SLOTS[slot]}: ${drawn} drawn`); return { drawn };
+  await log(ctx, p.id, 'sample', `${SLOTS[slot]}: ${count(drawn, 'record')} sampled`); return { drawn };
 }
 export async function listSamples(ctx: Ctx, projectId: string) { const p = await openProject(ctx, projectId); const mine = slotsOf(p, ctx.user.id); const rows = await query<{ id: string; slot: Slot; object: string; external_id: string; result: string | null; comments: string | null; by_name: string | null; at: Date | null }>(`select * from mig_sample where project_id = $1 order by slot, object, external_id`, [p.id]); return { samples: rows.map((r) => ({ ...r, label: targetOf(r.object).label, mine: mine.includes(r.slot) })), size: p.settings.sample_size }; }
 /** The row of the export beside the record it became. */

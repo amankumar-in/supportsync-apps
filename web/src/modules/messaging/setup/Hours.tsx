@@ -21,8 +21,8 @@ export function Hours({ data, onSaved, said }: { data: SettingsData; onSaved: ()
   return (
     <div className="msg-setup-form">
       <Notice of={[problem && { tone: 'bad', title: problem }, cal.data && odd.length > 0 && { tone: 'info', title: `Different from your working days: ${odd.map(([, n]) => n).join(', ')}`, why: 'Deadlines in business days follow the working days.', action: can('setup.customize') && <Link to="/setup/workflows">Working days</Link> }]} />
-      <Section title="Office hours" extra={!hours && data.canManage && work.length > 0 && <Button size="small" onClick={() => setHours(Object.fromEntries(work.map((d) => [d, { from: '08:00', to: '17:00' }])))}>Start from working days</Button>}>
-        <HoursInput value={hours} onChange={setHours} disabled={!data.canManage} />{!hours && <p className="msg-quiet">Without hours, the office counts as always open.</p>}
+      <Section title="Office hours" extra={!hours && data.canManage && work.length > 0 && <Button size="small" onClick={() => setHours(Object.fromEntries(work.map((d) => [d, { from: '08:00', to: '17:00' }])))}>Use working days</Button>}>
+        <HoursInput value={hours} onChange={setHours} disabled={!data.canManage} />{!hours && <p className="msg-quiet">If no hours are set, the office is treated as always open.</p>}
       </Section>
       <Section title="Holidays" extra={can('agency_holiday.view') && <Link to="/o/agency_holiday">Manage holidays</Link>}>{cal.error ? <p className="msg-late">Holidays could not load.</p> : next.length ? <Facts items={next.map((h) => [h.name, formatDate(h.date)])} /> : <p className="msg-quiet">No holidays coming up. The office counts as open.</p>}</Section>
       <Section title="First reply"><Form layout="vertical" disabled={!data.canManage}><Form.Item label="Reply within" extra="For inboxes without a target of their own. Counts only while the office is open."><InputNumber min={1} max={43200} precision={0} value={target} onChange={setTarget} placeholder="No target" suffix="minutes" className="msg-form-select" /></Form.Item></Form></Section>

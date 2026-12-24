@@ -25,7 +25,7 @@ import { notify as notifyPerson, registerNotificationEvent } from '../messaging/
 import { ifMissing, HttpError } from '../../lib/errors.js';
 import { fieldName, lengthWords, valueName, workflowName } from './words.js';
 
-registerNotificationEvent({ key: 'automation.notice', group: 'Automation', label: 'An automation rule or workflow tells me something', defaults: { push: true } });
+registerNotificationEvent({ key: 'automation.notice', group: 'Automation', label: 'Automation or workflow alert', defaults: { push: true } });
 
 export interface ActionEnv {
   ctx: Ctx;

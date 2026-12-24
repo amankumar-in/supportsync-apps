@@ -161,7 +161,7 @@ export async function ensureDefaults(agencyId: string, userId: string | null): P
   }
   const rules = await query(`select 1 from msg_rule where agency_id = $1 limit 1`, [agencyId]);
   if (!rules.length) {
-    await query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,'Give a member’s messages to their lead care manager',1,true,$2,$3,$4,$5)`,
+    await query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,'Assign member messages to the care manager',1,true,$2,$3,$4,$5)`,
       [agencyId, JSON.stringify({ hasMember: true }), JSON.stringify({ assign: 'care_manager' }), userId, at]);
   }
 }

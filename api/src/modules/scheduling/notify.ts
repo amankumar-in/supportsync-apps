@@ -30,7 +30,7 @@ registerNotificationEvent({ key: 'calendar.reminder', group: 'Calendar', label: 
 registerNotificationEvent({ key: 'calendar.arrival', group: 'Calendar', label: 'A member arrives for my appointment', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.booking', group: 'Calendar', label: 'Someone books, confirms, moves or cancels online', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an event I’m on', defaults: { push: true } });
-registerNotificationEvent({ key: 'calendar.outside', group: 'Calendar', label: 'My outside calendar needs attention', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.outside', group: 'Calendar', label: 'Connected calendar has a sync error', defaults: { push: true } });
 const EVENT_OF: Record<string, string> = { reminder: 'calendar.reminder', arrival: 'calendar.arrival', booking: 'calendar.booking', cancellation: 'calendar.booking', calendar: 'calendar.change' };
 
 /** Each person hears about it the way they chose in Settings, Notifications: in the app, by email, or on their phone or browser. */

@@ -58,7 +58,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
           {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
           <SlaTag sla={t.sla} />{t.escalated_at ? <Tag color="red" variant="filled">Escalated</Tag> : null}
           {t.waiting_since && t.status !== 'closed' ? <span className="msg-quiet">Needs reply · {waitWords(t.waiting_since)}</span>
-            : t.status === 'pending' ? <span className="msg-quiet">Waiting for reply · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}
+            : t.status === 'pending' ? <span className="msg-quiet">Waiting for their reply · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}
           {t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
           {t.snoozed ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed</Tag> : null}
           {t.priority === 'urgent' ? <Tag color="red" variant="filled">Urgent</Tag> : t.priority === 'high' ? <Tag color="orange" variant="filled">High</Tag> : null}

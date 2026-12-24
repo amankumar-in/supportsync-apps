@@ -59,7 +59,7 @@ async function openThread(agencyId: string, who: AppPerson, category: string | n
   const at = now(); const helper = who.object === 'member_contact';
   const [thread] = await query<{ id: string }>(
     `insert into ${T} (agency_id, subject, status, priority, member_id, linked_object, linked_id, linked_name, message_count, tags, category, created_at, updated_at) values ($1,$2,'open','normal',$3,$4,$5,$6,0,'{}',$8,$7,$7) returning id`,
-    [agencyId, `Secure message from ${person.name}`.slice(0, 200), who.memberId, helper ? who.object : null, helper ? who.id : null, helper ? person.name : null, at, category]);
+    [agencyId, 'Secure message', who.memberId, helper ? who.object : null, helper ? who.id : null, helper ? person.name : null, at, category]);
   const participant = await addParticipant(agencyId, thread!.id, { object: who.object, id: who.id }, { primary: true });
   if (person.memberName) await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_at) values ($1,$2,'member',$3,$4,$5) on conflict do nothing`, [agencyId, thread!.id, who.memberId, person.memberName, at]);
   return { threadId: thread!.id, participantId: participant.id };

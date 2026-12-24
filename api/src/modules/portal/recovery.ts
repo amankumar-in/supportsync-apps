@@ -135,7 +135,7 @@ async function staffRecovered(userId: string, channel: 'app' | 'admin'): Promise
   });
 }
 /** Told to the person by email: something about how they sign in changed. It never says what or by whom. */
-export const staffNotice = (agencyId: string, user: { email: string; name: string }, subject: string) => queueOutbox({ agencyId, channel: 'email', to: user.email, kind: 'staff_security', meta: { staff: true }, at: now(), subject, body: [`Hello ${user.name},`, '', `${subject}. If this was you, there is nothing to do.`, '', 'If it was not you, tell your administrator now.'].join('\n') });
+export const staffNotice = (agencyId: string, user: { email: string; name: string }, subject: string) => queueOutbox({ agencyId, channel: 'email', to: user.email, kind: 'staff_security', meta: { staff: true }, at: now(), subject, body: [`Hello ${user.name},`, '', `${subject}. If this was you, there is nothing to do.`, '', 'If this wasn’t you, contact your administrator now.'].join('\n') });
 
 /** A security notice to the person behind an account, by the messaging rules (safe contact, discreet notifications). */
 export async function tell(account: Account | undefined, subject: { en: string; es: string }, words: { en: string; es: string }): Promise<void> {

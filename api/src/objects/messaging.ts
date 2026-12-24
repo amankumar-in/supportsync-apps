@@ -13,7 +13,7 @@ import { area, bool, datetime, email, json, num, pick, ref, tags, text, user } f
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // Locked: the inbox views, the sending rules and the delivery queue depend on these values.
-list('conversation_status', 'Conversation status', [c('open', 'Open', 'blue'), c('pending', 'Waiting for reply', 'gold'), c('closed', 'Closed', 'default', true)], true);
+list('conversation_status', 'Conversation status', [c('open', 'Open', 'blue'), c('pending', 'Waiting for their reply', 'gold'), c('closed', 'Closed', 'default', true)], true);
 list('message_channel', 'Message channel', [c('secure', 'Secure message', 'green'), c('sms', 'Text message', 'blue'), c('email', 'Email', 'purple'), c('note', 'Internal note', 'gold'), c('call', 'Call', 'cyan'), c('fax', 'Fax', 'geekblue'), c('voicemail', 'Voicemail', 'geekblue')], true);
 list('message_purpose', 'Message purpose', [
   c('operational', 'Operational notice', 'blue'), c('action_prompt', 'Action prompt', 'cyan'), c('secure_prompt', 'Secure message prompt', 'green'), c('sensitive', 'Sensitive', 'red'),

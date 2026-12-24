@@ -31,8 +31,8 @@ export function Mailboxes() {
   };
   if (list.error) return <Nothing title="The mailboxes could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} />;
   return (
-    <Section title="Mailboxes and lines" extra={<Button onClick={() => { setProblem(null); setAdding(true); }}>Add mailbox or line</Button>}>
-      <DataTable<Mailbox> opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.mailboxes ?? []} cards={['Used for', 'Status']} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No mailboxes' }} columns={[
+    <Section title="Mailboxes and phone lines" extra={<Button onClick={() => { setProblem(null); setAdding(true); }}>Add mailbox or phone line</Button>}>
+      <DataTable<Mailbox> opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.mailboxes ?? []} cards={['Used for', 'Status']} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No mailboxes or phone lines' }} columns={[
         { title: 'Address', dataIndex: 'address', render: (v: string) => <strong>{v}</strong> },
         { title: 'Used for', render: (_, b) => used(b) },
         { title: 'Provider', dataIndex: 'provider', render: (v: string) => PROVIDERS.find((p) => p.value === v)?.label ?? v },
@@ -50,7 +50,7 @@ export function Mailboxes() {
         onOk={async () => { const r = received!; setReceived(null); await run(async () => act('add_received_file', { id: r.box.id, from: from.trim(), file_name: r.file.name, data: await base64(r.file) }), 'Added to the team inbox'); }}>
         <Form layout="vertical"><Form.Item label="From (number or name)" required><Input value={from} onChange={(e) => setFrom(e.target.value)} maxLength={120} /></Form.Item></Form>
       </Modal>
-      <Modal open={adding} title="Add mailbox or line" okText="Add" confirmLoading={busy} onOk={() => void add()} onCancel={() => setAdding(false)}>
+      <Modal open={adding} title="Add mailbox or phone line" okText="Add" confirmLoading={busy} onOk={() => void add()} onCancel={() => setAdding(false)}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ provider: 'google', purpose: purposes[0]!.value }}>
           <Form.Item name="provider" label="Provider" rules={[{ required: true, message: 'Provider is required.' }]}><Choose options={PROVIDERS} /></Form.Item>
