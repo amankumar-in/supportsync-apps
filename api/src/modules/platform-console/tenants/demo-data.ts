@@ -107,6 +107,20 @@ export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Pr
       if (stages[i] === 'enrolled') await make('authorization', { member_id: member.id, episode_id: episode.id, payer_id: cencal.id, program_id: ecm.id, type: 'initial', status: 'approved', plan_reference: `W${1000000 + i}`, service_code: 'G9012', modifiers: 'U2', start_date: day(-45), end_date: day(319), units_authorized: 144, unit_type: '15 minutes' });
     }
   }
+  // A care plan, visit notes, charges, a claim and a payment, so that every area has something to show (CONS-042). All fictional.
+  const enrolled = await query<{ id: string; member_id: string }>(`select id, member_id from o_episode where agency_id = $1 and stage = 'enrolled' and member_id = any($2::uuid[]) and deleted_at is null order by created_at`, [ctx.agency.id, members]);
+  for (const [n, e] of enrolled.entries()) {
+    const about = { member_id: e.member_id, episode_id: e.id };
+    const plan = await make('care_plan', { ...about, status: 'draft' });
+    await make('care_plan_goal', { care_plan_id: plan.id, member_id: e.member_id, domain: 'housing', goal: 'ZZTEST goal: keep a safe place to sleep and hold a housing voucher interview.' });
+    await make('note', { ...about, type: 'care_coordination', service_date: day(-7), status: 'draft', author_id: ids.care_manager, narrative: 'ZZTEST demo note: met with the member about housing paperwork and next steps.' });
+    const charge = await make('service_line', { [Symbol.for('supportsync.system_write')]: true, ...about, payer_id: cencal.id, program_id: ecm.id, service_date: day(-14 - n), service_code: 'G9008', modifier_1: 'U1', units: 2, staff_id: ids.care_manager });
+    if (n === 0) {
+      const claim = await make('claim', { [Symbol.for('supportsync.system_write')]: true, member_id: e.member_id, payer_id: cencal.id, billing_provider_id: provider.id, contract_id: contract.id, service_from: day(-14), service_to: day(-14), status: 'draft' });
+      await updateRecord(ctx, 'service_line', charge.id, { [Symbol.for('supportsync.system_write')]: true, claim_id: claim.id } as Record<string, unknown>, { system: true });
+      await make('remittance', { [Symbol.for('supportsync.system_write')]: true, payer_id: cencal.id, payment_date: day(-2), total_paid: 0, trace_number: 'ZZTEST-DEMO' });
+    }
+  }
   for (const [first, last, status, source] of [['Gina', 'Marsh', 'new', 'website_form'], ['Hector', 'Ruiz', 'attempting', 'phone_call'], ['Ivy', 'Chen', 'contacted', 'community_partner'], ['Jamal', 'Reed', 'qualified', 'outreach_event']] as const) {
     await make('lead', { first_name: `ZZTEST ${first}`, last_name: last, status, source, interests: ['enhanced_care_management'], rating: 'normal', consent_to_contact: true, referred_by_org_id: shelter.id, owner_id: ids.intake_coordinator });
   }

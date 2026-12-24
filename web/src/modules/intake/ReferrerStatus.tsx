@@ -14,7 +14,7 @@ export function SendReferrerStatus({ referralId, updated }: { referralId: string
   if (!d?.on || !can('referral.edit')) return null;
   const last = d.sends[0];
   const send = () => modal.confirm({
-    title: 'Send the status to the referrer?', content: `${d.to} gets a link that shows “${d.status}”, the reference and the date received. The email names nobody.`, okText: 'Send',
+    title: 'Send the status to the referrer?', content: `${d.to} gets a link that shows the status (${d.status}), the referral number and the date received. The email includes no names.`, okText: 'Send',
     onOk: async () => { try { await act('send_referrer_status', { referral_id: referralId }); message.success('Status sent'); void q.refetch(); } catch (e) { message.error((e as Error).message); } },
   });
   return (

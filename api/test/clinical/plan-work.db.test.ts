@@ -48,7 +48,7 @@ describe.skipIf(!url)('the work of a care plan', () => {
     await plans.taskForAction(ana, staffAction); const again = (await task())!; await engine.updateRecord(ana, 'care_plan_intervention', staffAction, { status: 'done' }); await expect.poll(async () => (await q(`select status from o_task where id = $1`, [again]))[0].status).toBe('done');
   });
   it('finishes a member action when staff have checked the answer', async () => {
-    const [todo] = await q(`select id from portal_todo where agency_id = $1`, [agencyId]); await portal.staffAnswerTodo(ana, todo.id, { choice: 'correct' }); expect((await q(`select status from o_care_plan_intervention where id = $1`, [memberAction]))[0].status).toBe('planned');
+    const [todo] = await q(`select id from portal_todo where agency_id = $1`, [agencyId]); await portal.staffAnswerTodo(ana, todo.id, { choice: 'correct', method: 'phone', present: 'ZZTEST member' }); expect((await q(`select status from o_care_plan_intervention where id = $1`, [memberAction]))[0].status).toBe('planned');
     await portal.staffTodoAction(ana, todo.id, 'verify'); expect((await q(`select status from o_care_plan_intervention where id = $1`, [memberAction]))[0].status).toBe('done');
   });
   it('keeps every rating of an objective', async () => {
