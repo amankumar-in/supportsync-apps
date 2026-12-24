@@ -1,6 +1,6 @@
 // Staff › Directory. Follows the BambooHR employee directory: one row per person with photo, title and contact,
 // search and filters.
-import { useClearanceList } from './Clearance';
+import { EnforceNotice, useClearanceList } from './Clearance';
 import { Button, Input, Select, Skeleton, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
@@ -51,6 +51,7 @@ export function DirectoryPage() {
     <StaffPageFrame title="Directory" actions={can('setup.users') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button>}>
       {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
+          <EnforceNotice />
           <div className="wf-filters">
             <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
             <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roles} />

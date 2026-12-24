@@ -7,7 +7,7 @@ import { act } from '../../../lib/act';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { DateInput } from '../../../platform/FieldInput';
-import { Status } from '../../../ui/Page';
+import { Notice, Status } from '../../../ui/Page';
 import { Ask } from '../../programs/Ask';
 
 type Mode = 'block' | 'warn' | 'off';
@@ -47,7 +47,20 @@ export function ClearanceCard({ userId }: { userId: string }) {
 
 /** For the staff list: who is cleared, among the people the reader may see. */
 export function useClearanceList() {
-  return useQuery({ queryKey: ['staff-clearance', 'list'], queryFn: () => act<{ enforced: boolean; people: Array<{ user_id: string; cleared: boolean; missing: number }> }>('list_staff_clearance', {}), retry: false });
+  return useQuery({ queryKey: ['staff-clearance', 'list'], queryFn: () => act<{ enforced: boolean; blocked: string[] | null; people: Array<{ user_id: string; cleared: boolean; missing: number }> }>('list_staff_clearance', {}), retry: false });
+}
+
+/** Until an administrator enforces clearance, the staff list says who it would stop, and turns it on. */
+export function EnforceNotice() {
+  const list = useClearanceList(); const { message, modal } = App.useApp(); const client = useQueryClient();
+  const blocked = list.data?.blocked; if (!blocked) return null;
+  const who = blocked.length === 1 ? '1 person' : `${blocked.length} people`;
+  const turnOn = async () => {
+    try { const r = await act<Rules>('get_clearance_rules', {}); await act('set_clearance_rules', { on: true, roles: r.roles, modes: r.modes }); await client.invalidateQueries(); void message.success('Clearance is enforced'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
+  return <Notice of={[{ tone: blocked.length ? 'warn' : 'info', title: blocked.length ? `Staff clearance is not enforced. It would stop ${who} from seeing members.` : 'Staff clearance is not enforced. Everyone who needs it is cleared.', why: blocked.length ? blocked.join(', ') : undefined,
+    action: <Button onClick={() => modal.confirm({ title: 'Enforce clearance?', content: blocked.length ? `${who} will lose access to member records until what is missing is on file or an override is approved: ${blocked.join(', ')}.` : 'A new hire will not see members until cleared.', okText: 'Enforce', onOk: turnOn })}>Enforce clearance</Button> }]} />;
 }
 
 interface Rules { on: boolean; roles: string[]; modes: Record<string, Mode>; items: Array<{ key: string; label: string; roles: string[] | null }>; roleChoices: Array<{ key: string; name: string }> }

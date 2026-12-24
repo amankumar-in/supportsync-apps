@@ -1,6 +1,7 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
+import { saveWorkforceSettings } from '../../workforce/settings.js';
 import { usDay } from '../../../lib/words.js';
 import { STATUSES, type Status } from '../holdings.js';
 import { query } from '../../../db/client.js';
@@ -102,6 +103,8 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     let setup: Provisioned['setup'] = null;
     if (input.setupPackId) { const { installIntoAgency } = await import('../packs/store.js'); const r = await installIntoAgency(operator, input.setupPackId, { agencyId: id, confirm: true, exact: Boolean(input.copyOf) }); if (!r.ok) throw badRequest(r.message ?? 'The setup could not be copied.'); setup = { applied: r.applied ?? 0, skipped: r.skipped ?? [] }; }
     if (input.demoRecords) await seedDemo(id, made.roles);
+    // A new agency starts with staff clearance enforced. The administrator's role is not on the list, so setting up is never locked.
+    await saveWorkforceSettings(id, { clearance: { on: true } });
     const refused: string[] = [];
     for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });
     if (refused.length) throw badRequest(refused.join(' '));
@@ -149,6 +152,9 @@ async function afterRequest(opportunityId: string, input: ProvisionInput, operat
 export async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
   const ids = await addDemoStaff(agencyId, roles);
   const ctx = await systemCtx(agencyId);
+  // Before enforcement on a new agency, and needed again after a reset: the fictional staff have their requirements on file.
+  const { clearDemoStaff } = await import('./demo-data.js');
+  await clearDemoStaff(ctx, Object.values(ids));
   const { members } = await loadDemoRecords({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids);
   await loadDemoVisits({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids, members);
 }

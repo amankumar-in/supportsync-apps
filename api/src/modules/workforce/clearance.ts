@@ -3,6 +3,7 @@
 // keeps (credentials, exclusion screening, training completions); nothing is stored about the answer itself. A missing item counts as not cleared.
 import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
+import type { AgencyRow } from '../../lib/context.js';
 import { allObjects } from '../../platform/registry.js';
 import { now } from '../../lib/clock.js';
 import { addDays, dayOf, daysBetween, readableDay } from './logic.js';
@@ -92,6 +93,16 @@ export async function clearanceFor(agencyId: string, userIds: string[], agency?:
 }
 
 /** Health items are named only to HR and to the person: everyone else reads that a health requirement is open. */
+/** Who in this agency needs clearance and has it: for the notice to administrators and the setup checklist. */
+export async function agencyClearance(agencyId: string): Promise<{ enforced: boolean; cleared: number; blocked: Array<{ user_id: string; name: string }>; required: string[] }> {
+  const [agency] = await query<{ settings: unknown; timezone: string }>(`select settings, timezone from agency where id = $1`, [agencyId]);
+  const staff = await query<{ user_id: string; name: string }>(`select m.user_id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [agencyId]);
+  const rules = clearanceRules(workforceSettings(agency as Pick<AgencyRow, 'settings'>));
+  const all = await clearanceFor(agencyId, staff.map((s) => s.user_id), agency);
+  return { enforced: rules.on, cleared: [...all.values()].filter((c) => c.needed && c.cleared).length, blocked: staff.filter((s) => { const c = all.get(s.user_id); return c?.needed && !c.cleared; }),
+    required: CLEARANCE_ITEMS.filter((x) => rules.modes?.[x.key] !== 'off').map((x) => x.label) };
+}
+
 export function forViewer(c: Clearance, seesHealth: boolean): Clearance {
   if (seesHealth) return c;
   const hide = (i: ClearanceItem): ClearanceItem => (i.health ? { ...i, label: 'A health requirement', why: i.ok ? null : 'Not complete', until: null, override: i.override && { ...i.override, reason: 'Recorded by HR' } } : i);

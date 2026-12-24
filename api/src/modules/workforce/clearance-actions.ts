@@ -8,7 +8,7 @@ import { audit } from '../../platform/audit.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { closeTask, createTask } from '../clinical/common.js';
-import { clearanceFor, clearanceRules, CLEARANCE_ITEMS, forViewer } from './clearance.js';
+import { agencyClearance, clearanceFor, clearanceRules, CLEARANCE_ITEMS, forViewer } from './clearance.js';
 import { saveWorkforceSettings, workforceSettings } from './settings.js';
 
 // A possible match on an exclusion list becomes work for a person; nothing else changes by itself (WORK-043).
@@ -46,7 +46,10 @@ defineAction({
   run: async (ctx) => {
     const staff = await query<{ user_id: string }>(manages(ctx) ? `select user_id from membership where agency_id = $1` : `select user_id from o_staff_profile where agency_id = $1 and supervisor_id = $2 and deleted_at is null`, manages(ctx) ? [ctx.agency.id] : [ctx.agency.id, ctx.user.id]);
     const all = await clearanceFor(ctx.agency.id, staff.map((s) => s.user_id));
-    return { people: [...all].filter(([, c]) => c.needed).map(([user_id, c]) => ({ user_id, cleared: c.cleared, missing: c.missing.length })), enforced: clearanceRules(workforceSettings(ctx.agency)).on };
+    const enforced = clearanceRules(workforceSettings(ctx.agency)).on;
+    // Until it is enforced, an administrator is told who it would stop.
+    const blocked = !enforced && ctx.can('workforce.manage') ? (await agencyClearance(ctx.agency.id)).blocked.map((b) => b.name) : null;
+    return { people: [...all].filter(([, c]) => c.needed).map(([user_id, c]) => ({ user_id, cleared: c.cleared, missing: c.missing.length })), enforced, blocked };
   },
 });
 
