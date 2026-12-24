@@ -176,6 +176,12 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-more-own { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-8); padding: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 .fr-more-own :is(.ant-btn, a) { width: 100%; justify-content: flex-start; }
 @media print { .fr-menu, .fr-top, .fr-bottom { display: none !important; } }
+/* On paper stands what a page says, not what can be done with it. */
+@media print {
+  main :is(.pg-actions, .ss-list-toolbar, .ss-sort, .ss-bulk-bar, .dx-bulk, .tk-bulk, .rd-pencil, .ss-star, .ss-cell-actions, .at-open, .at-start, .ant-typography-copy, .ant-tabs-nav-operations, .ant-pagination, .ss-table-away .ant-btn, .ant-table-selection-column > *, .ant-table-column-sorter, .ant-btn, .ant-input-search, .ant-input-affix-wrapper) { display: none !important; }
+  main :is(.ant-table-content, .ant-table-thead > tr > th) { position: static !important; overflow: visible !important; }
+  .ant-table-tbody > tr { break-inside: avoid; }
+}
 /* While somebody types on a phone, the bar gives its room to the words (lib/typing.ts). */
 @media (max-width: 600px) { :root[data-typing] { --ss-bottom: 0px; } :root[data-typing] :is(.fr-bottom, .pt-bottom) { display: none; } }
 
@@ -188,7 +194,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media (max-width: 600px) { .tk-run:not(.is-inside) > a { flex-basis: 70%; } }
 
 .ss-printed-by { display: none; }
-@media print { .ss-printed-by { display: block; position: fixed; inset: auto 0 0 0; font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); } body:has(.cl-print-foot) .ss-printed-by { display: none; } }
+@media print { .ss-printed-by { display: block; margin-top: var(--ss-16); font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); } body:has(.cl-print-foot) .ss-printed-by { display: none; } }
 
 /* The bell and who else is here */
 .bl-head { display: flex; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }
