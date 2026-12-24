@@ -33,7 +33,7 @@ function ModulesTab({ asking, onClose }: { asking: boolean; onClose: () => void 
           ...(wide ? [{ title: 'Status', width: 170, render: (_: unknown, m: Module) => <Status m={m} /> }, { title: 'Ends', width: 130, render: (_: unknown, m: Module) => formatDate(m.ends) }, { title: 'Open when it ended', width: 300, render: (_: unknown, m: Module) => <Left m={m} d={d} /> }] : []),
         ]} />
       </>}</Loadable>
-      <Modal open={asking} title="Ask SupportSync" okText="Send" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Form form={form} layout="vertical" preserve={false} onFinish={(v) => void ask(v)}><Form.Item name="text" label="What you need" rules={[{ required: true, whitespace: true, message: 'What you need is required.' }]}><Input.TextArea rows={4} maxLength={2000} /></Form.Item></Form></Modal>
+      <Modal open={asking} title="Ask SupportSync" okText="Send" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Form form={form} layout="vertical" preserve={false} onFinish={(v) => void ask(v)}><Form.Item name="text" label="What you need" rules={[{ required: true, whitespace: true, message: 'Tell us what you need.' }]}><Input.TextArea rows={4} maxLength={2000} /></Form.Item></Form></Modal>
     </>
   );
 }
