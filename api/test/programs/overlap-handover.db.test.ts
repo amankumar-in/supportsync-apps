@@ -10,7 +10,7 @@ describe.skipIf(!url)('overlaps and handovers', () => {
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); await (await import('../../src/db/migrate.js')).runMigrations(); await (await (await import('../../src/app.js')).buildApp()).close(); engine = await import('../../src/platform/engine.js');
-    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const { ctxForUser } = await import('../../src/lib/context.js'); const slug = `zztest-overlap-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Overlap', slug, timezone: 'America/Los_Angeles' });
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const { ctxForUser } = await import('../../src/modules/reports/store.js'); const slug = `zztest-overlap-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Overlap', slug, timezone: 'America/Los_Angeles' });
     ctx = await ctxForUser(agency.id, await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Ada ZZTEST', email: `ada@${slug}.test`, password: 'violet-Harbor-lamp-1!' }));
     const { runAction } = await import('../../src/platform/actions.js'); act = (name, input, as = ctx) => runAction(as, name, input); overlaps = await import('../../src/modules/programs/overlap-review.js'); out = await import('../../src/modules/clinical/referrals.js');
     month = overlaps.lastMonth((await import('../../src/lib/agency-date.js')).agencyToday(ctx)); on = `${month}-10`;
@@ -23,7 +23,7 @@ describe.skipIf(!url)('overlaps and handovers', () => {
     expect([k('09:00', '10:00', '09:15', '09:45'), k('09:00', '10:00', '09:30', '10:30'), k('09:00', '10:00', '10:00', '11:00'), k('09:00', '10:00', '10:01', '11:00')]).toEqual(['full', 'partial', 'back_to_back', null]);
   });
   it('asks a clinician and a biller, changes no charge, and asks again when the times change', async () => {
-    const a = await charge(id.ecm, '09:00', '10:00'); const b = await charge(id.cs, '09:30', '10:30'); await charge(id.ecm, '13:00', '14:00'); await charge(id.cs, null, null);
+    const a = await charge(id.ecm!, '09:00', '10:00'); const b = await charge(id.cs!, '09:30', '10:30'); await charge(id.ecm!, '13:00', '14:00'); await charge(id.cs!, null, null);
     const list = async () => (await act('list_program_overlaps', { month })).overlaps; expect(await list()).toHaveLength(1); expect((await list())[0]).toMatchObject({ kind: 'partial', first: { id: a.id }, second: { id: b.id }, clinical: null, billing: null });
     const review = (side: string, answer: string, note: string | null, as?: any) => act('review_program_overlap', { first_line: a.id, second_line: b.id, side, answer, note }, as);
     await expect(review('billing', 'separate', null)).rejects.toThrow(/Reason is required/); await expect(review('clinical', 'separate', 'x', { ...ctx, can: (p: string) => p !== 'notes.cosign' && ctx.can(p) })).rejects.toThrow(/clinical review/);

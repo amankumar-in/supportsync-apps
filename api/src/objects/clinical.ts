@@ -481,6 +481,18 @@ defineObject({
         if (rows[0]) next.name = rows[0].name;
       }
       if (kind === 'internal' && next.sharing_basis === undefined && !existing) next.sharing_basis = 'treatment';
+      // The care team opens the chart, so nobody adds themselves, and nobody opens a case they do not have themselves (PROG-038).
+      if (!ctx.system && kind === 'internal' && (next.user_id ?? existing?.user_id) && ['user_id', 'episode_id', 'member_id', 'active', 'end_date'].some((k) => next[k] !== undefined && next[k] !== existing?.[k])) {
+        const [me] = await ctx.query<{ access: string; team: string | null }>(`select r.record_access as access, m.team_id as team from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]);
+        const ends = next.active === false && existing;
+        if (me?.access !== 'all' && !ends) {
+          if ((next.user_id ?? existing?.user_id) === ctx.userId) throw fieldError('user_id', 'Another person must add you to a care team.');
+          const { casesSql } = await import('../platform/care-access.js'); const users = me?.access === 'team' && me.team ? `select user_id from membership where agency_id = $1 and team_id = '${me.team}'` : 'select $2::text';
+          const episode = next.episode_id !== undefined ? next.episode_id : existing?.episode_id ?? null;
+          const closed = await ctx.query(`select 1 from o_episode e where e.agency_id = $1 and e.member_id = $3 and e.deleted_at is null and ($4::uuid is null or e.id = $4::uuid) and e.id not in ${casesSql('$1', users)} and $2::text is not null limit 1`, [ctx.agencyId, ctx.userId, next.member_id ?? existing?.member_id, episode]);
+          if (closed.length) throw fieldError('episode_id', 'Choose a case you work on. The care team of another case adds people to it.');
+        }
+      }
       // One person leads a case (MEMB-156, 167). The system swaps the lead when a case is reassigned.
       if (!ctx.system && (next.role ?? existing?.role) === 'Lead care manager' && (next.active ?? existing?.active ?? true) === true) {
         const [other] = await ctx.query<{ name: string }>(`select name from o_care_team_member where agency_id = $1 and deleted_at is null and member_id = $2 and coalesce(episode_id::text, '') = coalesce($3::text, '') and role = 'Lead care manager' and active and id is distinct from $4`,

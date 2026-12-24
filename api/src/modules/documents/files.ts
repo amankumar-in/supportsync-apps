@@ -106,6 +106,11 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or coalesce(d.owner_id, d.created_by) = ${params.p(ctx.user.id)} or ${sharedFile()})`);
   if (options.via && options.via.object !== 'member' && ctx.role.record_access !== 'all') where.push(memberFileSql(ctx, params, options.via));
+  // A file on a case, a note, a care plan or an assessment opens to the people of that case, also in the member's list of files (PROG-038).
+  if (ctx.role.record_access !== 'all') {
+    const p = (v: unknown) => params.p(v); const me = p(ctx.user.id);
+    for (const object of ['episode', 'note', 'care_plan', 'form_response']) where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = '${object}' and not (${openSql(ctx, object, 'cl.record_id', p)})))`);
+  }
   if (!options.viaRecord && ctx.role.record_access !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
