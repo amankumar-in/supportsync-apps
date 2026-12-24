@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
 import { api, ApiError } from '../../lib/api';
+import { formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import '../../styles/setup.css';
 import { BRAND_CHOICES, buildTheme } from '../../theme';
@@ -36,7 +37,7 @@ export function AgencySetup() {
 
 function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> }) {
   const { message, modal } = App.useApp(); const { refresh, picklist } = useMeta(); const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const first = useMemo<Values>(() => ({ ...data.profile, other_mailing: Boolean(data.profile.mailing) }), [data.profile]);
+  const first = useMemo<Values>(() => ({ ...data.profile, phone: data.profile.phone ? formatPhone(data.profile.phone) : data.profile.phone, fax: data.profile.fax ? formatPhone(data.profile.fax) : data.profile.fax, other_mailing: Boolean(data.profile.mailing) }), [data.profile]);
   const values = { ...first, ...(Form.useWatch([], form) ?? {}) } as Values; const { color, logo_url: logo, other_mailing: other } = values;
   const states = (picklist('us_state')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const check = useQuery({ queryKey: ['brand-color', color], queryFn: () => act<Check>('check_brand_color', { color }), staleTime: Infinity, placeholderData: keepPreviousData, enabled: /^#[0-9a-f]{6}$/i.test(color ?? '') });
