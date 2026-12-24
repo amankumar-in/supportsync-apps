@@ -105,7 +105,7 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   let treatment: ChildTreatment | null = null;
   if (options.child_treatment.ask && input.forms.some((key) => isAscmi(key))) {
     const answer = options.child_treatment.on_file ? true : input.child_treatment;
-    if (answer === null || answer === undefined) throw fieldError('child_treatment', 'Say whether this child gets substance use treatment.');
+    if (answer === null || answer === undefined) throw fieldError('child_treatment', 'Answer whether this child gets substance use treatment.');
     treatment = { answer, from: options.child_treatment.on_file ? 'records' : 'staff', by: ctx.user.id, name: ctx.user.name };
     if (answer) {
       if (!input.forms.every((key) => isAscmi(key))) throw fieldError('forms', 'Send the sharing form on its own: the child signs it too.');

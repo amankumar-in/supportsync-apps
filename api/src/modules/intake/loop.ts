@@ -82,7 +82,7 @@ function check(ctx: Ctx, r: RecordRow, before: StatusEntry[], entry: { status: s
   const start = startOf(ctx, r);
   if (start && entry.on < start) out.problems.push('The status date can’t be before the referral date.');
   if (decision.needed && decision.on && entry.on < decision.on) out.problems.push('The status date can’t be before the plan’s authorization decision.');
-  if (entry.closure_reason && !['declined', 'loop_closed'].includes(entry.status)) out.problems.push('A closure reason goes only with Declined or Referral Loop Closed.');
+  if (entry.closure_reason && !['declined', 'loop_closed'].includes(entry.status)) out.problems.push('Closure reason applies only to Declined or Referral Loop Closed.');
   return out;
 }
 

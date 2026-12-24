@@ -52,10 +52,10 @@ definePicklist('signature_status', 'Signature status', [
 ], true);
 definePicklist('signing_order', 'Signing order', [c('sequential', 'One after another, in order'), c('parallel', 'Everyone at the same time')], true);
 definePicklist('signer_identity_check', 'Identity check', [
-  c('none', 'The private link is enough'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'),
+  c('none', 'Private link only'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'),
 ], true);
 definePicklist('send_route', 'Submission method', [
-  c('portal', 'Uploaded to a portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('mail', 'Mail'), c('sftp', 'Secure file transfer (SFTP)'), c('hand', 'Hand delivery'), c('other', 'Another way'),
+  c('portal', 'Uploaded to a portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('mail', 'Mail'), c('sftp', 'Secure file transfer (SFTP)'), c('hand', 'Hand delivery'), c('other', 'Other'),
 ], true);
 definePicklist('send_status', 'Status', [
   c('sent', 'Sent', 'blue'), c('acknowledged', 'Acknowledged', 'cyan'), c('accepted', 'Accepted', 'green', true),
@@ -125,7 +125,7 @@ defineObject({
       if (existing?.locked && !own) {
         const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
         const blocked = Object.keys(next).filter((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null));
-        if (blocked.length) throw badRequest('This document is a signed or finished copy and is kept exactly as it was. You can move it, tag it or describe it, but not rename or reclassify it.');
+        if (blocked.length) throw badRequest('This signed or finished copy can’t be changed. You can move, tag, or describe it, but not rename or recategorize it.');
       }
     },
   },
@@ -156,7 +156,7 @@ defineObject({
     text('language', 'Language', { default: 'English' }), pick('letter_use', 'Used for', 'letter_use', { visibleWhen: { field: 'kind', in: ['letter'] } }), area('description', 'Description'),
     { key: 'body', label: 'Text', type: 'textarea' },
     num('font_size', 'Font size (pt)', { default: 11, min: 9, max: 18 }),
-    area('summary', 'Summary'), area('what_it_means', 'Signing meaning'),
+    area('summary', 'Summary'), area('what_it_means', 'Meaning of signature'),
     text('check_question', 'Comprehension question'), json('check_options', 'Answer options'), text('check_answer', 'Correct answer'),
     bool('verbal_allowed', 'Verbal consent allowed'), area('verbal_script', 'Verbal consent script'),
     json('signer_roles', 'Signer roles'), json('placed_fields', 'Placed fields'), area('signing_message', 'Message to signers'),

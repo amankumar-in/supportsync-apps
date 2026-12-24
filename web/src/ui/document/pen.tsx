@@ -36,7 +36,7 @@ export const penReason = (pen: Pen, me: string): string | undefined => pen.state
 export function usePenSituation(pen: Pen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
   const self = pen.holder?.id === me; const name = self ? 'You are writing this in another window' : pen.holder ? `${pen.holder.name} is writing this` : 'Somebody else is writing this';
-  const ask = () => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${pen.holder?.name ?? 'The other person'} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take });
+  const ask = () => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${pen.holder?.name ?? 'The other person'} can no longer save. Saved answers are kept.`, okText: 'Take over', onOk: pen.take });
   return { tone: 'info', title: name, why: 'You can read along. New words appear as they are saved.', action: <Button size="small" disabled={false} loading={pen.taking} onClick={ask}>Take over</Button> };
 }
 /** Shown over a draft that somebody else is writing, on a page without a notice of its own. */

@@ -80,7 +80,7 @@ defineAction({
   description: 'Keeps one note off the member website because reading it is likely to cause harm. A licensed professional who treats the member decides it.',
   input: z.object({
     note_id: z.string().describe('The note.'), reason: z.enum(reasons).describe('The ground for holding it.'),
-    detail: z.string().trim().min(10, 'Write what you based this on.').max(1000).describe('The facts the decision rests on.'),
+    detail: z.string().trim().min(10, 'Basis for decision is required.').max(1000).describe('The facts the decision rests on.'),
     review_on: z.iso.date().describe('When the hold is looked at again, within a year.'),
     treats: z.literal(true, 'Confirm that you treat this member.').describe('The person treats this member and decides this in their own professional judgment.'),
   }),
