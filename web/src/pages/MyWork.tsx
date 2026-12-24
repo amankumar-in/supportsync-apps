@@ -107,6 +107,7 @@ export function MyWork() {
     <div className="mw-details">
       {i.who && <b>{i.who}</b>}
       {i.when && <span className={i.tone === 'bad' ? 'dy-late' : undefined}>{dayjs(i.when).format('dddd, MMMM D')}</span>}
+      {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null].filter(Boolean).join(' · ')}</span>}
       {i.section === 'clocks' && <span>{String(i.row.clock ?? '')}{i.row.confirmed ? '' : '. Not confirmed.'}</span>}
       <div className="mw-do">
         {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>Open case</Button>}

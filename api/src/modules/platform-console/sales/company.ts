@@ -20,6 +20,7 @@ import { setVisitorHandler, type VisitorDetails } from '../../scheduling/booking
 import { ensureSalesReports } from './reports.js';
 import { answerValues } from '../../scheduling/booking-routing.js';
 import { systemCtx } from '../../workflow/store.js';
+import { formatWhen } from '../../scheduling/message-language.js';
 import { consoleAudit, type Operator } from '../access.js';
 import { DEMO_PROGRAM_OPTIONS, PLANS, STAFF_SIZE_OPTIONS } from '../registry.js';
 import { loadAgency, patchPlatformInfo, platformInfo, type AgencyRecord } from '../tenant-info.js';
@@ -227,6 +228,9 @@ setVisitorHandler({
   },
   async after(ctx, leadId, eventId, what, start) {
     const [lead] = await query<{ converted_opportunity_id: string | null; company: string | null; first_name: string }>(`select converted_opportunity_id, company, first_name from o_lead where id = $1 and agency_id = $2`, [leadId, ctx.agency.id]);
+    // The meeting stands on the lead's timeline with its day, also when it is cancelled.
+    await query(`insert into activity (agency_id, object, record_id, type, subject, meta, occurred_at, user_id, created_at, updated_at) values ($1,'lead',$2,'meeting',$3,$4,$5,null,$5,$5)`,
+      [ctx.agency.id, leadId, `Demo ${what === 'cancelled' ? 'cancelled' : 'booked'}: ${formatWhen(start, ctx.agency.timezone, false, 'en', true).text}`, JSON.stringify({ event_id: eventId }), now()]);
     const opportunityId = lead?.converted_opportunity_id;
     if (!opportunityId) return;
     if (what === 'cancelled') await followUp(ctx, opportunityId, eventId, `Rebook the demo with ${lead.company || lead.first_name}`);

@@ -10,6 +10,7 @@ const SCOPES = 'offline_access openid email User.Read Calendars.ReadWrite';
 const WINDOW_DAYS = 365;
 
 interface GraphEvent {
+  iCalUId?: string;
   id: string; '@odata.etag'?: string; '@removed'?: unknown; type?: string; isCancelled?: boolean; subject?: string; bodyPreview?: string;
   location?: { displayName?: string }; start?: { dateTime: string; timeZone: string }; end?: { dateTime: string; timeZone: string }; isAllDay?: boolean;
   showAs?: string; sensitivity?: string; seriesMasterId?: string; onlineMeeting?: { joinUrl?: string }; lastModifiedDateTime?: string;
@@ -24,7 +25,7 @@ export function fromGraph(e: GraphEvent): ExternalEvent {
   return {
     id: e.id, etag: e['@odata.etag'] ?? null, status: e['@removed'] || e.isCancelled ? 'cancelled' : e.showAs === 'tentative' ? 'tentative' : 'confirmed',
     title: e.subject ?? null, description: e.bodyPreview ?? null, location: e.location?.displayName ?? null, start: graphTime(e.start, e.isAllDay), end: graphTime(e.end, e.isAllDay),
-    recurrence: null, recurringEventId: null, showAs: e.showAs === 'free' ? 'free' : 'busy', private: e.sensitivity === 'private' || e.sensitivity === 'confidential',
+    recurrence: null, recurringEventId: null, uid: e.iCalUId ?? null, showAs: e.showAs === 'free' ? 'free' : 'busy', private: e.sensitivity === 'private' || e.sensitivity === 'confidential',
     conferenceUrl: e.onlineMeeting?.joinUrl ?? null, updated: e.lastModifiedDateTime ?? null,
     attendees: (e.attendees ?? []).filter((a) => a.emailAddress?.address).map((a) => ({ email: a.emailAddress!.address!.toLowerCase(), name: a.emailAddress!.name ?? null, optional: a.type === 'optional', rsvp: response(a.status?.response) })),
   };

@@ -709,7 +709,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     // A link for one person changes nothing on the page: whoever books meetings may hand one out.
     assertCan(ctx, 'booking_page.view'); assertCan(ctx, 'calendar_event.create');
-    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), contact_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
+    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), contact_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish() }).parse(request.body ?? {});
     reply.code(201);
     return createBookingLink(ctx, request.params.id, body);
   });

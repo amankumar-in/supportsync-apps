@@ -229,7 +229,12 @@ export async function handleAutomationEvent(event: { type: 'created' | 'updated'
     if (assigns && assigned) continue;
     try {
       const outcome = await runRule(rule, event.record, { triggerType: rule.body.trigger.type, event: trigger, triggeredBy: isSystem(event.ctx) ? null : event.ctx.user.id });
-      if (assigns && outcome.results.some((r) => r.status === 'done' && (r.type === 'assign_owner' || r.type === 'assign_queue'))) assigned = true;
+      if (assigns && outcome.results.some((r) => r.status === 'done' && (r.type === 'assign_owner' || r.type === 'assign_queue'))) {
+        assigned = true;
+        // A new lead says which rule gave it to whom (SCRM-019).
+        if (event.object === 'lead') await query(`insert into activity (agency_id, object, record_id, type, subject, meta, occurred_at, user_id, created_at, updated_at) values ($1,'lead',$2,'note',$3,$4,$5,null,$5,$5)`,
+          [event.ctx.agency.id, String(event.record.id), `Assigned by the rule “${rule.name}”`, JSON.stringify({ rule_id: rule.id }), now()]);
+      }
     } catch (error) {
       console.error('Automation rule failed', rule.id, error);
       await logRun(rule, String(event.record.id), { triggerType: rule.body.trigger.type }, 'failed', [], { error: error instanceof Error ? error.message : String(error) }).catch(() => undefined);
