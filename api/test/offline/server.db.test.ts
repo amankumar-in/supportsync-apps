@@ -41,6 +41,10 @@ describe.skipIf(!url)('offline work on the server', () => {
     expect((await act('admin', 'register_offline_device', { name: 'x' })).s).toBe(403); expect((await act('tim', 'register_offline_device', { name: 'x' })).s).toBe(403);
   });
 
+  it('checks a new password for the device like every other password', async () => {
+    expect((await act('ana', 'check_offline_password', { password: 'short' })).s).toBe(400); expect((await act('ana', 'check_offline_password', { password: 'ZZTEST ana lantern river' })).s).toBe(400); expect((await act('ana', 'check_offline_password', { password: 'river stone lantern 42' })).s).toBe(200);
+  });
+
   it('gives the server half of the key only to the person of the device', async () => {
     const d = await device('ana'); const mine = await act('ana', 'unlock_offline_device', { device_id: d.device_id, device_token: d.device_token }); expect(mine.b).toMatchObject({ erase: false, may_keep: true, server_half: d.half }); expect(Buffer.from(d.half, 'base64')).toHaveLength(32);
     const other = await act('ben', 'unlock_offline_device', { device_id: d.device_id, device_token: d.device_token }); expect(other.b).toEqual({ erase: true });
@@ -61,7 +65,7 @@ describe.skipIf(!url)('offline work on the server', () => {
   it('tells only the time for a member with a confidential address or a safety hold', async () => {
     const d = await device('ana'); for (const [i, m] of [hidden, held].entries()) {
       const event = await visit('ana', m, new Date(start.getTime() + (i + 2) * 3_600_000)); const r = await act('ana', 'make_visit_available_offline', { device_id: d.device_id, device_token: d.device_token, event_id: event }); expect(r.s, JSON.stringify(r.b)).toBe(200);
-      expect(Object.keys(r.b.content).sort()).toEqual(['check_online', 'end_at', 'event_id', 'occurrence', 'start_at']); expect(JSON.stringify(r.b)).not.toMatch(/Zzhidden|Zztest|hold|confidential/i);
+      expect(Object.keys(r.b.content).sort()).toEqual(['check_online', 'end_at', 'event_id', 'occurrence', 'start_at', 'time_zone']); expect(JSON.stringify(r.b)).not.toMatch(/Zzhidden|Zztest|hold|confidential/i);
     }
   });
 

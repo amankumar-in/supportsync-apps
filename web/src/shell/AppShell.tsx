@@ -4,7 +4,10 @@ import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
+import { App as AntApp, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
+import { leave, useOffline } from '../lib/offline';
+import { OfflineMark, useOfflineStore } from '../modules/offline/InApp';
+import '../styles/offline.css';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
@@ -121,7 +124,7 @@ function IconLink({ to, label, icon, on }: { to: string; label: string; icon: Ic
 }
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
-  useUnsavedNotice();
+  useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
   const { meta, can } = useMeta(); const paper = can('feature.print');
   useEffect(() => { document.documentElement.classList.toggle('no-paper', !paper); }, [paper]);
   const location = useLocation();
@@ -185,6 +188,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const quickCreate = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity'].map((key) => meta.objects.find((o) => o.key === key)).filter((o) => o && can(`${o.key}.create`)).map((o) => ({ key: o!.key, label: o!.label, onClick: () => setCreateObject(o!.key) }));
 
   const signOut = async () => {
+    await leave(true);
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
     activeAgency.clear();
     client.clear();
@@ -212,8 +216,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
+      ...(can('offline.use') || kept.store !== 'off' || kept.toCheck ? [{ key: 'offline', icon: <Icon name="offline" />, label: <Link to="/offline">Offline work</Link> }] : []),
       { key: 'lock', icon: <Icon name="lock" />, label: 'Lock screen', onClick: () => lockScreen() },
-      { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
+      { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => { const n = kept.waiting.length; if (n) modal.confirm({ title: 'Sign out?', content: `${n === 1 ? '1 entry is' : `${n} entries are`} not sent yet. They stay on this device and are sent after you sign in here again.`, okText: 'Sign out', onOk: signOut }); else void signOut(); } },
     ],
   };
   const own = meta.agency.branding;
@@ -242,6 +247,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           {!phone && <HelpButton />}
           {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
           {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
+          <OfflineMark />
           <Notifications />
           <Dropdown trigger={['click']} menu={accountMenu}>
             <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>

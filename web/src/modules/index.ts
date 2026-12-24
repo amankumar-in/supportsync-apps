@@ -22,5 +22,5 @@ import './messaging';
 import './reports';
 import './exchange';
 import './members';
-import './documents'; import './consents';
+import './documents'; import './consents'; import './offline';
 import './onboarding';

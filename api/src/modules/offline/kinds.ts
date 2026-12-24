@@ -7,10 +7,11 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { assertCan } from '../../lib/context.js';
 import { getRecord } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
 import { logContact } from '../casework/contact.js';
 import { sysUpdate } from '../clinical/common.js';
 import { saveResponse, startResponse } from '../clinical/forms.js';
-import { NotePart } from '../clinical/note-document.js';
+import { NotePart, noteWords, wordsToFields } from '../clinical/note-document.js';
 import { createNote, saveDraft } from '../clinical/notes.js';
 import { requirePen } from '../clinical/pen.js';
 import { receive as takeIn } from '../documents/storage.js';
@@ -23,9 +24,9 @@ import { madeBy, registerOfflineKind } from './items.js';
 const anyWindow = (ctx: Ctx): Ctx => ({ ...ctx, window: undefined });
 /** The draft that these words belong to: one that was open, or one that an earlier item of the same outbox began. */
 async function draftOf(ctx: Ctx, d: { record_id?: string | null; after_item?: string | null; version?: string | null }): Promise<{ id: string; version?: string } | null> {
-  if (d.record_id) return { id: d.record_id, version: d.version ?? undefined }; if (!d.after_item) return null;
+  if (d.record_id && !d.after_item) return { id: d.record_id, version: d.version ?? undefined }; if (!d.after_item) return null;
   const first = await madeBy(ctx, d.after_item); if (!first) throw badRequest('The beginning of this draft was not received yet.');
-  if (!first.record_id) throw conflict('The beginning of this draft is not saved yet. Decide about it first.'); return { id: first.record_id, version: first.version?.toISOString() };
+  if (!first.record_id) throw conflict('The beginning of this draft is not saved yet. Decide about it first.'); if (d.record_id && d.record_id !== first.record_id) throw badRequest('These words belong to another draft.'); return { id: first.record_id, version: first.version?.toISOString() };
 }
 const draft = { record_id: z.uuid().nullish(), after_item: z.uuid().nullish(), version: z.iso.datetime({ offset: true }).nullish() };
 const versionOf = (r: Record<string, unknown>) => new Date(r.updated_at as string).toISOString();
@@ -42,6 +43,14 @@ registerOfflineKind({
   },
 });
 
+/** A phone can lose the answer to a save that did arrive, and then sends the same words from its store. What the draft says already is no conflict. */
+const same = (a: unknown, b: unknown): boolean => { const tidy = (v: unknown): string => JSON.stringify(v ?? null, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1))) : x)); return tidy(a) === tidy(b) || (b === '' && (a === null || a === undefined)); };
+async function already(ctx: Ctx, note: RecordRow, d: { patch: Record<string, unknown>; parts?: NotePart[] }): Promise<boolean> {
+  const parts = d.parts ?? []; if (!Object.entries(wordsToFields(note, d.patch, parts)).every(([k, v]) => same(note[k], v))) return false;
+  // Bold and lists count as well: the same letters in another form are other words.
+  const { parts: kept } = await noteWords(ctx, note); return parts.every((p) => same(kept[`note:${note.id}:${p.field}`] ?? null, p.doc));
+}
+
 /** The words of a note and what the writing page keeps beside them. A tag, a restriction and everything that finishes the note need a connection. */
 const NOTE_FIELDS = ['narrative', 'member_response', 'plan', 'content', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'participants', 'goal_links', 'next_steps'] as const;
 registerOfflineKind({
@@ -52,6 +61,7 @@ registerOfflineKind({
     const given = await draftOf(ctx, d);
     if (given) {
       const note = await getRecord(ctx, 'note', given.id); if (note.member_id !== d.member_id) throw badRequest('This note belongs to another member.');
+      if (!at.over && given.version && given.version !== versionOf(note) && (await already(ctx, note, d))) return { object: 'note', id: given.id, version: versionOf(note) };
       await requirePen(anyWindow(ctx), 'note', given.id, undefined); const saved = await saveDraft(ctx, given.id, d.patch, { version: at.over ? undefined : given.version, keepVersion: true, parts: d.parts }); return { object: 'note', id: given.id, version: versionOf(saved.note) };
     }
     let facts: Record<string, unknown> = {}; let visit: string | null = null;
@@ -78,6 +88,7 @@ registerOfflineKind({
   input: z.object({ ...draft, member_id: z.uuid(), form_id: z.uuid(), episode_id: z.uuid().nullish(), language: z.string().max(8).default('en'), answers: z.record(z.string(), z.unknown()) }),
   run: async (ctx, d, at) => {
     const given = await draftOf(ctx, d); if (given) { const r = await getRecord(ctx, 'form_response', given.id); if (r.member_id !== d.member_id) throw badRequest('This form belongs to another member.'); await requirePen(anyWindow(ctx), 'form_response', given.id, undefined); }
+    if (given && !at.over && d.version) { const r = await getRecord(ctx, 'form_response', given.id); if (Object.entries(d.answers).every(([k, v]) => same((r.answers as Record<string, unknown> | null)?.[k], v))) return { object: 'form_response', id: given.id, version: versionOf(r) }; }
     const id = given?.id ?? (await startResponse(ctx, { formId: d.form_id, memberId: d.member_id, episodeId: d.episode_id, language: d.language })).response.id;
     const { response } = await saveResponse(ctx, String(id), d.answers, { merge: true, version: at.over ? undefined : given?.version }); return { object: 'form_response', id: String(id), version: versionOf(response) };
   },

@@ -1,0 +1,28 @@
+/* Work without a connection (modules/offline). */
+.of { max-width: 860px; }
+.of-alone { min-height: 100vh; background: var(--ant-color-bg-layout); }
+.of-alone > main { padding: 0 var(--ss-16) var(--ss-48); }
+.of-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: var(--ss-16); min-height: 56px; padding: var(--ss-8) var(--ss-16); background: var(--ss-surface); border-bottom: 1px solid var(--ss-line); }
+.of-bar > div:empty { display: none; }
+.of-logo img { height: 22px; }
+.of-bar-end { margin-left: auto; }
+.of-lock { max-width: 380px; margin: var(--ss-48) auto 0; }
+.of-lock h1 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
+.of-none { color: var(--ant-color-text-secondary); }
+.of-rows, .of-lines { margin: 0; padding: 0; list-style: none; }
+.of-rows > li { display: flex; align-items: center; gap: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
+.of-rows > li > button:first-child, .of-rows > li > div:first-child { flex: 1; min-width: 0; display: grid; gap: var(--ss-2); min-height: 56px; align-content: center; justify-items: start; padding: var(--ss-12) var(--ss-8); border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.of-rows > li > button:first-child { cursor: pointer; }
+.of-rows > li > button:first-child:hover { background: var(--ant-control-item-bg-hover); }
+.of-rows small, .of-rows span, .of-lines span { color: var(--ant-color-text-secondary); }
+.of-lines > li { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.of-lines b { font-weight: 600; }
+.of-write { max-width: 720px; }
+.of-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--ss-16); }
+.of-foot { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); padding: var(--ss-12) 0; background: var(--ant-color-bg-layout); color: var(--ant-color-text-secondary); }
+.of-foot .is-late { color: var(--ss-bad); font-weight: 600; }
+.of-photo { display: block; max-width: 100%; max-height: 320px; margin-bottom: var(--ss-12); border-radius: var(--ant-border-radius); }
+.of-why { margin: 0 0 var(--ss-16); }
+.of-text h3 { margin: var(--ss-16) 0 var(--ss-4); font-size: var(--ant-font-size); font-weight: 600; }
+.of-text p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (width <= 600px) { .of-two { grid-template-columns: 1fr; } }

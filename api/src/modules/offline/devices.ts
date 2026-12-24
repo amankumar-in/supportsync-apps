@@ -4,10 +4,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { factOf } from '../../auth/devices.js';
+import { passwordProblem } from '../../auth/passwords.js';
 import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { forbidden, notFound } from '../../lib/errors.js';
+import { fieldError, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -46,6 +47,12 @@ defineAction({
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'offline_device', recordId: d!.id, recordLabel: i.name, summary: `Allowed offline work on a device: ${i.name}`, ip: ctx.ip });
     return { device_id: d!.id, device_token: token, server_half: secret.toString('base64') };
   },
+});
+
+defineAction({
+  name: 'check_offline_password', title: 'Check a password for offline work', effect: 'read', permission: ['offline.use'], description: 'Whether a password may open the work kept on a device. It is only checked here; the device keeps no copy of it, and neither do we.',
+  input: z.object({ password: z.string().max(200).describe('The password the person chose for this device.') }),
+  run: async (ctx, i) => { assertMayKeep(ctx); const problem = await passwordProblem(i.password, { userId: ctx.user.id }); if (problem) throw fieldError('password', problem); return { ok: true }; },
 });
 
 defineAction({

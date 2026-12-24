@@ -13,6 +13,7 @@ import { startWords } from './lib/own-words';
 import { BrandContext } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
+import { people, sweep, useAlone } from './lib/offline';
 import './console/staff';
 import './portal/staff';
 import './modules/assistant';
@@ -52,6 +53,7 @@ const ExportFormatPage = lazy(() => import('./modules/export/FormatPage').then((
 const QuestionnairePublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.QuestionnairePublicPage })));
 const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
 const ConsoleApp = lazy(() => import('./console/ConsoleApp').then((m) => ({ default: m.ConsoleApp })));
+const OfflineAlone = lazy(() => import('./modules/offline/OfflinePage').then((m) => ({ default: m.OfflineAlone })));
 const PortalApp = lazy(() => import('./portal/PortalApp').then((m) => ({ default: m.PortalApp })));
 
 export type Appearance = 'light' | 'dark' | 'system';
@@ -93,15 +95,21 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
     void refetch();
     return <Loading />;
   }
-  if (error || !data) {
-    const message = error instanceof ApiError ? error.message : 'Something went wrong while loading SupportSync.';
-    return <div className="ss-center-screen"><Result status="warning" title="We could not load your workspace" subTitle={message} extra={<Button type="primary" onClick={() => void refetch()}>Try again</Button>} /></div>;
-  }
+  // What is on the screen stays there when a later look at the setup finds no server.
+  if (!data) return <NotLoaded error={error} again={() => void refetch()} />;
   return (
     <MetaProvider meta={data}>
       <AppShell appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} />
     </MetaProvider>
   );
+}
+
+/** The app could not be loaded. Without a connection, a device that keeps offline work opens that work. */
+function NotLoaded({ error, again }: { error: Error | null; again: () => void }) {
+  const away = !error || (error instanceof ApiError && error.status === 0); const alone = useAlone(); const [kept, setKept] = useState<boolean | null>(away ? null : false);
+  useEffect(() => { if (away) void people().then((list) => setKept(list.length > 0), () => setKept(false)); }, [away]);
+  if (kept || alone) return <OfflineAlone />; if (kept === null) return <Loading />;
+  return <div className="ss-center-screen"><Result status="warning" title="We could not load your workspace" subTitle={error instanceof ApiError ? error.message : away ? 'Could not reach the server. Check your connection and try again.' : 'Something went wrong while loading SupportSync.'} extra={<Button type="primary" onClick={again}>Try again</Button>} /></div>;
 }
 
 export function App() {
@@ -120,6 +128,7 @@ export function App() {
   }, [dark]);
 
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
+  useEffect(() => { void sweep().catch(() => undefined); }, []);
   const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
