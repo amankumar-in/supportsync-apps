@@ -23,7 +23,9 @@ export const VERSION_837P = '005010X222A1';
 
 export interface Adjustment { group: string; reason: string; amount: number; quantity?: number | null }
 
-export interface RenderingProvider { lastName: string; firstName?: string | null; npi: string; taxonomy?: string | null }
+export interface RenderingProvider { lastName: string; firstName?: string | null; npi: string; taxonomy?: string | null; /** The number this payer knows the person by, with its kind (REF): G2 the payer's own, 0B a state license, 1G UPIN, LU a location. */ secondary?: { type: string; value: string } | null; /** The payer wants box 24J left empty beside the NPI. */ hideId?: boolean }
+/** A value the payer wants in a box of the claim (claim-identity.ts). `problem`: nothing to put there, or more than the box holds. `onLines`: it stands on the service lines. */
+export interface ClaimBox { box: string; label: string; value: string | null; qualifier: string | null; onLines?: boolean; problem?: 'empty' | 'long' }
 
 export interface ClaimLineDoc {
   lineNumber: number;
@@ -92,7 +94,9 @@ export interface ClaimDoc {
     street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null;
     phone?: string | null; contactName?: string | null;
     /** The number this payer gave the agency, sent as REF*G2 when the payer wants it. */
-    payerProviderNumber?: string | null;
+    payerProviderNumber?: string | null; payerNumberType?: 'G2' | 'LU';
+    /** Somebody who bills under their own NPI: the name in two parts. */
+    person?: { firstName: string | null; lastName: string } | null;
     payTo?: { street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null } | null;
   };
   subscriber: {
@@ -108,6 +112,10 @@ export interface ClaimDoc {
   serviceTo: string;
   delayReason?: string | null;
   note?: string | null;
+  /** CLM07: A accepts assignment (without a value), B for laboratory services only, C does not. */
+  assignment?: 'A' | 'B' | 'C';
+  /** Values this payer wants in boxes of the paper claim. */
+  boxes?: ClaimBox[];
   /** Files that go to the payer beside the claim (PWK). */
   attachments?: Array<{ kind: string; way: string; control: string }>;
   /** Accident, illness, hospital and program details the payer asks for (2300 CLM11, CLM12, DTP, REF 9F, CRC). */
@@ -188,10 +196,12 @@ export function casSegments(adjustments: Adjustment[]): string[] {
 function renderingSegments(r: RenderingProvider): string[] {
   const out = [seg('NM1', '82', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
   if (r.taxonomy) out.push(seg('PRV', 'PE', 'PXC', clean(r.taxonomy)));
-  return out;
+  return [...out, ...secondarySegments(r)];
 }
 
-const referringSegments = (r: RenderingProvider): string[] => [seg('NM1', 'DN', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
+/** The number the payer knows a person by. */
+export const secondarySegments = (r: RenderingProvider): string[] => (r.secondary?.value ? [seg('REF', clean(r.secondary.type, 2), clean(r.secondary.value, 50))] : []);
+const referringSegments = (r: RenderingProvider): string[] => [seg('NM1', 'DN', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi)), ...secondarySegments(r)];
 const supervisingSegments = (r: RenderingProvider): string[] => [seg('NM1', 'DQ', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
 
 /** Everything before the claim itself, the same on both kinds of claim: submitter, receiver, billing provider, subscriber and payer. */
@@ -211,12 +221,12 @@ export function headSegments(doc: ClaimDoc, options: InterchangeOptions, setCont
   // 2000A billing provider
   s.push(seg('HL', '1', '', '20', '1'));
   if (bp.taxonomy) s.push(seg('PRV', 'BI', 'PXC', clean(bp.taxonomy)));
-  s.push(seg('NM1', '85', '2', clean(bp.name, 60), '', '', '', '', 'XX', digits(bp.npi)));
+  s.push(bp.person ? seg('NM1', '85', '1', clean(bp.person.lastName, 60), clean(bp.person.firstName, 35), '', '', '', 'XX', digits(bp.npi)) : seg('NM1', '85', '2', clean(bp.name, 60), '', '', '', '', 'XX', digits(bp.npi)));
   s.push(seg('N3', clean(bp.street, 55), clean(bp.unit, 55)));
   s.push(seg('N4', clean(bp.city, 30), clean(bp.state, 2), zip(bp.zip)));
   s.push(seg('REF', 'EI', digits(bp.taxId)));
   if (bp.payTo?.street && (clean(bp.payTo.street) !== clean(bp.street) || zip(bp.payTo.zip) !== zip(bp.zip))) {
-    s.push(seg('NM1', '87', '2'));
+    s.push(seg('NM1', '87', bp.person ? '1' : '2'));
     s.push(seg('N3', clean(bp.payTo.street, 55), clean(bp.payTo.unit, 55)));
     s.push(seg('N4', clean(bp.payTo.city, 30), clean(bp.payTo.state, 2), zip(bp.payTo.zip)));
   }
@@ -228,7 +238,7 @@ export function headSegments(doc: ClaimDoc, options: InterchangeOptions, setCont
   s.push(seg('N4', clean(sub.city, 30), clean(sub.state, 2), zip(sub.zip)));
   s.push(seg('DMG', 'D8', sub.dob ? ymd(sub.dob) : '', sub.sex));
   s.push(seg('NM1', 'PR', '2', clean(doc.payer.name, 60), '', '', '', '', 'PI', clean(doc.payer.payerId, 80)));
-  if (bp.payerProviderNumber) s.push(seg('REF', 'G2', clean(bp.payerProviderNumber, 50)));
+  if (bp.payerProviderNumber) s.push(seg('REF', bp.payerNumberType ?? 'G2', clean(bp.payerProviderNumber, 50)));
   return s;
 }
 
@@ -241,7 +251,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   // 2300 claim
   const x = doc.extra;
   const cause = x?.accident ? composite({ auto: 'AA', employment: 'EM', other: 'OA' }[x.accident.type], ...(x.accident.type === 'auto' && x.accident.state ? ['', '', clean(x.accident.state, 2)] : [])) : '';
-  s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(clean(doc.placeOfService, 2), 'B', doc.frequency), 'Y', 'A', 'Y', 'Y', '', cause, clean(x?.specialProgram, 3), '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
+  s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(clean(doc.placeOfService, 2), 'B', doc.frequency), 'Y', doc.assignment ?? 'A', 'Y', 'Y', '', cause, clean(x?.specialProgram, 3), '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
   const day = (code: string, value: string | null | undefined) => { if (value) s.push(seg('DTP', code, 'D8', ymd(value))); };
   day('431', x?.onsetDate); day('454', x?.initialTreatmentDate); day('439', x?.accident?.date);
   if (x?.unableFrom && x.unableTo) s.push(seg('DTP', '314', 'RD8', `${ymd(x.unableFrom)}-${ymd(x.unableTo)}`)); else { day('360', x?.unableFrom); day('361', x?.unableTo); }

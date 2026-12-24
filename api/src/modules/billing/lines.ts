@@ -347,7 +347,7 @@ async function authorizationUse(ctx: Ctx, a: Row, c: { id: string; date: string;
 /** The plan approved the service for one provider, by NPI or by name, and the charge names another. A name can be written in several ways, so only a different NPI is certain. */
 async function providerMismatch(ctx: Ctx, a: Row, line: Row): Promise<{ approved: string; certain: boolean } | null> {
   const approved = String(a.approved_provider ?? '').trim(); if (!approved) return null;
-  const { provider: b } = await providerFor(ctx, await find(ctx, 'payer_contract', line.contract_id), String(line.service_date));
+  const { provider: b } = await providerFor(ctx, await find(ctx, 'payer_contract', line.contract_id), String(line.service_date), line);
   const [u] = line.rendering_user_id ? await query<{ name: string }>('select name from "user" where id = $1', [line.rendering_user_id]) : [];
   const npi = approved.match(/\b\d{10}\b/)?.[0]; const npis = [line.rendering_npi, b?.npi].filter(Boolean).map(String); if (npi) return npis.includes(npi) || !npis.length ? null : { approved, certain: true };
   const words = (v: unknown) => new Set(String(v ?? '').toLowerCase().split(/[^a-z]+/).filter((x) => x.length > 2)); const wanted = words(approved); if (!wanted.size) return null;
@@ -550,7 +550,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) || facilityCode, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
-    providerProblem: contract && !line.self_pay ? (await providerFor(ctx, contract, date)).problem : null,
+    providerProblem: contract && !line.self_pay ? (await providerFor(ctx, contract, date, line)).problem : null,
     payerRules: { npi: reported?.problem ?? null, supervisor: reported?.supervisor?.name ?? null, supervised: Boolean(reported?.supervised), missingModifiers, referringMissing: !line.referring_provider_id && !line.self_pay && payerRules.some((r) => r.kind === 'referring_provider' && (!r.service_code || r.service_code === line.service_code)), codeOption: wrongOption ? `This plan wants the ${choice!.report_as === 'per_15' ? '15-minute' : 'per-day'} code for this service. Use ${[other!.code, ...other!.modifiers].join(' ')} instead of ${[codeRow!.code, ...codeRow!.modifiers].join(' ')}.` : null },
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : facilityCode ? 'known' : 'unknown_code',
     noteStatus: note ? String(note.status) : null, evidenceMissing: await evidenceMissing(ctx.agency, line.note_id as string | null),

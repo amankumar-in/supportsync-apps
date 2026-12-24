@@ -30,7 +30,10 @@ const PHONE = ['phone', 'text', 'email'];
 // ----- The billing provider -----
 const providerOn = (p: Row, date: string) => (!p.effective_from || String(isoDate(p.effective_from)) <= date) && (!p.effective_to || String(isoDate(p.effective_to)) >= date);
 /** The billing provider for a date of service: the contract's own, else the agency's default. One whose dates do not cover the day is never used, and never replaced silently by another when the contract names it. */
-export async function providerFor(ctx: Ctx, contract: Row | null, date: string): Promise<{ provider: Row | null; problem: string | null }> {
+export async function providerFor(ctx: Ctx, contract: Row | null, date: string, line?: Row | null): Promise<{ provider: Row | null; problem: string | null }> {
+  // Somebody whose services go under another billing provider with this payer (their enrollment says so) comes first.
+  const biller = line ? await (await import('./claim-identity.js')).ownBiller(ctx, line, date) : null;
+  if (biller) { const own = (await rows(ctx, 'billing_provider', 't.id = $2', [biller]))[0] ?? null; return own && providerOn(own, date) ? { provider: own, problem: null } : { provider: null, problem: `${own ? String(own.legal_name) : 'The billing provider'} of this staff member’s payer enrollment is ${own ? `not in effect on ${date}` : 'no longer on file'}. Correct it, or change the enrollment.` }; }
   if (contract?.billing_provider_id) {
     const own = (await rows(ctx, 'billing_provider', 't.id = $2', [contract.billing_provider_id]))[0] ?? null;
     if (own && providerOn(own, date)) return { provider: own, problem: null };

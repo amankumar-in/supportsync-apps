@@ -3,7 +3,7 @@
 // of record and hour logs, time off, onboarding and offboarding checklists, check-in notes and targets.
 // Agencies can rename labels, add fields and change dropdown values for all of them in Setup.
 import { now } from '../../lib/clock.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
 import './identity.js';
 import { defineObject, definePicklist as list } from '../../platform/registry.js';
 import type { Ctx } from '../../lib/context.js';
@@ -46,6 +46,9 @@ list('wf_screening_list', 'List checked', [
 ]);
 list('wf_screening_result', 'Result', [c('clear', 'No match', 'green'), c('possible_match', 'Possible match', 'orange'), c('confirmed_match', 'Confirmed match', 'red'), c('not_a_match', 'Not a match', 'cyan')], true);
 list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('approved', 'Approved', 'green'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
+list('wf_payer_id_type', 'ID type on claims', [c('G2', 'Payer provider ID'), c('0B', 'State license number'), c('1G', 'UPIN'), c('LU', 'Location number')]);
+list('wf_payer_assignment', 'Assignment', [c('A', 'Accepted'), c('B', 'Accepted for laboratory services only'), c('C', 'Not accepted')]);
+list('wf_eligibility_npi', 'NPI on eligibility checks', [c('agency', 'The agency’s'), c('own', 'The staff member’s own')]);
 list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'Individual'), c('group', 'Group'), c('site_addition', 'Site addition')]);
 list('wf_training_category', 'Training category', ['Platform basics', 'HIPAA privacy and security', 'Cultural competence', 'Mandated reporting', 'Harassment prevention', 'De-escalation and safety', 'Fraud, waste and abuse', 'Program and plan training', 'Clinical skills', 'Policy acknowledgment', 'Other']);
 list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video or PDF)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
@@ -232,25 +235,33 @@ defineObject({
     pick('kind', 'Enrollment type', 'wf_enrollment_kind', { default: 'individual', required: true }), user('user_id', 'Provider'), ref('payer_id', 'Payer', 'payer', { required: true }), ref('site_id', 'Site', 'site'),
     pick('status', 'Status', 'wf_enrollment_status', { default: 'not_started', required: true }),
     date('application_date', 'Application date'), date('submitted_date', 'Submission date'), date('follow_up_date', 'Next follow-up date'), date('decision_date', 'Decision date'),
-    date('effective_date', 'Effective date'), date('end_date', 'End date'), text('provider_number', 'Payer provider ID'), bool('on_claims', 'Send ID on claims', { visibleWhen: { field: 'kind', in: ['group', 'site_addition'] } }),
+    date('effective_date', 'Effective date'), date('end_date', 'End date'), text('provider_number', 'Payer provider ID'), bool('on_claims', 'Send ID on claims'),
+    pick('id_type', 'ID type on claims', 'wf_payer_id_type', { default: 'G2', visibleWhen: { field: 'kind', in: ['individual'] } }), text('claim_taxonomy', 'Taxonomy code on claims', { maxLength: 10, placeholder: 'As on the staff profile', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('accept_assignment', 'Assignment', 'wf_payer_assignment', { default: 'A', visibleWhen: { field: 'kind', in: ['individual'] } }),
+    ref('billing_provider_id', 'Bill under', 'billing_provider', { help: 'Empty: the billing provider of the contract.', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('eligibility_npi', 'NPI on eligibility checks', 'wf_eligibility_npi', { default: 'agency', visibleWhen: { field: 'kind', in: ['individual'] } }),
     date('recredentialing_due', 'Recredentialing due date'), date('revalidation_due', 'Revalidation due date'),
     text('payer_contact', 'Payer contact'), json('contact_log', 'Contact log', { }), ref('document_id', 'Document', 'document'),
     ref('follow_up_task_id', 'Follow-up task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Enrollment', columns: 3, fields: ['number', 'kind', 'user_id', 'payer_id', 'site_id', 'status', 'provider_number', 'on_claims'] },
+    { key: 'main', label: 'Enrollment', columns: 3, fields: ['number', 'kind', 'user_id', 'payer_id', 'site_id', 'status'] },
+    { key: 'claims', label: 'Claims and eligibility checks', columns: 3, fields: ['provider_number', 'on_claims', 'id_type', 'claim_taxonomy', 'accept_assignment', 'billing_provider_id', 'eligibility_npi'] },
     { key: 'dates', label: 'Dates', columns: 3, fields: ['application_date', 'submitted_date', 'follow_up_date', 'decision_date', 'effective_date', 'end_date', 'recredentialing_due', 'revalidation_due'] },
     { key: 'more', label: 'Contact and notes', columns: 2, fields: ['payer_contact', 'document_id', 'follow_up_task_id', 'notes'] },
   ],
   listColumns: ['number', 'user_id', 'payer_id', 'site_id', 'status', 'submitted_date', 'effective_date', 'recredentialing_due', 'follow_up_date'],
   defaultSort: { field: 'follow_up_date', dir: 'asc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
       takeInternal(next);
       const value = merged(next, existing);
       if (value('kind') === 'individual' && !value('user_id')) throw badRequest('Choose the provider being enrolled.');
       if (value('status') === 'approved' && !value('effective_date')) throw badRequest('Enter the date the enrollment takes effect.');
       if (value('effective_date') && value('end_date') && String(value('end_date')) < String(value('effective_date'))) throw badRequest('The end date cannot be before the effective date.');
+      if (typeof next.claim_taxonomy === 'string') { next.claim_taxonomy = next.claim_taxonomy.trim().toUpperCase() || null; if (next.claim_taxonomy && !/^[0-9A-Z]{9}X$/.test(String(next.claim_taxonomy))) throw fieldError('claim_taxonomy', 'A taxonomy code has 10 characters and ends with X.'); }
+      if (value('kind') !== 'individual') return;
+      if (next.on_claims && !String(value('provider_number') ?? '').trim()) throw fieldError('provider_number', 'Payer provider ID is required to send it on claims.');
+      if (next.eligibility_npi === 'own' && !(await ctx.query(`select 1 from staff_account where agency_id = $1 and user_id = $2 and coalesce(npi, '') <> ''`, [ctx.agencyId, value('user_id')])).length) throw fieldError('eligibility_npi', 'This person has no NPI on their staff profile.');
+      if (next.accept_assignment && next.accept_assignment !== 'A' && (await ctx.query(`select 1 from o_payer where agency_id = $1 and id = $2 and type like 'medi_cal%'`, [ctx.agencyId, value('payer_id')])).length) throw fieldError('accept_assignment', 'Medi-Cal is paid only to providers who accept assignment.');
     },
   },
 });

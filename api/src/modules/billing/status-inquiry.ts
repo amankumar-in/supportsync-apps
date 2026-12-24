@@ -37,7 +37,7 @@ export function build276(items: Array<{ doc: ClaimDoc; payerClaimNumber: string 
   body.push(seg('NM1', '41', '2', clean(options.submitterName, 60), '', '', '', '', '46', clean(options.submitterId, 80)));
   const submitter = hl;
   body.push(seg('HL', ++hl, submitter, '19', '1'));
-  body.push(seg('NM1', '1P', '2', clean(first.billingProvider.name, 60), '', '', '', '', 'XX', digits(first.billingProvider.npi)));
+  const own = first.billingProvider.person; body.push(own ? seg('NM1', '1P', '1', clean(own.lastName, 60), clean(own.firstName, 35), '', '', '', 'XX', digits(first.billingProvider.npi)) : seg('NM1', '1P', '2', clean(first.billingProvider.name, 60), '', '', '', '', 'XX', digits(first.billingProvider.npi)));
   const provider = hl;
   for (const { doc, payerClaimNumber } of items) {
     body.push(seg('HL', ++hl, provider, '22', '0'));
@@ -119,6 +119,9 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
   const unsent = claims.filter((c) => !SENT.includes(String(c.status)) && c.status !== 'rejected');
   if (unsent.length) throw badRequest(`Claim ${unsent[0]!.number} has not been sent, so the payer has nothing to report on it.`);
   if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Ask one payer at a time: these claims went to different payers.');
+  // One question names one billing provider, so claims of several providers are asked in turn.
+  const billers = [...new Set(claims.map((c) => (c.billing_provider_id as string | null) ?? ''))];
+  if (billers.length > 1) { const got = []; for (const b of billers) got.push(...(await inquireStatus(ctx, claims.filter((c) => (c.billing_provider_id ?? '') === b).map((c) => String(c.id)))).results); return { results: got }; }
   const payer = (await find(ctx, 'payer', claims[0]!.payer_id))!;
   const why = noSimulator(ctx.agency, String(payer.name), 'claim status'); if (why) throw conflict(why);
   const settings = billingSettings(ctx);
