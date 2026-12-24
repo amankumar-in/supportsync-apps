@@ -72,7 +72,7 @@ export async function assignable(ctx: Ctx, programId: string | null, memberId: s
   // The days each person works, from the working hours in effect today. No working hours on file: null, not "never".
   const hours = await query<{ staff_id: string; hours: Record<string, unknown[]> | null }>(`select staff_id, hours from o_staff_availability where agency_id = $1 and deleted_at is null and is_template is not true and coalesce(status, 'active') = 'active' and (effective_from is null or effective_from <= $2) and (effective_to is null or effective_to >= $2)`, [ctx.agency.id, today]);
   const days = new Map<string, Set<string>>(); for (const h of hours) for (const [day, blocks] of Object.entries(h.hours ?? {})) if (Array.isArray(blocks) && blocks.length) days.set(h.staff_id, (days.get(h.staff_id) ?? new Set()).add(day));
-  const able = staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key));
+  const able = staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_kind));
   // Community health worker, doula and asthma programs ask for a qualification of their own: said here, and never a reason to refuse (PROG-152).
   const { workerWarnings } = await import('./worker-files.js'); const open = await workerWarnings(ctx, able.map((s) => s.user_id), programId, today);
   const people = [];
