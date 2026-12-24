@@ -1,5 +1,6 @@
 // The member's rights in the member website: see or copy records, ask for a review of what was left out, file a grievance
 // and appeal its result. Precedent: MyChart's record request, and the grievance form on health plan member sites.
+import { useTyped } from '../lib/typed';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Radio, Select, Tag } from 'antd';
 import { useState } from 'react';
@@ -23,12 +24,12 @@ export function RecordsCard() {
   const q = useQuery({ queryKey: ['portal-requests'], queryFn: () => papi<{ requests: RecordsRequest[]; inspect_days: number; copies_days: number }>('/api/portal/records-requests') });
   const [want, setWant] = useState<'inspect' | 'copies' | 'amendment'>('copies');
   const [format, setFormat] = useState<'electronic' | 'paper'>('electronic');
-  const [claim, setClaim] = useState(false); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const [claim, setClaim] = useState(false); const [note, setNote] = useState(''); useTyped('records-note', note, setNote); const [busy, setBusy] = useState(false);
   const send = async () => {
     setBusy(true);
     try { await papi('/api/portal/records-requests', { json: { want, format: want === 'copies' ? format : null, for_benefits_claim: claim, note } }); void message.success(t.recordsSent); setNote(''); setClaim(false); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
-  const [disagreeing, setDisagreeing] = useState<string | null>(null); const [why, setWhy] = useState('');
+  const [disagreeing, setDisagreeing] = useState<string | null>(null); const [why, setWhy] = useState(''); useTyped('disagree', why, setWhy);
   const answer = async (r: RecordsRequest, words: string | null) => {
     setBusy(true); try { await papi(`/api/portal/records-requests/${r.id}/disagree`, { json: { words } }); setDisagreeing(null); void message.success(t.statementSent); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
@@ -80,8 +81,8 @@ export function RecordsCard() {
 export function GrievanceCard({ helper }: { helper?: boolean }) {
   const { t, lang, note: english } = useRights(); const { message, modal } = App.useApp();
   const q = useQuery({ queryKey: ['portal-grievances'], queryFn: () => papi<{ available: boolean; topics?: string[]; grievances: Grievance[] }>('/api/portal/grievances') });
-  const [topic, setTopic] = useState<string>(); const [words, setWords] = useState(''); const [wanted, setWanted] = useState(''); const [urgent, setUrgent] = useState(false);
-  const [appealing, setAppealing] = useState<string | null>(null); const [why, setWhy] = useState(''); const [busy, setBusy] = useState(false);
+  const [topic, setTopic] = useState<string>(); const [words, setWords] = useState(''); useTyped('grievance', words, setWords); const [wanted, setWanted] = useState(''); useTyped('wanted', wanted, setWanted); const [urgent, setUrgent] = useState(false);
+  const [appealing, setAppealing] = useState<string | null>(null); const [why, setWhy] = useState(''); useTyped('appeal', why, setWhy); const [busy, setBusy] = useState(false);
   const send = async (path: string, json: Record<string, unknown>, done: () => void) => {
     setBusy(true);
     try { const made = await papi<{ number: string }>(path, { json }); done(); await q.refetch(); modal.success({ title: t.grievanceSent(made.number), okText: t.close }); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }

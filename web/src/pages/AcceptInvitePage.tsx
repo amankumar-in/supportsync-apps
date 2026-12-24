@@ -36,9 +36,9 @@ export function AcceptInvitePage() {
   };
 
   return (
-    <div className="ss-auth">
+    <main className="ss-auth">
       <Card className="ss-auth-card">
-        <Typography.Title level={4}>Join {data.agency}</Typography.Title>
+        <Typography.Title level={4} aria-level={1}>Join {data.agency}</Typography.Title>
         <Typography.Paragraph>Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</Typography.Paragraph>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form layout="vertical" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
@@ -57,6 +57,6 @@ export function AcceptInvitePage() {
           <Button type="primary" htmlType="submit" block loading={busy}>{data.hasAccount ? 'Join with existing account' : 'Create account'}</Button>
         </Form>
       </Card>
-    </div>
+    </main>
   );
 }

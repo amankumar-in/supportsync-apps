@@ -205,6 +205,8 @@
 .ss-address-note { color: var(--ant-color-warning-text); }
 
 /* What a refused save lists above the form (ui/antd.tsx). */
+.ss-kept { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-12); align-items: center; margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
+.ss-kept button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; text-decoration: underline; cursor: pointer; }
 .ss-wrong { margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ant-color-error); border-radius: var(--ss-radius); }
 .ss-wrong ul { margin: var(--ss-4) 0 0; padding: 0; list-style: none; }
 .ss-wrong button { min-height: 24px; padding: var(--ss-4) 0; border: 0; background: none; color: var(--ant-color-error-text); font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }

@@ -1,6 +1,7 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
 import { assertClean } from '../modules/documents/storage.js';
+import { typedKey } from '../lib/typed-key.js';
 import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import { handOverLink } from '../auth/held-link.js';
@@ -103,7 +104,7 @@ export async function setupRoutes(app: FastifyInstance) {
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
-    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, locks: staff };
+    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, locks: staff, typed_key: typedKey(user.id) };
   });
   // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
   app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });

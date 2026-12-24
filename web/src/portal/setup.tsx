@@ -12,6 +12,7 @@ import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import { say } from './say';
+import { hasTyped } from '../lib/typed';
 import { usePortal } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
 
@@ -187,7 +188,7 @@ export function SignInPage() {
   );
   return (
     <Frame title={t.signIn}>
-      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}
+      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={hasTyped() ? `${t.signedOutIdle} ${t.typedKept}` : t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>

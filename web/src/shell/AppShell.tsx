@@ -2,6 +2,7 @@ import { emptyHere } from '../lib/device-drafts';
 import { Stopped } from '../platform/Stopped';
 import { choosePlace, usePlaces } from '../lib/sign-in';
 import { useUnsavedNotice } from '../lib/unsaved';
+import { dropTyped } from '../lib/typed';
 import { lockScreen } from '../lib/lock';
 import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
@@ -148,6 +149,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const quickCreate = [...DAILY.flatMap((k) => mayMake.find((o) => o.key === k) ?? []).map(make), ...GROUPS.map((g) => ({ key: `g-${g.key}`, label: g.label, children: mayMake.filter((o) => o.group === g.key && !DAILY.includes(o.key) && !o.route).sort((a, b) => a.label.localeCompare(b.label)).map(make) })).filter((g) => g.children.length)];
 
   const signOut = async () => {
+    dropTyped();
     await leave(true);
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
     await emptyHere();

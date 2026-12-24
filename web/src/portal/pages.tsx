@@ -1,3 +1,4 @@
+import { useTyped } from '../lib/typed';
 import type { ReactNode } from 'react';
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
 import { ReferCard } from './refer';
@@ -79,7 +80,7 @@ function VisitCard({ a, main, onDone, joinMinutes }: { a: Appointment; joinMinut
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(''); useTyped('visit-note', note, setNote);
   const [busy, setBusy] = useState(false);
   const [calendarName, setCalendarName] = useState<string | null>(null);
   // What a person does most stays on the card; changing, cancelling and the rest open below it.
@@ -200,8 +201,8 @@ function AskForVisit({ after }: { after: boolean }) {
   const { t } = usePortal();
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
-  const [when, setWhen] = useState('');
+  const [reason, setReason] = useState(''); useTyped('ask-what', reason, setReason);
+  const [when, setWhen] = useState(''); useTyped('ask-when', when, setWhen);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const send = async () => {

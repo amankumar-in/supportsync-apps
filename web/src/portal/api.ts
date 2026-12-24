@@ -3,6 +3,7 @@
 import { API_URL } from '../config';
 import { activityHeader } from '../lib/activity';
 import { noteClosed } from '../lib/closed';
+import { dropTyped, keepTyped } from '../lib/typed';
 import { once } from '../lib/once';
 
 export class PortalError extends Error {
@@ -48,7 +49,7 @@ async function send<T>(path: string, init: Init): Promise<T> {
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) { noteClosed(response.status, body); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
+  if (!response.ok) { noteClosed(response.status, body); if (response.status === 401 && !path.startsWith('/api/auth')) { await keepTyped(); window.dispatchEvent(new Event('supportsync:my-ended')); } throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
 }
 
@@ -78,10 +79,11 @@ const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(win
 let named = ofAddress();
 export const agencyHint = { get: () => { named = ofAddress() ?? named; return named ?? localStorage.getItem(FACE); }, set: (slug: string | undefined) => { if (slug) localStorage.setItem(FACE, slug); } };
 /** Leaving quickly replaces this page in the history, so the Back button does not return to it. */
-export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(to || 'https://www.google.com/search?q=weather'); };
+export const leaveQuickly = (to?: string | null) => { dropTyped(); void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(to || 'https://www.google.com/search?q=weather'); };
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
+  typed_key?: string;
   places?: Array<{ id: string; name: string }>;
   place?: string;
   confirm_contact?: boolean;
