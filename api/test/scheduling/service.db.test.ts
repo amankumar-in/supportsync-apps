@@ -422,6 +422,9 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect((await engine.getRecord(admin, 'calendar_event', dayOne)).status).toBe('scheduled');
     expect((await engine.getRecord(admin, 'calendar_event', dayTwo)).status).toBe('checked_in');
     await expect(actions.dayRowId(admin, id)).rejects.toThrow(/which occurrence/);
+    // The member's own link to the series changes nothing: it is for no one day.
+    const [token] = await db.query<{ confirm_token: string }>(`select confirm_token from o_calendar_event where id = $1`, [id]);
+    expect(await booking.publicAppointmentView(token!.confirm_token)).toMatchObject({ can_confirm: false, can_cancel: false, can_reschedule: false });
     await actions.deleteEvent(admin, id, { scope: 'all' });
   });
 
