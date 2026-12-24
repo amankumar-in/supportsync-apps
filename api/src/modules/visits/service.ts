@@ -579,7 +579,7 @@ export async function sendInvite(ctx: Ctx, id: string, channel: 'sms' | 'email')
   const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: visit.member_id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, mail: inviteMail(ctx, url), about: { object: 'calendar_event', id: visit.event_id }, episodeId: visit.episode_id });
   if (!answer.sent) {
     await writeLog(visit, { kind: 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reasons: answer.reasons } });
-    throw conflict(`The link was not sent by ${channel === 'sms' ? 'text' : 'email'}. ${answer.reasons.join(' ')}`);
+    throw conflict(`The link was not sent by ${channel === 'sms' ? 'text' : 'email'}. ${answer.reasons[0] ?? ''}`);
   }
   await writeLog(visit, { kind: 'invite_sent', label: ctx.user.name, userId: ctx.user.id, detail: { channel, heldUntil: answer.at ? answer.at.toISOString() : null } });
   return { sent: true, heldUntil: answer.at, reasons: answer.waits ? [answer.waits] : [] };
@@ -601,7 +601,7 @@ async function inviteGroup(ctx: Ctx, visit: VisitRow, channel: 'sms' | 'email') 
     if (answer.sent) { reached += 1; heldUntil = answer.at ?? heldUntil; } else missed.push({ name: m.name, reasons: answer.reasons });
   }
   await writeLog(visit, { kind: reached ? 'invite_sent' : 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reached, of: people.length } });
-  return { sent: reached > 0, heldUntil, reached, of: people.length, missed, reasons: missed.map((m) => `${m.name}: ${m.reasons.join(' ')}`) };
+  return { sent: reached > 0, heldUntil, reached, of: people.length, missed, reasons: missed.map((m) => `${m.name}: ${m.reasons[0] ?? ''}`) };
 }
 
 export interface ChecksInput {

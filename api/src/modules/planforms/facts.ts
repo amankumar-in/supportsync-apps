@@ -250,7 +250,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   // The agency and the lead care manager.
   out['ecm_org.name'] = { value: ctx.agency.legal_name ?? ctx.agency.name, ok: true };
   out['ecm_org.npi'] = ctx.agency.npi ? { value: ctx.agency.npi, ok: true } : { value: null, ok: false };
-  out['ecm_org.phone'] = ctx.agency.phone ? { value: ctx.agency.phone, ok: true } : { value: null, ok: false, why: 'The agency’s phone number is not set.', fix: { label: 'Open agency settings', path: '/admin/agency' } };
+  out['ecm_org.phone'] = ctx.agency.phone ? { value: ctx.agency.phone, ok: true } : { value: null, ok: false, why: 'The agency’s phone number is not set.', fix: { label: 'Open agency settings', path: '/setup/agency' } };
   const lcmId = str(episode?.care_manager_id) ?? str(member?.care_manager_id);
   const lcm = lcmId ? await first<{ name: string; email: string; work_phone: string | null; work_email: string | null }>(
     `select u.name, u.email, sp.work_phone, sp.work_email from "user" u left join o_staff_profile sp on sp.user_id = u.id and sp.agency_id = $2 and sp.deleted_at is null where u.id = $1`, [lcmId, A]) : null;

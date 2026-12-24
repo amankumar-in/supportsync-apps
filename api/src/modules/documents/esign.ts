@@ -352,7 +352,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     else {
       const joined = await joinPdfs(await Promise.all(files.map(async (f) => ({ bytes: await readBlob(ctx.agency.id, f.sha256), id: f.id, name: f.name }))));
       parts = joined.parts;
-      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${files.length} documents joined for signing: ${files.map((f) => f.name).join(', ')}.` });
+      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${count(files.length, 'document')} joined for signing: ${files.map((f) => f.name).join(', ')}.` });
     }
   } else throw badRequest('Choose a document or a template to sign.');
 
@@ -594,7 +594,7 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
   if (answer.sent) return { signer_id: signer.id, url: null, delivered: true };
   if (handOver) return { signer_id: signer.id, url, delivered: false };
-  const refused = `Not sent. ${answer.reasons.join(' ')} ${OTHER_WAYS}`;
+  const refused = `Not sent. ${answer.reasons[0] ?? ''} ${OTHER_WAYS}`;
   await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, refused]);
   return { signer_id: signer.id, url: null, delivered: false, refused };
 }
@@ -850,12 +850,12 @@ export async function verifyRequest(ctx: Ctx, id: string) {
     { label: 'The audit trail is unbroken', ok: chain.ok, detail: chain.ok ? `${count(chain.checked, 'event')} checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
   ];
   const anchors = await query<{ hash: string; found: boolean }>(`select a.hash, exists (select 1 from sig_event e where e.agency_id = a.agency_id and e.hash = a.hash) as found from sig_anchor a where a.agency_id = $1`, [ctx.agency.id]);
-  if (anchors.length) { const ok = anchors.every((a) => a.found); checks.push({ label: 'The trail matches the daily anchors', ok, detail: ok ? `${count(anchors.length, 'daily copy')} of the newest hash still found in the trail.` : 'A hash copied into the audit log is no longer in the trail.' }); }
+  if (anchors.length) { const ok = anchors.every((a) => a.found); checks.push({ label: 'The trail matches the daily anchors', ok, detail: ok ? `${count(anchors.length, 'daily copy', 'daily copies')} of the newest hash still found in the trail.` : 'A hash copied into the audit log is no longer in the trail.' }); }
   const files = await keptAnchors(ctx.agency.id); const noted = await query<{ day: string; hash: string }>(`select to_char(day, 'YYYY-MM-DD') as day, hash from sig_anchor where agency_id = $1 and kept`, [ctx.agency.id]);
   if (files.length || noted.length) {
     const byDay = new Map(files.map((f) => [f.day, f.hash])); const known = new Set((await query<{ hash: string }>(`select hash from sig_event where agency_id = $1 and hash = any($2::text[])`, [ctx.agency.id, files.map((f) => f.hash)])).map((x) => x.hash));
     const ok = noted.every((n) => byDay.get(n.day) === n.hash) && files.every((f) => known.has(f.hash));
-    checks.push({ label: 'The trail matches the copies kept outside the database', ok, detail: ok ? `${count(files.length, 'daily copy')} compared.` : 'A copy kept outside the database is missing or differs from the trail.' });
+    checks.push({ label: 'The trail matches the copies kept outside the database', ok, detail: ok ? `${count(files.length, 'daily copy', 'daily copies')} compared.` : 'A copy kept outside the database is missing or differs from the trail.' });
   }
   const source = await readBlob(ctx.agency.id, String(request.source_sha256)).then(() => true, () => false);
   checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file has changed since it was saved.' });

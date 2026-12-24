@@ -242,11 +242,10 @@ export async function platformRoutes(app: FastifyInstance) {
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
     const record = await getRecord(ctx, request.params.object, request.params.id, { audit: true }).catch(async (e: unknown) => {
-      // A task that is there but closed to this person says so, and the refusal is kept (TASK-015).
+      // A task that is there but closed to this person says so. The refusal is kept by itself, like every other one (audit-requests.ts, TASK-015).
       if (request.params.object === 'task' && isUuid(request.params.id) && ctx.can('task.view')) {
-        const [there] = await query<{ number: string | null }>(`select number from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
+        const [there] = await query(`select 1 from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
         if (there) {
-          await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'refused', object: 'task', recordId: request.params.id, recordLabel: there.number ?? '', summary: 'Refused: tried to open a task they may not see', ip: ctx.ip, userAgent: ctx.userAgent });
           throw forbidden('You cannot open this task. It is assigned to someone else, or is about a record you may not see.');
         }
       }

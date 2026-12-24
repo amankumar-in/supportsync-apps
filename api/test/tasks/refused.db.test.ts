@@ -28,7 +28,8 @@ describe.skipIf(!url)('opening a task', () => {
     expect(refused.status).toBe(403);
     expect(refused.body.message).toMatch(/You cannot open this task/);
     expect(JSON.stringify(refused.body)).not.toContain('for Ada alone');
-    expect(await db.query(`select 1 from audit_log where agency_id = $1 and action = 'refused' and record_id = $2`, [agency, task])).toHaveLength(1);
+    // Kept once: two entries for one try would count twice among the privacy officer's signals.
+    await expect.poll(async () => (await db.query(`select 1 from audit_log where agency_id = $1 and action = 'refused' and record_id = $2`, [agency, task])).length).toBe(1);
     expect((await open('cy', '00000000-0000-4000-8000-000000000015')).status).toBe(404);
   });
 

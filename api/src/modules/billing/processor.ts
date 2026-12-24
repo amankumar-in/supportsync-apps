@@ -446,7 +446,7 @@ async function takeDue(ctx: Ctx, planId: string, day: string, out: { taken: numb
       words: { en: `Your automatic payment did not go through. ${retryOn ? 'We will try again in a few days.' : 'Your payment plan is paused.'} Please call us if your card has changed.`, es: `Su pago automático no se realizó. ${retryOn ? 'Lo intentaremos de nuevo en unos días.' : 'Su plan de pagos está en pausa.'} Llámenos si su tarjeta cambió.` },
       mail: failedMail(retryOn !== null, await paysOnline(ctx, payer.kind === 'guarantor' ? { object: 'member_contact', id: String(payer.contact.id) } : { object: 'member', id: memberId }) ? memberLink(ctx.agency, '/bills') : null) });
     const { notify } = await import('../messaging/notify.js');
-    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'All retries failed and the plan is paused. Call the member.'}${told.sent ? '' : ` The member wasn't notified. ${told.reasons.join(' ')}`}`, link: `/billing/member-accounts/${memberId}` }).catch(logFailure('Notice of a failed automatic payment'));
+    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'All retries failed and the plan is paused. Call the member.'}${told.sent ? '' : ` The member wasn't notified. ${told.reasons[0] ?? ''}`}`, link: `/billing/member-accounts/${memberId}` }).catch(logFailure('Notice of a failed automatic payment'));
     };
 }
 

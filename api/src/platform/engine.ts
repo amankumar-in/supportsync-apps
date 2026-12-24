@@ -652,6 +652,14 @@ async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = fal
   return names;
 }
 
+/** For a route that answers its own rows of a record type: the names of the records and people they link to, by the same rules as the engine's own answers. */
+export async function labelsOf(ctx: Ctx, key: string, rows: object[]): Promise<Array<Record<string, string>>> {
+  const object = await resolveObject(ctx.agency.id, key); const people = [...object.fields.filter((f) => f.type === 'user').map((f) => f.key), 'owner_id', 'created_by', 'updated_by']; const links = object.fields.filter((f) => f.type === 'lookup' && f.ref);
+  const at = (row: object, k: string) => { const v = (row as Record<string, unknown>)[k]; return typeof v === 'string' ? v : ''; }; const names = new Map<string, string>();
+  for (const f of links) for (const [id, name] of await linkedNames(ctx, f.ref!, [...new Set(rows.map((r) => at(r, f.key)).filter(isUuid))])) names.set(id, name);
+  const staff = [...new Set(rows.flatMap((r) => people.map((k) => at(r, k))).filter(Boolean))]; if (staff.length) for (const u of await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [staff])) names.set(u.id, u.name);
+  return rows.map((row) => Object.fromEntries([...links.map((f) => f.key), ...people].flatMap((k) => { const name = names.get(at(row, k)); return name ? [[k, name]] : []; })));
+}
 /** Takes fields that a role does not see out of every answer, list and copy of a record. The product's own steps still read them there, so that a check never goes silent because an administrator hid a field. */
 function conceal(record: Record<string, unknown>, keys: string[] | undefined): void {
   for (const k of keys ?? []) if (record[k] !== undefined) Object.defineProperty(record, k, { value: record[k], enumerable: false, configurable: true, writable: true });

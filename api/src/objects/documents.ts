@@ -271,7 +271,7 @@ defineObject({
 const OUTCOMES = new Set(['accepted', 'rejected']);
 
 defineObject({
-  key: 'document_send', label: 'Sent document', plural: 'Sent documents', group: 'documents', icon: 'send', numberPrefix: 'SND', phi: true, route: '/documents/sent', dateField: 'sent_at',
+  key: 'document_send', label: 'Sent document', plural: 'Sent documents', group: 'documents', icon: 'send', numberPrefix: 'SND', phi: true, dateField: 'sent_at',
   description: 'Document transmissions',
   nameField: 'number', stageField: 'status',
   fields: [

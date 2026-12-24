@@ -1,8 +1,9 @@
 // Insurance eligibility: run a check for one member, run many as a batch, record a check made by
 // hand, and read the history. The contract for screens is in docs/api/eligibility.md.
 import '../modules/eligibility/settings.js';
+import { finderPayer } from '../modules/eligibility/medicare-number.js';
 import '../modules/eligibility/coverage.js';
-import '../modules/eligibility/questions.js';
+import { coverageStandings } from '../modules/eligibility/questions.js';
 import { now } from '../lib/clock.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { getRecord, listRecords } from '../platform/engine.js';
 import { lookupSteps } from '../modules/eligibility/lookup-steps.js';
-import { coverageInUseSql } from '../modules/eligibility/in-use.js';
+import { coverageInUseSql, verifiedSinceSql } from '../modules/eligibility/in-use.js';
 import { statusLabels } from '../modules/eligibility/changes.js';
 import { benefitCodes, rejectReasons, serviceTypes } from '../modules/eligibility/codes.js';
 import { parseResponse, summarize271 } from '../modules/eligibility/parse271.js';
@@ -42,7 +43,7 @@ const present = (result: RunResult) => ({
 /** The columns a history list needs; the raw messages and full answer are left for the single-check view. */
 const LIST_COLUMNS = `c.id, c.number, c.member_id, c.payer_id, c.coverage_id, c.service_date, c.service_date_to, c.service_type, c.status, c.method, c.active, c.headline, c.plan_name, c.managed_care_plan,
   c.coverage_start, c.coverage_end, c.aid_code, c.county_code, c.share_of_cost, c.pcp, c.other_coverage, c.medicare, c.trace_number, c.reject_reason, c.reject_fix, c.reject_code,
-  c.has_changes, c.change_summary, c.changes, c.previous_check_id, c.task_id, c.batch_id, c.run_by, c.run_at, c.run_reason, c.attempts, c.duration_ms, c.evidence_note, c.evidence_reference, c.evidence_document_id, c.corrects_id, c.correction_reason, c.replaced_by_id, c.created_at`;
+  c.has_changes, c.change_summary, c.changes, c.previous_check_id, c.task_id, c.batch_id, c.run_by, c.scheduled_by, c.route_approved_by, c.run_at, c.run_reason, c.attempts, c.duration_ms, c.evidence_note, c.evidence_reference, c.evidence_document_id, c.corrects_id, c.correction_reason, c.replaced_by_id, c.created_at`;
 
 async function history(ctx: Ctx, memberId: string, limit: number, payerId?: string) {
   const params: unknown[] = [ctx.agency.id, memberId, limit];
@@ -69,7 +70,9 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     return {
       canRun: ctx.can('eligibility.run'),
       today: todayIn(ctx.agency.timezone),
-      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays, duplicateMinutes: settings.duplicateMinutes, timeoutSeconds: settings.timeoutSeconds, monthlyDay: settings.monthlyDay, runHour: settings.runHour, freshDays: settings.freshDays, perMinute: settings.perMinute, askFrom: settings.askFrom, askTo: settings.askTo, notifyIds: settings.notifyIds },
+      /** Shown only where it is on, the connection offers it and this person may. */
+      findsMedicareNumber: ctx.can('eligibility.medicare_number') && ctx.can('eligibility.run') && Boolean(await finderPayer(ctx)),
+      settings: { medicareNumberLookup: settings.medicareNumberLookup, recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays, duplicateMinutes: settings.duplicateMinutes, timeoutSeconds: settings.timeoutSeconds, monthlyDay: settings.monthlyDay, runHour: settings.runHour, freshDays: settings.freshDays, perMinute: settings.perMinute, askFrom: settings.askFrom, askTo: settings.askTo, notifyIds: settings.notifyIds },
       programs: ctx.can('setup.agency') ? programs : [], rules: ctx.can('setup.agency') ? settings.rules : [],
       statuses: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
       serviceTypes: Object.entries(serviceTypes).map(([value, label]) => ({ value, label })),
@@ -90,17 +93,17 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const settings = eligibilitySettings(ctx);
     const [row] = await query<Record<string, number>>(
       `with cov as (
-         select c.* from o_coverage c where c.agency_id = $1 and ${coverageInUseSql('c', '$3::date')}
+         select c.* from o_coverage c where c.agency_id = $1 and ${coverageInUseSql('c', '$2::date')}
        )
        select (select count(*)::int from cov) as coverages,
-              (select count(*)::int from cov where last_verified_on >= $2::date) as verified,
-              (select count(*)::int from cov where last_verified_on is null or last_verified_on < $2::date) as not_verified,
+              (select count(*)::int from cov where last_verified_on >= ${verifiedSinceSql('$1::uuid', '$2::date')}) as verified,
+              (select count(*)::int from cov where last_verified_on is null or last_verified_on < ${verifiedSinceSql('$1::uuid', '$2::date')}) as not_verified,
               (select count(*)::int from cov where last_verified_on is null) as never_checked,
               (select count(*)::int from cov where last_verified_result is not null and last_verified_result not ilike 'Active%') as problems,
-              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and has_changes and run_at >= $4::timestamptz - interval '30 days') as changes_30_days,
-              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and status in ('payer_unavailable', 'error', 'rejected') and run_at >= $4::timestamptz - interval '7 days') as unanswered_7_days,
+              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and has_changes and run_at >= $3::timestamptz - interval '30 days') as changes_30_days,
+              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and status in ('payer_unavailable', 'error', 'rejected') and run_at >= $3::timestamptz - interval '7 days') as unanswered_7_days,
               (select count(*)::int from o_coverage_change where agency_id = $1 and deleted_at is null and status = 'open') as open_changes`,
-      [ctx.agency.id, new Date(new Date(`${todayIn(ctx.agency.timezone)}T00:00:00Z`).getTime() - settings.recheckDays * 86_400_000).toISOString().slice(0, 10), todayIn(ctx.agency.timezone), now().toISOString()],
+      [ctx.agency.id, todayIn(ctx.agency.timezone), now().toISOString()],
     );
     return { recheckDays: settings.recheckDays, ...row };
   });
@@ -162,7 +165,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'eligibility_check', recordId: member.id, summary: 'Viewed eligibility history', ip: ctx.ip, userAgent: ctx.userAgent });
     const iso = (v: unknown) => (v ? String(v).slice(0, 10) : null); const today = todayIn(ctx.agency.timezone);
     const warnings = coverageWarnings(coverage.map((c) => ({ id: String(c.id), name: String(c.payer_name ?? c.plan_name ?? 'Coverage'), type: String(c.payer_type ?? ''), rank: c.rank === null ? null : Number(c.rank), from: iso(c.effective_date), to: iso(c.end_date), active: (c.status ?? 'active') === 'active', msp: iso(c.msp_answered_on) })), today);
-    return { memberId: member.id, coverage, warnings, changes: ctx.can('coverage.view') ? (await reviews.changeWorklist(ctx, { memberId: member.id })).rows : [], checks: await history(ctx, member.id, limit, payerId) };
+    return { memberId: member.id, coverage, unverified: (await coverageStandings(ctx, member.id)).filter((c) => c.state === 'unverified').map((c) => c.id), warnings, changes: ctx.can('coverage.view') ? (await reviews.changeWorklist(ctx, { memberId: member.id })).rows : [], checks: await history(ctx, member.id, limit, payerId) };
   });
 
   // ----- A check made by hand on the payer's portal -----

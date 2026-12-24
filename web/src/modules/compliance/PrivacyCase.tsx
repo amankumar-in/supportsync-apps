@@ -4,7 +4,7 @@ import { App, Button } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, download } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatIp } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { ObjectDef } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
@@ -48,7 +48,7 @@ export function PrivacyFacts({ detail, def, step, toMembers }: { detail: CaseDet
     <>
       <NoticeLines detail={detail} step={step} toMembers={toMembers} />
       <FactSection title="Report" {...of} more={[(detail.plans?.length ?? 0) > 0 && ['Health plans involved', detail.plans!.join(', ')]]} fields={['occurred_on', 'discovered_at', 'attempts', 'attempts_until', 'phi_involved', 'part2', 'california', 'subject_user_id', 'vendor_id', 'vendor_discovered_on', 'data_owner_id', 'device', 'reported_from', 'reporter_member_id', 'reporter_name', 'report_method', 'reported_at', 'what_happened', 'done_so_far', 'false_alarm_reason']} />
-      {seen.length > 0 && <Section title="Finding"><CaseFacts {...of} fields={['rule_name']} /><ul className="cp-lines">{[...seen].reverse().slice(0, 10).map((s) => <li key={s.at}><div><b>{formatDateTime(s.at)}</b><small>{[...s.facts.map((f) => `${f.name}: ${f.value}`), s.ip && `Network address ${s.ip}`].filter(Boolean).join(', ')}</small></div></li>)}</ul></Section>}
+      {seen.length > 0 && <Section title="Finding"><CaseFacts {...of} fields={['rule_name']} /><ul className="cp-lines">{[...seen].reverse().slice(0, 10).map((s) => <li key={s.at}><div><b>{formatDateTime(s.at)}</b><small>{[...s.facts.map((f) => `${f.name}: ${f.value}`), s.ip && `IP address ${formatIp(s.ip) ?? s.ip}`].filter(Boolean).join(', ')}</small></div></li>)}</ul></Section>}
       {r.stage !== 'reported' && (actions.length > 0 || r.containment || detail.manages) && r.category !== 'attempt_no_access' && (
         <Section title="Containment" extra={<div className="cp-extra">{containing}</div>}>
           <CaseFacts {...of} fields={['contained_on', 'containment']} />

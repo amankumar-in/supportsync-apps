@@ -52,7 +52,7 @@ registerDdl(
   `create table if not exists mig_template (id uuid primary key default gen_random_uuid(), source_system text not null, name text not null, content jsonb not null, notes text, made_by_name text not null, made_at timestamptz not null)`,
 );
 
-export const STAGES = { planned: 'Planned', inventory: 'Inventory', mapping: 'Mapping', rehearsal: 'Trial run', reconciling: 'Reconciling', signed_off: 'Signed off', cut_over: 'Cut over', closed: 'Closed' } as const; export type Stage = keyof typeof STAGES;
+export const STAGES = { planned: 'Planning', inventory: 'Inventory', mapping: 'Mapping', rehearsal: 'Trial run', reconciling: 'Reconciliation', signed_off: 'Sign-off', cut_over: 'Cutover', closed: 'Closed' } as const; export type Stage = keyof typeof STAGES;
 /** A stage as an agency has it: the eight that the work itself moves through, under the agency's names, and its own ones between them. */
 export interface AgencyStage { key: string; label: string; own?: true }
 const FIXED = Object.keys(STAGES) as Stage[]; export const isFixed = (key: string): key is Stage => key in STAGES;
@@ -69,8 +69,8 @@ export function openStages(stages: AgencyStage[], at: string): AgencyStage[] {
   return stages.slice(from, to);
 }
 export const SLOTS = { clinical: 'Clinical', billing: 'Billing', privacy: 'Privacy', owner: 'Agency owner' } as const; export type Slot = keyof typeof SLOTS;
-export const CATEGORIES = { people: 'People and cases', appointments: 'Appointments', tasks: 'Open tasks', restricted: 'Restricted note classes', signed: 'Signed notes and documents', consents: 'Consents and restrictions', billing: 'Billing', identifiers: 'Identifiers', staff: 'Staff assignments', timestamps: 'Timestamps', attachments: 'Attachments' } as const; export type Category = keyof typeof CATEGORIES;
-export const REASONS = { identity: 'Uncertain identity', missing_original: 'Missing signed note', orphan: 'Attachment without owner', unreadable: 'Unreadable file', restriction: 'Uncertain restriction label', value: 'Value not matched', conflict: 'Changed in both systems', signature: 'Author and signature differ', inaccessible: 'Inaccessible record' } as const; export type Reason = keyof typeof REASONS;
+export const CATEGORIES = { people: 'People and cases', appointments: 'Appointments', tasks: 'Open tasks', restricted: 'Restricted note types', signed: 'Signed notes and documents', consents: 'Consents and restrictions', billing: 'Billing', identifiers: 'Identifiers', staff: 'Staff assignments', timestamps: 'Timestamps', attachments: 'Attachments' } as const; export type Category = keyof typeof CATEGORIES;
+export const REASONS = { identity: 'Possible duplicate', missing_original: 'Missing signed note', orphan: 'Unlinked attachment', unreadable: 'Unreadable file', restriction: 'Uncertain restriction label', value: 'Value not matched', conflict: 'Changed in both systems', signature: 'Author and signature differ', inaccessible: 'Member not found' } as const; export type Reason = keyof typeof REASONS;
 
 export interface Settings { unmatched: 'error' | 'quarantine'; strong_key: string[]; sample_size: number | null; disposal_days: number; warn_days: number | null; parallel_days: number | null; file_pattern: string | null; sensitive_types: string[]; one_person_two_slots: string | null }
 export const DEFAULTS: Settings = { unmatched: 'quarantine', strong_key: [], sample_size: null, disposal_days: 30, warn_days: null, parallel_days: null, file_pattern: null, sensitive_types: [], one_person_two_slots: null };
@@ -81,7 +81,7 @@ export interface Project { id: string; agency_id: string; name: string; source_s
 export interface FileRow { id: string; project_id: string; wave_id: string | null; name: string; folder: string | null; category: Category | null; object: string | null; sha256: string; size: number; mime: string | null; kind: 'table' | 'document' | 'unreadable'; sheet: string | null; rows: number | null; pages: number | null; headers: string[]; profile: Record<string, Profile>; version: number; replaced_by: string | null; state: 'staged' | 'disposed'; problem: string | null; scan: string | null; uploaded_by_name: string; uploaded_at: Date }
 /** How one file fills one record type. Files are named by their headings, so a later export of the same report finds its mapping. */
 export interface SheetMap { file_name: string; object: string; columns: ColumnMap[]; special: Partial<Record<Special, string>>; decisions: Record<string, string> }
-export const SPECIALS = { external_id: 'ID in prior system', created: 'Created in prior system', modified: 'Changed in prior system', author: 'Author in prior system', label: 'Restriction label', file: 'File name', documented: 'Note expected' } as const; export type Special = keyof typeof SPECIALS;
+export const SPECIALS = { external_id: 'ID in prior system', created: 'Created in prior system', modified: 'Last modified in prior system', author: 'Author in prior system', label: 'Restriction label', file: 'File name', documented: 'Visit documented' } as const; export type Special = keyof typeof SPECIALS;
 export interface Mapping { id: string; project_id: string; version: number; content: { sheets: SheetMap[] }; state: 'draft' | 'published'; reason: string | null; author_name: string; created_at: Date; published_at: Date | null }
 
 export const log = (ctx: Ctx, projectId: string | null, action: string, detail?: string | null, fileName?: string | null) => query(`insert into mig_log (agency_id, project_id, at, user_id, user_name, action, file_name, detail, ip) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.agency.id, projectId, now(), ctx.user.id, ctx.user.name, action, fileName ?? null, detail ?? null, ctx.ip]);

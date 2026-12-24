@@ -40,7 +40,7 @@ export function LanguagesPage() {
         locale={{ emptyText: words ? 'No matches' : show === 'open' ? 'Everything is translated' : 'No labels or values of your own' }} columns={[
           { title: 'English', key: 'english', render: (_, l) => <><b>{l.english}</b>{l.state === 'changed' && <small className="fs-was">Was “{l.was}” when it was translated</small>}</> },
           { title: 'Translation', key: 'text', width: '40%', render: (_, l) => <Input.TextArea aria-label={`${now.label} for ${l.english}`} autoSize={{ minRows: 1, maxRows: 6 }} maxLength={2000} disabled={busy} value={typed[l.item] ?? l.text ?? ''} onChange={(e) => { const v = e.target.value; setTyped((all) => { const { [l.item]: _was, ...rest } = all; return v === (l.text ?? '') && l.state !== 'changed' ? rest : { ...rest, [l.item]: v }; }); }} /> },
-          { title: 'Used in', key: 'place', render: (_, l) => <>{l.place}{l.members && <small className="fs-was">Members see it</small>}</> },
+          { title: 'Used in', key: 'place', render: (_, l) => <>{l.place}{l.members && ' '}{l.members && <small className="fs-was">Visible to members</small>}</> },
           { title: 'Type', key: 'kind', render: (_, l) => KIND[l.kind] },
           { title: 'Date translated', key: 'at', render: (_, l) => (l.at ? <>{formatDate(l.at)}<small className="fs-was">{l.by}</small></> : null) },
         ]} />}

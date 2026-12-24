@@ -14,4 +14,10 @@ describe('help manual', () => {
     const missing: string[] = []; for (const a of ARTICLES) for (const p of a.parts) for (const t of [...(p.steps ?? []), ...(p.text ?? [])]) for (const [, label] of t.matchAll(/\*\*(.+?)\*\*/g)) if (!screens.includes(label!)) missing.push(`${a.id}: ${label}`); expect(missing).toEqual([]);
   });
   it('opens at the topic of the screen and finds by other words', () => { expect(articleFor('/billing/month-close')?.id).toBe('month'); expect(articleFor('/o/member/123')?.id).toBe('member'); expect(articleFor('/reports/quality/x')?.id).toBe('quality'); expect(articleFor('/nowhere')).toBeNull(); expect(searchHelp('835 check')[0]!.id).toBe('payments'); expect(searchHelp('zzzz')).toEqual([]); expect(new Set(ARTICLES.map((a) => a.id)).size).toBe(ARTICLES.length); });
+  it('every page that a module names for the menu can be reached: from the menu or from another screen', () => {
+    const lost: string[] = []; const read = files.map((f) => ({ f, text: readFileSync(f, 'utf8') }));
+    for (const { f, text } of read.filter((x) => /modules[\\/][^\\/]+[\\/]index\.tsx$/.test(x.f))) for (const [, label, at] of text.matchAll(/\{ key: '[^']+', label: '([^']+)'.{0,120}?path: '([^'?]+)/g))
+      if (!read.some((x) => x.f !== f && [`'${at}'`, `"${at}"`, `\`${at}\``, `'${at}?`, `\`${at}?`, `"${at}?`].some((w) => x.text.includes(w)))) lost.push(`${label} ${at}`);
+    expect(lost).toEqual([]);
+  });
 });

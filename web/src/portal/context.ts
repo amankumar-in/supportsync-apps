@@ -1,3 +1,4 @@
+import { displayTimeZone } from '../lib/format';
 import { createContext, useContext } from 'react';
 import { STRINGS, type Lang, type Strings } from './strings';
 
@@ -17,9 +18,9 @@ export function longDate(value: string | null | undefined, lang: Lang, timeZone?
   const date = plain ? new Date(`${value}T12:00:00`) : new Date(value);
   // The day of the week helps with a near date, not with a birthday or a consent signed years ago.
   const near = Math.abs(date.getTime() - new Date().getTime()) < 300 * 86_400_000;
-  const words = date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: near ? 'long' : undefined, month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(timeZone && !plain ? { timeZone } : {}) });
+  const words = date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: near ? 'long' : undefined, month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(!plain ? { timeZone: timeZone ?? displayTimeZone() } : {}) });
   return lang === 'es' ? dayInSpanish(words) : words;
 }
 export function clockTime(value: string, lang: Lang, timeZone?: string): string {
-  return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) });
+  return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(/Z$|[+-]\d\d:?\d\d$/.test(value) ? { timeZone: timeZone ?? displayTimeZone() } : {}) });
 }

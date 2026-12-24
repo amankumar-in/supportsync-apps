@@ -17,7 +17,7 @@ type Kind = 'note' | 'care_plan';
 interface Line { request_id: string; number: string; document_id: string; signed_document_id: string | null; status: string; name: string; relationship: string | null; signed_at: string | null; wants_paper: boolean; decline_reason: string | null; waiting: boolean }
 interface Signer { key: string; name: string; member: boolean; relationship: string | null; email: string | null; phone: string | null; blocked: string | null }
 interface State { may: boolean; why: string | null; lines: Line[]; signers: Signer[] }
-interface Asked { request_id: string; document_id: string; sign_path: string | null; link: string | null; delivered: boolean }
+interface Asked { request_id: string; document_id: string; sign_path: string | null; link: string | null; delivered: boolean; refused?: string | null }
 
 export function useMemberSignature(object: Kind, recordId: string, on = true) {
   const { can } = useMeta();
@@ -49,6 +49,7 @@ export function AskSignature({ object, recordId, signers, onClose }: { object: K
     if (done.sign_path) { void navigate(done.sign_path); return; }
     if (v.delivery === 'paper') { await printDocument(done.document_id).catch((e: unknown) => void message.error(errorText(e))); return; }
     if (!done.delivered && done.link) { const link = new URL(done.link, window.location.origin).href; modal.warning({ title: 'The message was not sent', content: <><p>Give the signer this link.</p><Typography.Paragraph copyable code>{link}</Typography.Paragraph></>, okText: 'Done' }); }
+    else if (!done.delivered && done.refused) modal.warning({ title: 'The message was not sent', content: done.refused.replace(/^Not sent\. /, ''), okText: 'Done' });
   };
   return (
     <Ask title="Ask for signature" ok="Continue" done="Signature requested" onClose={onClose} run={run} initial={{ signer: free.length === 1 ? free[0]!.key : free.find((s) => s.member)?.key, delivery: 'in_person' }}>

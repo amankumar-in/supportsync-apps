@@ -97,6 +97,9 @@ export async function fileConnection(ctx: Ctx, payerId: string): Promise<RecordR
   return c && list(c.transactions).includes('270') && ['sftp', 'ftps', 'availity', 'https', 'manual'].includes(str(c.route || 'sftp')) ? c : null;
 }
 
+const oneByOne = (p: Awaited<ReturnType<typeof prepare>>) => p.payer.eligibility_one_type === true && p.serviceTypes.length > 1;
+/** What a file asks about. A payer that takes one service type in an inquiry is asked about the plan as a whole, or the first one, and the check names the others. */
+export const fileTypes = (payer: Row, types: string[]): { asked: string[]; left: string[] } => { if (payer.eligibility_one_type !== true || types.length < 2) return { asked: types, left: [] }; const one = types.includes('30') ? '30' : types[0]!; return { asked: [one], left: types.filter((t) => t !== one) }; };
 interface Ready { index: number; item: BatchItem; prepared: Awaited<ReturnType<typeof prepare>> }
 
 /**
@@ -114,6 +117,8 @@ export async function sendByFile(ctx: Ctx, batch: Row, items: BatchItem[], deps:
     try { prepared = await prepare(ctx, { memberId: item.member_id, payerId: str(batch.payer_id) || null, serviceDate: str(batch.service_date).slice(0, 10) || null, serviceTypes, system: true }); } catch { continue; } // asked one at a time, which records why it could not be
     const payerId = str(prepared.payer.id);
     if (none.has(payerId)) continue;
+    // Several service types for a payer that takes one in an inquiry are asked on the line where that is possible: a file holds one question for each member.
+    if (oneByOne(prepared) && !['manual'].includes(prepared.transport)) continue;
     let group = byPayer.get(payerId);
     if (!group) {
       const connection = await fileConnection(ctx, payerId);
@@ -145,14 +150,15 @@ async function buildAndSend(ctx: Ctx, batch: Row, items: BatchItem[], payerId: s
   const gate = partner.route === 'manual' ? null : await sendGate(ctx.agency, { what: 'eligibility', payerId });
   const simulated = gate?.go === 'simulate';
   // What stops a real file from leaving is said before one is built: the connection's setup, the approved route and the agency's own switch.
-  let stop = '';
+  let stop = ''; let approver: string | null = null; const automatic = Boolean((batch.criteria as Row | null)?.automatic);
   if (gate?.go === 'stop') stop = gate.message ?? 'Nothing was sent.';
   else if (!simulated) {
     const gaps = readiness(partner, '270');
     if (gaps.length) stop = `The connection is not complete. Missing: ${gaps.join('; ')}.`;
     else if (!settings.simulatorAllowed) {
-      const { approvedRoute } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, payerId, 'eligibility');
+      const { approvedRoute, routeTakes } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, payerId, 'eligibility'); approver = str(route?.approved_by) || null;
       if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) stop = 'No approved electronic eligibility route is on file for this payer. Complete it under Billing setup, Routes.';
+      else if (!routeTakes(route, 'batch', str(members[0]!.prepared.payer.type))) stop = `Route ${str(route.number)} is approved for real-time checks only. Batch files need their own approval under Billing setup, Routes.`;
     }
   }
   if (stop) { for (const m of members) await skip(ctx, batchId, items, m.index, stop); return; }
@@ -170,12 +176,12 @@ async function buildAndSend(ctx: Ctx, batch: Row, items: BatchItem[], payerId: s
     const st = String(bodies.length + 1).padStart(4, '0');
     const check = await createRecord(ctx, 'eligibility_check', {
       member_id: member.id, payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_type: serviceTypes.join(','), status: 'pending', method: 'batch_file',
-      test_check: partner.envelope.usage === 'T' && !simulated, run_at: at.toISOString(), run_by: batch.requested_by ?? ctx.user.id, idempotency_key: `batch:${batchId}:${str(member.id)}:${fileId}`,
+      test_check: partner.envelope.usage === 'T' && !simulated, run_at: at.toISOString(), ...(automatic ? { scheduled_by: settings.scheduleApprovedBy ?? '', route_approved_by: approver } : { run_by: batch.requested_by ?? ctx.user.id }), idempotency_key: `batch:${batchId}:${str(member.id)}:${fileId}`,
       batch_id: batchId, run_reason: str(batch.kind) === 'monthly' ? 'monthly' : 'batch', subscriber_id_sent: m.prepared.subscriberId, headline: 'In a file to the payer, waiting for the answer.',
     }, { system: true });
     let built;
     try {
-      built = build270({ ...m.prepared.request, sender: { id: partner.envelope.senderId || 'SUPPORTSYNC', qualifier: partner.envelope.senderQualifier }, receiver: { id: partner.envelope.receiverId || str(payer.payer_id), qualifier: partner.envelope.receiverQualifier }, groupReceiver: partner.envelope.applicationReceiver || undefined, usage: partner.envelope.usage, delimiters: partner.profile.delimiters, controlNumber: control, referenceId: str(check.number), at });
+      built = build270({ ...m.prepared.request, serviceTypeCodes: fileTypes(payer, serviceTypes).asked, sender: { id: partner.envelope.senderId || 'SUPPORTSYNC', qualifier: partner.envelope.senderQualifier }, receiver: { id: partner.envelope.receiverId || str(payer.payer_id), qualifier: partner.envelope.receiverQualifier }, groupReceiver: partner.envelope.applicationReceiver || undefined, usage: partner.envelope.usage, delimiters: partner.profile.delimiters, controlNumber: control, referenceId: str(check.number), at });
     } catch (error) {
       await updateRecord(ctx, 'eligibility_check', check.id, { status: 'error', headline: 'The question could not be put in a file.', reject_reason: (error as Error).message }, { system: true });
       await setItem(ctx, batchId, items, m.index, { state: 'failed', check_id: check.id, message: (error as Error).message });
@@ -424,7 +430,8 @@ async function answerCheck(ctx: Ctx, check: RecordRow, x12: string, reference: s
   const row = async (table: 'o_member' | 'o_coverage' | 'o_payer', id: unknown) => (id ? (await query<Row>(`select * from ${table} where agency_id = $1 and id = $2`, [ctx.agency.id, id]))[0] ?? null : null);
   const [member, coverage, payer] = await Promise.all([row('o_member', check.member_id), row('o_coverage', check.coverage_id), row('o_payer', check.payer_id)]);
   if (!member || !payer) return;
-  await settle(ctx, check, { member, coverage, payer, serviceDate: str(check.service_date).slice(0, 10), settings: eligibilitySettings(ctx), subscriberId: str(check.subscriber_id_sent), practice: check.test_check === true, traceNumber: str(check.trace_number), leadId: null }, { x12, reference }, {});
+  await settle(ctx, check, { member, coverage, payer, serviceDate: str(check.service_date).slice(0, 10), settings: eligibilitySettings(ctx), subscriberId: str(check.subscriber_id_sent), practice: check.test_check === true, traceNumber: str(check.trace_number), leadId: null,
+    more: fileTypes(payer, str(check.service_type).split(',').filter(Boolean)).left.map((code) => ({ code, traceNumber: '', x12: null, why: 'This payer takes one service type per inquiry, so the file did not ask about it.' })) }, { x12, reference }, {});
 }
 
 async function tellBilling(ctx: Ctx, task: { subject: string; description: string; source_key: string }): Promise<void> {

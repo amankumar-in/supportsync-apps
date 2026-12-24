@@ -47,21 +47,21 @@ export const summaryLine = (event: string, n: number, label: string): string => 
 
 registerNotificationEvent({ key: 'message.assigned', group: 'Conversations', label: 'A conversation is assigned to me', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.reply', group: 'Conversations', label: 'Someone replies in my conversation', defaults: { push: true } });
-registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in a note', defaults: { email: 'daily', push: true } });
+registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in an internal note', defaults: { email: 'daily', push: true } });
 registerNotificationEvent({ key: 'message.sla', group: 'Conversations', label: 'A reply is nearly due or overdue', defaults: { push: true } });
-registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload is waiting past the reply target', urgent: true, defaults: { push: true } });
+registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'Reply overdue for a member on my team’s caseload', urgent: true, defaults: { push: true } });
 registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label: 'A message I sent could not be delivered or was stopped' });
 registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'Someone on my caseload opted out of texts', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
 registerNotificationEvent({ key: 'message.connection', group: 'Conversations', label: 'Texting, email or a mailbox loses its connection', defaults: { email: 'instant', push: true } });
-registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording awaiting my approval' });
-registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
+registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Message template pending my approval' });
+registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My message template is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.reply', group: 'Staff chat', label: 'Someone replies in a chat thread I am part of', defaults: { push: true } });
 registerNotificationEvent({ key: 'broadcast.finished', group: 'Broadcasts', label: 'A broadcast I started finishes' });
-registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications (tasks, calendar, approvals)' });
+registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications' });
 
 export interface NotifyInput {
   /** Kind of event, e.g. "message.assigned". Unknown keys use the "Other notifications" preferences. */

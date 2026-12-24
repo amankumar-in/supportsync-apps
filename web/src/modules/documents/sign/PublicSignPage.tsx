@@ -96,7 +96,7 @@ function Frame({ agency, lang, setLang, t, wide, at, inside, greeting, children 
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
           {agency?.logo && <img src={agency.logo} alt={agency.logo_named ? agency.name : ''} className="ss-sign-logo" />}
-          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
+          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         {/* Opened from the member website, it keeps that site's Leave quickly. */}
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}

@@ -47,12 +47,14 @@ function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
   for (const x of summary?.identifiers ?? []) if (x.value !== summary?.memberId) add(`i-${x.label}-${x.value}`, x.label, x.value);
   if (summary?.medicare && (summary.medicare.partA || summary.medicare.partB || summary.medicare.advantagePlan)) {
     const parts = [
-      summary.medicare.partA ? `Part A${summary.medicare.partAStart ? ` since ${formatDate(summary.medicare.partAStart)}` : ''}` : '',
-      summary.medicare.partB ? `Part B${summary.medicare.partBStart ? ` since ${formatDate(summary.medicare.partBStart)}` : ''}` : '',
-      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}${summary.medicare.advantageContract ? ` (${summary.medicare.advantageContract})` : ''}` : '', summary.medicare.partDPlan ? `Part D: ${summary.medicare.partDPlan}` : '',
+      summary.medicare.partA ? `Part A${summary.medicare.partAStart ? ` ${summary.medicare.partAEnd ? dateRange(summary.medicare.partAStart, summary.medicare.partAEnd) : `since ${formatDate(summary.medicare.partAStart)}`}` : ''}` : '',
+      summary.medicare.partB ? `Part B${summary.medicare.partBStart ? ` ${summary.medicare.partBEnd ? dateRange(summary.medicare.partBStart, summary.medicare.partBEnd) : `since ${formatDate(summary.medicare.partBStart)}`}` : ''}` : '',
+      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}${summary.medicare.advantageContract ? ` (${summary.medicare.advantageContract})` : ''}${summary.medicare.advantageStart ? `, ${summary.medicare.advantageEnd ? dateRange(summary.medicare.advantageStart, summary.medicare.advantageEnd) : `since ${formatDate(summary.medicare.advantageStart)}`}` : ''}` : '', summary.medicare.partDPlan ? `Part D: ${summary.medicare.partDPlan}` : '',
       summary.medicare.primaryToMedicare ? 'Another payer comes before Medicare' : '',
     ].filter(Boolean);
     add('medicare', 'Medicare', parts.join(' · '));
+    if (has(summary.medicare.deductibleRemaining)) add('medicare-deductible', 'Part B deductible remaining', formatMoney(summary.medicare.deductibleRemaining));
+    if (summary.qmb) add('qmb', 'Qualified Medicare Beneficiary', dateRange(summary.qmb.from, summary.qmb.to) || 'Yes');
   } else if (!summary && check?.medicare) add('medicare', 'Medicare', 'Yes');
   if (!summary?.otherPayers.length) add('other', 'Other health coverage', check?.other_coverage);
   return facts;
@@ -160,10 +162,11 @@ function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: Resu
       )}
       {alsoCovered.length > 0 && <p>Covered (no amounts): {alsoCovered.join(', ')}</p>}
       {(data.changes?.length ?? 0) > 0 && (<><h2>{data.check?.previous_check_id ? 'Changes since last check' : 'Review'}</h2><ul>{data.changes!.map((c, i) => <li key={i}>{c.message}</li>)}</ul></>)}
+      {(summary?.unanswered?.length ?? 0) > 0 && (<><h2>No answer for these services</h2><ul>{summary!.unanswered!.map((u) => <li key={u.code}>{u.label || u.code}: {u.why}</li>)}</ul></>)}
       {(summary?.messages.length ?? 0) > 0 && (<><h2>Payer messages</h2><ul>{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
       {check && (
         <p className="elig-print-foot">
-          Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : check.scheduled_by ? `scheduled check, schedule set by ${check.scheduled_by}` : check.scheduled_by === '' ? 'scheduled check' : 'SupportSync (automatic)'} · {methodLabel(check.method)}
+          Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : check.scheduled_by ? `scheduled check, schedule set by ${check.scheduled_by}${check.route_approved_by ? `, connection approved by ${personName(check.route_approved_by)}` : ''}` : check.scheduled_by === '' ? `scheduled check${check.route_approved_by ? `, connection approved by ${personName(check.route_approved_by)}` : ''}` : 'SupportSync (automatic)'} · {methodLabel(check.method)}
           {check.trace_number ? ` · Trace number ${check.trace_number}` : ''}{summary?.payerTraceNumber ? ` · Payer confirmation number ${summary.payerTraceNumber}` : ''} · Printed {formatDateTime(new Date().toISOString())} by {meta.user.name}
         </p>
       )}
@@ -247,6 +250,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect
           {alsoCovered.length > 0 && <p className="elig-also">{benefits.length ? 'Other covered services' : 'Covered'}, no amounts given: {alsoCovered.join(', ')}</p>}
         </Section>
       )}
+      {(summary?.unanswered?.length ?? 0) > 0 && <Section title="No answer for these services"><Facts items={summary!.unanswered!.map((u): [string, string] => [u.label || u.code, u.why])} /></Section>}
       {(summary?.messages.length ?? 0) > 0 && <Section title="Messages from the payer"><ul className="elig-list">{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></Section>}
       {check?.evidence_note && <Section title="Evidence"><p className="ss-longtext">{check.evidence_note}</p>{check.evidence_reference && (/^https?:\/\//.test(check.evidence_reference) ? <a href={check.evidence_reference} target="_blank" rel="noreferrer noopener">{check.evidence_reference}</a> : check.evidence_reference)}{Boolean(check.evidence_document_id) && <ProofLink id={String(check.evidence_document_id)} label="Screenshot or file" />}</Section>}
       {check && (

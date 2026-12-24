@@ -61,7 +61,7 @@ export interface SendResult {
 
 /** How a person said that they want no more messages. */
 export const OPT_OUT_METHODS: Record<string, string> = { voice: 'By phone', in_person: 'In person', app: 'In the member website', writing: 'In writing' };
-export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions', shared: 'Shared with me', unmatched: 'Unmatched', escalated: 'Escalated', sent: 'Sent', scheduled: 'Scheduled', failed: 'Not delivered', spam: 'Spam', trash: 'Trash' };
+export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for their reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions', shared: 'Shared with me', unmatched: 'Unmatched', escalated: 'Escalated', sent: 'Sent', scheduled: 'Scheduled', failed: 'Not delivered', spam: 'Spam', trash: 'Trash' };
 export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', call: 'Call', fax: 'Fax', voicemail: 'Voicemail', todo: 'Member to-do', event: 'Activity' };
 export const PURPOSE_LABELS: Record<Purpose, string> = { operational: 'Operational notice', action_prompt: 'Action prompt', secure_prompt: 'Secure message prompt', sensitive: 'Sensitive' };
 export const PURPOSE_HELP: Record<Purpose, string> = {
@@ -77,7 +77,7 @@ export function fixedWords(channel: string | null, purpose: Purpose): string | n
   if (purpose === 'secure_prompt') return `The ${what} will only say “You have a new secure message”.`;
   return channel === 'sms' && purpose === 'action_prompt' ? 'The text will only say “You have 1 item to review”, with the link.' : null;
 }
-export const STATUS_LABELS: Record<string, string> = { open: 'Open', pending: 'Waiting for reply', closed: 'Closed' };
+export const STATUS_LABELS: Record<string, string> = { open: 'Open', pending: 'Waiting for their reply', closed: 'Closed' };
 export const MESSAGE_STATUS: Record<string, { label: string; color: string }> = {
   queued: { label: 'Sending', color: 'processing' }, scheduled: { label: 'Waiting to send', color: 'gold' }, sent: { label: 'Sent', color: 'default' }, delivered: { label: 'Delivered', color: 'success' },
   failed: { label: 'Not delivered', color: 'error' }, blocked: { label: 'Not sent', color: 'error' }, cancelled: { label: 'Canceled', color: 'default' }, received: { label: 'Received', color: 'default' },

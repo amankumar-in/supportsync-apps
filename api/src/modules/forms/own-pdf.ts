@@ -1,6 +1,7 @@
 // The agency's own PDF with the answers of a completed form in it: in the PDF's own boxes by name, or at the places somebody chose on its pages.
 // A signature is drawn only where that person signed: members, helpers and people outside sign on this very PDF through the signing engine
 // (`signaturePlaces`), and staff once their signature is on the response. Precedent: Jotform (PDF editor, map fields to an uploaded PDF).
+import { count } from '../../lib/words.js';
 import { PDFCheckBox, PDFDocument, PDFDropdown, PDFRadioGroup, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { query } from '../../db/client.js';
 import { drawLine, linesFor } from '../../lib/any-script.js';
@@ -36,7 +37,7 @@ export async function checkMap(ctx: Ctx, map: PdfMap, defs: Array<FormDefinition
     if (!known.has(to.field)) throw badRequest(`The question “${to.field}” is no longer on this form. Remove its box from the PDF.`);
     if (to.control) { if (!form.getFieldMaybe(to.control)) throw badRequest(`This PDF has no box named “${to.control}”.`); continue; }
     if (to.page === undefined) throw badRequest('Choose where each answer goes on the PDF.');
-    if (to.page > pages.length) throw badRequest(`This PDF has ${pages.length} pages. Remove the boxes on page ${to.page}.`);
+    if (to.page > pages.length) throw badRequest(`This PDF has ${count(pages.length, 'page')}. Remove the boxes on page ${to.page}.`);
     if (pages[to.page - 1]!.getRotation().angle % 360) throw badRequest(`Page ${to.page} of this PDF is stored sideways. Save the PDF with upright pages and choose it again.`);
   }
 }

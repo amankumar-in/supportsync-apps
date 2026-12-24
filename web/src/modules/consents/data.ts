@@ -25,7 +25,7 @@ export interface ConsentOptions {
   safety_hold: boolean; member_only: string | null; /** A safety hold on a child leaves nobody who may sign: one sentence with the next step. */ nobody: string | null; own_contact: { problem: string | null; note: string | null } | null; child_treatment: { ask: boolean; on_file: string | null }; agreement: { state: 'given' | 'withdrawn' | 'none'; on: string | null }; forms: OptionForm[]; waiting: WaitingConsent[]; criteria: Criteria | null; signers: OptionSigner[];
 }
 export const useConsentOptions = (memberId: string | undefined, enabled = true) => useQuery({ queryKey: ['consent-options', memberId], enabled: Boolean(memberId) && enabled, queryFn: () => act<ConsentOptions>('get_consent_options', { member_id: memberId! }) });
-export interface SentConsents { requests: Array<{ id: string; number: string; form: string; language: FormLanguage }>; sign_path: string | null; link: string | null; delivered: boolean }
+export interface SentConsents { requests: Array<{ id: string; number: string; form: string; language: FormLanguage }>; sign_path: string | null; link: string | null; delivered: boolean; /** Why nothing was sent, with the other ways to sign. */ refused?: string | null }
 
 export const LANGUAGE_NAME: Record<FormLanguage, string> = { english: 'English', spanish: 'Spanish' };
 export const STATUS_TAG: Record<WordingStatus, { label: string; color: string }> = { missing: { label: 'No translation', color: 'default' }, draft: { label: 'Not approved', color: 'gold' }, changed: { label: 'Changed since approval', color: 'orange' }, approved: { label: 'Approved', color: 'green' } };

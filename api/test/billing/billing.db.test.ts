@@ -633,7 +633,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await read('claim', s.claimId)).snapshot).toMatchObject({ totalCharge: 75 });
 
     const v = await sentClaim();
-    await expect(claims.voidClaim(approver, v.claimId, 'Billed in error').then((r) => claims.approveClaim(ctx, r.voidClaim!.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' }))).rejects.toThrow('payer’s claim number of the original');
+    await expect(claims.voidClaim(approver, v.claimId, 'Billing system error').then((r) => claims.approveClaim(ctx, r.voidClaim!.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' }))).rejects.toThrow('payer’s claim number of the original');
     const p = await sentClaim();
     await inbound.importEdi(ctx, remit('EFT-VOID', 75, [`CLP*${p.number}*1*75*75*0*MC*PCN-V*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${p.lineNumber}~`]));
     expect((await read('authorization', p.authorization!.id)).units_used).toBe(3);
@@ -1441,7 +1441,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(made).toMatchObject({ status: 'ready', balance: 65, total_sent: 0 });
     // A second run the same day makes nothing new; sending by email is refused without consent, and never when the member said no.
     expect((await stm.statementRun(ctx, { memberIds: [m.id] })).skipped[0]!.reason).toMatch(/already made/);
-    await expect(stm.deliverStatement(ctx, made.id, 'email')).rejects.toThrow(/not agreed to email/);
+    await expect(stm.deliverStatement(ctx, made.id, 'email')).rejects.toThrow(/no email address/);
     await expect(stm.deliverStatement(ctx, made.id, 'fax', { fax: '555' })).rejects.toThrow(/area code/);
     const sent = await stm.deliverStatement(ctx, made.id, 'print');
     expect(sent.status).toBe('sent');

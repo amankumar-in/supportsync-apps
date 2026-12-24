@@ -384,7 +384,7 @@ export async function describeMe(request: FastifyRequest) {
     /** Only this agency: when it is everybody, the notice at the top says it already (PublicService). */
     read_only: !(await switchedOff('read_only', null)) && Boolean(await switchedOff('read_only', view.agency.id)),
     typed_key: typedKey(account.user_id!), signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
+    agency: { slug: view.agency.slug, timezone: view.agency.timezone, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     labels: Object.fromEntries(Object.entries(view.settings.labels ?? {}).map(([part, l]) => [part, (view.lang === 'es' ? (spanishApproved(view.settings) ? l.es : null) : l.en)?.trim() || null]).filter(([, v]) => v)),

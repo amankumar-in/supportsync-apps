@@ -124,13 +124,13 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media (max-width: 1220px) { .fr-logo { height: 22px; } }
 
 /* The menu as a rail: chosen by the person on a wide screen, always on a tablet held upright */
-.is-rail .fr-menu { width: 76px; }
+.is-rail .fr-menu { width: 88px; }
 .is-rail .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
 .is-rail .fr-menu .fr-mark { display: flex; }
 .is-rail .fr-menu .fr-brand { padding: 0; justify-content: center; }
-.is-rail .fr-menu .fr-nav { padding-inline: 4px; }
+.is-rail .fr-menu .fr-nav { padding-inline: 2px; }
 .is-rail .fr-menu .fr-area { flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: var(--ss-4) 0; }
-.is-rail .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; }
+.is-rail .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; white-space: normal; overflow: visible; }
 .is-rail .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
 @media (min-width: 601px) and (max-width: 900px) {
   .fr-fold { display: none; }
@@ -141,15 +141,20 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
   .fr-menu .fr-mark { display: flex; }
   .fr-menu .fr-brand { padding: 0; justify-content: center; }
-  .fr-menu .fr-nav { padding-inline: 4px; }
+  .fr-menu .fr-nav { padding-inline: 2px; }
   .fr-menu .fr-area { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: var(--ss-4) 0; }
-  .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; }
+  .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; white-space: normal; overflow: visible; }
   .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
 }
 
 /* These areas stand in the menu beside the page already: on a narrow screen the search field gets their room. */
 @media (max-width: 1100px) { .fr-near { display: none; } }
 @media (max-width: 900px) { .fr-tool-word { display: none; } }
+/* An upright tablet, or a web page read at 200 percent: New shows its sign only, and the areas that stand in the menu beside it are not repeated, so the bar never runs past the page. */
+@media (min-width: 601px) and (max-width: 800px) {
+  .fr-where { flex: 0 0 auto; max-width: 30%; }
+  .fr-create .ant-btn { padding-inline: var(--ss-8); } .fr-create .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* Phone */
 .fr-bottom { display: none; }
@@ -218,3 +223,5 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 
 .ss-printed-by { display: none; }
 @media print { .ss-printed-by { display: block; position: fixed; inset: auto 0 0 0; font-size: 9px; color: #333; } body:has(.cl-print-foot) .ss-printed-by { display: none; } }
+/* The mark, the star and a three-dot button are drawn small; a finger may land around them. */
+@media (pointer: coarse) { .fr-top-mark, .fr-star, .ant-btn-icon-only:not(.ant-btn-compact-item) { position: relative; } .fr-top-mark::after, .ant-btn-icon-only:not(.ant-btn-compact-item)::after { content: ''; position: absolute; inset: -10px -7px; } .ant-table-wrapper .ant-btn-icon-only { min-width: 44px; } .ant-drawer-close { position: relative; } .ant-drawer-close::after { content: ''; position: absolute; inset: -6px; } .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab { min-width: 44px; min-height: 44px; justify-content: center; } }

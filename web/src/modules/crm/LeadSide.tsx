@@ -45,7 +45,7 @@ export function LeadEligibility({ lead }: { lead: RecordRow }) {
         <Facts items={[
           ['Result', check.active === true ? <Status key="s" tone="good">Active</Status> : check.active === false ? <Status key="s" tone="bad">Not active</Status> : <Status key="s" tone="warn">{String(check.headline ?? 'No answer')}</Status>],
           Boolean(check.plan_name) && ['Plan', String(check.plan_name)], Boolean(check.coverage_start) && ['Coverage start', formatDate(String(check.coverage_start))], Boolean(check.coverage_end) && ['Coverage end', formatDate(String(check.coverage_end))],
-          ['Checked', <Link key="c" to={`/eligibility/checks/${check.id}`}>{formatDate(String(check.run_at ?? check.created_at))}</Link>],
+          ['Checked', <Link key="c" to={`/o/eligibility_check/${check.id}`}>{formatDate(String(check.run_at ?? check.created_at))}</Link>],
         ]} />
       ) : <Button onClick={() => setOpen(true)}>Check eligibility</Button>}
       {open && <CheckDialog lead={lead} payerId={check?.payer_id ? String(check.payer_id) : undefined} onClose={() => setOpen(false)} />}

@@ -1,4 +1,5 @@
 // Every page of Admin, and a search that also finds a single setting by the words on its screen. The words come from the screens themselves (settings-index.json, written by api/scripts/assistant-guide.mjs).
+import { count } from '../../../lib/format';
 import { Input } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -21,7 +22,7 @@ export function AllSettings() {
   return <>
     <Input allowClear autoFocus size="large" className="st-find" prefix={<Icon name="search" />} placeholder="Search settings" aria-label="Search settings" value={find} onChange={(e) => setFind(e.target.value)} />
     {typed ? <>
-      <p className="ss-sr-only" role="status">{found.length ? `${found.length} pages found` : 'No settings found'}</p>
+      <p className="ss-sr-only" role="status">{found.length ? `${count(found.length, 'page')} found` : 'No settings found'}</p>
       {found.length ? <ul className="st-found">{found.map((p) => <li key={p.path}><Link to={p.path}><strong>{p.label}</strong><small>{p.group}</small></Link>{p.settings.length > 0 && <span>{p.settings.slice(0, 6).join(', ')}{p.settings.length > 6 && ` and ${p.settings.length - 6} more`}</span>}</li>)}</ul>
         : <Nothing title={`No settings match “${typed}”`}><Link to="/admin?tab=requests&ask=missing">Ask SupportSync</Link></Nothing>}
     </> : <div className="st-areas">{groups.map((g) => <Section key={g.key} title={g.label}><ul>{g.pages.map((p) => <li key={p.key}><Link to={p.path}>{p.label}</Link></li>)}</ul></Section>)}</div>}

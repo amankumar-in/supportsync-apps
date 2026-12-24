@@ -1,6 +1,7 @@
 // What happens around a request once it exists (FORM-199, 204, 214, 217, 220, 224, 230): correcting and handing over, the signer's
 // questions and attachments, staff's own saved signature, offering answers back to the record, sending one template to many people,
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
+import { count } from '../../lib/words.js';
 import { settingWords } from '../../lib/words.js';
 import { messagingSettings } from '../messaging/settings.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -359,6 +360,6 @@ export async function signingReportCsv(ctx: Ctx, input: { from?: string; to?: st
   // A leading =, +, - or @ would run as a formula in a spreadsheet.
   const cell = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
   const lines = [['Request', 'Name', 'Title', 'Status', 'Sent by', 'Sent', 'Completed', 'Hours to complete', 'Signers', 'Opened', 'Signed'], ...report.rows.map((r) => [r.number, r.who ?? '', r.title, r.status, r.sender, r.sent_at?.toISOString() ?? '', r.completed_at?.toISOString() ?? '', r.hours === null ? '' : r.hours.toFixed(1), r.signers, r.opened, r.signed])];
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: report.rows.length, object: 'signature_request', summary: `Exported the signing report, ${report.from} to ${report.to} (${report.rows.length} requests)`, ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: report.rows.length, object: 'signature_request', summary: `Exported the signing report, ${report.from} to ${report.to} (${count(report.rows.length, 'request')})`, ip: ctx.ip });
   return lines.map((l) => l.map(cell).join(',')).join('\r\n');
 }

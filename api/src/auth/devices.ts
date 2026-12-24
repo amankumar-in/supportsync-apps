@@ -43,7 +43,7 @@ export async function tellStaff(userId: string, summary: string, notice: string 
   const { staffNotice } = await import('../modules/portal/recovery.js'); const { notifyUsers } = await import('../modules/scheduling/notify.js'); let told = false;
   for (const m of await agenciesOf(userId)) await inAgency(m.agency_id, async () => {
     await audit({ agencyId: m.agency_id, userId, userName: m.name, action: 'update', object: 'security', recordId: userId, summary, ip: from?.ip ?? null, userAgent: from?.userAgent ?? null });
-    if (notice && !told) { told = true; await staffNotice(m.agency_id, m, notice); await notifyUsers(m.agency_id, [userId], { kind: 'info', title: notice, body: 'If it wasn’t you, please tell your administrator right away.', link: '/settings/security' }); }
+    if (notice && !told) { told = true; await staffNotice(m.agency_id, m, notice); await notifyUsers(m.agency_id, [userId], { kind: 'info', title: notice, body: 'If this wasn’t you, contact your administrator now.', link: '/settings/security' }); }
   });
 }
 

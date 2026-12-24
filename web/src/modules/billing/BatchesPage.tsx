@@ -1,6 +1,6 @@
 // Batches: the claim files, split by where each stands. Follows the submission queue of the leading clearinghouses: what waits to be sent
 // comes first, and for each file sent the answers are counted in its row. Older links with ?show= still open the right tab.
-import { App, Button, Input, Tabs, type TableProps } from 'antd';
+import { App, Button, Input, Modal, Tabs, type TableProps } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { fromAgencyWall } from '../../lib/agencyTime';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -70,8 +70,8 @@ function BatchList() {
     { title: 'Claims', key: 'c', align: 'right', render: (_, b) => b.claim_count ?? 0 },
     { title: 'Charged', key: 't', align: 'right', render: (_, b) => <Money value={b.total_charge} /> },
   ];
-  const waits = useQuery({ queryKey: ['coverage-waiting'], enabled: can('service_line.view') && tab === 'ready', queryFn: () => act<{ charges: number }>('count_charges_waiting_for_coverage', {}) });
-  const unchecked = waits.data?.charges ?? 0; const [checking, setChecking] = useState(false); const go = useNavigate();
+  const waits = useQuery({ queryKey: ['coverage-waiting'], enabled: can('service_line.view') && tab === 'ready', queryFn: () => act<{ charges: number; dates: Uncovered[] }>('count_charges_waiting_for_coverage', {}) });
+  const unchecked = waits.data?.charges ?? 0; const [checking, setChecking] = useState(false); const [listing, setListing] = useState(false); const go = useNavigate();
   const checkAll = async () => {
     setChecking(true);
     try {
@@ -85,7 +85,11 @@ function BatchList() {
     <Page className="ss-list">
       <Head title="Batches" actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>} />
       <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
-        unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: can('eligibility.run') ? <Button size="small" loading={checking} onClick={() => void checkAll()}>Check eligibility</Button> : undefined }]} />
+        unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: <Button size="small" onClick={() => setListing(true)}>Review dates</Button> }]} />
+      <Modal open={listing} width={720} title="Dates of service without an eligibility check" onCancel={() => setListing(false)} okText="Check eligibility" confirmLoading={checking} onOk={() => void checkAll()} footer={can('eligibility.run') ? undefined : null}>
+        <DataTable<Uncovered> rowKey="id" size="middle" dataSource={waits.data?.dates ?? []} opens={{ to: (r) => `/billing/charges?charge=${r.id}` }} cards={['Date of service', 'Payer']} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
+          columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
+      </Modal>
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'Submitted', waiting), tabOf('answered', 'Payer responded'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Batch or file name" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
@@ -105,4 +109,5 @@ function BatchList() {
     </Page>
   );
 }
+interface Uncovered { id: string; member: string; payer: string; service_date: string }
 function PickLabel({ list, value }: { list: string; value: unknown }) { const { option } = useMeta(); return <>{value ? option(list, value)?.label ?? String(value) : ''}</>; }

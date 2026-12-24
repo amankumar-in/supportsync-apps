@@ -42,7 +42,7 @@ function Summary({ wrong, form }: { wrong: Wrong[]; form: FormInstance }) {
   useEffect(() => { const t = window.setTimeout(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }); }, 60); return () => window.clearTimeout(t); }, []);
   return (
     <section ref={box} className="ss-wrong" role="alert" tabIndex={-1}>
-      <b>{spanish ? `Revise ${wrong.length} respuestas` : `${wrong.length} fields need attention`}</b>
+      <b>{wrong.length === 1 ? (spanish ? 'Revise 1 respuesta' : '1 field needs attention') : spanish ? `Revise ${wrong.length} respuestas` : `${wrong.length} fields need attention`}</b>
       <ul>{wrong.map((w) => <li key={w.name.join('.')}><button type="button" onClick={() => form.scrollToField(w.name as never, { block: 'center', focus: true } as never)}>{w.text}</button></li>)}</ul>
     </section>
   );

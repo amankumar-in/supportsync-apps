@@ -1,6 +1,7 @@
 // The agency's own full export (Admin > Data export) loaded into an empty agency: every record type, the documents with their fingerprints
 // and the notes on records, with the numbers, dates and states they had. The columns are ours, so nothing is mapped or guessed; only staff
 // are matched by name. Used to prove an export, to move an agency to another database, and as a way back in.
+import { count } from '../../lib/words.js';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -103,7 +104,7 @@ export async function loadOwn(w: Work, tables: OwnTable[]): Promise<boolean> {
   for (const kind of ['msg_people', 'msg_messages', 'msg_links']) for (const t of tables.filter((x) => x.kind === kind)) { let out: OwnResult[] = []; for (const [i, row] of t.rows.entries()) { const r = Object.fromEntries(t.headers.map((h, k) => [h, row[k] ?? ''])); const base = { file_id: t.file.id, n: i + 1, object: kind, external_id: row[0]!, member_key: null, record_id: null, before: null }; let done: { state: OwnResult['state']; detail: string | null }; try { done = await atOnce(() => (kind === 'msg_people' ? loadParticipant(load, r, people) : kind === 'msg_messages' ? loadMessage(load, r, people) : loadLink(load, r))); } catch (e) { console.error('A message row failed', e); done = { state: 'failed', detail: 'This row could not be saved.' }; } out.push({ ...base, ...done, reason: done.state === 'failed' ? 'refused' : null }); if (out.length >= 40) { if (!(await w.done(out))) return false; out = []; } } if (!(await w.done(out))) return false; }
   if (!(await loadParts(false))) return false;
   for (const t of tables.filter((x) => x.kind === 'settings')) { const out: OwnResult[] = []; for (const [i, r] of t.rows.entries()) { const value = bare(r[1] ?? '').replace(UUID, (u) => ids.get(u) ?? u); let done: Awaited<ReturnType<typeof loadSetting>>; try { done = await atOnce(() => loadSetting(agency, r[0]!, value)); } catch { done = { state: 'failed', detail: 'This setting could not be read.' }; } out.push({ file_id: t.file.id, n: i + 1, object: 'settings', external_id: r[0]!, member_key: null, record_id: null, before: null, ...done, reason: done.state === 'failed' ? 'refused' : null }); } if (!(await w.done(out))) return false; }
-  if (left.length) await query(`insert into mig_log (agency_id, project_id, at, user_name, action, detail) select $1, null, $2, 'SupportSync', 'links_left_out', $3`, [agency, now(), `${left.length} links to records that are not in the export: ${[...new Set(left)].slice(0, 20).join(', ')}`]); return true;
+  if (left.length) await query(`insert into mig_log (agency_id, project_id, at, user_name, action, detail) select $1, null, $2, 'SupportSync', 'links_left_out', $3`, [agency, now(), `${count(left.length, 'link')} to records that are not in the export: ${[...new Set(left)].slice(0, 20).join(', ')}`]); return true;
 }
 /** True when this record itself came out of the export, so that two of one name stay two. */
 const hasOwn = async (agency: string, object: string, id: string) => (await query(`select 1 from mig_record where agency_id = $1 and object = $2 and record_id = $3 limit 1`, [agency, object, id])).length > 0;

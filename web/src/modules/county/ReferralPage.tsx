@@ -1,5 +1,6 @@
 // One county referral: where it stands and the next step, the units session by session, and what the county authorized. Precedent: the authorization record of Salesforce Health
 // Cloud (units authorized, used and left, with the visits that used them) and CaseWorthy's service ledger.
+import { count } from '../../lib/format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, InputNumber, Skeleton, type MenuProps } from 'antd';
 import { useState } from 'react';
@@ -80,7 +81,7 @@ export function ReferralPage() {
           <Folds>
             {Boolean(r.reporting) && <Fold title="Reporting instructions" summary={String(r.reporting).slice(0, 90)}><p className="cy-words">{String(r.reporting)}</p></Fold>}
             {Boolean(r.notes) && <Fold title="Notes" summary={String(r.notes).slice(0, 90)}><p className="cy-words">{String(r.notes)}</p></Fold>}
-            {Array.isArray(r.closing_done) && <Fold title="Closing checklist" summary={`${r.closing_done.length} steps done`}><Facts items={(r.closing_done as Array<{ step: string; by_name: string; at: string }>).map((c) => [c.step, `${c.by_name}, ${formatDateTime(c.at)}`])} /></Fold>}
+            {Array.isArray(r.closing_done) && <Fold title="Closing checklist" summary={`${count(r.closing_done.length, 'step')} done`}><Facts items={(r.closing_done as Array<{ step: string; by_name: string; at: string }>).map((c) => [c.step, `${c.by_name}, ${formatDateTime(c.at)}`])} /></Fold>}
             {can('document.view') && <Fold title="Documents" summary="County letters and attachments"><RecordFiles object="county_authorization" id={r.id} label={String(r.number)} category="referral" emptyText="No documents" /></Fold>}
             <Fold title="History" summary={`Last change ${formatDateTime(r.updated_at)}`}><RecordHistory object="county_authorization" id={r.id} /></Fold>
           </Folds>

@@ -1,3 +1,4 @@
+import { count } from '../../lib/format';
 import { InboxOutlined } from '@ant-design/icons';
 import { Alert, App, Modal, Upload } from 'antd';
 import { useState } from 'react';
@@ -10,7 +11,7 @@ export function UploadRecord({ memberId, onClose }: { memberId?: string; onClose
   const navigate = useNavigate(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const send = async (file: File) => {
     setBusy(true); setProblem(null); const body = new FormData(); body.append('file', file);
-    try { const done = await api<{ records: RecordRow[] }>(`/api/health-exchange/records${memberId ? `?member=${memberId}` : ''}`, { method: 'POST', body }); onClose(); if (done.records.length === 1) navigate(`/clinical/outside-records/${done.records[0]!.id}`); else { void message.success(`${done.records.length} records received`); navigate('/clinical/outside-records?tab=unmatched'); } }
+    try { const done = await api<{ records: RecordRow[] }>(`/api/health-exchange/records${memberId ? `?member=${memberId}` : ''}`, { method: 'POST', body }); onClose(); if (done.records.length === 1) navigate(`/clinical/outside-records/${done.records[0]!.id}`); else { void message.success(`${count(done.records.length, 'record')} received`); navigate('/clinical/outside-records?tab=unmatched'); } }
     catch (e) { setProblem(e instanceof ApiError ? e.message : 'The file could not be sent. Please try again.'); setBusy(false); }
   };
   return (

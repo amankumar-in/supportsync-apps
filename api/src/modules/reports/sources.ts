@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { authInEffectSql, caseOfAuthSql, contactsSql, lastSignedContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
-import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
+import { coverageGoesOnSql, coverageInUseSql, verifiedSinceSql } from '../eligibility/in-use.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { BILLING_SOURCES, CLAIM_FACTS } from '../billing/report-sources.js';
 import { CARE_SOURCES } from './care-sources.js';
@@ -72,7 +72,7 @@ function facts(at: Date): Record<string, FieldDef[]> {
       and cs.sent_at <= coalesce((select ls.sent_at from o_claim_submission ls where ls.id = ${a}.submission_id), ${a}.created_at))`)],
     outreach_attempt: [fact('counts', 'Counts as an attempt', 'boolean', attemptCountsSql)],
     coverage: [
-      fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${today(a)} - ${recheckDaysSql(`${a}.agency_id`)}, false)`),
+      fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${verifiedSinceSql(`${a}.agency_id`, today(a))}, false)`),
       fact('goes_on', 'Continues with the same payer', 'boolean', coverageGoesOnSql),
     ],
   };

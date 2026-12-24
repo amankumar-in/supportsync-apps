@@ -221,12 +221,12 @@
   .tk-row-my .tk-priority-cell { display: none; }
   .tk-priority-inline { display: inline; }
   .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  .tk-filterbar { flex-wrap: nowrap; }
-  .tk-filterbar .tk-search { flex: 1; min-width: 0; }
+  .tk-filterbar .tk-search { flex: 1; min-width: 16em; }
   .tk-cal-cell { min-height: 64px; }
   .tk-cal-item { font-size: 11px; padding: 1px 3px; }
   .tk-inline-add { padding-inline-start: 12px; }
 }
+@media (max-width: 600px) { .tk-filterbar { flex-wrap: nowrap; } .tk-filterbar .tk-search { min-width: 0; } }
 .tk-status-select.ant-select { width: 100%; }
 .todo-subjects { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
 .tk-inline-add-boxed { border: 1px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); padding: 4px 12px; margin-bottom: 12px; }

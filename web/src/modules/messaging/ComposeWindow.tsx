@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { api } from '../../lib/api';
 import { PicklistInput } from '../../platform/FieldInput';
-import { channelIcon, PersonPicker, type PersonChoice } from './Bits';
+import { channelIcon, OBJECT_WORD, PersonPicker, type PersonChoice } from './Bits';
 import { Icon } from '../../ui/Icon';
 import { type Bootstrap, type Channel, type ChannelOption, type Copy, errorText, firstReason, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount } from './data';
 import { SnoozeDialog } from './Dialogs';
@@ -20,7 +20,7 @@ import { AttachButton, CopyField, SecureFields, type SecureChoice, type Draft, D
 import '../../styles/messaging.css';
 
 interface Rendered { templateId: string; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[]; language: string | null }
-interface Options { options: ChannelOption[]; care_warning?: string | null; person: { name: string; language: string | null; safetyHold: boolean } | null }
+interface Options { options: ChannelOption[]; care_warning?: string | null; /** For a number or address typed by hand: whose it is. */ people?: PersonChoice[]; person: { name: string; language: string | null; safetyHold: boolean } | null }
 
 interface Props { open: boolean; onClose: () => void; onSent: (threadId: string) => void; boot?: Bootstrap; preset?: PersonChoice | null; /** A new message somebody began earlier. */ draft?: Draft | null }
 /** Each message has a window of its own: what the last one held is gone with it. */
@@ -62,7 +62,10 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
     queryFn: () => api<Options>('/api/messaging/compose/options', { json: { person: recipient } }),
     retry: false,
   });
-  const options = useMemo(() => (optionsQuery.data?.options ?? []).filter((o) => o.channel !== 'note'), [optionsQuery.data]);
+  // A typed number or address that belongs to one person on file is a message to that person, whose permissions count. When several share it, the sender says who is meant.
+  const owners = to === 'address' ? optionsQuery.data?.people ?? [] : []; const only = owners.length === 1 ? owners[0]! : null; const choosePerson = (one: PersonChoice) => { setPerson(one); setTo('person'); setAddress(''); };
+  useEffect(() => { if (only) choosePerson(only); }, [only?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const options = useMemo(() => (optionsQuery.data?.people?.length ? [] : optionsQuery.data?.options ?? []).filter((o) => o.channel !== 'note'), [optionsQuery.data]);
   // The first channel that can reach the person: secure message first (health details are allowed there), then text, then email.
   useEffect(() => {
     if (!options.length) return;
@@ -131,7 +134,13 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
             </div>
             <Radio.Group size="small" value={to} onChange={(e) => { setTo(e.target.value as 'person' | 'address'); setPerson(null); setAddress(''); }} optionType="button" options={[{ value: 'person', label: 'Record' }, { value: 'address', label: 'Phone or email' }]} aria-label="Send to" />
           </div>
-          {recipient && (
+          {owners.length > 1 && (
+            <div className="msg-compose-row">
+              <span className="msg-compose-label">Who</span>
+              <div className="msg-compose-owners" role="group" aria-label="People with this number or address">{owners.map((o) => <Button key={`${o.object}:${o.id}`} size="small" onClick={() => choosePerson(o)}>{o.name} ({OBJECT_WORD[o.object] ?? 'Person'})</Button>)}</div>
+            </div>
+          )}
+          {recipient && !owners.length && (
             <div className="msg-compose-row">
               <span className="msg-compose-label">Via</span>
               <div className="msg-compose-field">

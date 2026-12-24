@@ -112,7 +112,7 @@ export async function sendWorkflowMessage(a: MessageAction, env: ActionEnv): Pro
     // The day of something, such as a visit, goes by text only to a member who agreed to details by text.
     if (a.channel === 'sms' && target.person.object === 'member' && datesIn(versions.map((t) => t.body), env.object).length && !(await detailsAllowed({ ...env.ctx.agency }, target.person.id))) return await refuse('This text includes a date, and the member hasn’t agreed to details by text.', false, target.person);
     const r = await sendToPerson({ agencyId, userId: by, to: { person: target.person }, channel: a.channel, use: 'workflow_notice', templateId: template.id, data, about, episodeId, ask: env.dryRun === true });
-    if (!r.sent) return await refuse(r.reasons.join(' '), r.checks.length > 0, target.person);
+    if (!r.sent) return await refuse(r.reasons[0] ?? '', r.checks.length > 0, target.person);
     return { status: 'done', detail: `${env.dryRun ? `Would send ${kind}` : `${a.channel === 'email' ? 'Email' : 'Text'} queued`} with the template “${template.name}”.${r.waits ? ` ${r.waits}` : ''}`, data: { sent: true, message_id: r.messageId, template_id: template.id } };
   }
   const agency = await loadAgency(agencyId); if (!agency) return await refuse('The agency couldn’t be loaded.');

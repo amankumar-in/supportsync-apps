@@ -98,4 +98,4 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   }
 }
 /** The refusal as one sentence for a screen: "Not sent. …" */
-export const notSent = (a: Extract<SendAnswer, { sent: false }>): string => `Not sent. ${a.reasons.join(' ')}`;
+export const notSent = (a: Extract<SendAnswer, { sent: false }>): string => `Not sent. ${a.reasons[0] ?? ''}`;

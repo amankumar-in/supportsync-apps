@@ -50,6 +50,8 @@ export function pickScenario(question: Parsed270): SimulatorScenario {
 export class SimulatedTimeout extends Error {}
 
 const isMedicare = (q: Parsed270) => q.payer.id.toUpperCase() === 'CMS' || /MEDICARE/i.test(q.payer.name);
+/** A Medicare number in the right form that belongs to nobody: its last digits come from the birth date. */
+const madeUpMbi = (dob: string) => `1EG4TE5MK${(dob || '1970-01-73').slice(-2)}`;
 const NOTICE = 'SIMULATED ANSWER FOR TESTING. NOT A REAL ELIGIBILITY RESULT.';
 
 /** Answers a 270. `attempt` starts at 1 and lets a scenario fail first and succeed on a retry. */
@@ -102,9 +104,10 @@ export function simulate271(request270: string, options: { attempt?: number; at?
       if (q.trace) w.add('TRN', '2', q.trace.number, q.trace.originator);
       w.add('TRN', '1', `SIM${q.controlNumber}`, '9SIMULATOR');
     };
+    const numberAsked = q.payer.id === 'MBILU'; const known = !['not_found', 'dob_mismatch'].includes(scenario);
     w.add('HL', '3', '2', '22', hasDependent ? '1' : '0');
     if (!hasDependent) trace();
-    w.add('NM1', 'IL', '1', q.subscriber.lastName, q.subscriber.firstName, q.subscriber.middleName, '', '', 'MI', q.subscriber.memberId);
+    w.add('NM1', 'IL', '1', q.subscriber.lastName, q.subscriber.firstName, q.subscriber.middleName, '', '', 'MI', numberAsked && known ? madeUpMbi(q.subscriber.dateOfBirth) : q.subscriber.memberId);
 
     const patientDob = (q.dependent ?? q.subscriber).dateOfBirth;
     const serviceDate = q.serviceDate || stamp.slice(0, 10);

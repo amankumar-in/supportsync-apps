@@ -37,6 +37,10 @@ export const setDisplayTimeZone = (tz: string | undefined, named = false) => {
   // Date pickers take "today" from here too, so the day they mark is the agency's day wherever the person is sitting.
   try { if (tz) dayjs.tz.setDefault(tz); else dayjs.tz.setDefault(); } catch { /* an unknown zone leaves the browser's own */ }
 };
+/** A network address as people know it: an IPv4 address without the prefix servers put before it, and nothing for what is no address (work of the system). */
+export const formatIp = (value: string | null | undefined): string | null => (value && /[.:]/.test(value) ? value.replace(/^::ffff:(?=\d+\.)/i, '') : null);
+/** The zone that moments are shown in; undefined until the agency is known. */
+export const displayTimeZone = () => displayZone;
 /** A person who works from another place sees the time of day in their own zone, and each time then names it. Days (today, a due date, the day of a visit) stay the agency's. */
 let clockZone: string | undefined;
 export const setOwnTimeZone = (tz: string | null | undefined) => { if (tz && tz !== displayZone) { clockZone = tz; zoneNamed = true; } };

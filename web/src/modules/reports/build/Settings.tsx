@@ -1,4 +1,5 @@
 // The settings of a report: what it lists and counts, which records it keeps, how it is drawn and in what order it stands.
+import { count } from '../../../lib/format';
 import { Button, Checkbox, Dropdown, Input, InputNumber, Select, Tabs } from 'antd';
 import { useState } from 'react';
 import { Choose, searchBox } from '../../../ui/Choose';
@@ -79,7 +80,7 @@ export function ReportSettings({ definition: d, objects, onChange, onObject, loc
       </Part>
       <Part title="Custom fields">
         <Entries<CalcSpec> fixed items={d.calcs} word="calculated column" onChange={(calcs) => onChange({ calcs })} entry={(c) => ({ key: c.id, label: c.label, name: c.label, note: 'Calculated column', onOpen: () => setCalc({ item: c }) })} />
-        <Entries<BucketSpec> fixed items={d.buckets} word="ranges" onChange={(buckets) => onChange({ buckets })} entry={(b) => ({ key: b.id, label: b.label, name: b.label, note: `${b.ranges.length} ranges`, onOpen: () => setRanges({ item: b }) })} />
+        <Entries<BucketSpec> fixed items={d.buckets} word="ranges" onChange={(buckets) => onChange({ buckets })} entry={(b) => ({ key: b.id, label: b.label, name: b.label, note: `${count(b.ranges.length, 'range')}`, onOpen: () => setRanges({ item: b }) })} />
         <Entries<RelatedSpec> fixed items={d.related ?? []} word="related records" onChange={(list) => onChange({ related: list })} entry={(r) => ({ key: r.id, label: r.label, name: r.label, note: objects.getObject(r.object)?.plural, wrong: objects.getObject(r.object) ? undefined : 'You don’t have access to these records.', onOpen: () => setRelated({ item: r }) })} />
         <Dropdown trigger={['click']} menu={{ items: [{ key: 'related', label: 'Related records', onClick: () => setRelated({ item: null }) }, { key: 'calc', label: 'Calculated column', onClick: () => setCalc({ item: null }) }, { key: 'ranges', label: 'Ranges', onClick: () => setRanges({ item: null }) }] }}><Button icon={<Icon name="plus" />}>Add custom field</Button></Dropdown>
       </Part>

@@ -12,7 +12,7 @@ list('legacy_sensitivity', 'Sensitivity', [['none', 'Not restricted'], ['sud_par
 list('legacy_claim_status', 'Status at cutover', [['open', 'Open', 'blue'], ['paid', 'Paid', 'green'], ['denied', 'Denied', 'red'], ['partly_paid', 'Partly paid', 'gold'], ['written_off', 'Written off'], ['void', 'Void']]);
 list('legacy_item_type', 'Open item type', [['visit', 'Visit not billed'], ['claim', 'Open claim'], ['denial', 'Denial'], ['balance', 'Unpaid balance']]);
 list('legacy_item_status', 'Status', [['open', 'Open', 'blue'], ['in_progress', 'In progress', 'gold'], ['resolved', 'Resolved', 'green']]);
-list('legacy_item_outcome', 'Outcome', [['billed_prior', 'Billed in the prior system'], ['billed_here', 'Billed in SupportSync'], ['paid', 'Paid'], ['written_off', 'Written off'], ['not_billable', 'Not billable'], ['opening_balance', 'Moved to the member’s account'], ['other', 'Other']]);
+list('legacy_item_outcome', 'Outcome', [['billed_prior', 'Billing system the prior system'], ['billed_here', 'Billing system SupportSync'], ['paid', 'Paid'], ['written_off', 'Written off'], ['not_billable', 'Not billable'], ['opening_balance', 'Moved to the member’s account'], ['other', 'Other']]);
 
 /** A prior system record goes the way of every record: a legal hold and the agency's retention schedule keep it. */
 async function refuseWhileKept(ctx: HookContext, type: string, id: string): Promise<void> {
@@ -32,7 +32,7 @@ defineObject({
     pick('sensitivity', 'Sensitivity', 'legacy_sensitivity', { default: 'none' }), bool('restricted', 'Restricted'), text('source_label', 'Label in prior system', { maxLength: 200 }), bool('needs_review', 'Needs review'), text('reviewed_by_name', 'Reviewed by'), datetime('reviewed_at', 'Review date'),
     ref('amends_id', 'Amends', 'legacy_record'), num('position', 'Amendment number'), ref('replaced_by_id', 'Later version', 'legacy_record'), num('version', 'Version', { default: 1 }),
     text('file_name', 'File name', { searchable: true, maxLength: 250 }), text('mime', 'File type'), num('size', 'Size (bytes)'), num('pages', 'Pages'), text('sha256', 'File hash (SHA-256)'), area('text_layer', 'Text'),
-    text('source_system', 'Prior system', { maxLength: 120 }), text('external_id', 'ID in prior system', { searchable: true, maxLength: 200 }), text('source_created', 'Created in prior system', { maxLength: 60 }), text('source_modified', 'Changed in prior system', { maxLength: 60 }),
+    text('source_system', 'Prior system', { maxLength: 120 }), text('external_id', 'ID in prior system', { searchable: true, maxLength: 200 }), text('source_created', 'Created in prior system', { maxLength: 60 }), text('source_modified', 'Last modified in prior system', { maxLength: 60 }),
   ].map((f) => ({ ...f, readOnly: true })),
   sections: [
     { key: 'main', label: 'Record', columns: 3, fields: ['number', 'member_id', 'type', 'title', 'author_name', 'service_date', 'signed', 'signed_on', 'signature_evidence', 'sensitivity', 'source_label', 'needs_review', 'reviewed_by_name', 'reviewed_at', 'amends_id', 'replaced_by_id', 'version'] },

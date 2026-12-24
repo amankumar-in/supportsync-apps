@@ -55,7 +55,7 @@ const TRANSPORTS: Record<string, string> = {
 };
 export const transportLabel = (transport: string | null | undefined) => (transport ? TRANSPORTS[transport] ?? transport : 'None');
 
-const REASONS: Record<string, string> = { on_demand: 'Single check', recheck: 'Rechecked', batch: 'Batch check', monthly: 'Monthly run', manual: 'Manual lookup' };
+const REASONS: Record<string, string> = { on_demand: 'Single check', recheck: 'Rechecked', batch: 'Batch check', monthly: 'Monthly run', manual: 'Manual lookup', medicare_number: 'Medicare number lookup' };
 export const reasonLabel = (reason: string | null | undefined) => (reason ? REASONS[reason] ?? reason : '');
 
 export const rankLabel = (rank: number | string | null | undefined) => {
