@@ -38,7 +38,7 @@ export async function loadCalendars(agencyId: string, ids?: string[]): Promise<C
 /** What the signed-in person may do on a calendar. */
 export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
   if (calendar.type === 'personal') { if (calendar.staff_id === ctx.user.id) return 'manage'; }
-  else if (calendar.owner_id === ctx.user.id || (reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar.delete'))) return 'manage';
+  else if (calendar.owner_id === ctx.user.id || (wide(ctx) && ctx.can('calendar.delete'))) return 'manage';
   let level: Level = 'none';
   for (const share of calendar.shares ?? []) {
     if (share.user_id === ctx.user.id || (share.team_id && share.team_id === ctx.membership.team_id)) level = higher(level, asLevel(share.level));
@@ -50,12 +50,15 @@ export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
   return level;
 }
 
+/** Everybody's calendar, also for somebody held to some programs and sites: a colleague's time is no member's record, and a member outside is left out of an entry (`hiddenMembersFor`). */
+const wide = (ctx: Ctx) => ['all', 'within'].includes(reachOf(ctx, 'calendar_event'));
+
 /**
  * People who schedule for others (front desk, supervisors): their role reaches all records and may
  * change calendar entries. They can book and change appointments, time off and blocked time on
  * anyone's calendar. A colleague's private meetings and focus time still show to them only as "Busy".
  */
-export const isScheduler = (ctx: Ctx) => reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar_event.edit');
+export const isScheduler = (ctx: Ctx) => wide(ctx) && ctx.can('calendar_event.edit');
 const SCHEDULER_KINDS = ['appointment', 'out_of_office', 'blocked'];
 const permissionRegistered = (key: string) => (specialPermissions as ReadonlyArray<{ key: string }>).some((p) => p.key === key);
 /** May manage other people's calendars, working hours and time off ("scheduling.manage_others"). */
@@ -155,7 +158,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
   const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
   const shareIs = (levels: string[] | null) => `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.shares) = 'array' then c.shares else '[]'::jsonb end) s where (s->>'user_id' = ${me}${team ? ` or s->>'team_id' = ${team}` : ''})${levels ? ` and s->>'level' in (${levels.map((l) => `'${l}'`).join(', ')})` : ''})`;
   const view = ctx.can('calendar_event.view');
-  const admin = reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar.delete');
+  const admin = wide(ctx) && ctx.can('calendar.delete');
   const scheduler = isScheduler(ctx);
   const edit = [
     `(c.type = 'personal' and c.staff_id = ${me})`,
@@ -173,7 +176,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
 
 /** Calendars this person can see at all, as SQL, for the generic record routes. */
 export function calendarRowFilter(ctx: Ctx, param: (value: unknown) => string): string | null {
-  if (reachOf(ctx, 'calendar_event') === 'all' && (ctx.can('calendar.delete') || ctx.can('calendar_event.edit'))) return null;
+  if (wide(ctx) && (ctx.can('calendar.delete') || ctx.can('calendar_event.edit'))) return null;
   const me = param(ctx.user.id);
   const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
   const parts = [`(t.type = 'personal' and t.staff_id = ${me})`, `t.owner_id = ${me}`,

@@ -465,7 +465,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const access = ctx.role.record_access;
     let scope = (q.scope ?? 'me') as 'me' | 'user' | 'team' | 'all';
     if (access === 'own') scope = 'me';
-    if (access === 'team' && (scope === 'all' || scope === 'user')) scope = 'team';
+    if ((access === 'team' || access === 'within') && (scope === 'all' || scope === 'user')) scope = 'team';
     const where = [`s.agency_id = $1`, `i.status = 'active'`, `s.status in ('available', 'in_progress', 'blocked')`, `not s.routine`];
     const params: unknown[] = [ctx.agency.id];
     const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };

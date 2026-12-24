@@ -12,11 +12,14 @@ import { askSso } from '../lib/sso';
 import '../styles/lock.css';
 
 export function ScreenLock() {
-  const locked = useLocked(); const minutes = useRef(15); const warn = useRef(60); const [left, setLeft] = useState<number | null>(null);
+  const locked = useLocked(); const minutes = useRef(15); const warn = useRef(60); const [left, setLeft] = useState<number | null>(null); const ends = useRef<number | null>(null); const told = useRef(0); const [ending, setEnding] = useState<number | null>(null);
   useEffect(() => {
     watchActivity(); if (!isLocked()) markActivity();
-    void api<{ idle_minutes: number; warn_seconds?: number }>('/api/session').then((s) => { minutes.current = s.idle_minutes; warn.current = s.warn_seconds ?? 60; }).catch(() => undefined);
+    void api<{ idle_minutes: number; warn_seconds?: number; ends_at?: string | null }>('/api/session').then((s) => { minutes.current = s.idle_minutes; warn.current = s.warn_seconds ?? 60; ends.current = s.ends_at ? new Date(s.ends_at).getTime() : null; }).catch(() => undefined);
     const timer = window.setInterval(() => {
+      // The end after the longest time comes whatever the person does: told 10 minutes before, and once more at 2.
+      const until = ends.current === null ? null : Math.ceil((ends.current - Date.now()) / 60_000); const step = until === null || until > 10 ? 0 : until > 2 ? 1 : 2;
+      if (step > told.current) { told.current = step; setEnding(until); } else if (step) setEnding((was) => (was === null ? null : Math.max(until!, 0)));
       if (isLocked()) { setLeft(null); return; } const rest = Math.ceil((lastActivity() + minutes.current * 60_000 - Date.now()) / 1000);
       if (rest <= 0) { setLeft(null); lockScreen(); } else setLeft(rest <= warn.current ? rest : null);
     }, 1000);
@@ -24,6 +27,10 @@ export function ScreenLock() {
   }, []);
   const stay = () => { markActivity(); setLeft(null); void api('/api/session').catch(() => undefined); };
   if (locked) return <Locked />;
+  const again = async () => { await fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined); location.assign(signInUrl('session_expired')); };
+  if (ending !== null && left === null) return <Modal open title="Your sign-in ends soon" closable={false} mask={{ closable: false }} onCancel={() => setEnding(null)} footer={<><Button onClick={() => void again()}>Sign in again now</Button><Button type="primary" autoFocus onClick={() => setEnding(null)}>Keep working</Button></>}>
+    <p role="status">{ending > 0 ? `For security, it ends in ${ending} ${ending === 1 ? 'minute' : 'minutes'}. Save your work, and then sign in again.` : 'For security, it ends now. Save your work, and then sign in again.'}</p>
+  </Modal>;
   return <Modal open={left !== null} title="The screen is about to lock" closable={false} mask={{ closable: false }} onCancel={stay} footer={<><Button onClick={() => { setLeft(null); lockScreen(); }}>Lock now</Button><Button type="primary" autoFocus onClick={stay}>Stay signed in</Button></>} destroyOnHidden>
     <p aria-hidden>{`It locks in ${left ?? 0} seconds. What you typed stays on the page.`}</p>
     {/* Screen readers hear it when it opens and near the end, not every second. */}

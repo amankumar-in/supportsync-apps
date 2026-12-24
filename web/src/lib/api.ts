@@ -1,5 +1,6 @@
 import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
+import { giveOpeningReason } from './opening-reason';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
 import { once, onlyAsks } from './once';
@@ -80,6 +81,8 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
+    // A restricted record says why it is opened first.
+    if (response.status === 428 && body?.code === 'opening_reason' && await giveOpeningReason(body.details)) return send<T>(path, init, key);
     if (body === null && [502, 503, 504].includes(response.status)) throw new ApiError(response.status, 'unavailable', 'SupportSync is not available right now. Try again in a few minutes.');
     throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.details ?? {}, body?.reference);
   }

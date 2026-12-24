@@ -4,6 +4,7 @@ import { lockScreen } from '../lib/lock';
 import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
+import { OpeningReason } from '../modules/security/OpeningReason';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Avatar, Button, Dropdown, Input, Result, Spin, Tooltip, Watermark } from 'antd';
@@ -228,6 +229,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </TitleMark>
           </AppearanceContext.Provider>
       <SigningCheck />
+      <OpeningReason />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
         defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}

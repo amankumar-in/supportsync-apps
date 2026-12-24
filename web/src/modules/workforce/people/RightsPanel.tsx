@@ -16,7 +16,7 @@ import { REACH } from '../../setup/RolesSetup';
 interface Right { from: string[]; withheld: string | null }
 interface Rights {
   name: string; active: boolean; roles: Array<{ id: string; name: string; main: boolean; reach: 'own' | 'team' | 'all'; starts_on: string | null; ends_on: string | null }>; later: Array<{ name: string; starts_on: string }>;
-  objects: Array<{ key: string; label: string; group: string; reach: 'own' | 'team' | 'all'; functions: Array<Right & { action: string }> }>; special: Array<Right & { key: string; label: string; group: string }>; both_sides: string[]; closed_categories: string[];
+  objects: Array<{ key: string; label: string; group: string; reach: 'own' | 'team' | 'within' | 'all'; functions: Array<Right & { action: string }> }>; special: Array<Right & { key: string; label: string; group: string }>; both_sides: string[]; closed_categories: string[];
 }
 interface Line { key: string; label: string; area: string; what: string; from: string[]; reach: string; withheld: string | null }
 /** One line for each record type and role: what the role allows there. */

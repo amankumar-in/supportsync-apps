@@ -55,13 +55,13 @@ defineAction({
   name: 'show_staff_permissions', title: 'See what a person can do', effect: 'read', permission: ['setup.users'], description: 'Every function a staff member has today by area and record type, with the role that gives it, how far it reaches (own, team or all records), and what their role allows but the agency does not have on.',
   input: z.object({ user_id: PERSON('Staff member') }),
   run: async (ctx, i) => {
-    const h = await holderOf(ctx, i.user_id); const all = together(h.main, h.more, ctx.agency.timezone); const { permissions, withheld } = heldPermissions(ctx.agency, all.permissions, (await switchedOff('read_only', ctx.agency.id))?.message);
+    const h = await holderOf(ctx, i.user_id); const all = together(h.main, h.more, ctx.agency.timezone); const [limit] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and (cardinality(within_programs) > 0 or cardinality(within_sites) > 0)`, [ctx.agency.id, i.user_id]); const { permissions, withheld } = heldPermissions(ctx.agency, all.permissions, (await switchedOff('read_only', ctx.agency.id))?.message);
     const givers = (p: string) => all.roles.filter((r) => r.permissions.includes(p) && !lockOf(r, p)).map((r) => r.name);
     const catalog = permissionCatalog(); const own = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o.plural]));
     const right = (p: string) => (all.permissions.includes(p) ? { from: givers(p), withheld: withheld.get(p)?.message ?? null } : null);
     const objects = catalog.objects.flatMap((o) => {
       const functions = catalog.actions.flatMap((action) => { const r = right(`${o.key}.${action}`); return r ? [{ action, ...r }] : []; });
-      return functions.length ? [{ key: o.key, label: own.get(o.key) ?? o.label, group: o.group, reach: all.reach(o.key) as Reach, functions }] : [];
+      return functions.length ? [{ key: o.key, label: own.get(o.key) ?? o.label, group: o.group, reach: (limit && all.reach(o.key) === 'all' ? 'within' : all.reach(o.key)) as Reach, functions }] : [];
     });
     const special = specialPermissions.flatMap((s) => { const r = right(s.key); return r ? [{ key: s.key, label: s.label, group: s.group, ...r }] : []; });
     const roles = all.roles.map((r) => r.id);

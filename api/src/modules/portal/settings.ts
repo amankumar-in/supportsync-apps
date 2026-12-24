@@ -52,7 +52,7 @@ defineAction({
     note_delay_programs: z.record(z.string().max(60), z.number().int().min(0).max(30).nullable()).default({}).describe('A longer number of days for the notes of one program.'),
     notes_off_reason: z.string().trim().max(500).default('').describe('Why these kinds of note or programs are left out.'),
     prepare_days: z.number().int().min(0).max(30).default(0).describe('Days before a visit that the member website asks the member to check their details, medicines and papers. 0 turns it off.'),
-    two_people: z.boolean().default(true).describe('A second person approves each helper’s access.'), grant_reminder_days: z.number().int().min(1).max(180).default(30).describe('Days before a helper’s access ends that staff get a task.'),
+    two_people: z.boolean().default(true).describe('Always wait for a second person before a helper’s access is approved, also while nobody else who may approve it is on duty.'), grant_reminder_days: z.number().int().min(1).max(180).default(30).describe('Days before a helper’s access ends that staff get a task.'),
     proof_policy: z.object({ parent_guardian_of_minor: z.string().trim().max(500).optional(), conservator: z.string().trim().max(500).optional(), court_order: z.string().trim().max(500).optional(), member_choice: z.string().trim().max(500).optional() }).default({}).describe('Which documents are accepted as proof, for each basis.'),
   }),
   run: async (ctx, i) => {

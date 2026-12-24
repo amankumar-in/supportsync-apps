@@ -101,7 +101,7 @@ export function MemberAppSettingsPage() {
           <Form.Item name="quick_exit_url" label="Quick exit opens" rules={[...need('Quick exit address'), { pattern: /^https:\/\//, message: 'Enter an address that starts with https://.' }]}><Input /></Form.Item>
         </div></Card>
         <Card title="Family and helper access" className="pa-card">
-          <Form.Item name="two_people" valuePropName="checked" extra="The person who checks the proof cannot approve the access."><Checkbox>A second person approves each helper’s access</Checkbox></Form.Item>
+          <Form.Item name="two_people" valuePropName="checked" extra="A second person approves each helper’s access. Without this, one person may do both while nobody else who can approve is on duty. The audit log says so."><Checkbox>Always wait for the second person</Checkbox></Form.Item>
           <div className="pa-two">
             <Form.Item name="grant_reminder_days" label={unsure('Remind staff before access ends')} rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
           </div>
