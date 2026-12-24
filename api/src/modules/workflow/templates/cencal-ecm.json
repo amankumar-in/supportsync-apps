@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 21",
+ "version": "1.0 (16 December 2026), revision 22",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -15222,10 +15222,11 @@
     "unit": "calendar_days",
     "direction": "after",
     "anchor": {
-     "type": "step_available"
+     "type": "named",
+     "name": "referral_status"
     },
     "label": "SS",
-    "text": "31-day stale flag; 30, 60 and 90-day aging.",
+    "text": "31-day stale flag, counted from the last referral status on file; 30, 60 and 90-day aging.",
     "sources": [],
     "confirmed": true,
     "party": "agency",
@@ -15283,14 +15284,14 @@
    {
     "key": "overpayment_return",
     "name": "Return an overpayment",
-    "amount": 60,
+    "amount": null,
     "unit": "calendar_days",
     "direction": "after",
     "anchor": {
      "type": "step_available"
     },
     "label": "LAW",
-    "text": "60 calendar days from identification.",
+    "text": "60 calendar days from identification. The overpayment record counts them from the date it was identified.",
     "sources": [
      "CFR438608",
      "CCMANUAL"
@@ -15456,7 +15457,8 @@
    "referral_received": "referral.received_at",
    "assignment": "subject.assigned_on",
    "enrollment": "subject.enrolled_on",
-   "authorization_decision": "authorization.decision_on"
+   "authorization_decision": "authorization.decision_on",
+   "referral_status": "referral.loop_status_date"
   },
   "context": [
    {
