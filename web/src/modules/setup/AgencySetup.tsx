@@ -12,6 +12,7 @@ import { BRAND_CHOICES, buildTheme } from '../../theme';
 import { Icon } from '../../ui/Icon';
 import { Columns, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { PdfPages } from '../documents/PdfPages';
+import { HoursSection } from './HoursSection';
 import { PaperAddresses } from './PlaceLetterhead';
 
 interface Place { street?: string; unit?: string; city?: string; state?: string; zip?: string }
@@ -71,7 +72,8 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="other_mailing" valuePropName="checked"><Checkbox>Different mailing address</Checkbox></Form.Item>
           {other && place('mailing', true)}
         </Section>
-        <Section title="Logo and color">
+        <HoursSection />
+        <div id="branding"><Section title="Logo and color">
           <Form.Item name="logo_url" label="Logo" extra="PNG, JPG or WebP, up to 5 MB. A transparent PNG looks best.">
             <div className="ap-logo">{logo && <span className="ss-own-logo"><img src={logo} alt={values.name} /></span>}<Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={loading} beforeUpload={(f) => { void upload(f as unknown as File); return false; }}><Button loading={loading}>{logo ? 'Replace logo' : 'Upload logo'}</Button></Upload>{logo && <Button type="text" onClick={() => put({ logo_url: null })}>Remove</Button>}</div>
           </Form.Item>
@@ -80,7 +82,7 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           {check.data && <div className="ap-check" role="status">{check.data.passes ? <><Status tone="good">Easy to read</Status><span>Contrast {check.data.ratio} to 1</span></> : <><Status tone="bad">Hard to read</Status><span>Contrast {check.data.ratio} to 1, needed {check.data.needed} to 1</span><Button size="small" onClick={() => { put({ color: check.data!.nearest }); form.setFields([{ name: 'color', errors: [] }]); }}>Use {check.data.nearest}</Button></>}</div>}
           {check.data?.passes !== false && <div className="ap-looks">{[false, true].map((dark) => <ConfigProvider key={String(dark)} theme={{ ...buildTheme(color, dark, false), cssVar: { key: dark ? 'ap-dark' : 'ap-light' } }}><div className={dark ? 'ap-dark' : 'ap-light'}><Button type="primary" tabIndex={-1}>Save note</Button><Button type="link" tabIndex={-1}>View member</Button><small>{dark ? 'Dark' : 'Light'}</small></div></ConfigProvider>)}</div>}
           <Form.Item name="app_name" label="Name in the menu"><Input maxLength={40} placeholder={logo ? undefined : 'SupportSync'} /></Form.Item>
-        </Section>
+        </Section></div>
         <Section title="Letterhead">
           <Form.Item name="print_logo" valuePropName="checked" hidden={!logo}><Checkbox>Print the logo</Checkbox></Form.Item>
           {logo && !logo.startsWith('/api/public/brand/') && <p className="ap-note">This logo is a link. Upload it as a file to print it on letters.</p>}

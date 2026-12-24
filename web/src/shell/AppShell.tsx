@@ -30,6 +30,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
+import { SetupWatch } from './SetupWatch';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
 import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
@@ -143,10 +144,10 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const linkedRecord = useRecord(linked ? linked.key.replace(/_id$/, '') : 'member', linked?.id).data;
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
-  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
+  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta), meta.off), [meta, can, memberBilling]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
   const closed = useMemo(() => { const paths = (list: typeof areas) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const mine = new Set(paths(areas)); return new Set(paths(buildAreas(meta.objects, () => true, isCompany(meta))).filter((p) => !mine.has(p))); }, [areas, meta]);
-  const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
+  const adminGroups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]);
   const admin = isAdmin(can);
   const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
@@ -221,7 +222,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SupportBar /><RestrictedBar /><RunBar /></>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><SetupWatch /><SupportBar /><RestrictedBar /><RunBar /></>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}

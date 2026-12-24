@@ -1,24 +1,51 @@
-import { Button, Form, Input, Modal, Segmented, Space, Typography } from 'antd';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { Button, Drawer, Form, Input, Modal, Radio, Segmented, Space, Tabs, Typography } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { useConsole } from '../api';
+import { useConsole, useOperator } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
-import { Page, Status as Tag } from '../../ui/Page';
+import { Facts, Page, Status as Tag } from '../../ui/Page';
+import { REQUEST_AREAS, RequestStatus, Thread, type SetupRequest } from '../../modules/setup/home/SetupRequests';
+import { DayInput } from '../DayInput';
+import '../../styles/setup.css';
 
 export interface TenantRequest { id: string; kind: 'demo' | 'agency'; status: 'open' | 'done' | 'declined'; opportunity_id: string | null; opportunity_name: string | null; opportunity_number: string | null; organization: string | null; contact_name: string | null; contact_email: string | null; details: { days?: number; note?: string | null }; tenant_id: string | null; tenant_name: string | null; requested_by_name: string | null; requested_at: string; decided_by_name: string | null; decided_at: string | null; note: string | null }
 
 export function RequestsPage() {
+  const me = useOperator().data; const may = Boolean(me?.keys.includes('entitlements.edit') || me?.keys.includes('readiness.manage')); const [params, setParams] = useSearchParams(); const asks = useConsole<{ requests: SetupRequest[] }>(['setup-requests'], '/api/console/setup-requests', { enabled: may }); const open = asks.data?.requests.filter((r) => !r.closed_at).length ?? 0;
+  if (!me?.keys.includes('tenants.manage')) return <Page><PageHead title="Requests" />{may && <AgencyRequests query={asks} />}</Page>;
+  return <Page><PageHead title="Requests" /><Tabs activeKey={params.get('tab') ?? 'new'} onChange={(t) => setParams(t === 'new' ? {} : { tab: t }, { replace: true })} destroyOnHidden items={[{ key: 'new', label: 'New agencies and demos', children: <NewAgencies /> }, ...(may ? [{ key: 'agencies', label: open ? `From agencies (${open})` : 'From agencies', children: <AgencyRequests query={asks} /> }] : [])]} /></Page>;
+}
+/** What agencies ask from their own Admin: a setting they cannot change, something missing, their package. */
+function AgencyRequests({ query }: { query: UseQueryResult<{ requests: SetupRequest[] }> }) {
+  const [picked, setPicked] = useState<string | null>(null); const [params, setParams] = useSearchParams(); const show = params.get('show') === 'closed'; const { save, busy, problem, clear } = useSave(); const [form] = Form.useForm(); const state = Form.useWatch('state', form) as string | undefined;
+  return <QueryState query={query}>{({ requests }) => { const r = requests.find((x) => x.id === picked); return <>
+    <div className="ss-list-toolbar"><Segmented value={show ? 'closed' : 'open'} onChange={(v) => setParams((p) => { if (v === 'closed') p.set('show', 'closed'); else p.delete('show'); return p; }, { replace: true })} options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} /></div>
+    <DataTable<SetupRequest> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} dataSource={requests.filter((x) => Boolean(x.closed_at) === show)} opens={{ run: (x) => { clear(); setPicked(x.id); } }} cards={['Agency', 'Status']} locale={{ emptyText: show ? 'No closed requests' : 'No open requests' }} columns={[
+      { title: 'Subject', key: 'title', render: (_, x) => <strong>{x.title}</strong> }, { title: 'Agency', dataIndex: 'agency' }, { title: 'About', key: 'area', render: (_, x) => REQUEST_AREAS[x.area] ?? x.area }, { title: 'Status', key: 'state', render: (_, x) => <RequestStatus r={x} /> }, { title: 'Asked by', render: (_, x) => <>{x.asked_by_name}<br /><Typography.Text type="secondary">{formatDateTime(x.asked_at)}</Typography.Text></> },
+    ]} />
+    {r && <Drawer open size={600} className="ss-form-drawer" title={r.title} onClose={() => setPicked(null)} footer={<Space className="cp-foot"><Button onClick={() => setPicked(null)}>Close</Button>{r.state !== 'withdrawn' && <Button type="primary" loading={busy} onClick={() => form.submit()}>Send answer</Button>}</Space>}>
+      <Problem error={problem} /><Facts items={[['Agency', r.agency], ['About', REQUEST_AREAS[r.area] ?? r.area], ['Status', <RequestStatus key="s" r={r} />], r.page && ['Page', r.page]]} /><Thread r={r} />
+      {r.state !== 'withdrawn' && <Form form={form} layout="vertical" preserve={false} initialValues={{ state: r.state === 'open' ? 'open' : r.state }} onFinish={async (v: { text: string; state: string; planned_on?: string }) => { if (await save(`/api/console/setup-requests/${r.id}/answer`, 'POST', v, 'Answer sent')) form.resetFields(['text']); }}>
+        <Form.Item name="text" label="Answer" rules={[{ required: true, whitespace: true, min: 3, message: 'Answer is required.' }]}><Input.TextArea maxLength={4000} autoSize={{ minRows: 4 }} /></Form.Item>
+        <Form.Item name="state" label="Status after this answer"><Radio.Group options={[{ value: 'open', label: 'Open' }, { value: 'planned', label: 'Planned' }, { value: 'done', label: 'Done' }, { value: 'declined', label: 'Declined' }]} /></Form.Item>
+        {state === 'planned' && <Form.Item name="planned_on" label="Planned for"><DayInput /></Form.Item>}
+      </Form>}
+    </Drawer>}
+  </>; }}</QueryState>;
+}
+function NewAgencies() {
   const query = useConsole<{ requests: TenantRequest[] }>(['requests'], '/api/console/requests');
   const [show, setShow] = useState<'open' | 'closed'>('open');
   const [declining, setDeclining] = useState<TenantRequest | null>(null);
   const { save, busy, problem, clear } = useSave();
   const [form] = Form.useForm();
   return (
-    <Page>
-      <PageHead title="Requests" actions={<Segmented value={show} onChange={setShow} options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} />} />
+    <>
+      <div className="ss-list-toolbar"><Segmented value={show} onChange={setShow} options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} /></div>
       <QueryState query={query}>
         {({ requests }) => (
           <DataTable<TenantRequest> cards={['Organization', 'Requested', 'Contact']} rowKey="id" pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => (r.status === 'open' ? `/console/agencies/new?request=${r.id}` : r.tenant_id ? `/console/agencies/${r.tenant_id}` : null) }} dataSource={requests.filter((r) => (r.status === 'open') === (show === 'open'))} locale={{ emptyText: 'No requests' }} columns={[
@@ -38,6 +65,6 @@ export function RequestsPage() {
           <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
         </Form>
       </Modal>
-    </Page>
+    </>
   );
 }

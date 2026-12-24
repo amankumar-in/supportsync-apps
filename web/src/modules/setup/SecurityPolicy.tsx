@@ -10,7 +10,7 @@ import { TimeInput, UserInput } from '../../platform/FieldInput';
 type Range = { from: string; to: string } | null;
 export interface AccessHours { mode: 'reason' | 'block'; days: Range[]; exemptRoles: string[]; exemptUsers: string[] }
 export interface Policy {
-  minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
+  minPasswordLength: number; idleMinutes: number; idleMinutesPhone: number | null; warnSeconds: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
   passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number; accessHours: AccessHours | null; passwordSignIn: boolean; adminDeviceKeys: boolean; usOnly: boolean;
 }
 export interface Person { id: string; two_factor_enabled: boolean | null; passkeys: number; sessions: number; last_sign_in: string | null; locked_until: string | null }
@@ -50,6 +50,8 @@ export function PolicyTab() {
           <Form.Item name="lockoutAttempts" label="Failed attempts before a user is locked out"><InputNumber min={3} max={10} precision={0} className="sec-number" /></Form.Item>
           <Form.Item name="lockoutMinutes" label="Lockout length"><InputNumber min={15} max={1440} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
           <Form.Item name="idleMinutes" label="Lock the screen after inactivity"><InputNumber min={5} max={15} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="idleMinutesPhone" label="On phones and tablets" extra="Empty: the same as on a computer."><InputNumber min={2} max={15} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="warnSeconds" label="Warn before the lock"><InputNumber min={20} max={120} precision={0} className="sec-number" suffix="seconds" /></Form.Item>
           <Form.Item name="maxHours" label="Maximum session length"><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
           <Form.Item name="signingCheck" label="Password or PIN when signing"><Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'each', label: 'Every signature' }, { value: 'minutes', label: 'Once for a set time' }, { value: 'off', label: 'Not asked' }]} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? <Form.Item name="signingMinutes" label="Ask again after"><InputNumber min={5} max={60} precision={0} className="sec-number" suffix="minutes" /></Form.Item> : null)}</Form.Item>

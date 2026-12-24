@@ -26,6 +26,7 @@ import {
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
+import { formatsOf } from '../modules/setup/formats.js';
 import { shownValueRoutes } from './shown-values.js';
 import { permissionCatalog } from './permissions.js';
 import { getObject } from './registry.js';
@@ -95,7 +96,7 @@ export async function platformRoutes(app: FastifyInstance) {
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
       /** Record types of features that the agency turned off: they leave the menu, their records stay. */
-      off: objectsOff(ctx.agency),
+      off: objectsOff(ctx.agency), formats: formatsOf(ctx),
       people,
       teams,
       /** SupportSync staff also get a way into the console. */

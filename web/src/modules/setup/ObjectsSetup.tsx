@@ -8,6 +8,7 @@ import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
 import type { ObjectDef } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { useOrigin } from '../../platform/origin';
 import { GROUPS } from '../../shell/nav';
 import '../../styles/crm.css';
 import '../../styles/setup.css';
@@ -18,6 +19,7 @@ import { FieldsTab } from './FieldsTab';
 import { LayoutTab, type RecordTypeData } from './LayoutTab';
 
 export function ObjectsSetup() {
+  const origin = useOrigin<ObjectDef>('record_types', (o) => o.key, 'shipped');
   const { meta } = useMeta(); const [search, setSearch] = useState(''); const own = (o: ObjectDef) => o.fields.filter((f) => f.custom).length;
   const rows = meta.objects.filter((o) => `${o.label} ${o.plural} ${o.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <Page>
@@ -29,6 +31,7 @@ export function ObjectsSetup() {
       { title: 'Description', dataIndex: 'description', ellipsis: true },
       { title: 'Fields', key: 'fields', align: 'right', render: (_, o) => o.fields.length },
       { title: 'Custom fields', key: 'own', align: 'right', sorter: (a, b) => own(a) - own(b), render: (_, o) => own(o) || '' },
+      ...origin,
     ]} />
   </Page>;
 }

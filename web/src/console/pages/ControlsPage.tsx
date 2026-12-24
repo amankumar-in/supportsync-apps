@@ -16,13 +16,12 @@ import { Icon } from '../../ui/Icon';
 interface Off { id: string; key: string; agency_id: string | null; agency: string | null; reason: string; on_at: string; on_by_name: string; off_at: string | null; off_by_name: string | null; off_reason: string | null }
 interface Flag { key: string; name: string; description: string | null; type: string; owner_name: string; on_for_all: boolean; percent: number; remove_by: string | null; late: boolean; archived_at: string | null; rules: Array<{ scope: string; value: string; is_on: boolean }> }
 interface Controls { switches: Array<{ key: string; name: string }>; history: Off[]; flags: Flag[]; types: ConsoleOption[]; scopes: ConsoleOption[]; denied: Array<{ key: string; agency: string; agency_id: string; role: string; n: number; last: string }> }
-interface Ask { id: string; agency: string; text: string; asked_by_name: string; asked_at: string; done_at: string | null; done_by_name: string | null; answer: string | null }
 export function ControlsPage() {
-  const query = useConsole<Controls>(['controls'], '/api/console/controls'); const me = useOperator().data; const asks = useConsole<{ requests: Ask[] }>(['package-requests'], '/api/console/package-requests', { enabled: Boolean(me?.keys.includes('entitlements.edit')), retry: false }); const may = me?.keys.includes('flags.change') ?? false; const [params, setParams] = useSearchParams(); const open = asks.data?.requests.filter((r) => !r.done_at).length ?? 0;
+  const query = useConsole<Controls>(['controls'], '/api/console/controls'); const me = useOperator().data; const may = me?.keys.includes('flags.change') ?? false; const [params, setParams] = useSearchParams();
   return (
     <Page><PageHead title="Controls" />
       <QueryState query={query}>{(c) => <Tabs activeKey={params.get('tab') ?? 'switches'} onChange={(tab) => setParams(tab === 'switches' ? {} : { tab }, { replace: true })} destroyOnHidden items={[
-        { key: 'switches', label: 'Off switches', children: <Switches c={c} may={may} /> }, ...(me?.scopeAgencyId ? [] : [{ key: 'flags', label: 'Flags', children: <Flags c={c} may={may} /> }]), { key: 'asked', label: 'Asked for, not held', children: <Denied c={c} /> }, ...(asks.data ? [{ key: 'requests', label: open ? `Package requests (${open})` : 'Package requests', children: <Requests rows={asks.data.requests} /> }] : []),
+        { key: 'switches', label: 'Off switches', children: <Switches c={c} may={may} /> }, ...(me?.scopeAgencyId ? [] : [{ key: 'flags', label: 'Flags', children: <Flags c={c} may={may} /> }]), { key: 'asked', label: 'Asked for, not held', children: <Denied c={c} /> },
       ]} />}</QueryState>
     </Page>
   );
@@ -67,8 +66,4 @@ function FlagDrawer({ flag, c, may, onClose }: { flag: Flag | null; c: Controls;
   );
 }
 function Denied({ c }: { c: Controls }) { const modules = useOptions().data?.modules ?? []; return <DataTable<Controls['denied'][number]> rowKey={(d) => `${d.key}|${d.agency_id}|${d.role}`} dataSource={c.denied} opens={{ to: (d) => `/console/agencies/${d.agency_id}?tab=package` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing in the last 30 days' }} columns={[{ title: 'Module', render: (_, d) => <strong>{modules.find((m) => m.key === d.key)?.name ?? d.key}</strong> }, { title: 'Agency', dataIndex: 'agency' }, { title: 'Role', render: (_, d) => d.role.replace(/_/g, ' ') }, { title: 'Times', align: 'right', render: (_, d) => formatNumber(d.n) }, { title: 'Last', render: (_, d) => formatDate(d.last) }]} />; }
-function Requests({ rows }: { rows: Ask[] }) {
-  const { save, busy, problem, clear } = useSave(); const [open, setOpen] = useState<Ask | null>(null); const [form] = Form.useForm();
-  return <><DataTable<Ask> rowKey="id" dataSource={rows} opens={{ run: (r) => { clear(); setOpen(r); } }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requests' }} columns={[{ title: 'Agency', render: (_, r) => <strong>{r.agency}</strong> }, { title: 'Request', dataIndex: 'text' }, { title: 'Asked', render: (_, r) => `${r.asked_by_name}, ${formatDateTime(r.asked_at)}` }, { title: 'Answer', render: (_, r) => r.answer ?? <Tag tone="warn">Open</Tag> }]} />
-    <Modal open={Boolean(open)} title={open?.agency} okText="Send answer" footer={open?.done_at ? null : undefined} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(null)} destroyOnHidden><Problem error={problem} /><p>{open?.text}</p>{open?.done_at ? <p>{open.answer}</p> : <Form form={form} layout="vertical" preserve={false} onFinish={async (v) => { if (await save(`/api/console/package-requests/${open!.id}/done`, 'POST', v, 'Answer sent')) setOpen(null); }}><Form.Item name="answer" label="Answer" rules={[{ required: true, whitespace: true, message: 'Answer is required.' }]}><Input.TextArea maxLength={2000} /></Form.Item></Form>}</Modal></>;
-}
+

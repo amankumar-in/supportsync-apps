@@ -17,7 +17,7 @@ import '../../styles/security.css';
 export type SupportState = 'waiting' | 'approved' | 'open' | 'refused' | 'lapsed' | 'ended' | 'reviewed';
 export const SUPPORT_STATE: Record<SupportState, [string, 'warn' | 'good' | 'bad' | 'info' | 'none']> = { waiting: ['Waiting for approval', 'warn'], approved: ['Approved', 'info'], open: ['Open', 'warn'], refused: ['Refused', 'none'], lapsed: ['Expired', 'none'], ended: ['Ended', 'none'], reviewed: ['Reviewed', 'good'] };
 export interface SupportRow {
-  id: string; name: string; state: SupportState; agency_id: string; agency_name?: string; operator_name: string; what: string; tags: string[]; tags_approved: boolean; reason: string; reference: string; minutes: number; renews: boolean; requested_at: string; decided_at: string | null; decided_by_name: string | null; decision_note: string | null;
+  id: string; name: string; purpose: 'look' | 'setup'; state: SupportState; agency_id: string; agency_name?: string; operator_name: string; what: string; tags: string[]; tags_approved: boolean; reason: string; reference: string; minutes: number; renews: boolean; requested_at: string; decided_at: string | null; decided_by_name: string | null; decision_note: string | null;
   opened_at: string | null; expires_at: string | null; ended_at: string | null; ended_by_name: string | null; reviewed_at: string | null; reviewed_by_name: string | null; outcome: string | null; review_note: string | null; entries?: number; members?: number;
 }
 export const SUPPORT_MINUTES = [30, 60, 120, 240].map((m) => ({ value: m, label: m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours` }));
@@ -33,8 +33,8 @@ export function SupportAccessList() {
     <>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title={q.error instanceof ApiError ? q.error.message : 'The list could not be loaded.'} />}
       <Tabs activeKey={view} onChange={show} items={[label('waiting', 'Waiting'), label('open', 'Approved'), label('review', 'To review'), label('past', 'Past')]} />
-      <DataTable<SupportRow> rowKey="id" loading={q.isLoading} dataSource={of(view)} opens={{ run: (a) => setPicked(a.id) }} cards={['Requested by', 'Records', 'Status']} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No support access' }} columns={[
-        { title: 'Requested by', render: (_, a) => <><strong>{a.operator_name}</strong><br />{a.name}</> }, { title: 'Records', render: (_, a) => a.what }, { title: 'Ticket', dataIndex: 'reference' }, { title: 'Requested', render: (_, a) => formatDateTime(a.requested_at) },
+      <DataTable<SupportRow> rowKey="id" loading={q.isLoading} dataSource={of(view)} opens={{ run: (a) => setPicked(a.id) }} cards={['Requested by', 'Access to', 'Status']} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No support access' }} columns={[
+        { title: 'Requested by', render: (_, a) => <><strong>{a.operator_name}</strong><br />{a.name}</> }, { title: 'Access to', render: (_, a) => a.what }, { title: 'Ticket', dataIndex: 'reference' }, { title: 'Requested', render: (_, a) => formatDateTime(a.requested_at) },
         { title: 'Status', render: (_, a) => <Status tone={SUPPORT_STATE[a.state][1]}>{SUPPORT_STATE[a.state][0]}</Status> }, ...(view === 'waiting' ? [] : [{ title: 'Members opened', render: (_: unknown, a: SupportRow) => (a.opened_at ? a.members : '') }]),
       ]} />
       {open && <AccessDialog access={open} officer={Boolean(q.data?.can_review)} onClose={() => setPicked(null)} />}
@@ -61,7 +61,7 @@ function AccessDialog({ access: a, officer, onClose }: { access: SupportRow; off
       {asks && <Button type="primary" loading={busy} onClick={() => void save()}>{deciding ? (approve === false ? 'Refuse' : 'Approve') : 'Save review'}</Button>}</>}>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <dl className="sec-facts">
-        <dt>Requested by</dt><dd>{a.operator_name}, SupportSync, {formatDateTime(a.requested_at)}</dd><dt>Reason</dt><dd>{a.reason}</dd><dt>Ticket</dt><dd>{a.reference}</dd><dt>Records</dt><dd>{a.what}</dd>
+        <dt>Requested by</dt><dd>{a.operator_name}, SupportSync, {formatDateTime(a.requested_at)}</dd><dt>Reason</dt><dd>{a.reason}</dd><dt>Ticket</dt><dd>{a.reference}</dd><dt>Access to</dt><dd>{a.what}</dd>
         {a.tags.length > 0 && <><dt>Restricted records</dt><dd>{a.tags.join(', ')}{deciding ? '' : a.tags_approved ? ', approved' : ', not approved'}</dd></>}
         {a.decided_at && <><dt>Decision</dt><dd>{a.state === 'refused' ? 'Refused' : 'Approved'}{a.decided_by_name ? `, ${a.decided_by_name}` : ''}, {formatDateTime(a.decided_at)}{a.decision_note ? `. ${a.decision_note}` : ''}</dd></>}
         {a.opened_at && <><dt>Access</dt><dd>{formatDateTime(a.opened_at)} to {formatDateTime(a.ended_at ?? a.expires_at)}</dd></>}

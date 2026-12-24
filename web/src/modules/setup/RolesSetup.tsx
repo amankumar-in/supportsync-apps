@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
 import { DataTable } from '../../platform/DataTable';
+import { useOrigin } from '../../platform/origin';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Page, Status } from '../../ui/Page';
 import { RolePage } from './RolePage';
@@ -15,6 +16,7 @@ export const REACH: Record<Role['record_access'], string> = { own: 'Own records'
 export const useAllRoles = () => useQuery({ queryKey: ['setup-roles', 'all'], queryFn: () => api<{ roles: Role[]; new_locks: Record<string, string> }>('/api/setup/roles?retired=1') });
 
 function Roles() {
+  const origin = useOrigin<Role>('roles', (r) => r.name);
   const navigate = useNavigate(); const { data, isLoading, error, refetch } = useAllRoles(); const [search, setSearch] = useState(''); const all = data?.roles ?? []; const term = search.trim().toLowerCase(); const rows = all.filter((r) => !term || `${r.name} ${r.description ?? ''}`.toLowerCase().includes(term));
   return (
     <Page>
@@ -25,7 +27,7 @@ function Roles() {
           { title: 'Role', key: 'name', width: '24%', render: (_, r) => <><b>{r.name}</b>{r.retired && <> <Status tone="none">Retired</Status></>}</> },
           { title: 'Description', key: 'about', width: '38%', render: (_, r) => r.description },
           { title: 'Record access', key: 'reach', render: (_, r) => REACH[r.record_access] },
-          { title: 'Kind', key: 'kind', render: (_, r) => (r.system ? 'Standard' : 'Custom') },
+          ...(origin.length ? origin : [{ title: 'Kind', key: 'kind', render: (_: unknown, r: Role) => (r.system ? 'Standard' : 'Custom') }]),
           { title: 'People', key: 'people', align: 'right', render: (_, r) => r.people },
           { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => (r.retired ? null : <Dropdown trigger={['click']} menu={{ items: [{ key: 'copy', label: 'Copy', onClick: () => navigate(`/setup/roles/new?from=${r.id}`) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown>) },
         ]} />

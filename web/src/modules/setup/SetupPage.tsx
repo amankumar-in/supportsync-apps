@@ -3,11 +3,15 @@ import { Link, Navigate, Route, Routes } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { AgencySetup } from './AgencySetup';
 import { AuditTrail } from './AuditTrail';
+import { DefaultsPage } from './DefaultsPage';
+import { FeaturesPage } from './FeaturesPage';
 import { HistoryPage } from './HistoryPage';
 import { ListSetup, ListsSetup } from './ListsSetup';
 import { NamesSetup } from './NamesSetup';
 import { ObjectSetup, ObjectsSetup } from './ObjectsSetup';
+import { ProtectedRulesPage } from './ProtectedRulesPage';
 import { RolesSetup } from './RolesSetup';
+import { StarterPackagePage, StarterPackagesPage } from './StarterPackagesPage';
 import { TeamsSetup } from './TeamsSetup';
 
 function Guard({ permission, children }: { permission: string; children: React.ReactNode }) {
@@ -31,6 +35,11 @@ export function SetupPage() {
       <Route path="objects/:object" element={<Guard permission="setup.customize"><ObjectSetup /></Guard>} />
       <Route path="lists" element={<Guard permission="setup.customize"><ListsSetup /></Guard>} />
       <Route path="lists/:key" element={<Guard permission="setup.customize"><ListSetup /></Guard>} />
+      <Route path="defaults" element={<DefaultsPage />} />
+      <Route path="features" element={<Guard permission="setup.customize"><FeaturesPage /></Guard>} />
+      <Route path="packages" element={<Guard permission="setup.customize"><StarterPackagesPage /></Guard>} />
+      <Route path="packages/:id" element={<Guard permission="setup.customize"><StarterPackagePage /></Guard>} />
+      <Route path="protected-rules" element={<ProtectedRulesPage />} />
       <Route path="history" element={<HistoryPage />} />
       <Route path="audit" element={<Guard permission="audit.view"><AuditTrail /></Guard>} />
       <Route path="*" element={<Navigate to="/setup" replace />} />
