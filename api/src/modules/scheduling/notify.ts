@@ -65,7 +65,7 @@ export function toIcsEvent(row: EventRow, agencyTz: string, options: { minimal?:
 const stripHtml = (value: string | null | undefined) => (value ? value.replace(/<br\s*\/?>(?=.)/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim() || null : null);
 /** Where a member opens a video visit: the agency's own link, else ours. A random value only. */
 export const videoLink = (row: { location_type: string | null; telehealth_url?: unknown; telehealth_room?: unknown }): string | null => (row.location_type !== 'telehealth' ? null : row.telehealth_url ? String(row.telehealth_url) : row.telehealth_room ? `${publicBaseUrl()}/visit/${String(row.telehealth_room)}` : null);
-const locationText = (row: EventRow) => (row.location_type === 'telehealth' ? 'Video visit' : row.location_type === 'phone' ? 'Phone call' : (row.address as string | null) ?? null);
+export const locationText = (row: EventRow) => (row.location_type === 'telehealth' ? 'Video visit' : row.location_type === 'phone' ? 'Phone call' : (row.address as string | null) ?? null);
 
 /** Emails staff guests and outside guests an invitation, update or cancellation with a calendar file attached. */
 /** What an outside guest is told the entry is: "Appointment" for anything about a member, unless the agency's agreement allows more. */

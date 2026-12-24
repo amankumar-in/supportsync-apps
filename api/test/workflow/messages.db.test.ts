@@ -41,6 +41,13 @@ describe.skipIf(!url)('messages of rules and workflows', () => {
     const private_ = await template({ channel: 'email', subject: 'Update', body: 'Your diagnosis changed.' }); expect((await run({ channel: 'email', templateId: private_.id, to }, env('referral', r))).status).toBe('skipped');
     await db.query(`insert into msg_optout (agency_id, channel, address, opted_out_at) values ($1, 'email', $2, now())`, [agencyId, to]); expect((await run({ channel: 'email', templateId: t.id, to }, env('referral', r))).detail).toMatch(/opted out/); expect((await run({ templateId: t.id, to: 'member' }, env('referral', r))).status).not.toBe('done');
   });
+  it('asks a member how a visit went when a rule on the calendar says so, with the link to answer (SCHD-249)', async () => {
+    const m = await member(); const t = await template({ channel: 'email', subject: 'How did it go?', body: 'Hello {{person.preferred_name}}. Tell us how your visit on {{appointment.date}} went: {{link.feedback}}' });
+    const visit = await make('calendar_event', { kind: 'appointment', title: 'Visit', member_id: m.id, calendar_id: calendar.id ?? (await make('calendar', { name: 'ZZTEST Flow', type: 'team', agency_access: 'details' })).id, start_at: '2026-12-22T17:00:00Z', end_at: '2026-12-22T18:00:00Z', status: 'completed' });
+    await db.query(`update o_calendar_event set confirm_token = 'zztestfeedbacktoken000001' where id = $1`, [visit.id]);
+    const done = await run({ channel: 'email', templateId: t.id }, env('calendar_event', visit)); expect(done, JSON.stringify(done)).toMatchObject({ status: 'done' });
+    expect((await row((done.data as any).message_id)).body).toMatch(/visit on .+ went: .+\/feedback\/zztestfeedbacktoken000001/);
+  });
   it('queues nothing in a test run, and tells what it would do', async () => { const m = await member(); const t = await template(); const before = await queued(); const x = await run({ templateId: t.id, to: 'record' }, env('member', m, { dryRun: true })); expect(x).toMatchObject({ status: 'would_do' }); expect(x.detail).toMatch(/Would send a text/); expect(await queued()).toBe(before); });
   it('refuses a rule without a template, and a message to a colleague', () => {
     const body = (a: Record<string, unknown>) => ({ trigger: { type: 'record_created' }, actions: [{ type: 'queue_message', channel: 'sms', to: 'record', ...a }] }); expect(() => automation.checkRule('member', body({}))).toThrow(/message template/); expect(() => automation.checkRule('member', body({ to: 'owner', templateName: 'x' }))).toThrow(/notification/); expect(() => automation.checkRule('member', body({ templateName: 'x' }))).not.toThrow();
