@@ -1,9 +1,0 @@
-[Unit]
-Description=Puts the newest version of main online
-After=network-online.target docker.service
-
-[Service]
-Type=oneshot
-Environment=RELEASE_ROOT=/opt/supportsync/newest RELEASE_ENV=/etc/supportsync/newest.env HOME=/root
-ExecStart=/usr/bin/python3 -u /opt/supportsync/newest/release.py newest --on-the-server
-TimeoutStartSec=3600

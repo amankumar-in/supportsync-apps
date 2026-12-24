@@ -64,8 +64,8 @@ if (!site) {
     for (const [name, seen] of wanted) if (name in files) files[name] = seen; // unchanged since an earlier build
     const missing = wanted.filter(([name]) => !current.includes(name));
     await mkdir(assets, { recursive: true });
-    for (let i = 0; i < missing.length; i += 8) {
-      await Promise.all(missing.slice(i, i + 8).map(async ([name, seen]) => {
+    for (let i = 0; i < missing.length; i += 40) {
+      await Promise.all(missing.slice(i, i + 40).map(async ([name, seen]) => {
         if (bytes > MAX_TOTAL_BYTES) return;
         try {
           const data = Buffer.from(await (await get(`assets/${name}`)).arrayBuffer());
