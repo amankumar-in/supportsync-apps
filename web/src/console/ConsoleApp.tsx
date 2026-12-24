@@ -102,7 +102,7 @@ export function ConsoleApp() {
         </>
       )}
     >
-          {operator.twoStep.off && <Alert type="error" showIcon className="ss-gap-bottom" title="Two-step verification is not required on this console" description="The server lets Operators in without it. A console that holds a real agency cannot be run this way." />}
+          {operator.twoStep.off && <Alert type="error" banner showIcon className="ss-gap-bottom" title="Two-step verification is not required on this console" description="The server lets Operators in without it. A console that holds a real agency cannot be run this way." />}
           <Suspense fallback={<Loading />}>
             <Routes>
               <Route index element={<Navigate to="/console/agencies" replace />} />

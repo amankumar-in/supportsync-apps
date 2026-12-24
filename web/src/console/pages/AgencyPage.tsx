@@ -1,6 +1,6 @@
 // One agency: its record, onboarding, questionnaire, health plans, legal drafts, package and history.
 import { fetchBytes, saveBytes } from '../../modules/documents/api';
-import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, setDisplayTimeZone } from '../../lib/format';
@@ -120,7 +120,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
               { title: 'Name', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag tone={a.status === 'active' ? 'good' : 'info'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
               { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
-              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r.url); }}>Resend invitation</Button> : null) }] : []),
+              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Space><Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r.url); }}>Resend invitation</Button>{a.invitation_expires ? <Popconfirm title={`Revoke the invitation for ${a.name}?`} description="The link stops working." okText="Revoke" onConfirm={async () => { await save(`${path}/invitations/${a.user_id}`, 'DELETE', undefined, 'Invitation revoked'); }}><Button size="small" danger>Revoke</Button></Popconfirm> : null}</Space> : null) }] : []),
             ]} />
           </Section>
         </Col>

@@ -45,7 +45,7 @@ const FIELDS: Array<[key: string, label: string, type: string, config: Record<st
   ['c_staff_count', 'Number of staff', 'picklist', { picklist: 'custom.staff_size' }, 'Discovery'], ['c_sites', 'Number of sites', 'number', {}, 'Discovery'], ['c_legal_entities', 'Legal entities', 'text', {}, 'Discovery'],
   ['c_current_system', 'Current system', 'text', {}, 'Discovery'], ['c_migration_needs', 'Records to move', 'textarea', {}, 'Discovery'], ['c_claims_needs', 'Claims and billing needs', 'textarea', {}, 'Discovery'],
   ['c_go_live_wanted', 'Go-live date wanted', 'date', {}, 'Discovery'],
-  ['c_signed_order', 'Signed order reference', 'text', {}, 'Order'], ['c_signed_baa', 'Signed BAA reference', 'text', {}, 'Order'], ['c_term_start', 'Term start', 'date', {}, 'Order'], ['c_term_end', 'Term end', 'date', {}, 'Order'],
+  ['c_signed_order', 'Signed order reference', 'text', {}, 'Order'], ['c_seats', 'Seats ordered', 'number', {}, 'Order'], ['c_storage_gb', 'Storage ordered (GB)', 'number', {}, 'Order'], ['c_addons', 'Add-ons ordered', 'text', {}, 'Order'], ['c_signed_baa', 'Signed BAA reference', 'text', {}, 'Order'], ['c_term_start', 'Term start', 'date', {}, 'Order'], ['c_term_end', 'Term end', 'date', {}, 'Order'],
 ];
 
 export async function companyAgency(): Promise<AgencyRecord | null> {

@@ -86,14 +86,15 @@ const SAME: Array<[RegExp, string]> = [
 ];
 export function searchWords(question: string): string { const extra = SAME.filter(([re]) => re.test(question)).map(([, more]) => more); const words = [...new Set(`${question} ${extra.join(' ')}`.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter((w) => w.length > 1).slice(0, 40); return words.join(' or '); }
 export interface Hit { source_id: string; title: string; issuer: string; label: string; edition: string; page: number | null; text: string; url: string | null; checked_on: string | null; caution: string | null; link: string }
-const caution = (s: { check_due: string | null; newer: boolean }, today: string): string | null => (s.newer ? 'A newer edition is under review.' : s.check_due && s.check_due < today ? 'The check of this source is overdue.' : null);
+const caution = (s: { label?: Label; check_due: string | null; newer: boolean }, today: string): string | null =>
+  [s.label === 'law' ? 'Counsel has not reviewed this.' : null, s.newer ? 'A newer edition is under review.' : s.check_due && s.check_due < today ? 'The check of this source is overdue.' : null].filter(Boolean).join(' ') || null;
 
-export async function searchGuidance(ctx: Ctx, input: { question: string; plan?: string | null; program?: string | null; limit?: number }): Promise<{ hits: Hit[]; plans: string[] }> {
+export async function searchGuidance(ctx: Ctx, input: { question: string; plan?: string | null; program?: string | null; limit?: number }): Promise<{ hits: Hit[]; plans: string[]; ask_plan?: string }> {
   const words = searchWords(input.question); const limit = input.limit ?? 8; if (!words) return { hits: [], plans: [] }; await startDue();
   const rows = await query<Source & { page: number; content: string; rank: number; newer: boolean }>(
     `select ${SHOWN}, p.page, p.content, ts_rank_cd(p.tsv, w, 33) * (case s.label when 'reference' then 0.8 else 1 end) as rank, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer
        from guidance_passage p join guidance_source s on s.id = p.source_id, websearch_to_tsquery('english', $1) w
-      where s.status = 'active' and p.tsv @@ w and (s.plan is null or $2::text is null or s.plan = $2) and ($3::text is null or s.programs = '{}' or $3 = any(s.programs)) order by rank desc limit $4`, [words, input.plan ?? null, input.program ?? null, limit * 3]);
+      where s.status = 'active' and p.tsv @@ w and (s.plan is null or s.plan = $2) and ($3::text is null or s.programs = '{}' or $3 = any(s.programs)) order by rank desc limit $4`, [words, input.plan ?? null, input.program ?? null, limit * 3]);
   // At most three passages of one document, so that one long guide does not push out the plan's own rule.
   const seen = new Map<string, number>(); const shared = rows.filter((r) => { const n = (seen.get(r.id) ?? 0) + 1; seen.set(r.id, n); return n <= 3; }).slice(0, limit)
     .map((r): Hit => ({ source_id: r.id, title: r.title, issuer: r.issuer, label: LABELS[r.label], edition: r.edition, page: r.page, text: r.restricted ? `${r.content.slice(0, 200)}…` : r.content, url: r.url, checked_on: r.checked_on, caution: caution(r, agencyToday(ctx)), link: `/documents/guidance/${r.id}?page=${r.page}` }));
@@ -101,7 +102,10 @@ export async function searchGuidance(ctx: Ctx, input: { question: string; plan?:
     `select o.id, o.name, o.version, o.effective_on::text, o.summary, ts_headline('english', left(coalesce(t.content, o.summary, ''), 200000), w, 'MaxFragments=3, MinWords=30, MaxWords=90, StartSel="", StopSel="", FragmentDelimiter=" … "') as text
        from o_policy o left join doc_text t on t.document_id = o.document_id, websearch_to_tsquery('english', $2) w
       where o.agency_id = $1 and o.deleted_at is null and o.status = 'active' and to_tsvector('english', left(o.name || ' ' || coalesce(o.summary, '') || ' ' || coalesce(t.content, ''), 300000)) @@ w order by ts_rank_cd(to_tsvector('english', left(o.name || ' ' || coalesce(o.summary, '') || ' ' || coalesce(t.content, ''), 300000)), w, 33) desc limit 3`, [ctx.agency.id, words]) : [];
-  return { hits: [...shared, ...own.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))] };
+  // With no plan named, only statewide sources answer, and the person is asked which plan is meant (TELE-159). Two plans are never put into one answer.
+  const others = input.plan ? [] : (await query<{ plan: string }>(`select distinct s.plan from guidance_passage p join guidance_source s on s.id = p.source_id, websearch_to_tsquery('english', $1) w where s.status = 'active' and s.plan is not null and p.tsv @@ w order by s.plan`, [words])).map((r) => r.plan);
+  const ask = others.length ? { ask_plan: `These health plans have their own documents on this: ${others.join(', ')}. Ask the person which plan they mean, then search again with it.` } : {};
+  return { hits: [...shared, ...own.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))], ...ask };
 }
 export async function sourcePages(id: string, page: number, count: number, today: string): Promise<{ source: Source & { caution: string | null }; pages: Array<{ page: number; text: string }> }> {
   const [s] = await query<Source & { newer: boolean }>(`select ${SHOWN}, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer from guidance_source s where s.id = $1 and s.status <> 'staged'`, [id]); if (!s) throw notFound('Source');

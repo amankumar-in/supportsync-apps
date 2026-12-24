@@ -15,7 +15,7 @@ import { publicBaseUrl } from '../../scheduling/access.js';
 import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
 import { queueOutbox } from '../../scheduling/tables.js';
 import { systemCtx } from '../../workflow/store.js';
-import { addStaffMember, renewInvitation } from '../../workforce/access.js';
+import { addStaffMember, renewInvitation, cancelInvitation } from '../../workforce/access.js';
 import { consoleAudit, type Operator } from '../access.js';
 import { projectView, startProject } from '../onboarding/projects.js';
 import { operatorCtx } from '../packs/sections.js';
@@ -26,6 +26,7 @@ import { loadAgency, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreeme
 import { addDemoStaff, loadDemoRecords, loadDemoVisits } from './demo-data.js';
 import { assignPackage } from './packages.js';
 import { closeRequest, getRequest } from './requests.js';
+import { setLimit } from '../usage.js';
 
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
 const KEPT = ['audit_log', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
@@ -106,7 +107,14 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     const refused: string[] = [];
     for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });
     if (refused.length) throw badRequest(refused.join(' '));
+    // The first administrator of a real agency sets up two-step verification before seeing anything (CONS-022). The agency may change the rule later.
+    if (input.kind === 'production') await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', coalesce(settings->'security', '{}'::jsonb) || '{"requireTwoStep":"admins"}'::jsonb) where id = $1`, [id]);
     let inviteUrl: string | null = null;
+    // The seat and storage limits of the signed order (CONS-018). Limits are soft: they are shown and told, and stop nothing.
+    for (const [meter, key] of [['seats', 'c_seats'], ['storage', 'c_storage_gb']] as const) {
+      const max = Number(request?.custom?.[key] ?? 0);
+      if (max > 0) await setLimit(operator, id, { meter, max, order_ref: String(request?.custom?.c_signed_order ?? '') || 'Order request' });
+    }
     if (input.admin) {
       const invitation = await addStaffMember(await adminCtx(id, operator), { name: input.admin.name, email: input.admin.email, roleId: made.roles.agency_admin! });
       inviteUrl = `${publicBaseUrl()}/invite/${invitation.token}`;
@@ -212,6 +220,11 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   });
   if (patch.status || patch.name) await query(`update agency set status = $2, name = $3, updated_at = $4 where id = $1`, [agencyId, patch.status ?? agency.status, patch.name?.trim() || agency.name, now()]);
   await consoleAudit(operator, { action: 'tenant.change', area: 'tenants', agencyId, summary: `${agency.name}: ${said.join(', ')}.`, reason, agencySummary: `SupportSync changed this agency: ${said.join(', ')}.` });
+}
+
+export async function revokeInvitation(agencyId: string, userId: string, operator: Operator): Promise<void> {
+  await cancelInvitation(await adminCtx(agencyId, operator), { userId });
+  await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: 'An invitation was revoked.' });
 }
 
 export async function resendInvitation(agencyId: string, userId: string, operator: Operator): Promise<string> {
