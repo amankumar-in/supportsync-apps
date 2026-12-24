@@ -1,6 +1,7 @@
 // Working without a connection: which devices may keep something, and the halves of the keys the server holds. The data on a device is encrypted with a key of its own; that key is locked by two halves,
 // one that never leaves the device and one from here, given only to the signed-in person whose device it is. Taking a device away deletes our half, so what is left on it can never be read again.
 // Precedent: Salesforce Briefcase and Notion offline pages (chosen by the person, erased when the device is removed).
+import { isTraineeRole } from '../../platform/trainee-grants.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { factOf } from '../../auth/devices.js';
@@ -26,8 +27,8 @@ export interface Device { id: string; user_id: string; name: string; secret: Buf
 export const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** A trainee's device keeps nothing (WORK-135), whatever a role was given; everybody else needs the permission, which no role has by itself (NFR-171). */
-export const mayKeep = (ctx: Ctx): boolean => ctx.can('offline.use') && ctx.role.key !== 'trainee';
-export function assertMayKeep(ctx: Ctx): void { if (!mayKeep(ctx)) throw forbidden(ctx.role.key === 'trainee' ? 'A trainee’s device keeps no member information.' : 'Your role cannot work offline. An administrator can allow it under Roles.'); }
+export const mayKeep = (ctx: Ctx): boolean => ctx.can('offline.use') && !isTraineeRole(ctx.role);
+export function assertMayKeep(ctx: Ctx): void { if (!mayKeep(ctx)) throw forbidden(isTraineeRole(ctx.role) ? 'A trainee’s device keeps no member information.' : 'Your role cannot work offline. An administrator can allow it under Roles.'); }
 
 /** The device this request names, when it is this person's and still allowed. */
 export async function myDevice(ctx: Ctx, id: string, token: string): Promise<Device> {

@@ -33,7 +33,7 @@ const SYS = { system: true } as const;
 // ---------- People ----------
 
 export interface StaffRow {
-  user_id: string; name: string; email: string; image: string | null; role_key: string; role_keys: string[]; role_name: string; team_id: string | null; team_name: string | null; account_status: string;
+  user_id: string; name: string; email: string; image: string | null; role_key: string; /** The standard role it is, also for the agency's own copy of one. */ role_kind: string; role_keys: string[]; role_name: string; team_id: string | null; team_name: string | null; account_status: string;
   last_sign_in: string | null; profile_id: string | null; preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null;
   employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null; supervisor_id: string | null; can_supervise: boolean; credential_suffix: string | null;
   npi: string | null; languages: string[]; specialties: string[]; populations: string[]; work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null;
@@ -43,7 +43,7 @@ export interface StaffRow {
 export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
   await ensureProfiles(agencyId);
   const rows = await queryAs<Record<string, unknown>>('sign-in', 
-    `select m.user_id, u.name, u.email, u.image, r.key as role_key, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
+    `select m.user_id, u.name, u.email, u.image, r.key as role_key, coalesce(r.based_on, r.key) as role_kind, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
             (select max(s.created_at) from session s where s.user_id = m.user_id) as last_sign_in,
             p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, p.supervisor_id, p.can_supervise,
             p.credential_suffix, p.npi, p.languages, p.specialties, p.populations, p.work_phone, p.work_email, p.photo_url, p.caseload_capacity, p.program_ids, p.caqh_id, p.caqh_last_attested,
@@ -270,7 +270,7 @@ export async function enrollmentActive(agencyId: string, userId: string, payerId
 
 interface TrainingData { settings: WorkforceSettings & { timezone: string }; today: string; staff: StaffRow[]; courses: Array<Record<string, unknown>>; requirements: Array<RequirementLike & { raw: Record<string, unknown> }>; completions: Array<ReturnType<typeof toCompletion> & { raw: Record<string, unknown> }>; assignments: Array<Record<string, unknown>>; scopeOf: (p: StaffRow) => PersonScope }
 
-async function trainingData(agencyId: string): Promise<TrainingData> {
+export async function trainingData(agencyId: string): Promise<TrainingData> {
   const settings = await loadWorkforceSettings(agencyId);
   const [scopes, staff, courses, reqRows, completions, assignments] = await Promise.all([
     planScopes(agencyId, todayIn(settings.timezone)),
@@ -657,7 +657,7 @@ export async function supervisionOverview(ctx: Ctx) {
       supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, substitute: a.is_substitute === true, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
       assignment_id: String(main.id), placement_end: end ?? dayOf(main.agreement_end), required_supervision_hours: minHours, max_hours: figure.max, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
       approved_total: total?.total ?? 0, approved_supervision: total?.supervision ?? 0, weeks: weeks.slice(0, 8), awaiting_cosign: review?.n ?? 0, oldest_waiting: review?.oldest ? review.oldest.toISOString() : null,
-      members_assigned: loads.get(id)?.led ?? 0, flags, trainee: person?.role_key === 'trainee', grants: seen.grants, training_overdue: seen.training, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
+      members_assigned: loads.get(id)?.led ?? 0, flags, trainee: person?.role_kind === 'trainee', grants: seen.grants, training_overdue: seen.training, restrictions: person?.role_kind === 'trainee' ? TRAINEE_RESTRICTIONS : [],
     };
   });
   const supervisors = staff.filter((s) => s.can_supervise && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, supervisees: assignments.filter((a) => a.supervisor_id === s.user_id && (!a.end_date || dayOf(a.end_date)! >= today)).length, counted: limits.get(s.user_id) ?? 0, over_limit: settings.supervisionSetting === 'non_exempt' && (limits.get(s.user_id) ?? 0) > LIMIT.persons }));
@@ -964,7 +964,7 @@ export async function staffProfile(ctx: Ctx, userId: string) {
     gates: seesCredentials && seesTraining ? { schedule: gateSchedule, sign: gateSign, training: gateTraining } : { schedule: OPEN_GATE, sign: OPEN_GATE, training: OPEN_GATE },
     emergency, checkins: checkins.filter(seeCheckin).map((c) => ({ ...c, date: dayOf(c.date) })),
     supervision: supAssign.map((s) => ({ ...s, start_date: dayOf(s.start_date), end_date: dayOf(s.end_date), as: s.supervisor_id === userId ? 'supervisor' : 'supervisee' })),
-    restrictions: person.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
+    restrictions: person.role_kind === 'trainee' ? TRAINEE_RESTRICTIONS : [],
   };
 }
 
@@ -1055,7 +1055,7 @@ export async function runWorkforceReminders(): Promise<number> {
     // A trainee's placement is ending: the trainee, their supervisors and the agency admins hear at each lead time (WORK-146).
     const ending = await query<{ user_id: string; name: string; ends: string; supervisors: string[] }>(
       `select s.supervisee_id as user_id, u.name, to_char(max(s.end_date), 'YYYY-MM-DD') as ends, array_agg(distinct s.supervisor_id) as supervisors from o_supervision_assignment s
-         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and r.key = 'trainee' join "user" u on u.id = s.supervisee_id
+         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and coalesce(r.based_on, r.key) = 'trainee' join "user" u on u.id = s.supervisee_id
         where s.agency_id = $1 and s.deleted_at is null group by s.supervisee_id, u.name having bool_and(s.end_date is not null) and max(s.end_date) between $2::date and $3::date`,
       [agency.id, today, addDays(today, Math.max(1, ...settings.placementReminderDays))]);
     for (const p of ending) {

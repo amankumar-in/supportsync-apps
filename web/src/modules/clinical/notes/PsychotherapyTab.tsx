@@ -1,5 +1,6 @@
 // A therapist's own psychotherapy notes, apart from the chart (CLIN-083). Only the author sees them. A release needs the
 // member's authorization on record. Precedent: the psychotherapy notes of TherapyNotes and SimplePractice.
+import { useMeta } from '../../../lib/meta';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, Modal, Space } from 'antd';
 import { useState } from 'react';
@@ -36,6 +37,7 @@ export function PsychotherapyTab({ writing, onClose }: { writing: boolean; onClo
 }
 
 function Editor({ note, onClose }: { note: Note | null; onClose: () => void }) {
+  const { can } = useMeta();
   const today = useToday(); const client = useQueryClient(); const { message, modal } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false);
   const [authorize, setAuthorize] = useState(false);
   const refresh = () => client.invalidateQueries({ queryKey: KEY });
@@ -58,7 +60,7 @@ function Editor({ note, onClose }: { note: Note | null; onClose: () => void }) {
   const remove = () => modal.confirm({ title: 'Delete this psychotherapy note?', content: 'It cannot be restored.', okText: 'Delete note', cancelText: 'Keep note', okButtonProps: { danger: true }, onOk: async () => { try { await act('delete_psychotherapy_note', { note_id: note!.id }); await refresh(); onClose(); } catch (e) { void message.error(errorText(e)); } } });
   return (
     <Drawer open onClose={leave} size={640} rootClassName="ss-form-drawer" title={note ? 'Psychotherapy note' : 'New psychotherapy note'}
-      extra={note && <MoreActions items={[{ key: 'auth', label: 'Record authorization', onClick: () => setAuthorize(true) }, ...(note.authorization_signed_on ? [{ key: 'release', label: 'Print for release', onClick: () => void release() }] : []), { type: 'divider' as const }, { key: 'delete', label: 'Delete note', danger: true, onClick: remove }]} />}
+      extra={note && <MoreActions items={[{ key: 'auth', label: 'Record authorization', onClick: () => setAuthorize(true) }, ...(note.authorization_signed_on ? [...(can('take.away') ? [{ key: 'release', label: 'Print for release', onClick: () => void release() }] : [])] : []), { type: 'divider' as const }, { key: 'delete', label: 'Delete note', danger: true, onClick: remove }]} />}
       footer={<Space className="ss-modal-actions"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save note</Button></Space>}>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)} onValuesChange={() => setDirty(true)} initialValues={{ member_id: note?.member_id, session_date: note?.session_date ?? today, body: note?.body ?? '' }}>
         <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" initialLabel={note?.member} /></Form.Item>

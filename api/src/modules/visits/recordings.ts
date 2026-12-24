@@ -2,6 +2,7 @@
 // Sound and words are sealed with the agency's own key (capture.ts) and follow the access rules of the member, the case and the note.
 // A person who cannot open those is not told that a recording exists. Precedents: Abridge and Nuance DAX (words beside the sound),
 // Zoom (transcript with speakers, permissions for download and sharing). Requirements: docs/requirements, TELE-084 to 102.
+import { isTraineeRole } from '../../platform/trainee-grants.js';
 import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { query, transaction } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
@@ -25,7 +26,7 @@ interface Recording {
   transcript_status: string | null; transcript_error: string | null; capture_id: string | null; sealed: boolean; audio_deleted_at: Date | null; deleted_at: Date | null;
 }
 const COLUMNS = `r.id, r.visit_id, r.agency_id, r.mime, r.size, r.seconds, r.started_at, r.recorded_by, r.recorded_by_name, r.consents, r.created_at, r.transcript_status, r.transcript_error, r.capture_id, r.sealed, r.audio_deleted_at, r.deleted_at`;
-const may = (ctx: Ctx, key: (typeof NEVER_TRAINEE)[number]) => ctx.can(key) && !(ctx.role.key === 'trainee' && NEVER_TRAINEE.includes(key));
+const may = (ctx: Ctx, key: (typeof NEVER_TRAINEE)[number]) => ctx.can(key) && !(isTraineeRole(ctx.role) && NEVER_TRAINEE.includes(key));
 const trail = (ctx: Ctx, visit: Pick<VisitRow, 'event_id'>, action: string, summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: `visit.${action}`, object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary, ip: ctx.ip, userAgent: ctx.userAgent });
 
 /** Whether this person may open what the session belongs to: the member, and the note when it is written. */

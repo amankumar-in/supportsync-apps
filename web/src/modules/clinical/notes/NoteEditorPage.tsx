@@ -154,7 +154,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const actions = (
     <>
       {sensitive.dialog}<MoreActions items={[
-        ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), { key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }, ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
+        ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), ...(can('take.away') ? [{ key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }] : []), ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
         ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...sensitive.items, { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
         ...(corrections.items.length || view.rules.delete.allowed ? [{ type: 'divider' as const }] : []), ...corrections.items, ...(view.rules.delete.allowed ? [{ key: 'delete', danger: true, label: 'Delete draft', onClick: () => void discard() }] : []),
       ]}>{draft ? <Button onClick={() => setOpen('reference')}>Reference</Button> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>

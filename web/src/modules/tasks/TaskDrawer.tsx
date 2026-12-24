@@ -158,7 +158,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const number = t?.number ? String(t.number).replace(/^T-0*/, 'T-') : null;
   const menu = t ? [
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
-    { key: 'print', icon: <PrinterOutlined />, label: 'Print task' },
+    ...(can('take.away') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print task' }] : []),
     ...(can('task.create') && !fromWorkflow ? [{ key: 'copy', icon: <Icon name="copy" />, label: 'Copy task' }] : []),
     ...(editable && can('task.delete') && !fromWorkflow ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, label: 'Delete task', danger: true }] : []),
   ] : [];

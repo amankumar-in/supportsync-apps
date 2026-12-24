@@ -1,6 +1,7 @@
 // What the report library reads of billing and grants besides record types: money of payers on no charge, disputes and appeals, the costs of a grant, and the days between a claim and
 // its money. Each is a view with the columns that every record type has, so filters, groups, exports and schedules work on it. Nobody writes to it.
 // Precedents: revenue cycle analytics (credit balances, appeal success, payer turnaround) and the cost ledger of a grant that an auditor asks for.
+import { isTraineeRole } from '../../platform/trainee-grants.js';
 import './denials.js'; import './payer-credit.js'; // they make denial_step and payer_credit, which two views below read
 import { registerDdl } from '../../platform/ddl.js';
 import type { FieldDef, ObjectDef } from '../../platform/types.js';
@@ -40,7 +41,7 @@ const CREDIT = {
 } as unknown as ObjectDef;
 const GRANT_COST = {
   ...base, key: 'grant_cost', label: 'Grant cost', plural: 'Grant costs', phi: true, ownAccessRule: true, nameField: 'kind', listColumns: ['grant_id', 'kind', 'cost_on', 'amount'], defaultSort: { field: 'cost_on', dir: 'desc' }, dateField: 'cost_on',
-  rowFilter: (ctx: { role: { key: string } }) => (ctx.role.key === 'trainee' ? 'false' : null),
+  rowFilter: (ctx: { role: { key: string; based_on?: string | null } }) => (isTraineeRole(ctx.role) ? 'false' : null),
   fields: [link('grant_id', 'Grant', 'grant'), link('budget_line_id', 'Budget line', 'grant_budget_line'), field('kind', 'Type', 'text'), field('cost_on', 'Date', 'date'), field('amount', 'Amount', 'currency'), field('units', 'Units', 'number'), money('payer_paid', 'Paid by a payer'),
     link('service_line_id', 'Charge', 'service_line'), field('description', 'Description', 'text'), field('reference', 'Reference', 'text'), field('recorded_by', 'Recorded by', 'user')],
 } as unknown as ObjectDef;

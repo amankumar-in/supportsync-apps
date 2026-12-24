@@ -1,6 +1,7 @@
 // An agency's own eligibility categories for a program other than ECM (MEMB-131): which criteria passed and which did
 // not, each marked by a person, and an override by a named reviewer with a reason. ECM keeps the state's tables
 // (criteria.ts). Precedent: an eligibility screening with determination and override in a human services case system.
+import { isTraineeRole } from '../../platform/trainee-grants.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -46,7 +47,7 @@ async function view(ctx: Ctx, r: RecordRow) {
 
 async function forMark(ctx: Ctx, id: string): Promise<RecordRow> {
   if (assistantScope()) throw forbidden('A person marks eligibility. Open the referral and do it there.');
-  if (ctx.role.key === 'trainee') throw forbidden('A trainee cannot mark eligibility.');
+  if (isTraineeRole(ctx.role)) throw forbidden('A trainee cannot mark eligibility.');
   return getRecord(ctx, 'referral', id);
 }
 

@@ -204,7 +204,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
   const linkNew = async (object: 'contact' | 'lead' | 'referral' | 'episode', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
   const more = [
-    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> }, { key: 'window', label: 'Open in a new window' }, ...(aiOn && !t.sensitive ? [{ key: 'summary', label: 'Summarize with AI' }, ...(lastIn ? [{ key: 'translate', label: 'Translate their last message' }] : [])] : []),
+    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, ...(can('take.away') ? [{ key: 'print', label: 'Print', icon: <Icon name="print" /> }] : []), { key: 'window', label: 'Open in a new window' }, ...(aiOn && !t.sensitive ? [{ key: 'summary', label: 'Summarize with AI' }, ...(lastIn ? [{ key: 'translate', label: 'Translate their last message' }] : [])] : []),
     ...(canEdit ? [
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },

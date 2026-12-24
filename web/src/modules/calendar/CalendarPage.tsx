@@ -458,7 +458,7 @@ function Calendar() {
             { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
             { key: 'day-sheet', icon: <ScheduleOutlined />, label: 'Day sheet' },
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
-            { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
+            ...(can('take.away') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
             { key: 'trash', icon: <DeleteOutlined />, label: 'Trash' },
             { type: 'divider' as const },
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },

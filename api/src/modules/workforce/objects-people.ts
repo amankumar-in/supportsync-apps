@@ -457,7 +457,7 @@ defineObject({
     pick('owner_type', 'Owner type', 'wf_training_owner', { default: 'internal' }), pick('category', 'Category', 'wf_training_category'), multi('counts_for', 'Counts as training for', 'wf_worker_benefit'), pick('format', 'Format', 'wf_training_format', { default: 'self_paced' }),
     url('link', 'Link', { }), pick('language', 'Language', 'language', { default: 'english' }),
     num('hours', 'Duration (hours)', { min: 0, max: 200 }), num('credit_hours', 'Credit hours', { min: 0, max: 200, help: 'As printed by the issuer.' }), num('recurrence_months', 'Recurrence (months)', { min: 0, max: 120 }),
-    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Tick when saving a new version that everyone must take again.' }),
+    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Yes when everyone must take the new version again.' }),
     pick('status', 'Status', 'wf_course_status', { default: 'active', required: true }), area('description', 'Description'),
     ref('quiz_form_id', 'Quiz', 'form_definition', { }), num('pass_mark', 'Passing score (%)', { min: 0, max: 100 }), num('attempt_limit', 'Attempt limit', { min: 1, max: 20 }),
     text('pack', 'Training pack', { }), text('note', 'Learner note'), json('versions', 'Version history', { readOnly: true }),
@@ -480,8 +480,9 @@ defineObject({
       if (existing && next.version !== undefined && String(next.version) !== String(existing.version ?? '')) {
         const history = Array.isArray(existing.versions) ? [...(existing.versions as unknown[])] : [];
         history.push({ version: existing.version ?? null, until: now().toISOString(), changed_by: ctx.userName, material: Boolean(next.material_change ?? existing.material_change) });
-        next.versions = history;
-      }
+        // The tick is about this one version: left on, the next small correction would ask everybody again.
+        next.versions = history; next.material_change = false;
+      } else if (existing && next.material_change === true && existing.material_change !== true) throw fieldError('version', 'Enter the new version of the course. Everyone takes it again from that version on.');
     },
     beforeDelete: async (ctx, existing) => {
       const used = await ctx.query(`select 1 from o_training_completion where agency_id = $1 and course_id = $2 and deleted_at is null limit 1`, [ctx.agencyId, existing.id]);

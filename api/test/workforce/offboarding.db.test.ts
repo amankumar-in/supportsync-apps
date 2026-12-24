@@ -77,6 +77,19 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
     expect(await needs()).toBe(false); await act(admin, 'add_staff_role', { user_id: cara.user.id, role_id: role!.id }); expect(await needs()).toBe(true); await act(admin, 'remove_staff_role', { user_id: cara.user.id, role_id: role!.id }); expect(await needs()).toBe(false);
   });
 
+  it('keeps every version of a course, and asks again only after a material change', async () => {
+    const course = await make(admin, 'training_course', { title: 'ZZTEST Safety', status: 'active', version: '1' });
+    await people.recordCompletion(admin, { userId: cara.user.id, courseId: course.id, completedOn: plus(-3), proofType: 'pass_fail', passed: true });
+    const stale = async () => (await people.trainingData(admin.agency.id)).completions.filter((c) => c.course_id === course.id).map((c) => c.stale);
+    const save = (data: object) => engine.updateRecord(admin, 'training_course', course.id, data as Record<string, unknown>);
+    await save({ version: '1.1' }); expect(await stale()).toEqual([false]);
+    expect((await error(() => save({ material_change: true }))).message).toContain('new version');
+    const next = await save({ version: '2', material_change: true }) as Record<string, any>; expect(next.versions).toMatchObject([{ version: '1', material: false }, { version: '1.1', material: true, changed_by: 'Avery Admin' }]);
+    // The tick belongs to version 2 only: a later correction asks nobody.
+    expect(next.material_change).toBe(false); expect(await stale()).toEqual([true]);
+    const last = await save({ version: '2.1' }) as Record<string, any>; expect(last.versions.at(-1)).toMatchObject({ version: '2', material: false });
+  });
+
   it('extends a placement after it ended, warns about the school agreement, and only somebody who manages users turns sign-in on again', async () => {
     await engine.updateRecord(admin, 'staff_profile', (await profileOf(sam)).id, { can_supervise: true }); await make(admin, 'supervision_assignment', { supervisee_id: tia.user.id, supervisor_id: sam.user.id, supervisee_type: 'mft_trainee', is_primary: true, start_date: plus(-60), end_date: plus(10), agreement_end: plus(12) });
     expect(await refused(() => act(tia, 'change_placement_end', { user_id: tia.user.id, end_on: plus(20), reason: 'ZZTEST' }))).toBe(403); expect(await refused(() => act(admin, 'change_placement_end', { user_id: cara.user.id, end_on: plus(20), reason: 'ZZTEST' }))).toBe(400);

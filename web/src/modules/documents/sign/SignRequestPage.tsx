@@ -116,7 +116,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const unanswered = detail.questions.filter((q) => !q.answer);
   const waiting = signers.filter((s) => s.active && s.status !== 'signed' && s.role !== 'copy');
   const menu: NonNullable<MenuProps['items']> = [
-    ...(detail.document ? [{ key: 'doc', label: 'Open source document', onClick: () => void navigate(`/documents?doc=${request.document_id}`) }, ...(open ? [{ key: 'print', label: 'Print', onClick: () => void run('print', () => printDocument(detail.document!.id)) }] : [])] : []),
+    ...(detail.document ? [{ key: 'doc', label: 'Open source document', onClick: () => void navigate(`/documents?doc=${request.document_id}`) }, ...(open ? [...(can('take.away') ? [{ key: 'print', label: 'Print', onClick: () => void run('print', () => printDocument(detail.document!.id)) }] : [])] : [])] : []),
     { key: 'verify', label: 'Check for changes', onClick: () => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`))) },
     ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, { key: 'transfer', label: 'Hand to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
     ...(!['completed', 'voided'].includes(request.status) && manage ? [{ type: 'divider' as const }, { key: 'void', label: 'Void request', danger: true, onClick: () => ask({ kind: 'void' }) }] : []),

@@ -99,12 +99,12 @@ export function Letterhead() {
 
 /** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */
 export function PrintPage({ title, sub, back, watermark, noHealth, children }: { /** Nothing about anybody's health or care is on it, such as a partner's details. */ noHealth?: boolean; title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
-  const { meta } = useMeta();
+  const { meta, can } = useMeta();
   return (
     <div className="ss-page cl-print-page">
       <div className="cl-print-bar cl-no-print">
         {back && <Back to={back} label="Back" />}
-        <Button type="primary" icon={<Icon name="print" />} onClick={() => window.print()}>Print</Button>
+        {can('take.away') && <Button type="primary" icon={<Icon name="print" />} onClick={() => window.print()}>Print</Button>}
       </div>
       <article className="cl-print-sheet">
         {watermark && <div className="cl-watermark" aria-label={watermark}>{watermark}</div>}

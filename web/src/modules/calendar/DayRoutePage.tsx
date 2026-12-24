@@ -47,7 +47,7 @@ function DayRoute() {
       </Space.Compact>
       <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
       {can('calendar_event.view') && <Select aria-label="Staff" className="calf-staff-select" showSearch={{ optionFilterProp: 'label' }} value={staff} onChange={(v) => setParams({ date, ...(v !== me ? { staff: v } : {}) }, { replace: true })} options={(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.id === me ? `${s.name} (me)` : s.name }))} />}
-      <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
+      {can('take.away') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
       {data?.map_links && places.length > 1 && places.length <= 10 && <Button icon={<EnvironmentOutlined />} href={whole} target="_blank" rel="noopener noreferrer">Directions</Button>}
     </>}>
       {error ? <Alert type="error" showIcon title="Could not load the route" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : !stops.length ? <Empty description={`No in-person visits on ${longDate(date)}`} /> : (

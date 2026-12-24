@@ -188,7 +188,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
           <TitleMark value={mark}>
           {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
-          <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
+          <TraineeMark name={meta.role.trainee ? meta.user.name : null}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
@@ -216,5 +216,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 }
 
 function TraineeMark({ name, children }: { name: string | null; children: ReactNode }) {
+  // The browser's own Print gives a sheet without the page (app.css).
+  useEffect(() => { document.body.classList.toggle('ss-no-paper', Boolean(name)); return () => document.body.classList.remove('ss-no-paper'); }, [name]);
   return name ? <Watermark content={[name, 'Trainee']}>{children}</Watermark> : <>{children}</>;
 }

@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { isTraineeRole } from './trainee-grants.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
 import { withOwnWords } from '../lib/nouns.js';
@@ -90,7 +91,7 @@ export async function platformRoutes(app: FastifyInstance) {
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
-      role: ctx.role,
+      role: { ...ctx.role, trainee: isTraineeRole(ctx.role) },
       notCleared: ctx.notCleared ?? null,
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
       permissions: [...ctx.permissions, ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],

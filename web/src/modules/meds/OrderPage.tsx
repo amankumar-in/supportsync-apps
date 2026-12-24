@@ -34,7 +34,7 @@ export function OrderPage() {
 }
 
 function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label: string } }) {
-  const r = d.record; const { option, personName } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const file = useFile();
+  const r = d.record; const { can, option, personName } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const file = useFile();
   const [open, setOpen] = useState<'result' | 'review' | null>(null); const [dialog, setDialog] = useState<Dialog | null>(null); const [trend, setTrend] = useState<string | null>(null); const [old, setOld] = useState(false);
   const items = (r.items as Item[] | null) ?? []; const answers = (r.answers as Array<{ question: string; answer: string }> | null) ?? []; const diagnoses = (r.diagnoses as Array<{ id: string; code: string | null; description: string }> | null) ?? [];
   const results = d.results.filter((x) => old || !x.replaced_by_id); const current = d.results.filter((x) => !x.replaced_by_id); const status = String(r.status); const type = String(r.type);
@@ -115,7 +115,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
       {todo.above}
       <Columns side={<>
         {todo.beside}
-        {paper && <Side title="Printed forms"><div className="md-stack"><Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>{Boolean(r.collected_at) && <Button onClick={() => file(`/api/orders/${r.id}/labels`)}>Print specimen labels</Button>}</div></Side>}
+        {paper && can('take.away') && <Side title="Printed forms"><div className="md-stack"><Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>{Boolean(r.collected_at) && <Button onClick={() => file(`/api/orders/${r.id}/labels`)}>Print specimen labels</Button>}</div></Side>}
         {(d.received.length > 0 || d.standing || d.next_orders.length > 0) && <Side title="Linked records"><ul className="md-links">
           {d.received.map((x) => <li key={x.id}><Link to={`/clinical/outside-records/${x.id}`}>Received file {x.number}</Link><span>{[x.sender, formatDateTime(x.received_at)].filter(Boolean).join(' · ')}</span></li>)}
           {d.standing && <li><Link to={`/orders/${d.standing.id}`}>Standing order {d.standing.number}</Link></li>}

@@ -730,3 +730,9 @@ td .pg-nothing p { margin-inline: auto; }
 .ai-optional { color: var(--ant-color-text-secondary); }
 .ss-file-field { display: flex; gap: 8px; align-items: flex-start; }
 .ss-file-field > :first-child { flex: 1; min-width: 0; }
+
+/* Somebody in training prints nothing: the browser's Print gives one line in place of the page. */
+@media print {
+  body.ss-no-paper > * { display: none !important; }
+  body.ss-no-paper::after { content: 'Trainees read records on the screen. Ask your supervisor for a printed copy.'; display: block; padding: var(--ss-24); }
+}

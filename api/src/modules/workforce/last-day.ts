@@ -16,7 +16,7 @@ export async function endAccessAfterLastDay(options: { agencyIds?: string[] } = 
       const today = dayIn(agency.timezone || 'America/Los_Angeles', now());
       const gone = await query<{ user_id: string }>(
         `select m.user_id from membership m join role r on r.id = m.role_id join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null
-          where m.agency_id = $1 and m.status = 'active' and (p.end_date < $2::date or (r.key = 'trainee'
+          where m.agency_id = $1 and m.status = 'active' and (p.end_date < $2::date or (coalesce(r.based_on, r.key) = 'trainee'
             and exists (select 1 from o_supervision_assignment s where s.agency_id = m.agency_id and s.supervisee_id = m.user_id and s.deleted_at is null)
             and not exists (select 1 from o_supervision_assignment s where s.agency_id = m.agency_id and s.supervisee_id = m.user_id and s.deleted_at is null and (s.end_date is null or s.end_date >= $2::date))))`, [agency.id, today]);
       for (const person of gone) {

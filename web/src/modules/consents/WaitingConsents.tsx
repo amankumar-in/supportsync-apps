@@ -38,7 +38,7 @@ export function WaitingConsents({ memberId }: { memberId: string }) {
                   : <Button size="small" loading={busy === w.id} onClick={() => void run(w.id, async () => { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); })}>Sign in person</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [
                   w.wants_paper ? { key: 'screen', label: 'Sign in person', onClick: () => void run(w.id, async () => { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); }) } : { key: 'paper', label: 'Record paper signature', onClick: () => setPaper(w) },
-                  { key: 'print', label: 'Print', onClick: () => void run(w.id, () => printDocument(w.document_id)) },
+                  ...(can('take.away') ? [{ key: 'print', label: 'Print', onClick: () => void run(w.id, () => printDocument(w.document_id)) }] : []),
                   ...(w.wants_paper ? [] : [{ key: 'remind', label: 'Send reminder', onClick: () => void run(w.id, () => api(`/api/esign/requests/${w.id}/remind`, { json: {} }), 'Reminder sent') }]),
                 ] }}><Button size="small" icon={<MoreOutlined />} aria-label={`More actions for ${w.title}`} /></Dropdown>
               </span>

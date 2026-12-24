@@ -2,6 +2,7 @@
 // services that count toward or are charged to a grant, and the "possible duplicate funding" review list.
 // Funders are Organizations and the pipeline of grants being pursued is the Opportunity type "Grant".
 // The product never writes a grant application: every term here is typed by a person from the award documents.
+import { isTraineeRole } from '../../../platform/trainee-grants.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { badRequest, forbidden } from '../../../lib/errors.js';
 import { fieldError } from '../../../platform/actions.js';
@@ -18,7 +19,7 @@ export const sys = (input: Record<string, unknown>): Record<string, unknown> => 
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 /** Trainees never see grants (requirement WORK-357). Applied to lists, search, totals, exports and direct links. */
-export const notForTrainees = (ctx: Ctx) => (ctx.role.key === 'trainee' ? 'false' : null);
+export const notForTrainees = (ctx: Ctx) => (isTraineeRole(ctx.role) ? 'false' : null);
 
 /** Save hooks do not carry the person's permissions, so the special permission is read from their role here. */
 export async function requirePermission(ctx: HookContext, permission: string, message: string): Promise<void> {

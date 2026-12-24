@@ -169,7 +169,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
               {(v.note || v.restored_from) && <small>{v.restored_from ? `Restored from version ${v.restored_from}. ` : ''}{v.note}</small>}
             </div>
             <span className="dx-actions">
-              <Button size="small" icon={<Icon name="download" />} aria-label={`Download version ${v.version}`} onClick={() => void download(v.version)} />
+              {can('take.away') && <Button size="small" icon={<Icon name="download" />} aria-label={`Download version ${v.version}`} onClick={() => void download(v.version)} />}
               {editable && !locked && v.version !== d!.version && <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/documents/${id}/versions/${v.version}/restore`, { json: {} }), `Version ${v.version} restored`)}>Restore</Button>}
               {editable && !locked && can('document.delete') && v.version !== d!.version && <Button size="small" icon={<Icon name="trash" />} aria-label={`Delete version ${v.version}`} onClick={() => modal.confirm({ title: `Delete version ${v.version}?`, content: 'It is removed for good. The current version stays.', okText: 'Delete version', okButtonProps: { danger: true }, onOk: () => run(() => act('delete_document_version', { document_id: id, version: v.version }), 'Version deleted') })} />}
             </span>
@@ -221,8 +221,8 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title"><FileIcon doc={d} /> <span>{d.name}</span></span> : 'Details'}
       extra={d && (
         <span className="dx-actions">
-          <Dropdown trigger={['click']} menu={{ items: phone ? [{ key: 'download', label: 'Download', onClick: () => void download() }, ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
-          {!phone && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
+          <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('take.away') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
+          {!phone && can('take.away') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
           {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>
       )}>
