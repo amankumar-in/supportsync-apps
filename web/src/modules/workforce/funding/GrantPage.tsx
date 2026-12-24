@@ -18,7 +18,7 @@ import { count, DeadlineTag, elapsedPercent, FormDialog, LoadError, Money, NoAcc
 const BACK = { to: fundingPaths.home, label: 'Grants' };
 const MOVE: Record<string, { ok: string; title: string; done: string; about?: string; reason?: boolean; danger?: boolean }> = {
   active: { ok: 'Activate grant', title: 'Activate grant', done: 'Grant activated', about: 'Each open deliverable gets a task for its owner, and staff can charge time to this grant.' }, closing: { ok: 'Start close-out', title: 'Start close-out', done: 'Close-out started', about: 'No more services can be linked. Open deliverables stay open.' },
-  closed: { ok: 'Close grant', title: 'Close grant', done: 'Grant closed', about: 'Everything on this grant can only be read after this.' }, declined: { ok: 'Mark declined', title: 'Mark declined', done: 'Grant declined', reason: true },
+  closed: { ok: 'Close grant', title: 'Close grant', done: 'Grant closed', about: 'After this, the grant is read-only.' }, declined: { ok: 'Decline', title: 'Decline', done: 'Grant declined', reason: true },
   withdrawn: { ok: 'Withdraw grant', title: 'Withdraw grant', done: 'Grant withdrawn', about: 'Its open tasks are canceled.', reason: true, danger: true }, draft: { ok: 'Return to draft', title: 'Return to draft', done: 'Grant returned to draft' },
 };
 
@@ -72,7 +72,7 @@ function Overview({ summary: s }: { summary: GrantSummary }) {
         ['Next due', s.deliverables.next_due ? <DeadlineTag key="d" date={s.deliverables.next_due} /> : 'Nothing'], ['Services', `${s.services.counts_toward} counted, ${s.services.charged_to} charged`], s.documents.outstanding > 0 && ['Documents missing', `${s.documents.outstanding} of ${s.documents.total}`],
       ]} /></Section>
       <Section title="Terms"><Facts items={[
-        ['Restrictions', <span key="r" className="wf-fund-words">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Where it says so', text(g.restrictions_source)], ['Services a plan paid may count', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="wf-fund-words">{text(g.notes)}</span>],
+        ['Restrictions', <span key="r" className="wf-fund-words">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Source clause', text(g.restrictions_source)], ['Services a plan paid may count', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="wf-fund-words">{text(g.notes)}</span>],
       ]} /></Section>
     </Columns>
   );

@@ -134,7 +134,7 @@ export function readExpenseCsv(text: string, lines: Array<{ id: string; code?: s
 export const DUPLICATE_FUNDING_MESSAGE = 'Possible duplicate funding. Please review.';
 /** What two people can decide about a service that a plan and a grant share (BILL-262). */
 export const FLAG_RESOLUTIONS = ['reporting_only', 'remove_from_grant', 'claim_voided', 'exception'] as const;
-export const RESOLUTION_WORDS: Record<(typeof FLAG_RESOLUTIONS)[number], string> = { reporting_only: 'Counted for reporting only', remove_from_grant: 'Taken off the grant', claim_voided: 'Claim voided', exception: 'Approved exception' };
+export const RESOLUTION_WORDS: Record<(typeof FLAG_RESOLUTIONS)[number], string> = { reporting_only: 'Counted for reporting only', remove_from_grant: 'Removed from grant', claim_voided: 'Claim voided', exception: 'Approved exception' };
 export type FlagResolution = (typeof FLAG_RESOLUTIONS)[number];
 export type FlagLevel = 'none' | 'watch' | 'review';
 

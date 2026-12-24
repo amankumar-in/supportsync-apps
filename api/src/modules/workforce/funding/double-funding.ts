@@ -74,7 +74,7 @@ export async function checkDuplicateFunding(ctx: Ctx, scope: { allocationId?: st
   }
   return result;
 }
-const askReview = (ctx: Ctx, flag: RecordRow, manager: string | null) => createTask(ctx, { subject: `Review possible duplicate funding ${String(flag.number ?? '')}`.trim(), description: 'A service is billed to a health plan and also linked to a grant. Propose what happens; a second person decides.', assignee_id: manager, source: 'Funding', source_key: reviewKey(flag.id) });
+const askReview = (ctx: Ctx, flag: RecordRow, manager: string | null) => createTask(ctx, { subject: `Review possible duplicate funding ${String(flag.number ?? '')}`.trim(), description: 'A service is billed to a health plan and linked to a grant. Propose an outcome for a second person to approve.', assignee_id: manager, source: 'Funding', source_key: reviewKey(flag.id) });
 
 // ---------- What a report said, and what is right now ----------
 
@@ -114,12 +114,12 @@ const reviewers = (ctx: Ctx) => query<{ user_id: string }>(`select m.user_id fro
 const load = async (ctx: Ctx, id: string) => { if (!ctx.can('grants.flag_review')) throw forbidden(); return getRecord(ctx, 'funding_flag', id); };
 
 export async function proposeOutcome(ctx: Ctx, flagId: string, input: { resolution: FlagResolution; note: string; counsel?: string | null; clause?: string | null }): Promise<RecordRow> {
-  const flag = await load(ctx, flagId); if (!['open', 'proposed'].includes(String(flag.status))) throw badRequest('This flag is already decided.');
+  const flag = await load(ctx, flagId); if (!['open', 'proposed'].includes(String(flag.status))) throw badRequest('This flag has already been resolved.');
   const problem = resolutionProblem({ ...input, hasClaim: Boolean(flag.claim_id) }); if (problem) throw fieldError(problem.field, problem.message);
   await needSecond(ctx, 'funding_flag');
   const saved = await sysUpdate(ctx, 'funding_flag', flagId, { status: 'proposed', proposed_resolution: input.resolution, proposed_note: input.note.trim(), proposed_by: ctx.user.id, proposed_at: now().toISOString(), counsel_reference: input.counsel?.trim() || null, clause: input.clause?.trim() || null, history: stamp(ctx, flag.history, { action: 'proposed', resolution: input.resolution, note: input.note.trim() }) }, input.note);
   await closeTask(ctx, reviewKey(flagId)); await log(ctx, saved, 'propose', `Outcome proposed: ${RESOLUTION_WORDS[input.resolution]}`, input.note);
-  for (const p of await reviewers(ctx)) await notify(ctx, p.user_id, 'Duplicate funding needs a second decision', 'An outcome was proposed. Someone else decides.', `/funding/flags?flag=${flagId}`);
+  for (const p of await reviewers(ctx)) await notify(ctx, p.user_id, 'Duplicate funding needs a second decision', 'An outcome was proposed. Another person must approve it.', `/funding/flags?flag=${flagId}`);
   return saved;
 }
 export async function decideOutcome(ctx: Ctx, flagId: string, input: { approve: boolean; note?: string | null }): Promise<RecordRow> {
@@ -146,7 +146,7 @@ export async function decideOutcome(ctx: Ctx, flagId: string, input: { approve: 
 async function finishVoid(ctx: Ctx, flag: RecordRow, ask = false): Promise<RecordRow> {
   const [claim] = await query<{ id: string; number: string; status: string; voided_at: string | null; payer_id: string; member_id: string; paid: number }>(`select c.id, c.number, c.status, c.voided_at, c.payer_id, c.member_id, coalesce(s.paid, 0)::float as paid from o_claim c left join o_service_line s on s.id = $3 where c.agency_id = $1 and c.id = $2`, [ctx.agency.id, flag.claim_id, flag.service_line_id]);
   if (claim && !claimIsVoid(claim)) {
-    if (ask) { const [biller] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'billing_specialist' order by m.created_at limit 1`, [ctx.agency.id]); await createTask(ctx, { subject: `Void claim ${claim.number}`, description: 'Two people decided that the grant pays for this service, not the health plan. Void the claim on its page. What the plan paid becomes an overpayment case.', assignee_id: biller?.user_id ?? null, source: 'Funding', source_key: voidKey(flag) }); }
+    if (ask) { const [biller] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'billing_specialist' order by m.created_at limit 1`, [ctx.agency.id]); await createTask(ctx, { subject: `Void claim ${claim.number}`, description: 'Approved: the grant pays for this service, not the health plan. Void the claim on the claim page. The plan’s payment becomes an overpayment case.', assignee_id: biller?.user_id ?? null, source: 'Funding', source_key: voidKey(flag) }); }
     return flag;
   }
   let [found] = await query<{ id: string }>(`select id from o_overpayment_case where agency_id = $1 and deleted_at is null and (claim_id = $2 or service_line_id = $3) order by created_at desc limit 1`, [ctx.agency.id, flag.claim_id, flag.service_line_id]);

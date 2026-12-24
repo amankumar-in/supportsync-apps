@@ -80,7 +80,7 @@ export async function changeGrantStatus(ctx: Ctx, grantId: string, to: GrantStat
   const grant = await getRecord(ctx, 'grant', grantId);
   const from = String(grant.status) as GrantStatus;
   if (from === to) return grant;
-  if (!canMove(from, to)) throw badRequest(from === 'closed' ? 'A closed grant stays closed.' : `A grant can’t move from ${from} to ${to}.`);
+  if (!canMove(from, to)) throw badRequest(from === 'closed' ? 'A closed grant can’t be reopened.' : `A grant can’t move from ${from} to ${to}.`);
   if (['withdrawn', 'declined'].includes(to) && !reason?.trim()) throw badRequest('Reason is required.');
   if (to === 'active' && from === 'closing' && !reason?.trim()) throw badRequest('Reason is required to reactivate a grant in close-out.');
   const patch: Record<string, unknown> = { status: to, status_reason: reason?.trim() || null };

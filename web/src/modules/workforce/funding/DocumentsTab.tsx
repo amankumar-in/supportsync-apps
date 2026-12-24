@@ -16,8 +16,8 @@ const FIELDS = ['name', 'status', 'due_date', 'assignee_id', 'document_id', 'fun
 export function DocumentsTab({ grantId, canEdit }: { grantId: string; canEdit: boolean }) {
   const { message } = App.useApp(); const { personName, can } = useMeta(); const refresh = useFundingRefresh(); const [open, setOpen] = useState<RecordRow | 'new' | null>(null); const [busy, setBusy] = useState(false); const remove = useDelete('grant_document_item', 'document');
   const filters = useMemo(() => [{ field: 'grant_id', op: 'eq' as const, value: grantId }], [grantId]); const list = useRecords('grant_document_item', { filters, sort: [{ field: 'position', dir: 'asc' }], pageSize: 200 }); const rows = list.data?.records ?? [];
-  const start = async () => { setBusy(true); try { const r = await fundingPost<{ added: number }>('/checklists/start', { grant_id: grantId }); message.success(r.added ? `${count(r.added, 'document')} added` : 'Every usual document is on the list'); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
-  const usual = canEdit && can('grant_document_item.create') && <Button loading={busy} onClick={() => void start()}>Add usual documents</Button>; const add = canEdit && <Button onClick={() => setOpen('new')}>Add document</Button>;
+  const start = async () => { setBusy(true); try { const r = await fundingPost<{ added: number }>('/checklists/start', { grant_id: grantId }); message.success(r.added ? `${count(r.added, 'document')} added` : 'All standard documents are on the list'); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
+  const usual = canEdit && can('grant_document_item.create') && <Button loading={busy} onClick={() => void start()}>Add standard documents</Button>; const add = canEdit && <Button onClick={() => setOpen('new')}>Add document</Button>;
   if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the documents" />;
   return (
     <Section title="Documents for the funder" extra={rows.length > 0 && add}>

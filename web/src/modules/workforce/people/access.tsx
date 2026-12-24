@@ -80,7 +80,7 @@ export function AccessTab({ userId }: { userId: string }) {
         ) },
         { key: 'role', label: 'Role', children: a.can_change_role ? (
           <Select aria-label="Role" className="wf-access-field" value={a.role_id} loading={busy === 'role' || roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).map((r) => ({ value: r.id, label: r.name }))}
-            onChange={(roleId: string) => modal.confirm({ title: `Change role to ${roles.data?.roles.find((r) => r.id === roleId)?.name}?`, content: `What ${a.name} can view and change follows the new role from their next page.`, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') })} />
+            onChange={(roleId: string) => modal.confirm({ title: `Change role to ${roles.data?.roles.find((r) => r.id === roleId)?.name}?`, content: `What ${a.name} can view and change follows the new role the next time they open a page.`, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') })} />
         ) : <>{a.role_name} <Typography.Text type="secondary">Requires permission to manage roles</Typography.Text></> },
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
         ...(a.status === 'active' ? [

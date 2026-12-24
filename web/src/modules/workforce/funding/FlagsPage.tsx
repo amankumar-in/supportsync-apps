@@ -17,7 +17,7 @@ import { useSecondPerson } from '../../billing/SecondPerson';
 import { count, errorText, FormDialog, LoadError, Money, NoAccess, PickTag, ReasonField, required, text, usePickLabel } from './shared';
 
 const BACK = { to: fundingPaths.home, label: 'Grants' };
-const TABS = ['open', 'proposed', 'approved', 'closed'] as const; type Tab = (typeof TABS)[number]; const EMPTY: Record<Tab, string> = { open: 'Nothing to review', proposed: 'Nothing waits for a second person', approved: 'No claims to void', closed: 'Nothing decided yet' };
+const TABS = ['open', 'proposed', 'approved', 'closed'] as const; type Tab = (typeof TABS)[number]; const EMPTY: Record<Tab, string> = { open: 'Nothing to review', proposed: 'Nothing is pending second approval', approved: 'No claims to void', closed: 'Nothing decided yet' };
 export const hours = (minutes: number) => { const [h, m] = [Math.floor(minutes / 60), minutes % 60]; return [h && `${h} h`, (m || !h) && `${m} min`].filter(Boolean).join(' '); };
 
 export function FlagsPage() {
@@ -45,7 +45,7 @@ export function FlagsPage() {
             { title: 'Service', key: 'n', render: (_, f) => <><b>{f.closed ? 'Restricted service' : f.service_number ?? f.number}</b><span className="bl-under">{[f.service_code, formatDate(f.service_date)].filter(Boolean).join(', ')}</span></> },
             { title: 'Grant', key: 'g', render: (_, f) => <>{f.grant_name}<span className="bl-under">{f.allocation_kind === 'charged_to' ? <>Charged, <Money value={f.allocation_amount} /></> : 'Counted'}</span></> },
             { title: 'Health plan', key: 'p', render: (_, f) => <>{text(f.payer_name)}{f.claim_number && <span className="bl-under">Claim {f.claim_number}</span>}</> },
-            tab === 'open' ? { title: 'Urgency', key: 'l', render: (_, f) => <><Status tone={f.level === 'review' ? 'bad' : 'warn'}>{f.level === 'review' ? 'Review' : 'Watch'}</Status>{f.paid_on && <span className="bl-under">Paid after a report</span>}</> } : { title: 'Outcome', key: 'o', render: (_, f) => (f.status === 'cleared' ? <Status tone="none">Cleared by itself</Status> : <PickTag list="funding_flag_resolution" value={f.resolution ?? f.proposed_resolution} />) },
+            tab === 'open' ? { title: 'Urgency', key: 'l', render: (_, f) => <><Status tone={f.level === 'review' ? 'bad' : 'warn'}>{f.level === 'review' ? 'Review' : 'Watch'}</Status>{f.paid_on && <span className="bl-under">Paid after a report</span>}</> } : { title: 'Outcome', key: 'o', render: (_, f) => (f.status === 'cleared' ? <Status tone="none">Cleared automatically</Status> : <PickTag list="funding_flag_resolution" value={f.resolution ?? f.proposed_resolution} />) },
             { title: tab === 'closed' ? 'Decided' : 'Since', key: 'd', render: (_, f) => <>{formatDate(tab === 'closed' ? f.resolved_at ?? f.raised_at : tab === 'proposed' ? f.proposed_at : f.raised_at)}{tab === 'proposed' && f.proposed_by_name && <span className="bl-under">{f.proposed_by_name}</span>}{tab === 'closed' && f.resolved_by_name && <span className="bl-under">{f.resolved_by_name}</span>}</> },
           ]} />
         )}
@@ -71,7 +71,7 @@ function Panel({ query, onClose }: { query: { data?: FlagList; error: unknown; r
           f.status === 'approved' && { tone: 'warn', title: 'Billing has to void the claim', why: 'What the health plan paid then becomes an overpayment case.', action: f.claim_id && can('claim.view') && <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/billing/claims/${f.claim_id}`}>Go to claim</Link> },
         ]} />
         <Section title="Grant"><Facts items={[
-          ['Grant', can('grant.view') ? <Link key="g" to={fundingPaths.grantTab(f.grant_id, 'services')}>{f.grant_name}</Link> : f.grant_name], ['What the grant does', f.removed_at ? 'Taken off the grant' : f.allocation_kind === 'charged_to' ? <span key="k">Pays <Money value={f.allocation_amount} /></span> : 'Counts the service in reports'], Boolean(f.allows_payer_overlap) && ['Terms of the grant', `Services a plan paid may count. ${text(f.overlap_clause, '')}`],
+          ['Grant', can('grant.view') ? <Link key="g" to={fundingPaths.grantTab(f.grant_id, 'services')}>{f.grant_name}</Link> : f.grant_name], ['Grant’s role', f.removed_at ? 'Removed from grant' : f.allocation_kind === 'charged_to' ? <span key="k">Pays <Money value={f.allocation_amount} /></span> : 'Counts the service in reports'], Boolean(f.allows_payer_overlap) && ['Terms of the grant', `Services a plan paid may count. ${text(f.overlap_clause, '')}`],
           Boolean(f.report_title) && ['Report to the funder', `${f.report_title}, sent ${formatDate(f.report_on)}`],
         ]} /></Section>
         <Section title="Health plan"><Facts items={[
@@ -99,7 +99,7 @@ function Propose({ f, onClose }: { f: FlagRow; onClose: () => void }) {
       onSave={async (v) => { await fundingPost(`/flags/${f.id}/propose`, { resolution: v.resolution, note: v.note.trim(), counsel: v.resolution === 'exception' ? v.counsel?.trim() : null, clause: v.clause?.trim() || null }); message.success('Outcome proposed'); refresh(); }}>
       {(form) => <>
         <Form.Item name="resolution" label="Outcome" rules={[required('Outcome')]}><Choose options={options} /></Form.Item>
-        <Form.Item noStyle shouldUpdate={(a: ProposeValues, b: ProposeValues) => a.resolution !== b.resolution}>{() => form.getFieldValue('resolution') === 'exception' && <Form.Item name="counsel" label="Counsel reference" extra="Who advised, and the date or number of the advice." rules={[required('Counsel reference')]}><Input maxLength={300} /></Form.Item>}</Form.Item>
+        <Form.Item noStyle shouldUpdate={(a: ProposeValues, b: ProposeValues) => a.resolution !== b.resolution}>{() => form.getFieldValue('resolution') === 'exception' && <Form.Item name="counsel" label="Counsel reference" extra="Advisor, and the date or reference number of the advice." rules={[required('Counsel reference')]}><Input maxLength={300} /></Form.Item>}</Form.Item>
         <ReasonField name="note" />
         <Form.Item name="clause" label="Grant clause"><Input maxLength={300} /></Form.Item>
       </>}
@@ -120,7 +120,7 @@ function StaffTime({ grant, grants, onGrant }: { grant?: string; grants: Overvie
       ]} />
     )}
     {open && <Drawer open onClose={() => setOpen(null)} size={640} rootClassName="bl-phone-drawer" title={`${open.name}, ${formatDate(open.date)}`}>
-      <Notice of={[{ tone: 'info', title: open.overlap ? `${hours(open.overlap)} more than the time entered` : 'The billed time is not known', why: open.unknown ? `${count(open.unknown, 'billed service')} without a duration.` : 'Time charged to the grant and billed time do not both fit in the day.' }]} />
+      <Notice of={[{ tone: 'info', title: open.overlap ? `${hours(open.overlap)} more than the time entered` : 'The billed time is not known', why: open.unknown ? `${count(open.unknown, 'billed service')} without a duration.` : 'Time charged to the grant and billed time add up to more than the day.' }]} />
       <Section title="Time of the day"><Facts items={[['All time entered', hours(open.day_minutes)], ['Charged to a grant', `${hours(open.grant_minutes)}, ${open.grants.join(', ')}`], ['Billed to health plans', hours(open.billed_minutes)]]} /></Section>
       <Section title="Billed services"><DataTable<OverlapRow['services'][number]> opens={{ to: (s) => (s.claim_id && can('claim.view') ? `/billing/claims/${s.claim_id}` : null) }} rowKey={(s) => s.id ?? `closed${open.services.indexOf(s)}`} dataSource={open.services} pagination={false} cards={['Claim', 'Time']} columns={[{ title: 'Service', key: 'n', render: (_, s) => (s.number ? <><b>{s.number}</b><span className="bl-under">{s.code}</span></> : <b>Restricted service</b>) }, { title: 'Claim', key: 'c', render: (_, s) => s.claim ?? 'Not shown' }, { title: 'Time', key: 't', align: 'right', render: (_, s) => (s.minutes === null ? 'Not known' : hours(s.minutes)) }]} /></Section>
     </Drawer>}
