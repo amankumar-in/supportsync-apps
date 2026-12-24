@@ -1,4 +1,5 @@
 // Checking in before a visit, one card for each thing to look over (PORT-142). Precedent: MyChart's eCheck-In.
+import { useTyped } from '../lib/typed';
 import { CheckCircleFilled } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton } from 'antd';
@@ -15,7 +16,7 @@ interface CheckIn { start: string; time_zone: string; done: boolean; bill: boole
 
 function One({ id, step, onDone }: { id: string; step: Step; onDone: () => void }) {
   const { t } = usePortal(); const { message } = App.useApp();
-  const [changed, setChanged] = useState(false); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const [changed, setChanged] = useState(false); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); useTyped('check', note, setNote);
   const send = async (ok: boolean) => { setBusy(true); try { await papi(`/api/portal/appointments/${encodeURIComponent(id)}/check-in`, { json: { step: step.key, ok, note: ok ? null : note } }); setChanged(false); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
   const lines = (label: string, values: string[]) => <p><strong>{label}:</strong> {values.length ? values.join(', ') : t.checkNone}</p>;
   return (

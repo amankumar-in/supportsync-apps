@@ -16,7 +16,7 @@ function Frame({ title, who, onRename, children }: { title?: string; who?: strin
   return (
     <div className="ob-public">
       <header className="ob-public-head"><BrandLogo tone="auto" className="ob-public-logo" />{who && <span>{who} <Button type="link" size="small" onClick={onRename}>Change name</Button></span>}</header>
-      <main className="ob-public-main">{title && <Typography.Title level={2} className="ob-public-title">{title}</Typography.Title>}{children}</main>
+      <main className="ob-public-main">{title && <Typography.Title level={2} aria-level={1} className="ob-public-title">{title}</Typography.Title>}{children}</main>
     </div>
   );
 }

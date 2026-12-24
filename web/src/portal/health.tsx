@@ -1,5 +1,6 @@
 // The member's Health page: medications with a refill request, shared test results, allergies and vaccines.
 // Precedent: MyChart's Medications and Test Results.
+import { useTyped } from '../lib/typed';
 import { ExperimentOutlined, FileTextOutlined, MedicineBoxOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton, Tag } from 'antd';
@@ -124,7 +125,7 @@ function Scores({ scores }: { scores: HealthScore[] }) {
 
 function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean; onDone: () => void }) {
   const { t, lang } = usePortal(); const { message } = App.useApp();
-  const [open, setOpen] = useState(false); const [left, setLeft] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false); const [left, setLeft] = useState(''); const [note, setNote] = useState(''); useTyped('refill', note, setNote); const [busy, setBusy] = useState(false);
   const send = async () => { setBusy(true); try { await papi(`/api/portal/health/medications/${med.id}/refill`, { json: { left, note } }); void message.success(t.refillSent); setOpen(false); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
   const how = [med.dose, med.route ? (med.own_words ? null : t.routes[med.route]) ?? med.how_taken : null, med.how_often, med.as_needed ? t.asNeeded : null].filter(Boolean).join(', ');
   return (

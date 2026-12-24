@@ -4,6 +4,7 @@
 import { Button, Modal, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { API_URL } from '../config';
+import { keepTyped } from './typed';
 import { IDLE_MINUTES, lastActivity, markActivity, WARN_BEFORE_SECONDS, watchActivity } from './activity';
 
 /** The words and the two ways out. In the member's language. */
@@ -17,7 +18,7 @@ export function IdleGuard({ words, keep, ended }: { words: IdleWords; keep: () =
       const remaining = Math.round((lastActivity() + IDLE_MINUTES * 60_000 - Date.now()) / 1000);
       if (remaining <= 0) {
         // End the session on the server too, then leave the page so no record stays on screen.
-        void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(ended);
+        void Promise.allSettled([keepTyped(), fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' })]).then(ended);
         return;
       }
       setLeft(remaining <= WARN_BEFORE_SECONDS ? remaining : null);

@@ -15,6 +15,7 @@ const base = process.env.BASE ?? 'http://localhost:5195'; const out = process.en
 const areas = (process.env.AREAS ?? 'staff,console,member,public').split(','); const WIDTHS = [1440, 1280, 1024, 768, 375, 320];
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']; const ALSO = ['page-has-heading-one', 'heading-order', 'landmark-one-main', 'landmark-unique', 'region', 'empty-heading', 'tabindex'];
 const kindOf = (path) => path.split(/[?#]/)[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/g, ':id').replace(/\/[A-Za-z0-9_-]{24,}(?=\/|$)/g, '/:token').replace(/\/\d+(?=\/|$)/g, '/:n');
+const isStaffPage = (path) => !/^\/(my(?![\w-])|sign-in|forgot|reset|form|f|sign|pay|book|offer|class|rsvp|check-in|feedback|appointment|upload|shared|invite|accessibility|questionnaire|web-form|secure)\b/.test(path);
 /** Pages that act when opened, or leave the site. */
 const SKIP = /sign-?out|\/api\/|^\/visit\/|\.(pdf|csv|xlsx|zip)$/;
 
@@ -41,6 +42,37 @@ const wide = (p) => p.evaluate(() => {
 });
 const spacing = '*{line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important}p{margin-bottom:2em!important}';
 
+/** WCAG 2.1.1, 2.1.2, 2.4.7, 2.4.11: through the page with Tab alone. Every stop is seen, nothing covers it, and no control keeps the focus. */
+async function keys(p, path, most = 45) {
+  await p.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); }); let last = ''; let same = 0; const told = new Set(); const say = (rule, what) => { if (!told.has(rule + what)) { told.add(rule + what); add(path, rule, what); } };
+  for (let i = 0; i < most; i++) {
+    await p.keyboard.press('Tab');
+    const at = await p.evaluate(() => {
+      const e = document.activeElement; if (!e || e === document.body) return null; if (e.tagName === 'IFRAME') return { id: 'iframe', ok: true, seen: true };
+      const many = [...document.querySelectorAll('*')].indexOf(e); const about = `${e.tagName.toLowerCase()}.${String(e.className?.baseVal ?? e.className).trim().split(/\s+/).slice(0, 2).join('.')} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 40)}"`;
+      const r = e.getBoundingClientRect(); const x = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1); const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
+      // Which of three points of the control the reader can see: all covered is a fault, partly covered is not (2.4.11).
+      const free = [[x, y], [Math.max(r.left + 3, 0), y], [Math.min(r.right - 3, innerWidth - 1), y]].some(([a, b]) => { const top = document.elementFromPoint(a, b); return top && (e.contains(top) || top.contains(e) || top.closest('label')?.control === e || e.parentElement.contains(top)); });
+      let ring = false; for (let q = e, n = 0; q && n < 5; q = q.parentElement, n++) { const c = getComputedStyle(q); if ((c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0) || (c.boxShadow !== 'none' && !/ant-(card|drawer|modal)/.test(q.className))) { ring = true; break; } }
+      const small = r.width <= 1 || r.height <= 1 || getComputedStyle(e).opacity === '0'; return { id: `${many}`, about, ok: small || free, seen: ring || small, off: r.bottom <= 0 || r.top >= innerHeight };
+    });
+    if (!at) { if (i) break; continue; } if (at.id === last) { if (++same > 1) { say('keyboard-trap', at.about); break; } } else same = 0; last = at.id;
+    if (at.id === 'iframe') break; if (!at.seen) say('focus-not-seen', at.about); if (at.off) say('focus-off-screen', at.about); else if (!at.ok) say('focus-covered', at.about);
+  }
+}
+/** The panel behind the page's main button: read with axe, it holds the focus, Escape closes it, and the focus goes back (WCAG 2.4.3). Nothing is saved. */
+async function panel(p, path) {
+  const open = p.locator('main .ant-btn-primary:not([disabled])').filter({ hasText: /^\s*(New|Add|Create|Invite|Record|Log|Upload|Import)\b/ }).first(); if (!(await open.isVisible().catch(() => false))) return;
+  const was = p.url(); await open.focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(700); const box = p.locator('[role=dialog]:visible').last();
+  if (p.url() !== was || !(await box.count())) { if (p.url() !== was) { await p.goto(was); await settle(p); await p.evaluate(AXE); } return; }
+  await settle(p); for (const v of await axe(p)) for (const [i, node] of v.nodes.entries()) add(path, `${v.id}@panel`, node, i ? 0 : v.n, v.help);
+  if (!(await p.evaluate(() => Boolean(document.activeElement?.closest('[role=dialog]'))))) add(path, 'panel-focus-in', 'the focus stays behind the panel');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(600); if (await box.isVisible().catch(() => false)) return void add(path, 'panel-escape', 'Escape does not close it');
+  if (!(await open.evaluate((e) => e === document.activeElement || e.contains(document.activeElement)).catch(() => true))) add(path, 'panel-focus-back', await p.evaluate(() => `the focus goes to ${document.activeElement?.tagName.toLowerCase()}.${document.activeElement?.className}`));
+}
+/** On the member website and the pages of outside people every button is at least 44 pixels high on a phone (WCAG 2.5.5, our own standard there). */
+const thumbs = (p) => p.$$eval('main button, main a.ant-btn, main [role=button], main input:not([type=checkbox]):not([type=radio]):not([type=hidden]), nav a', (all) => all.flatMap((e) => { const box = e.closest('.ant-input-affix-wrapper, .ant-select, .ant-picker, .ant-segmented') ?? e; const r = box.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 1 && r.height > 1 && r.height < 43.5 && c.visibility !== 'hidden' && c.opacity !== '0' && !e.closest('p, .ant-input-suffix, .ant-input-affix-wrapper button') ? [`${Math.round(r.height)} px: ${e.tagName.toLowerCase()}.${String(e.className).split(/\s+/).slice(0, 2).join('.')} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 40)}"`] : []; }));
+
 async function check(p, path, { langs = ['en'] } = {}) {
   const errors = []; const onError = (e) => errors.push(String(e).slice(0, 160)); p.on('pageerror', onError); let links = [];
   try {
@@ -50,10 +82,11 @@ async function check(p, path, { langs = ['en'] } = {}) {
     await p.evaluate(AXE);
     for (const v of await axe(p)) for (const [i, node] of v.nodes.entries()) add(path, v.id, node, i ? 0 : v.n, v.help);
     const heads = await p.evaluate(() => [...document.querySelectorAll('h1')].filter((h) => h.offsetParent).length); if (heads > 1) add(path, 'one-h1', `${heads} top headings`);
+    await keys(p, path); await panel(p, path);
     await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }).catch(() => {}); await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(250);
     for (const v of await axe(p, ['color-contrast'])) for (const [i, node] of v.nodes.entries()) add(path, 'contrast-dark', node, i ? 0 : v.n, v.help);
-    await p.emulateMedia({ colorScheme: 'light' });
-    for (const w of WIDTHS) { await p.setViewportSize({ width: w, height: w < 600 ? 812 : 900 }); await p.waitForTimeout(120); const bad = await wide(p); if (bad) add(path, `wide-${w}`, bad); if (w === 375) for (const v of await axe(p)) for (const [i, node] of v.nodes.entries()) add(path, `${v.id}@phone`, node, i ? 0 : v.n, v.help); }
+    await p.emulateMedia({ colorScheme: 'light' }); await p.waitForFunction(() => document.documentElement.dataset.theme === 'light', null, { timeout: 1500 }).catch(() => add(path, 'theme', 'stays dark after the device turned light')); await p.waitForTimeout(250);
+    for (const w of WIDTHS) { await p.setViewportSize({ width: w, height: w < 600 ? 812 : 900 }); await p.waitForTimeout(120); const bad = await wide(p); if (bad) add(path, `wide-${w}`, bad); if (w === 375 && !isStaffPage(path)) for (const [i, small] of [...new Set(await thumbs(p))].entries()) if (i < 8) add(path, 'touch-44', small); if (w === 375) for (const v of await axe(p)) for (const [i, node] of v.nodes.entries()) add(path, `${v.id}@phone`, node, i ? 0 : v.n, v.help); }
     // WCAG 1.4.12: the reader's own spacing, at phone width. Nothing may leave the page.
     const tag = await p.addStyleTag({ content: spacing }); await p.waitForTimeout(120); const spaced = await wide(p); if (spaced) add(path, 'text-spacing', spaced); await tag.evaluate((e) => e.remove());
     // The first row of a list stands for the record page behind it.

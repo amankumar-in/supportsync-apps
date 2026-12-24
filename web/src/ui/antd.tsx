@@ -8,7 +8,9 @@
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
-import { App as Whole, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { App as Whole, Checkbox as Ticks, Form as Library, InputNumber as Numbers, Result as Told, Tabs as Strip, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { watchTyped, type Part } from '../lib/typed';
+import { PageMessageTitle } from './heading';
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 
 export * from 'antd';
@@ -52,12 +54,24 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
     const said = form.getFieldsError().filter((f) => f.errors.length && changedAt(values, f.name)); if (said.length) form.setFields(said.map((f) => ({ name: f.name as never, errors: [] })));
     onValuesChange?.(values, all);
   };
+  // 8. What was typed stays when the session ends, and stands here again after signing in (lib/typed.ts).
+  const heard = useRef(onValuesChange); useEffect(() => { heard.current = onValuesChange; });
+  const fill = (parts: Part[]) => { form.setFields(parts.map((p) => ({ name: p.name as never, value: p.value as never, touched: true }))); heard.current?.(Object.fromEntries(parts.filter((p) => p.name.length === 1).map((p) => [p.name[0], p.value])) as never, form.getFieldsValue(true) as Values); };
+  const [back, setBack] = useState<Part[] | null>(null);
+  useEffect(() => {
+    const names = () => form.getFieldsError().map((f) => f.name as Part['name']); const text = (name: Part['name']) => name.join('.');
+    return watchTyped({ id: 'form', read: () => names().filter((n) => form.isFieldTouched(n as never)).map((n) => ({ name: n, value: form.getFieldValue(n as never) as unknown })) },
+      (id, parts) => { const here = new Set(names().map(text)); return id === 'form' && here.size > 0 && parts.filter((p) => here.has(text(p.name))).length >= parts.length / 2; },
+      (parts) => { setBack(parts.map((p) => ({ name: p.name, value: form.getFieldValue(p.name as never) as unknown }))); fill(parts); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `fill` works on the form alone.
+  }, [form]);
   const { children, ...props } = rest as Omit<FormProps<Values>, 'children'> & { children?: ReactNode };
   return (
     <Library<Values> validateTrigger={TRIGGERS} {...props} name={name ?? own} form={form} onValuesChange={changed}
       onFieldsChange={(some, all) => { if (shown.current.length) put(wrongIn(form as FormInstance)); onFieldsChange?.(some, all); }}
       onFinishFailed={(e) => { hear.current(); onFinishFailed?.(e); }}>
       {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} />}
+      {back && <p className="ss-kept" role="status"><span>{document.documentElement.lang === 'es' ? 'Se recuperó lo que había escrito.' : 'Your unsaved changes were restored.'}</span><button type="button" onClick={() => { fill(back); setBack(null); }}>{document.documentElement.lang === 'es' ? 'Borrar' : 'Clear'}</button></p>}
       {children}
     </Library>
   );
@@ -90,6 +104,15 @@ function OneNumber<T extends string | number = string | number>(props: InputNumb
   return <Numbers<T> parser={plain as never} {...(props.prefix === '$' ? { formatter: ((v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`; }) as never } : {})} {...(props as object)} />;
 }
 export const InputNumber = OneNumber as unknown as typeof Numbers;
+
+/** 9. A message that fills a page has a heading like any page. */
+const OneResult = ({ title, ...rest }: ResultProps): ReactElement => <Told {...rest} title={title ? <PageMessageTitle>{title}</PageMessageTitle> : undefined} />;
+export const Result = Object.assign(OneResult, { PRESENTED_IMAGE_403: Told.PRESENTED_IMAGE_403, PRESENTED_IMAGE_404: Told.PRESENTED_IMAGE_404, PRESENTED_IMAGE_500: Told.PRESENTED_IMAGE_500 }) as unknown as typeof Told;
+
+/** 10. The field around a group of checkboxes calls it required, which a group cannot carry (ARIA 1.2); the label says it. */
+type GroupProps = Parameters<typeof Ticks.Group>[0];
+const OneGroup = ({ 'aria-required': _, ...rest }: GroupProps & { 'aria-required'?: unknown }): ReactElement => <Ticks.Group {...(rest as GroupProps)} />;
+export const Checkbox = Object.assign((props: Parameters<typeof Ticks>[0]) => <Ticks {...props} />, { Group: OneGroup }) as unknown as typeof Ticks;
 
 const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
 export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;

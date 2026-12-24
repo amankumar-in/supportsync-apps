@@ -22,6 +22,7 @@ import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
 import { ConsentsPage } from './consents';
+import { dropTyped, holdTyped } from '../lib/typed';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
 import { ProveGate } from './prove';
@@ -71,7 +72,10 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const home = useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home'), refetchInterval: 60_000 }).data;
   const waiting: Record<string, number> = { '/my': home ? home.todos.length + home.toSign.length + home.forms.length + (home.visitsToAnswer ? 1 : 0) : 0, '/my/messages': home?.unread ?? 0 };
   const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label, count: waiting[x.to] ?? 0 }));
-  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  const signOut = async () => { dropTyped(); await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  useEffect(() => { if (me.typed_key) void holdTyped(me.typed_key, me.acting?.member_id ?? '').catch(() => undefined); }, [me.typed_key, me.acting?.member_id]);
+  // The session ended while a page stood open: to signing in, and back to this page afterwards.
+  useEffect(() => { const over = () => window.location.assign(signInFor(window.location, 'session_idle')); window.addEventListener('supportsync:my-ended', over); return () => window.removeEventListener('supportsync:my-ended', over); }, []);
   useBrand(me.agency?.color, me.agency?.icon); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);

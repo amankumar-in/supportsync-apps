@@ -7,6 +7,7 @@ import { once, onlyAsks } from './once';
 import { announceChange, fillsPanel } from './refresh';
 import { noteClosed } from './closed';
 import { restrictedHeader } from './restricted';
+import { keepTyped } from './typed';
 
 const AGENCY_KEY = 'supportsync.agencyId';
 export const activeAgency = {
@@ -66,7 +67,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     noteClosed(response.status, body);
     // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
     if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
-      window.dispatchEvent(new Event('supportsync:ended')); location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
+      window.dispatchEvent(new Event('supportsync:ended')); const to = signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined); void keepTyped().finally(() => location.assign(to));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
     if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');

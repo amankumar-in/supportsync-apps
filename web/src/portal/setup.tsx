@@ -11,6 +11,7 @@ import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import { say } from './say';
+import { hasTyped } from '../lib/typed';
 import { usePortal } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
 
@@ -22,12 +23,12 @@ export function Frame({ title, intro, children, agency }: { title: string; intro
   return (
     <div className="pt-gate">
       <header className="pt-head"><div className="pt-head-in"><div className="pt-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
-      <div className="pt-gate-card">
+      <main className="pt-gate-card">
         <div className="pt-gate-lang"><Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} /></div>
-        <Typography.Title level={2}>{title}</Typography.Title>
+        <Typography.Title level={2} aria-level={1}>{title}</Typography.Title>
         {intro && <Typography.Paragraph className="pt-lead">{intro}</Typography.Paragraph>}
         {children}
-      </div>
+      </main>
       {face?.phone && <footer className="pt-foot"><a href={`tel:${face.phone}`}>{t.callUs(formatPhone(face.phone))}</a></footer>}
     </div>
   );
@@ -186,7 +187,7 @@ export function SignInPage() {
   );
   return (
     <Frame title={t.signIn}>
-      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}
+      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={hasTyped() ? `${t.signedOutIdle} ${t.typedKept}` : t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>

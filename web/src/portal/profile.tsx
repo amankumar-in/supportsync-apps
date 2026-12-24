@@ -17,8 +17,8 @@ function Address({ prefix = '' }: { prefix?: string }) {
   const { t } = usePortal(); const kind = prefix ? 'shipping' : 'home';
   return (
     <>
-      <div className="pt-fields"><Form.Item name={`${prefix}street`} label={t.street} className="is-wide"><Input maxLength={120} autoComplete={`${kind} address-line1`} /></Form.Item><Form.Item name={`${prefix}unit`} label={t.unit}><Input maxLength={40} autoComplete={`${kind} address-line2`} /></Form.Item></div>
-      <div className="pt-fields"><Form.Item name={`${prefix}city`} label={t.city} className="is-wide"><Input maxLength={80} autoComplete={`${kind} address-level2`} /></Form.Item><Form.Item name={`${prefix}state`} label={t.state}><Select allowClear showSearch options={STATES} /></Form.Item><Form.Item name={`${prefix}zip`} label={t.zip}><Input maxLength={10} inputMode="numeric" autoComplete={`${kind} postal-code`} /></Form.Item></div>
+      <div className="pt-fields"><Form.Item name={`${prefix}street`} label={t.street} className="is-wide"><Input maxLength={120} autoComplete={`${kind === 'home' ? '' : `${kind} `}address-line1`} /></Form.Item><Form.Item name={`${prefix}unit`} label={t.unit}><Input maxLength={40} autoComplete={`${kind === 'home' ? '' : `${kind} `}address-line2`} /></Form.Item></div>
+      <div className="pt-fields"><Form.Item name={`${prefix}city`} label={t.city} className="is-wide"><Input maxLength={80} autoComplete={`${kind === 'home' ? '' : `${kind} `}address-level2`} /></Form.Item><Form.Item name={`${prefix}state`} label={t.state}><Select allowClear showSearch options={STATES} /></Form.Item><Form.Item name={`${prefix}zip`} label={t.zip}><Input maxLength={10} inputMode="numeric" autoComplete={`${kind === 'home' ? '' : `${kind} `}postal-code`} /></Form.Item></div>
     </>
   );
 }

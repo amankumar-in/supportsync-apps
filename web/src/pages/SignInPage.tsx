@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../lib/api';
 import { passkeysWork, signInWithPasskey } from '../lib/passkey';
 import { enter, signIn } from '../lib/sign-in';
+import { hasTyped } from '../lib/typed';
 import { AuthLayout } from './AuthLayout';
 import { useSignInWords } from './auth-words';
 
@@ -19,6 +20,7 @@ export function SignInPage() {
   const [busy, setBusy] = useState(false);
   // Why the person was sent back here; the codes come from the server's automatic sign-out (auth/sessions.ts).
   const notice = params.get('reason') === 'session_idle' ? w.idle : params.get('reason') === 'session_expired' ? w.ended : params.get('reason') === 'passkey' ? w.usePasskey : null;
+  const kept = hasTyped() ? w.kept : null;
   // The server's own sentence where it knows more: this way in stopped working, or the agency allows no sign-in from here.
   const refused = (e: unknown) => e instanceof ApiError && ['METHOD_OFF', 'OUTSIDE_US'].includes(e.code);
   const say = (e: unknown) => setError(!(e instanceof ApiError) ? w.failed : refused(e) ? e.message : e.status === 401 ? w.wrong : e.status === 429 ? w.tooMany : e.code === 'LOCKED_OUT' ? w.locked : e.status === 0 ? w.offline : w.failed);
@@ -40,7 +42,7 @@ export function SignInPage() {
   return (
     <AuthLayout title={w.signIn} greet>
       <h1 className="ss-auth-title">{w.signIn}</h1>
-      {notice && !error && <Alert type="info" showIcon title={notice} className="ss-gap-bottom" />}
+      {(notice || kept) && !error && <Alert type="info" showIcon title={[notice, kept].filter(Boolean).join(' ')} className="ss-gap-bottom" />}
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
       <Form layout="vertical" size="large" onFinish={submit} initialValues={{ email: known }} requiredMark={false} autoComplete="on" className="ss-auth-form">
         <Form.Item label={w.email} name="email" rules={[{ required: true, message: w.emailNeeded }, { type: 'email', message: w.emailBad }]}>

@@ -28,13 +28,13 @@ export function OfferPublicPage() {
   const tz = browserZone();
   const o = data ?? q.data;
   const lang = picked ?? o?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const t = W[lang];
-  if (q.isPending) return <div className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></div>;
-  if (q.error || !o) return <div className="calp-shell"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></div>;
+  if (q.isPending) return <main className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></main>;
+  if (q.error || !o) return <main className="calp-shell"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></main>;
   const when = `${longDay(dayOf(o.start, tz), lang)}, ${clock(minuteOf(o.start, tz), '12h')} – ${clock(minuteOf(o.end, tz), '12h')}`;
   const accept = async () => { setBusy(true); setProblem(null); try { setData(await call<Offer>(`/api/public/offer/${token}/accept`, { json: {}, headers: { 'x-language': lang } })); } catch (e) { setProblem(e instanceof ApiError ? e.message : t.wrong); } finally { setBusy(false); } };
   return (
     <ConfigProvider theme={buildTheme(o.agency.branding?.primaryColor ?? undefined, false, false)}>
-      <div className="calp-shell" lang={lang}>
+      <main className="calp-shell" lang={lang}>
         <Card className="calp-card calp-narrow">
           <div className="calp-lang"><LanguageSwitch lang={lang} setLang={setPicked} /></div>
           {o.status === 'accepted' ? <Result status="success" title={t.yours} subTitle={`${when} (${zoneName(tz, lang)}). ${t.onWay}`} />
@@ -43,7 +43,7 @@ export function OfferPublicPage() {
             : (
               <>
                 <Typography.Text type="secondary">{o.agency.name}</Typography.Text>
-                <Typography.Title level={3} className="calp-title">{t.title}</Typography.Title>
+                <Typography.Title level={3} aria-level={1} className="calp-title">{t.title}</Typography.Title>
                 <Typography.Paragraph className="calp-when"><CalendarOutlined /> {when}</Typography.Paragraph>
                 <Typography.Text type="secondary">{zoneName(tz, lang)}. {t.firstGets}</Typography.Text>
                 {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
@@ -51,7 +51,7 @@ export function OfferPublicPage() {
               </>
             )}
         </Card>
-      </div>
+      </main>
     </ConfigProvider>
   );
 }
