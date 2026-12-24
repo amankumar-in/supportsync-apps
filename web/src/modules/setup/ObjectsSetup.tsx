@@ -33,7 +33,7 @@ export function ObjectsSetup() {
   </Page>;
 }
 
-const TABS = ['fields', 'layout', 'columns', 'names'];
+const TABS = ['fields', 'layout', 'columns', 'names', 'more'];
 export function ObjectSetup() {
   const { object = '' } = useParams(); const { modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [dirty, setDirty] = useState(false); const onDirty = useCallback((d: boolean) => setDirty(d), []);
   const type = useQuery({ queryKey: ['record-type', object], queryFn: () => act<RecordTypeData>('get_record_type', { object }) }); const fields = useQuery({ queryKey: ['record-fields', object], queryFn: () => act<FieldsData>('get_record_fields', { object }) });
@@ -47,9 +47,26 @@ export function ObjectSetup() {
       { key: 'fields', label: 'Fields', children: <FieldsTab object={object} /> },
       { key: 'layout', label: d.draft ? 'Page layout (draft)' : 'Page layout', children: <LayoutTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },
       { key: 'columns', label: 'List columns', children: <ColumnsTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },
+      { key: 'more', label: 'Related setup', children: <RelatedTab data={d} fields={fields.data} /> },
       { key: 'names', label: 'Labels', children: <NamesTab data={d} reload={reload} onDirty={onDirty} /> },
     ]} />
   </Page>;
+}
+
+/** What else shapes this record type, each one click away: its lists and stages, automations, roles, and the record types it is linked with. */
+function RelatedTab({ data, fields }: { data: RecordTypeData; fields: FieldsData }) {
+  const { meta, can } = useMeta(); const o = meta.objects.find((x) => x.key === data.key); const live = fields.fields.filter((f) => f.state === 'on'); const listLabel = (k: string) => meta.picklists.find((p) => p.key === k)?.label ?? k;
+  const lists = [...new Set(live.map((f) => f.picklist).filter((k): k is string => Boolean(k)))]; const stage = o?.fields.find((f) => f.key === o.stageField)?.picklist; const name = (k: string) => meta.objects.find((x) => x.key === k)?.plural ?? k; const has = (k: string) => meta.objects.some((x) => x.key === k);
+  const from = [...new Set(live.map((f) => f.ref).filter((k): k is string => Boolean(k) && has(k!)))]; const to = [...new Set(meta.objects.filter((x) => x.key !== data.key && x.fields.some((f) => f.ref === data.key)).map((x) => x.key))];
+  const links = (keys: string[], label: (k: string) => string, path: (k: string) => string) => <span className="fs-links">{keys.map((k) => <Link key={k} to={path(k)}>{label(k)}</Link>)}</span>;
+  return <div className="fs-narrow"><Facts items={[
+    ...(stage ? [['Stages', <Link key="s" to={`/setup/lists/${encodeURIComponent(stage)}`}>{listLabel(stage)}</Link>] as [string, React.ReactNode]] : []),
+    ...(lists.filter((k) => k !== stage).length ? [['Picklists', links(lists.filter((k) => k !== stage), listLabel, (k) => `/setup/lists/${encodeURIComponent(k)}`)] as [string, React.ReactNode]] : []),
+    ...(can('automation.build') ? [['Automations', <Link key="a" to={"/setup/automation"}>Automation rules</Link>] as [string, React.ReactNode]] : []),
+    ...(can('setup.roles') ? [['Permissions', <Link key="r" to="/setup/roles">Roles</Link>] as [string, React.ReactNode]] : []),
+    ...(from.length ? [['Links to', links(from, name, (k) => `/setup/objects/${k}`)] as [string, React.ReactNode]] : []),
+    ...(to.length ? [['Linked from', links(to, name, (k) => `/setup/objects/${k}`)] as [string, React.ReactNode]] : []),
+  ]} /></div>;
 }
 
 interface TabProps { data: RecordTypeData; reload: () => Promise<unknown>; onDirty: (dirty: boolean) => void }

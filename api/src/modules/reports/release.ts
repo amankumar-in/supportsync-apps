@@ -2,6 +2,7 @@
 // fingerprints, the definitions they were counted with and the agency's own list of what was left out. A second person decides on that copy, and only that copy
 // leaves. It never changes: corrected data makes a new copy beside it. The state's rule for small numbers is in suppress.ts. A copy that names members is a
 // disclosure: what it may hold and what it writes is in release-members.ts, and only somebody who manages compliance (the privacy officer) decides on it.
+import { assertExport } from '../../platform/record-rights.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -103,7 +104,7 @@ export async function requestRelease(ctx: Ctx, report: ReportRow, input: Release
   const names: MemberTerms | null = input.names ? { recipient: input.recipient, state: input.state ?? null, basis: input.names.basis, basisDetail: input.names.basisDetail?.trim() || null, categories: input.names.categories, purpose: input.names.purpose } : null;
   if (!names && report.audience !== 'outside') throw badRequest('Only reports for readers outside the agency need an approval.');
   if (names && report.audience !== 'internal') throw badRequest('A report of totals is never shared with names.'); if (report.kind === 'pack') throw badRequest('Share the reports of a pack one by one.');
-  if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
+  assertExport(ctx, report.definition.object);
   const pending = await query(`select 1 from o_report_release where agency_id = $1 and deleted_at is null and report_id = $2 and report_version = $3 and status = 'requested' and recipient = $4`, [ctx.agency.id, report.id, report.version, input.recipient]);
   if (pending.length) throw badRequest('This version of the report is already waiting for approval for this recipient.');
   const personal = await identifiersIn(ctx.agency.id, `${input.recipient} \n ${input.purpose}`); if (personal.length) throw badRequest(`The request holds ${personal.join(' and ')}. Take that out first.`);

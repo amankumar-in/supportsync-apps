@@ -6,6 +6,12 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-num { font-variant-numeric: tabular-nums; }
 .ss-duration { display: flex; gap: var(--ss-8); }
 .ss-duration > * { flex: 1; min-width: 0; }
+/* An address by its parts, a file with its button, and a covered value. */
+.ss-address { display: grid; gap: var(--ss-8); }
+.ss-address > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-8); }
+.ss-file { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); }
+.ss-file > .ant-progress { grid-column: 1 / -1; }
+.ss-covered { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); }
 /* The icon changes under the pointer; the press belongs to the star around it. */
 .ant-rate-star .anticon { pointer-events: none; }
 .ss-rating { font-size: inherit; white-space: nowrap; }
@@ -722,3 +728,14 @@ td .pg-nothing p { margin-inline: auto; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }
 .ai-optional { color: var(--ant-color-text-secondary); }
+
+/* Roles, what a person can do, and copying access */
+.rl-gap { margin-top: 24px; }
+.rl-note { margin: 0 0 12px; color: var(--ant-color-text-secondary); }
+.rl-level { width: min(16.25rem, 100%); }
+.rl-checks { display: grid; gap: 10px; }
+.rl-why { margin: 0; padding-left: 18px; }
+.rl-why li + li { margin-top: 6px; }
+.rl-people { list-style: none; margin: 0 0 8px; padding: 0; }
+.rl-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 0; }
+.rl-people span { color: var(--ant-color-text-secondary); }

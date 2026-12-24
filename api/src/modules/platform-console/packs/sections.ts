@@ -84,7 +84,7 @@ export interface Handler {
 const ok = (): ItemCheck => ({ problems: [], warnings: [], mapping: [] });
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const norm = (v: unknown) => text(v).trim().toLowerCase();
-const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
+const CUSTOM_TYPES = ['text', 'textarea', 'richtext', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
 
 /** Keeps the items that are safe to carry and lists the rest with the reason. */
 function sift(section: SectionKey, items: PackItem[], extra: LeftOut[] = []): { items: PackItem[]; leftOut: LeftOut[] } {
@@ -124,11 +124,12 @@ function checkRefs(item: PackItem, env: Env, out: ItemCheck, pack?: PackContent)
 
 // ---------- Dropdown lists ----------
 
+/** Who may move a record to a stage is not carried: an agency's own roles do not exist in another one, and a stage nobody may enter would stop its work. */
 const picklists: Handler = {
   key: 'picklists', about: 'The agency’s own values, names, colors and order for dropdown lists.',
   async read(env) {
     const rows = await query<{ key: string; options: Row[] }>(`select key, options from picklist_override where agency_id = $1 order by key`, [env.agencyId]);
-    return sift('picklists', rows.map((r) => ({ key: r.key, label: getPicklist(r.key)?.label ?? r.key.replace(/^custom\./, 'Custom list: '), data: { options: (r.options ?? []).map((o) => pick(o, ['value', 'label', 'color', 'active', 'closed'])) } })));
+    return sift('picklists', rows.map((r) => ({ key: r.key, label: getPicklist(r.key)?.label ?? r.key.replace(/^custom\./, 'Custom list: '), data: { options: (r.options ?? []).map((o) => pick(o, ['value', 'label', 'color', 'active', 'closed', 'outcome', 'pipelines', 'probability', 'forecast', 'stale_days', 'guidance', 'required', 'moves_to', 'in_stage', 'start_date', 'end_date', 'counts_as', 'reverse', 'forward_only'])) } })));
   },
   check(item) {
     const out = ok(); const base = getPicklist(item.key);

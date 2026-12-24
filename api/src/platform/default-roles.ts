@@ -1,6 +1,7 @@
 // The standard roles every new agency starts with (from the product scope: 12 roles, of which the
 // member, proxy and SupportSync operator are not staff roles inside an agency). Agencies can change
 // these and add their own in Setup > Roles.
+import { rightsBeside } from './record-rights.js';
 import { allObjects } from './registry.js';
 import { specialPermissions } from './permissions.js';
 
@@ -83,6 +84,8 @@ export function permissionsFor(template: RoleTemplate): string[] {
   if (exportsHealth([...out])) out.add('lead.export_health');
   // Who works on tasks assigns, completes and cancels them, until an agency takes one of these away (TASK-241).
   if (out.has('task.edit')) for (const permission of TASK_ACTIONS) out.add(permission);
+  // Somebody in training and an auditor only look and work: they take nothing out and decide nothing.
+  if (!['trainee', 'auditor'].includes(template.key)) for (const right of rightsBeside([...out], allObjects())) out.add(right);
   if (template.key !== 'auditor') for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME]) out.add(permission);
   return [...out];
 }

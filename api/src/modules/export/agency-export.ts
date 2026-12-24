@@ -1,6 +1,7 @@
 // The agency's whole record as files: every record type as a spreadsheet, the documents, and health records as FHIR. Asked for
 // by one person, approved by another, made in the background, and gone after seven days. The bulk FHIR export that a
 // connected system asks for uses the same line. Precedent: Salesforce Data Export; HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
+import { htmlWords } from '../../lib/safe-html.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { closedTags, inAgency, openTags } from '../../db/scope.js';
@@ -49,7 +50,7 @@ async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportF
     for (let page = 1; ; page++) {
       const { records } = await listRecords(ctx, o.key, { system: true, filters: audience(row), sort: [{ field: 'created_at', dir: 'asc' }], page, pageSize: PAGE });
       for (const r of records) rows.push(['id', ...fields.map((f) => f.key), 'created_at', 'created_by', 'updated_at'].flatMap((k) => { const f = o.fieldMap.get(k); const v = (r as Record<string, unknown>)[k]; const label = (r._labels as Record<string, string> | undefined)?.[k];
-        if (f?.type === 'lookup' || f?.type === 'user' || k === 'created_by') return [v, label ?? '']; if (f?.type === 'picklist') return [v === null || v === undefined ? '' : lists.get(f.picklist!)?.get(String(v)) ?? v]; if (f?.type === 'multipicklist') return [((v as string[] | null) ?? []).map((x) => lists.get(f.picklist!)?.get(x) ?? x).join('; ')]; return [v]; }));
+        if (f?.type === 'lookup' || f?.type === 'user' || k === 'created_by') return [v, label ?? '']; if (f?.type === 'picklist') return [v === null || v === undefined ? '' : lists.get(f.picklist!)?.get(String(v)) ?? v]; if (f?.type === 'multipicklist') return [((v as string[] | null) ?? []).map((x) => lists.get(f.picklist!)?.get(x) ?? x).join('; ')]; return [f?.type === 'richtext' && f.custom && typeof v === 'string' ? htmlWords(v) : v]; }));
       if (records.length < PAGE) break;
     }
     if (!rows.length) continue; const head = ['Record ID', ...fields.flatMap((f) => (f.type === 'lookup' || f.type === 'user' ? [`${f.label} ID`, f.label] : [f.label])), 'Created', 'Created by ID', 'Created by', 'Last changed'];

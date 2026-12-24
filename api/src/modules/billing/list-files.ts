@@ -1,5 +1,6 @@
 // Lists of the billing screens that are worked out and not records of one type, as CSV, Excel or PDF: open balances, member accounts and expected charges.
 // Each is made by the function of its screen, so it shows what the person may see, and the export is in the audit trail.
+import { assertExport } from '../../platform/record-rights.js';
 import { z } from 'zod';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
@@ -35,7 +36,7 @@ export const LIST_FILES: Record<string, ListFile> = {
 };
 
 export async function listFile(ctx: Ctx, list: string, body: unknown): Promise<{ buffer: Buffer; fileName: string; contentType: string }> {
-  if (!ctx.can('data.export')) throw forbidden('Your role cannot export lists.');
+  assertExport(ctx, 'service_line');
   const { format, ...asked } = z.object({ format: z.enum(['csv', 'xlsx', 'pdf']) }).loose().parse(body ?? {}); const what = LIST_FILES[list]!;
   const t = await what.table(ctx, asked); const phi = t.rows.length > 0;
   const buffer = await listAs({ title: what.title, ...t, phi, agencyName: ctx.agency.name, preparedBy: ctx.user.name, timezone: ctx.agency.timezone }, format as ExportFormat);

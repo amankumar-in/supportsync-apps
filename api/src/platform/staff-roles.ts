@@ -76,7 +76,7 @@ export function lockOf(role: { key: string; based_on?: string | null }, permissi
   const kind = kindOf(role); const [object, action] = [permission.slice(0, permission.lastIndexOf('.')), permission.slice(permission.lastIndexOf('.') + 1)];
   if (role.key.startsWith('custom_') && PROTECTED[permission]) return PROTECTED[permission]!;
   if (kind === 'trainee') {
-    if (TRAINEE_NEVER.has(permission)) return 'Somebody in training never exports, attests or approves.';
+    if (TRAINEE_NEVER.has(permission) || (['export', 'print', 'approve'].includes(action) && getObject(object))) return 'Somebody in training never exports, prints, attests or approves.';
     if (permission.startsWith('billing.') || getObject(object)?.group === 'billing') return 'Somebody in training has no access to billing.';
   }
   if (kind === 'auditor' && action !== 'view') return 'An auditor only reads.';

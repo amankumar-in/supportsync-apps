@@ -41,7 +41,7 @@ type Asking = { kind: 'close' | 'reopen' | 'export' | 'accounts' } | { kind: 'ac
 
 export function MonthClosePage() {
   const { can, meta, personName } = useMeta(); const alone = useAlone(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const files = useExportMenu(); const [params, setParams] = useSearchParams(); const [asking, setAsking] = useState<Asking | null>(null);
-  const allowed = can('reports.view'); const amounts = can('rate.view'); const mayClose = can('billing.close_period'); const mayExport = can('data.export') && amounts;
+  const allowed = can('reports.view'); const amounts = can('rate.view'); const mayClose = can('billing.close_period'); const mayExport = can('data.export&service_line.export') && amounts;
   const months = useQuery({ queryKey: ['billing', 'months'], queryFn: () => act<Months>('list_billing_months', {}), enabled: allowed }); const list = months.data?.months ?? [];
   const next = months.data?.next_to_close ?? [...list].reverse().find((m) => m.status === 'open')?.period; const period = params.get('month') ?? (list.some((m) => m.period === next) ? next : list[0]?.period) ?? null; const picked = list.find((m) => m.period === period);
   const check = useQuery({ queryKey: ['billing', 'month-check', period], queryFn: () => act<Checklist>('check_month_close', { period }), enabled: allowed && Boolean(period) });

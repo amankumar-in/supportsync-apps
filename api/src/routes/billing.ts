@@ -943,7 +943,7 @@ export async function billingRoutes(app: FastifyInstance) {
     return reply.header('content-type', file.contentType).header('content-disposition', `attachment; filename="${file.fileName}"`).send(file.buffer);
   });
   app.post<{ Params: { period: string } }>('/api/billing/months/:period/file', async (request, reply) => {
-    const file = await monthFile(await member(request, 'reports.view', 'data.export'), request.params.period, request.body);
+    const file = await monthFile(await member(request, 'reports.view', 'data.export', 'service_line.export'), request.params.period, request.body);
     return reply.header('content-type', file.contentType).header('content-disposition', `attachment; filename="${file.fileName}"`).send(file.buffer);
   });
 }

@@ -58,7 +58,8 @@ export function holding(agency: AgencyLike, module: string): Holding { const a =
 export const openFor = (agency: AgencyLike, module: string, day: string): boolean => { const h = holding(agency, module); return h === 'held' || (h === 'closing' && day <= String(entitlementsOf(agency)?.modules[module]?.to ?? '')); };
 
 export interface Why { code: 'read_only' | 'not_in_package' | 'suspended' | 'switched_off'; message: string }
-const READS = /\.view$/;
+/** An ended module's records can still be read, exported and printed. */
+const READS = /\.(view|export|print)$/;
 /** SupportSync's own sales workspace (SCRM-014): it holds business contacts, so it has no record types about members, coverage, referrals or care. */
 const COMPANY_CLOSED = new Set(['care', 'clinical', 'billing', 'foster', 'exchange']);
 export const isCompanyAgency = (agency: { settings?: Record<string, unknown> | null }) => (agency.settings?.platform as { company?: boolean } | undefined)?.company === true;
