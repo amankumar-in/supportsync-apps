@@ -11,7 +11,7 @@ import { caseloadFields, episodeCoverField, memberListFields, memberOverdueField
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
-import { outreachGaps, refuseSecondCareManagement } from '../modules/casework/care-rules.js';
+import { careManaged, outreachGaps, refuseSecondCareManagement, standInFor } from '../modules/casework/care-rules.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
 import { checkOwners, checkRecordTag, mayWork, quietTask } from '../modules/intake/restricted.js';
@@ -49,6 +49,7 @@ defineObject({
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
     json('case_statuses', 'Case statuses', { readOnly: true }), // set on the program's Case statuses tab (programs/statuses.ts)
+    pick('new_lead_notice', 'Tell members about a new care manager', 'new_lead_notice'),
     bool('keeps_waitlist', 'Keeps a waitlist', { help: 'For Enhanced Care Management, which keeps none otherwise.' }),
     bool('part2_program', 'Substance use treatment program', { help: 'Treatment whose records 42 CFR Part 2 protects. A young child enrolled here signs sharing forms beside the parent.' }),
   ],
@@ -57,7 +58,7 @@ defineObject({
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target', 'capacity_warn_percent', 'caseload_warn_percent'] },
     { key: 'eligibility', label: 'Eligibility and roles', columns: 2, fields: ['eligibility_criteria', 'intake_role_ids', 'reviewer_role_ids', 'supervisor_role_ids'] },
     { key: 'contact_days', label: 'Days between contacts, by acuity', columns: 4, fields: ['contact_days_low', 'contact_days_normal', 'contact_days_high', 'contact_days_urgent'] },
-    { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'required_documents', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
+    { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'required_documents', 'new_lead_notice', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
   ],
   listColumns: ['name', 'code', 'type', 'status', 'capacity', 'manager_id'],
   related: [{ object: 'episode', field: 'program_id' }, { object: 'referral', field: 'program_id' }],
@@ -522,6 +523,11 @@ defineObject({
       // An unknown phone is stored as the state standard asks (MEMB-085).
       if (next.person_phone_unknown === true && !(next.person_phone ?? existing?.person_phone)) next.person_phone = '0000000000';
       if (next.person_phone_unknown === false && existing?.person_phone === '0000000000' && next.person_phone === undefined) next.person_phone = null;
+      // Somebody who comes back: the new referral names the earlier one, whichever way it arrived (PROG-123).
+      const person = next.member_id ?? existing?.member_id;
+      if (person && (!existing || next.member_id !== undefined) && !(next.re_referral_of_id ?? existing?.re_referral_of_id) && (next.direction ?? existing?.direction ?? 'in') === 'in') {
+        const [earlier] = await ctx.query<{ id: string }>(`select r.id from o_referral r left join o_episode e on e.id = r.episode_id where r.agency_id = $1 and r.member_id = $2 and r.program_id = $3 and r.deleted_at is null and ($4::uuid is null or r.id <> $4) and (e.stage = 'closed' or r.status in ('declined', 'closed', 'withdrawn')) order by r.received_at desc limit 1`, [ctx.agencyId, person, next.program_id ?? existing?.program_id ?? null, existing?.id ?? null]); if (earlier) next.re_referral_of_id = earlier.id;
+      }
       // The date of the decision has this one writer.
       if (['converted', 'declined', 'duplicate'].includes(String(status)) && status !== existing?.status && !next.decided_at && !existing?.decided_at) next.decided_at = at.toISOString();
       const received = new Date(String(next.received_at ?? existing?.received_at ?? at.toISOString()));
@@ -559,7 +565,7 @@ defineObject({
     area('summary', 'Summary'),
     bool('sensitive', 'Sensitive episode', { help: 'A family member or helper sees it only when the member named it and signed a permission. Restricted notes and diagnoses make it sensitive by themselves.' }),
     // Intake screening and the AB 133 answers, recorded by the workflow's steps (or here).
-    date('exclusion_screened_on', 'Exclusion screening date'), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'),
+    date('exclusion_screened_on', 'Exclusion screening date'), user('enrollment_decided_by', 'Enrollment decided by', { readOnly: true }), date('enrollment_decided_on', 'Enrollment decided on', { readOnly: true }), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'), text('dual_confirmation', 'Confirmed that ECM applies', { maxLength: 200, help: 'For a member with both Medicare and Medi-Cal: who at the plan confirmed it, and when.' }),
     text('consent_status', 'ASCMI consent', { readOnly: true }), date('consent_recorded_on', 'ASCMI consent recorded on', { readOnly: true }),
     bool('ab133_managed_care', 'AB 133 managed care enrollment'), bool('ab133_bh_services', 'AB 133 behavioral health services'), bool('ab133_ji_prerelease', 'AB 133 pre-release benefits'),
     ...caseloadFields, episodeCoverField,
@@ -568,7 +574,7 @@ defineObject({
     { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'engagement_reason', 'consent_basis', 'consent_basis_law', 'acuity', 'acuity_reason', 'acuity_set_on', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
     { key: 'dates', label: 'Key dates', columns: 3, fields: ['waitlisted_on', 'waitlist_priority', 'eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'benefit_start_suggested', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
-    { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
+    { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'dual_confirmation', 'enrollment_decided_by', 'enrollment_decided_on', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
     { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'discontinuation_recommended_on', 'plan_notice_learned_on', 'not_enrolled_reason', 'closure_notes'] },
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary', 'sensitive'] },
@@ -606,6 +612,12 @@ defineObject({
         const [staff] = await ctx.query<{ id: string | null }>(`select supervisor_user_id as id from staff_account where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agencyId, lead]);
         if (staff?.id && staff.id !== lead) next.supervisor_id = staff.id;
       }
+      // One lead and one backup: the lead's supervisor stands in until somebody else is named (PROG-052).
+      if (lead && (next.care_manager_id !== undefined || next.stage !== undefined) && next.backup_care_manager_id === undefined && !existing?.backup_care_manager_id && careManaged(await (await import('../modules/casework/program-rules.js')).rulesFor(ctx.query, ctx.agencyId, next.program_id ?? existing?.program_id))) { const standIn = await standInFor(ctx.query, ctx.agencyId, String(lead)); if (standIn) next.backup_care_manager_id = standIn; }
+      // A community health worker case starts only under a contract for this plan, county, site and day (PROG-151).
+      if (!existing && !ctx.system && next.program_id) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id, ctx.agencyId]); if (p?.type === 'chw') { const a = await (await import('../modules/programs/services.js')).serviceOfCase(ctx.query, ctx.agencyId, next, await todayAt(ctx.query, ctx.agencyId)); if (!a.ok) throw badRequest(`This case can’t start: ${a.why}.`); } }
+      // Complex Care Management is decided by a person, never by a referral or an import (PROG-200).
+      if (next.stage === 'enrolled' && existing?.stage !== 'enrolled' && !ctx.system && next.program_id !== null) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); if (p?.type === 'ccm') Object.assign(next, { enrollment_decided_by: ctx.userId, enrollment_decided_on: await todayAt(ctx.query, ctx.agencyId) }); }
       if (next.populations_confirmed !== undefined) await confirmPopulations(ctx, next, existing);
       if (!existing || next.program_id !== undefined || (next.stage === 'enrolled' && existing.stage !== 'enrolled')) await refuseSecondCareManagement(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, (existing?.id as string | undefined) ?? null);
       const stage = (next.stage ?? existing?.stage) as string;
@@ -646,7 +658,7 @@ defineObject({
       if (existing && !ctx.system && next.stage && next.stage !== existing.stage) {
         const ORDER = ['referral', 'outreach', 'enrolled', 'closing', 'closed'];
         if (next.stage === 'closing' || next.stage === 'closed') throw badRequest('A case is closed from “Close this case” on the case, where the reasons, the talk with the member and the handoff are recorded.');
-        if (existing.stage === 'referral' && next.stage === 'outreach') { const left = await outreachGaps(ctx.query, ctx.agencyId, { ...existing, ...next }); if (left.length) throw badRequest(`Before outreach: ${left.join('; ')}. Calls and visits can be recorded meanwhile.`); }
+        if (existing.stage === 'referral' && next.stage === 'outreach') { const left = await outreachGaps(ctx.query, ctx.agencyId, { ...existing, ...next }); if (left.length) throw badRequest(`Before moving to Outreach: ${left.join('; ')}. You can still record calls and visits.`); }
         if (ORDER.indexOf(String(next.stage)) < ORDER.indexOf(String(existing.stage))) throw badRequest(existing.stage === 'closing' ? 'To keep this case open, stop the closing on its closing screen.' : 'A case does not move back a stage. If it was moved by mistake, ask a supervisor to correct the record that moved it.');
       }
       // Enrolled is earned, not clicked (docs/ehr-flow.md phase 4): agreement, the consent choice, active coverage and
@@ -777,7 +789,7 @@ defineObject({
       const program = (next.program_id ?? existing?.program_id) as string | undefined; const kind = String(next.type ?? existing?.type ?? 'initial');
       if (!ctx.system && program && kind !== 'outreach') {
         const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [program, ctx.agencyId]);
-        if (!existing && (next.episode_id ?? null)) { const [e] = await ctx.query<Record<string, unknown>>(`select * from o_episode where id = $1 and agency_id = $2`, [next.episode_id, ctx.agencyId]); if (e) { const { serviceOfCase } = await import('../modules/programs/services.js'); const contract = await serviceOfCase(ctx.query, ctx.agencyId, e, String(start ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10)); if (!contract.ok) throw badRequest(`A contract record is needed for an authorization: ${contract.why}.`); } }
+        if (!existing && (next.episode_id ?? null)) { const [e] = await ctx.query<Record<string, unknown>>(`select * from o_episode where id = $1 and agency_id = $2`, [next.episode_id, ctx.agencyId]); if (e) { const { serviceOfCase } = await import('../modules/programs/services.js'); const contract = await serviceOfCase(ctx.query, ctx.agencyId, e, String(start ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10)); if (!contract.ok) throw badRequest(`This authorization can’t be requested yet: ${contract.why}.`); } }
         if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw badRequest('Units approved is required for a Community Supports authorization.');
       }
       // Units used is prior use plus counted charges; keep it in step when the prior figure is entered or changed.

@@ -12,25 +12,27 @@ import type { HookContext } from '../../platform/types.js';
 import { CONTRACTED, planService, servicesOf } from './services-list.js';
 
 type Q = HookContext['query'];
-export interface ServiceLine { id: string; service: string; payer_id: string; counties: string[] | null; site_id: string | null; product: string | null; mode: string; contract_id: string | null; effective_from: string | null; effective_to: string | null; offer: string | null; offer_text: string | null; offer_source: string | null; offer_date: string | null }
+export interface ServiceLine { id: string; service: string; payer_id: string; counties: string[] | null; site_id: string | null; product: string | null; mode: string; election: string | null; contract_id: string | null; effective_from: string | null; effective_to: string | null; offer: string | null; offer_text: string | null; offer_source: string | null; offer_date: string | null }
 export interface ServiceAsk { service?: string | null; programType: string | null; payer_id: string | null; county: string | null; site_id?: string | null; on: string }
 export interface ServiceAnswer { ok: boolean; line: ServiceLine | null; why: string | null }
 
-const COLUMNS = `s.id, s.service, s.payer_id, s.counties, s.site_id, s.product, s.mode, s.contract_id, to_char(s.effective_from, 'YYYY-MM-DD') as effective_from, to_char(s.effective_to, 'YYYY-MM-DD') as effective_to, s.offer, s.offer_text, s.offer_source, to_char(s.offer_date, 'YYYY-MM-DD') as offer_date`;
+const COLUMNS = `s.id, s.service, s.payer_id, s.counties, s.site_id, s.product, s.mode, s.election, s.contract_id, to_char(s.effective_from, 'YYYY-MM-DD') as effective_from, to_char(s.effective_to, 'YYYY-MM-DD') as effective_to, s.offer, s.offer_text, s.offer_source, to_char(s.offer_date, 'YYYY-MM-DD') as offer_date`;
 
 /** Finds the one contract line for a service on a day. A program with a single service needs no choice; one with several (Community Supports) must name it. */
 export async function serviceAnswer(q: Q, agencyId: string, ask: ServiceAsk): Promise<ServiceAnswer> {
   const no = (why: string): ServiceAnswer => ({ ok: false, line: null, why });
   const choices = servicesOf(ask.programType); if (!choices.length || !CONTRACTED.includes(String(ask.programType))) return { ok: true, line: null, why: null };
-  const service = ask.service ?? (choices.length === 1 ? choices[0]!.key : null); if (!service) return no('the service is not chosen on the case'); const name = planService(service)?.label ?? service;
+  const service = ask.service ?? (choices.length === 1 ? choices[0]!.key : null); if (!service) return no('no service is chosen on the case'); const name = planService(service)?.label ?? service;
   if (!ask.payer_id) return no('the case has no health plan');
   const lines = await q<ServiceLine & { contract_ok: boolean }>(
     `select ${COLUMNS}, exists (select 1 from o_payer_contract c where c.id = s.contract_id and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.effective_from <= $4::date and (c.effective_to is null or c.effective_to >= $4::date)) as contract_ok
        from o_program_service s join o_payer p on p.id = s.payer_id where s.agency_id = $1 and s.service = $2 and s.payer_id = $3 and s.deleted_at is null and (s.product is null or s.product = p.type)`, [agencyId, service, ask.payer_id, ask.on]);
-  const given = lines.filter((l) => l.mode !== 'referral_only'); if (!given.length) return no(`no contract record says the agency gives ${name}. It can be referred out`);
+  const given = lines.filter((l) => l.mode !== 'referral_only'); if (!given.length) return no(`no contract on file covers ${name} with this plan. Refer the member out, or add the contract`);
   const here = given.filter((l) => !l.counties?.length || (ask.county && l.counties.includes(ask.county))); if (!here.length) return no(ask.county ? `the contract for ${name} does not cover the member’s county` : `the member’s county is not recorded, and the contract for ${name} names its counties`);
   const site = here.filter((l) => !l.site_id || l.site_id === ask.site_id); if (!site.length) return no(`the contract for ${name} is for another site`);
   const dated = site.filter((l) => (!l.effective_from || l.effective_from <= ask.on) && (!l.effective_to || l.effective_to >= ask.on)); if (!dated.length) return no(`the contract for ${name} is not in effect on ${usDay(ask.on)}`);
+  // Field Medicine depends on the plan's own election of the benefit, kept apart from the agency's contract (PROG-172).
+  if (service === 'field_medicine' && !dated.some((l) => l.election === 'yes')) return no(dated.some((l) => l.election === 'no') ? `the plan has not elected ${name}` : `it is not known whether the plan elected ${name}`);
   const line = dated.find((l) => l.contract_ok); return line ? { ok: true, line, why: null } : no(`the payer contract behind ${name} is not in effect on ${usDay(ask.on)}`);
 }
 

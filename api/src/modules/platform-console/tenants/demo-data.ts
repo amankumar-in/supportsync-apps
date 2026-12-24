@@ -59,7 +59,7 @@ export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Pr
   // Community Supports are given only under a contract that names the service, so the demo program gets one.
   if (housing) {
     const terms = await make('payer_contract', { name: 'CenCal Community Supports (demo terms, not confirmed)', payer_id: cencal.id, program_id: housing.id, billing_provider_id: provider.id, effective_from: yearStart, status: 'active' });
-    await make('program_service', { service: 'housing_navigation', payer_id: cencal.id, mode: 'direct', counties: ['santa_barbara'], contract_id: terms.id, contract_evidence: 'Demo contract, exhibit A (fictional)', effective_from: yearStart });
+    await make('program_service', { service: 'housing_navigation', payer_id: cencal.id, mode: 'direct', counties: ['santa_barbara'], contract_id: terms.id, contract_evidence: 'Demo contract, exhibit A (fictional)', approval_reference: 'Demo approval 1 (fictional)', effective_from: yearStart });
   }
   const rates: Array<[string, string, string | null, string, string, boolean, boolean, number]> = [
     ['G9008', 'U1', null, 'ECM in person, clinical staff', 'clinical', false, false, 0], ['G9008', 'U1', 'GQ', 'ECM phone or telehealth, clinical staff', 'clinical', true, false, 0],

@@ -12,6 +12,7 @@ const stage = (value: string, label: string, color: string, probability: number,
 
 // ----- Shared -----
 list('us_state', 'State', ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'].map((s) => ({ value: s, label: s })), true);
+list('new_lead_notice', 'Notice of a new care manager', [c('phone', 'Call'), c('text', 'Text message'), c('letter', 'Letter'), c('visit', 'At a visit'), c('portal', 'Member website')]);
 list('priority', 'Priority', [c('low', 'Low', 'default'), c('normal', 'Normal', 'blue'), c('high', 'High', 'orange'), c('urgent', 'Urgent', 'red')]);
 list('language', 'Language', ['English', 'Spanish', 'Mixteco', 'Vietnamese', 'Chinese (Traditional)', 'Chinese (Simplified)', 'Armenian', 'Russian', 'Farsi', 'Korean', 'Arabic', 'Tagalog', 'Hmong', 'Khmer', 'Punjabi', 'American Sign Language', 'Other']);
 list('reminder_channel', 'Reminder channel', ['Text message', 'Email']);
@@ -184,7 +185,7 @@ list('rule_status', 'Status', [c('not_confirmed', 'Not confirmed', 'orange'), c(
 // The services a health plan or county may contract the agency for. The 14 pre-approved Community Supports, Transitional Rent and the preventive benefits (DHCS Community Supports Policy Guide; provider manual).
 list('plan_service', 'Service', PLAN_SERVICES.map((x) => c(x.key, x.label)), true);
 list('service_mode', 'How the service is given', [c('referral_only', 'Referral only', 'default'), c('direct', 'Given by the agency', 'green'), c('subcontract', 'Given by a subcontractor', 'cyan')], true);
-list('plan_offer', 'In the plan’s list', [c('offered', 'Offered', 'green'), c('from_date', 'Offered from a later date', 'gold'), c('blank', 'Not stated', 'default')], true);
+list('plan_offer', 'In the plan’s list', [c('offered', 'Offered', 'green'), c('from_date', 'Offered from a later date', 'gold'), c('blank', 'Left blank', 'default')], true);
 list('participation_status', 'Participation', [c('pending', 'Application pending', 'gold'), c('waitlisted', 'Waitlisted', 'orange'), c('active', 'Active', 'green'), c('suspended', 'Suspended', 'red'), c('expired', 'Expired', 'default')], true);
 list('delivery_outcome', 'Outcome', [c('delivered', 'Delivered', 'green'), c('partial', 'Partly delivered', 'gold'), c('cancelled', 'Canceled', 'default'), c('refused', 'Refused by the member', 'orange')], true);
 list('delivery_unit', 'Unit', [c('visit', 'Visits'), c('day', 'Days'), c('meal', 'Meals'), c('hour', 'Hours'), c('quarter_hour', '15 minutes'), c('month', 'Months'), c('item', 'Items'), c('dollar', 'Dollars')], true);

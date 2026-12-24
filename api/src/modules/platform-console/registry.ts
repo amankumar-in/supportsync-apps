@@ -21,6 +21,9 @@ export const PLANS: PlanEntry[] = ([
   ['P23', 'AHF / Positive Healthcare', 'Positive Healthcare'], ['P24', 'SCAN Connections', 'SCAN'],
 ] as const).map(([id, name, shortName]) => ({ id, name, shortName, formsCollected: !NO_FORMS.has(id) }));
 
+const flat = (s: unknown) => String(s ?? '').toLowerCase().replace(/health plan|of california|[^a-z0-9]/g, '');
+/** The plan a payer's name means, or null: never the nearest one. */
+export const planNamed = (...names: unknown[]): string | null => { const said = names.map(flat).filter(Boolean); return PLANS.find((p) => said.includes(flat(p.name)) || said.includes(flat(p.shortName)))?.id ?? null; };
 export const planById = (id: string) => PLANS.find((p) => p.id === id);
 
 export interface ProgramEntry {

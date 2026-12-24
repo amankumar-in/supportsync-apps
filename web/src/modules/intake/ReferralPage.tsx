@@ -42,7 +42,7 @@ interface Detail {
   source: { fileId: string; fileNumber: string; receivedAt: string; row: number; raw: Record<string, string> } | null;
   planValues: Record<string, string>; conflicts: Array<{ field: string; memberField: string; label: string; referral: unknown; member: unknown }>;
   settings: { notOpenedHours: number | null };
-  eligibility: { id: string; active: boolean | null; checked_on: string; payer: string | null } | null; minor: boolean;
+  eligibility: { id: string; active: boolean | null; checked_on: string; payer: string | null } | null; minor: boolean; dual?: string | null;
   careTeam: { care_manager_id: string | null; backup_care_manager_id: string | null } | null;
 }
 
@@ -337,7 +337,7 @@ export function ReferralPage() {
           </div>
         </div>
       </Modal>
-      <AcceptReferral open={dialog === 'accept'} referral={r} member={d.member} minor={d.minor} eligibility={d.eligibility} careTeam={d.careTeam} conflicts={d.conflicts.length} onClose={() => setDialog(null)} onChecked={() => void refresh()}
+      <AcceptReferral open={dialog === 'accept'} referral={r} member={d.member} minor={d.minor} dual={d.dual} eligibility={d.eligibility} careTeam={d.careTeam} conflicts={d.conflicts.length} onClose={() => setDialog(null)} onChecked={() => void refresh()}
         onAccepted={(ep) => { setDialog(null); void refresh(); if (r.sensitive_tags) navigate(`/o/member/${String(r.member_id ?? '')}`); else if (ep) navigate(`/o/episode/${ep}`); }} />
       <Modal title="Assign referral" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Assign" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">

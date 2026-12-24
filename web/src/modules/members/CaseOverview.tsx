@@ -101,6 +101,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         ['Case', <Link key="ep" to={`/o/episode/${ep.id}`}>{ep.number}</Link>],
         (ep.engagement_status || ep.outreach_attempts > 0) && ['Engagement', <span key="eng">{label('engagement_status', ep.engagement_status || 'pending')}{ep.stage === 'outreach' && ep.outreach_attempts > 0 && (!ep.engagement_status || ep.engagement_status === 'pending') && can('episode.edit') && <Button type="link" size="small" onClick={() => void inOutreach()}>Set to Currently in outreach</Button>}</span>],
         ep.stage === 'outreach' && ['Outreach attempts', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}`],
+        ep.outreach_period && ['Outreach period', <>{ep.outreach_period.days} days, until {formatDate(ep.outreach_period.ends)}{!ep.outreach_period.confirmed && <small className="cs-source">The plan has not confirmed this length</small>}</>],
         Boolean(ep.enrolled_on) && ['enrolled', 'closing', 'closed'].includes(ep.stage) && ['Enrolled', formatDate(ep.enrolled_on)],
         ['Last contact', ep.last_contact_on ? formatDate(ep.last_contact_on) : 'None'],
         Boolean(suggested) && ep.stage === 'outreach' && ['Suggested benefit start', <>{formatDate(suggested)}<small className="cs-source">{ep.billable_status === 'yes' ? 'Billing counts this service.' : ep.billable_status === 'no' ? 'Billing does not count this service.' : 'Billable status not known.'}</small></>],
@@ -119,7 +120,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Section>
       {holds.length > 0 && (
         <Section title="Holds" count={holds.length}>
-          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap"><span>{h.reason}</span><small>{h.kind}</small></span><span className="dy-end">{h.link && <Link to={h.link}><Button size="small">Open</Button></Link>}</span></li>)}</ul>
+          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap">{h.link ? <Link to={h.link}>{h.reason}</Link> : <span>{h.reason}</span>}<small>{h.kind}</small></span></li>)}</ul>
         </Section>
       )}
       <CaseWork episodeId={ep.id} />

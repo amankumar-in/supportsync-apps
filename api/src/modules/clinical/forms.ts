@@ -30,7 +30,7 @@ import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
 import { EARLIER_EDITIONS, noteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
-import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
+import { assertMaySee, careManagerOf, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
 import { needsFrom, recommendedLevel } from './needs.js';
@@ -546,6 +546,9 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const [caseOf] = response.category === 'assessment' && response.episode_id ? await query<{ program_id: string; payer_id: string | null }>(`select program_id, payer_id from o_episode where id = $1 and agency_id = $2`, [response.episode_id, ctx.agency.id]) : [];
   const months = (caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'reassess_months', todayOf(ctx))) : null) ?? (['assessment', 'instrument'].includes(String(response.category)) ? await reassessMonths(ctx, response, settings.reassessmentMonths) : null);
   const next_due = months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
+  // Beside the plan's interval the agency reminds itself once a year; the state sets no timeframe (PROG-206).
+  const yearly = caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'annual_review_months', todayOf(ctx))) : null;
+  if (yearly) { const key = `episode:${String(response.episode_id)}:annual`; await closeTask(ctx, key); await createTask(ctx, { subject: 'Complete the annual reassessment (agency policy)', assignee_id: await careManagerOf(ctx, response.episode_id as string), due_date: addMonths(toDay(response.administered_on) ?? todayOf(ctx), yearly), member_id: String(response.member_id), episode_id: String(response.episode_id), source: 'Case', source_key: key }); }
   const saved = await sysUpdate(ctx, 'form_response', id, {
     level_of_care: recommendedLevel(def.settings?.levelOfCare === true, resultFields(def, evaluation).score_band, resultFields(def, evaluation).outcome), ...resultFields(def, evaluation), answers: final, status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
     writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),

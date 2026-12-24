@@ -12,7 +12,9 @@ import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, ifMissing, logFailure } from '../../lib/errors.js';
+import { serviceOfCase } from '../programs/services.js';
+import { dualPlan } from '../casework/care-rules.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { closeTask, createTask, openReview } from '../clinical/common.js';
 import { assertKeepsWaitlist } from '../casework/care-rules.js';
@@ -244,6 +246,7 @@ export interface AcceptInput {
   /** Another program that duplicates ECM: no, yes (named), or to be screened on the case. */
   otherProgram: 'no' | 'yes' | 'later'; otherProgramName?: string | null;
   careManagerId?: string | null; backupCareManagerId?: string | null; eligibilityReason?: string | null;
+  /** For a member who may be in a dual eligible special needs plan: how it was confirmed that ECM applies. */ dualConfirmed?: string | null;
 }
 export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   const r = await referralFor(ctx, id);
@@ -255,6 +258,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   const eligibility = r.member_id ? await latestCheck(ctx, String(r.member_id)) : null;
   if (eligibility && eligibility.active === false && !input.eligibilityReason?.trim()) throw badRequest('The last eligibility check did not find active coverage. Check again, or say why the referral is accepted.');
   if (input.careManagerId) await assertAssignable(ctx.agency.id, input.careManagerId);
+  if (r.program_id && r.member_id) { const [p] = await query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [r.program_id, ctx.agency.id]); if (p?.type === 'chw') { const a = await serviceOfCase(query, ctx.agency.id, { program_id: r.program_id, payer_id: r.payer_id, member_id: r.member_id, site_id: r.site_id ?? null }, agencyToday(ctx)); if (!a.ok) throw conflict(`This case can’t start: ${a.why}. Refer the member out instead.`); } }
   if (!r.member_id) {
     // Accepting finds or creates the member (flow b_ident): a person decides only when someone on file may be the same.
     await linkMember(ctx, id, { create: true });
@@ -267,6 +271,8 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
     await openReview(ctx, { type: 'other', object: 'referral', record_id: id, member_id: memberId, episode_id: ccm.id, summary: `ECM asked for while Complex Care Management case ${ccm.number} is open. Decide which one the member stays in.` });
     throw conflict(`The member has an open Complex Care Management case (${ccm.number}). Your supervisor was asked to decide; a member can’t be in both.`);
   }
+  // A program for members with both Medicare and Medi-Cal usually gives this care itself: a person confirms with the plan first (PROG-247).
+  const dual = await dualPlan(query, ctx.agency.id, memberId, r.program_id); if (dual && !input.dualConfirmed?.trim()) throw new HttpError(409, 'dual_plan', `${dual} Enter who at the plan confirmed ECM, and when.`);
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
   await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', openWords(r, input.eligibilityReason)].filter(Boolean).join(': ').slice(0, 250) });
   const done = await getRecord(ctx, 'referral', id);
@@ -274,10 +280,13 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
     // The answers given on acceptance go on the case, so its steps do not ask again.
     const patch: Record<string, unknown> = {
       ...(input.otherProgram === 'later' ? {} : { exclusion_screened_on: agencyToday(ctx), duplicative_program: input.otherProgram === 'yes', duplicative_program_name: input.otherProgram === 'yes' ? input.otherProgramName!.trim() : null }),
+      ...(dual ? { dual_confirmation: input.dualConfirmed!.trim() } : {}),
       ...(input.careManagerId ? { care_manager_id: input.careManagerId } : {}), ...(input.backupCareManagerId ? { backup_care_manager_id: input.backupCareManagerId } : {}),
     };
     // The case of a restricted referral is as closed as the referral; these answers still belong on it.
     const answer = () => updateRecord(ctx, 'episode', String(done.episode_id), patch, { system: true, reason: `Answered when referral ${String(done.number)} was accepted` });
+    // Another care program is for a person to look at. It never turns the referral away by itself (PROG-203).
+    if (input.otherProgram === 'yes') await openReview(ctx, { type: 'other', object: 'episode', record_id: String(done.episode_id), member_id: memberId, episode_id: String(done.episode_id), summary: `The member is also in ${input.otherProgramName!.trim()}. Check whether both can go on together.` });
     if (Object.keys(patch).length) await (r.sensitive_tags ? openTags('inherit', answer) : answer());
   }
   return done;
@@ -390,7 +399,7 @@ export async function detail(ctx: Ctx, id: string) {
     referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
     planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: intakeSettings(ctx),
-    eligibility: member && ctx.can('eligibility_check.view') ? await latestCheck(ctx, String(member.id)) : null, minor: isMinor(r.person_dob),
+    eligibility: member && ctx.can('eligibility_check.view') ? await latestCheck(ctx, String(member.id)) : null, minor: isMinor(r.person_dob), dual: member && isOpen(r.status) ? await dualPlan(query, ctx.agency.id, String(member.id), r.program_id) : null,
     careTeam: member ? { care_manager_id: member.care_manager_id ?? null, backup_care_manager_id: member.backup_care_manager_id ?? null } : null,
   };
 }

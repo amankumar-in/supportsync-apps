@@ -258,7 +258,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   const vars = { request_id: request.id, approver_id: ctx.user.id, approver_name: ctx.user.name, submitter_id: request.submitted_by, submitter_name: request.submitted_by_name, comment: comment ?? '' };
   if (status === 'pending' && current !== request.current_step) await tellApprovers(ctx.agency.id, process, updated[0], request.steps[current]!);
   if (status !== 'pending') {
-    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Not approved'}: ${process.name}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval', event: 'approval.decided' });
+    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Not approved'}: ${process.name}${request.record_label && !process.name.includes(request.record_label) ? ` (${request.record_label})` : ''}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval', event: 'approval.decided' });
     await runProcessActions(process, status === 'approved' ? process.body.onApprove : process.body.onReject, ctx, record, vars, ctx.user.id);
     for (const listener of decidedListeners) await listener(ctx, updated[0], process.key, comment?.trim() || null);
     // A workflow decision tied to this approval is answered by it.
@@ -365,7 +365,7 @@ export async function installApprovalLocks(): Promise<void> {
 export async function installStarterApprovals(agencyId: string): Promise<{ created: string[] }> {
   const starters: Array<{ key: string; name: string; description: string; object: string; body: ApprovalBody }> = [
     {
-      key: 'episode_closure', name: 'Closing an episode', object: 'episode',
+      key: 'episode_closure', name: 'Case closure', object: 'episode',
       description: 'A supervisor approves the closure before the discontinuation request is prepared. The reason and closing date cannot be changed while it waits.',
       body: {
         entry: { match: 'all', conditions: [{ field: 'stage', op: 'ne', value: 'closed' }, { field: 'closure_reason', op: 'is_not_empty' }] },

@@ -12,13 +12,14 @@ import { caseDocuments } from './case-documents.js';
 import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords, RESTRICTED } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { careManaged, unknownFacts } from './care-rules.js';
+import { outreachPeriod } from '../programs/outreach.js';
 import { enrollmentGaps } from './gates.js';
 import { assessmentWork, lastContact, nextStep, planWork, type NextStep } from './next-step.js';
 import { asksCoverage, type ProgramRules, rulesFor } from './program-rules.js';
 import { caseProgram } from '../programs/case.js';
 import { amendmentsOf } from './amendments.js';
 
-const careManaged = (rules: ProgramRules) => rules.ecm || rules.type === 'ccm';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
@@ -96,6 +97,8 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   // Holds: anything stopping care or payment, each with its reason and where it is fixed.
   const holds: Array<{ kind: string; reason: string; link: string | null }> = [];
   if (coverage && coverage.active === false) holds.push({ kind: 'Coverage', reason: `The latest eligibility check (${coverage.run_at}) says coverage is not active.`, link: `/eligibility?member=${memberId}` });
+  // What the plan is billed on must be known: who it is and how old the member is (PROG-050). Care goes on; the task names who settles it.
+  if (episode && stage !== 'closed') for (const gap of await unknownFacts(query, ctx.agency.id, episode)) holds.push({ kind: gap.kind, reason: gap.reason, link: gap.key === 'plan' ? `/o/episode/${String(episode.id)}?edit=1` : `/o/member/${memberId}?edit=1` });
   // Only a case that an insurer pays for waits for a coverage answer.
   if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) holds.push({ kind: 'Coverage', reason: 'Plan not verified: coverage has not been checked.', link: `/eligibility?member=${memberId}` });
   if (episode && ['outreach', 'enrolled'].includes(String(stage)) && !episode.backup_care_manager_id && careManaged(await rulesFor(query, ctx.agency.id, episode.program_id))) holds.push({ kind: 'Care team', reason: 'No backup care manager.', link: `/o/episode/${String(episode.id)}?edit=1` });
@@ -118,7 +121,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       billable_status: episode.benefit_start_suggested ? await billableStatus(ctx.agency.id, String(episode.id), String(day(episode.benefit_start_suggested))) : null,
       clock_sources: await clockSources(ctx.agency.id, episode as RecordRow),
       key_dates: await keyDates(ctx.agency.id, episode), documents: await caseDocuments(ctx, episode),
-      enrolled_on: day(episode.enrolled_on), benefit_start_suggested: day(episode.benefit_start_suggested), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
+      enrolled_on: day(episode.enrolled_on), benefit_start_suggested: day(episode.benefit_start_suggested), outreach_period: stage === 'outreach' ? await outreachPeriod(query, ctx.agency.id, episode, today) : null, outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),

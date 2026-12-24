@@ -182,6 +182,13 @@ async function carryCareTeam(ctx: Ctx, episode: RecordRow, changes: Record<strin
   if (Object.keys(patch).length) await updateRecord(ctx, 'member', episode.member_id, patch, { ...SYS, reason: `Care team set on case ${String(episode.number)}` });
 }
 
+const TELL_BY: Record<string, string> = { phone: 'by phone', letter: 'by letter', text: 'by text message', visit: 'at a visit', portal: 'on the member website' };
+/** The agency chooses, for each program, how members hear of a new care manager (PROG-121). */
+async function tellNewLead(ctx: Ctx, episode: RecordRow): Promise<{ subject: string; description?: string }> {
+  const [p] = await query<{ by: string | null }>(`select new_lead_notice as by from o_program where id = $1 and agency_id = $2`, [episode.program_id, ctx.agency.id]); const [s] = await query<{ name: string; phone: string | null }>(`select u.name, s.phone from "user" u left join staff_account s on s.user_id = u.id and s.agency_id = $2 where u.id = $1`, [episode.care_manager_id, ctx.agency.id]);
+  return { subject: `Tell the member who their new care manager is${p?.by && TELL_BY[p.by] ? `, ${TELL_BY[p.by]}` : ''}`, ...(s ? { description: `New care manager: ${[s.name, s.phone].filter(Boolean).join(', ')}` } : {}) };
+}
+
 export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<string, { from: unknown; to: unknown }>, created: boolean) {
   const patch: Record<string, unknown> = {};
   const stage = String(episode.stage ?? 'referral');
@@ -203,9 +210,10 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     if (referral && !referral.episode_id) await updateRecord(ctx, 'referral', episode.referral_id, { episode_id: episode.id }, { ...SYS, reason: 'Episode opened from this referral' });
   }
   if (created && typeof episode.member_id === 'string') await adoptIntakeWork(ctx, episode, patch);
+  if (created || changes.payer_id) await (await import('./care-rules.js')).askForFacts(ctx, episode);
   if (created && stage === 'referral' && !patch.stage) { const { askForCoverage, outreachGaps } = await import('./care-rules.js'); if ((await outreachGaps(query, ctx.agency.id, { ...episode, ...patch })).includes('check the member’s coverage')) await askForCoverage(ctx, episode); }
   // A new lead: somebody tells the member who it is and how to reach them.
-  if (!created && changes.care_manager_id?.from && changes.care_manager_id.to && stage === 'enrolled') await createTask(ctx, { subject: 'Tell the member who their new care manager is', assignee_id: String(changes.care_manager_id.to), member_id: String(episode.member_id), episode_id: String(episode.id), due_date: addDays(todayIn(ctx), 2), source: 'Case', source_key: `episode:${String(episode.id)}:new-lead:${String(changes.care_manager_id.to)}` });
+  if (!created && changes.care_manager_id?.from && changes.care_manager_id.to && ['outreach', 'enrolled', 'closing'].includes(stage)) await createTask(ctx, { ...(await tellNewLead(ctx, episode)), assignee_id: String(changes.care_manager_id.to), member_id: String(episode.member_id), episode_id: String(episode.id), due_date: addDays(todayIn(ctx), 2), source: 'Case', source_key: `episode:${String(episode.id)}:new-lead:${String(changes.care_manager_id.to)}` });
   // An enrolled case has a backup on record (MEMB-157): somebody is asked to name one.
   if (changes.stage?.to === 'enrolled' && !episode.backup_care_manager_id) {
     const to = (episode.supervisor_id as string | null) ?? (episode.care_manager_id as string | null);
