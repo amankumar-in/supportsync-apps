@@ -11,6 +11,7 @@ import { formatDate, formatDollars } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { useRecords, useSaveRecord, type ListParams } from '../lib/records';
 import type { FieldDef, ObjectDef, PicklistOption, RecordRow } from '../lib/types';
+import { itemsOf } from '../lib/types';
 import { Choose } from '../ui/Choose';
 import { Icon } from '../ui/Icon';
 import { Nothing } from '../ui/Page';
@@ -81,7 +82,7 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
   );
   if (error) return <Nothing title="The board could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} />;
   if (isLoading || !data) return <>{bar}<div className="bd">{[1, 2, 3, 4].map((n) => <section key={n} className="bd-col"><Skeleton active paragraph={{ rows: 4 }} /></section>)}</div></>;
-  if (!data.records.length) return <>{bar}<Nothing title={params.q || params.filters?.length ? `No ${def.plural.toLowerCase()} found` : `No ${def.plural.toLowerCase()}`} /></>;
+  if (!data.records.length) return <>{bar}<Nothing title={params.q || params.filters?.length ? `No ${itemsOf(def)} found` : `No ${itemsOf(def)}`} /></>;
   const none = data.records.filter((r) => !options.some((o) => o.value === r[boardField])); const columns = none.length ? [{ value: NONE, label: 'None' } as PicklistOption, ...options] : options;
   const of = (value: string) => (value === NONE ? none : data.records.filter((r) => r[boardField] === value)); const moved = data.records.find((r) => r.id === dragging);
   const money = (value: string) => { const rows = of(value); if (!amount || !rows.length) return null; return formatDollars(rows.reduce((s, r) => s + Number(r[amount.key] ?? 0), 0)); };
@@ -94,7 +95,7 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
       {shown ? (
         <div className="bd-phone">
           <Select className="ss-full" aria-label={field.label} value={shown.value} onChange={setColumn} showSearch={false} options={columns.map((c) => ({ value: c.value, label: `${c.label} (${of(c.value).length})` }))} />
-          {of(shown.value).length ? <div className="bd-cards">{of(shown.value).map((r) => card(r))}</div> : <Nothing title={`No ${def.plural.toLowerCase()} in ${shown.label}`} />}
+          {of(shown.value).length ? <div className="bd-cards">{of(shown.value).map((r) => card(r))}</div> : <Nothing title={`No ${itemsOf(def)} in ${shown.label}`} />}
         </div>
       ) : (
         <DndContext sensors={sensors} onDragStart={(e) => setDragging(String(e.active.id))} onDragCancel={() => setDragging(null)} onDragEnd={(e: DragEndEvent) => { setDragging(null); const r = data.records.find((x) => x.id === e.active.id); const to = options.find((o) => o.value === e.over?.id); if (r && to) put(r, to); }}>

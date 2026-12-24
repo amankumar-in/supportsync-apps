@@ -458,7 +458,7 @@ async function agencyToday(ctx: HookContext): Promise<string> {
 }
 
 defineObject({
-  key: 'care_team_member', taggable: true, label: 'Care team member', plural: 'Care team', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
+  key: 'care_team_member', taggable: true, label: 'Care team member', plural: 'Care team', items: 'Care team members', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
   description: 'Care team',
   nameField: 'name',
   fields: [
@@ -528,7 +528,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_plan_template', label: 'Goal or action template', plural: 'Goal and action library', group: 'clinical', icon: 'book', route: '/care-plans/library',
+  key: 'care_plan_template', label: 'Goal or action template', plural: 'Goal and action library', items: 'Goal and action templates', group: 'clinical', icon: 'book', route: '/care-plans/library',
   description: 'Goal and intervention templates',
   nameField: 'title',
   fields: [
@@ -1027,7 +1027,7 @@ defineObject({
 
 list('disclosure_delivery', 'Delivery', [c('waiting', 'Not confirmed', 'gold'), c('received', 'Received', 'green'), c('failed', 'Failed', 'red')], true);
 defineObject({
-  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
+  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', items: 'Disclosures', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
   description: 'Disclosures of member information',
   nameTemplate: '{number} {recipient_name}',
   fields: [
@@ -1122,7 +1122,7 @@ defineObject({
 
 // ----- Supervision -----
 defineObject({
-  key: 'review_item', label: 'Review item', plural: 'Review queue', group: 'clinical', icon: 'audit', numberPrefix: 'RV', phi: true, stageField: 'status', dateField: 'requested_at', route: '/supervision',
+  key: 'review_item', label: 'Review item', plural: 'Review queue', items: 'Review items', group: 'clinical', icon: 'audit', numberPrefix: 'RV', phi: true, stageField: 'status', dateField: 'requested_at', route: '/supervision',
   description: 'Items pending supervisor review',
   nameTemplate: '{number} {summary}',
   fields: [

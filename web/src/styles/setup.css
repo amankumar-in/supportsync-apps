@@ -68,6 +68,7 @@
 .fs-compare { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-16); }
 .fs-compare .ant-select { min-width: 14em; }
 .fs-used { overflow-wrap: anywhere; }
+.fs-used a { text-decoration: underline; text-underline-offset: 2px; }
 .crm-q > li > .ant-btn { border-color: transparent; box-shadow: none; background: none; }
 /* Agency profile */
 .ap .pg-columns { grid-template-columns: minmax(0, 1fr) var(--ss-panel); }

@@ -126,8 +126,10 @@
   .pg-stages li > :is(button, div) { position: static; min-height: 0; }
   .pg-stages li > button { min-height: 32px; }
   .pg-stages li::before { position: relative; display: block; margin-top: -12px; }
-  .pg-stages i, .pg-stages span, .pg-stages small { display: none; }
-  .pg-stages :is(.is-here, .is-end) span { display: block; position: absolute; inset: auto auto 0 0; }
+  .pg-stages i { display: none; }
+  /* The other steps are lines here. Their names stay for a screen reader. */
+  .pg-stages :is(span, small) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .pg-stages :is(.is-here, .is-end) span { width: auto; height: auto; clip-path: none; inset: auto auto 0 0; }
 }
 .pg-stages button.pg-stage-more { display: inline-flex; width: auto; white-space: nowrap; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 

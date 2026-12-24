@@ -25,7 +25,8 @@ registerListAction('privacy_incident', () => <LogAttempts />);
 registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: ['records_request', 'grievance', 'incident_report'].some((o) => can(`${o}.view`)) ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
 for (const object of ['compliance_duty', 'policy', 'corrective_action', 'access_review']) {
   registerRecordExtras(object, (record, _def, can) => ({
-    actions: <ProgramActions object={object} record={record} />,
+    // Signing is the point of an open access review: it takes the place of Edit, which moves to the menu.
+    ...(object === 'access_review' && !record.signed_at ? { head: { buttons: <ProgramActions object={object} record={record} /> } } : { actions: <ProgramActions object={object} record={record} /> }),
     tabs: object === 'policy' && record.status === 'active' && can('compliance.manage') ? [{ key: 'acks', label: 'Acknowledgments', children: <PolicyAcks id={record.id} /> }]
       : object === 'compliance_duty' ? [{ key: 'completions', label: 'Completions', children: <DutyHistory record={record} /> }]
       : object === 'access_review' ? [{ key: 'people', label: 'Staff', children: <ReviewPeople record={record} /> }] : [],

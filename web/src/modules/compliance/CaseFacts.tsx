@@ -34,5 +34,5 @@ export function StatusOf({ list, value }: { list: string; value: unknown }) { co
 /** A deadline in words: the date, and how it stands today. */
 export function Due({ on, done, words }: { on: string | null | undefined; done?: boolean; /** Instead of the date, such as a time of day. */ words?: string }) {
   if (!on) return null; const today = agencyToday(); const left = Math.round((Date.parse(on.slice(0, 10)) - Date.parse(today)) / 86_400_000);
-  return <span className="cp-due">{words ?? formatDate(on)}{!done && (left < 0 ? <Status tone="bad">{left === -1 ? '1 day late' : `${-left} days late`}</Status> : left <= 3 ? <Status tone="warn">{left === 0 ? 'Today' : left === 1 ? 'Tomorrow' : `${left} days left`}</Status> : <small>{left} days left</small>)}</span>;
+  return <span className="cp-due"><span>{words ?? formatDate(on)}</span>{!done && (left < 0 ? <Status tone="bad">{left === -1 ? '1 day late' : `${-left} days late`}</Status> : left <= 3 ? <Status tone="warn">{left === 0 ? 'Today' : left === 1 ? 'Tomorrow' : `${left} days left`}</Status> : <small>{left} days left</small>)}</span>;
 }
