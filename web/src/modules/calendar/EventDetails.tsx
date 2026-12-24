@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { VisitLocation } from './VisitLocation';
 import { SafetyCheckIn } from './SafetyCheckIn';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { OpenHere } from '../security/RestrictedRecords';
@@ -279,6 +280,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
       {isAppointment && event.can_edit && event.id && <SafetyCheckIn eventId={event.id} />}
+      {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
       {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
         <div className="cal-details-flow">

@@ -48,6 +48,7 @@ export const RULES: RuleEntry[] = [
   { key: 'late_cancel_units', label: 'A late cancellation uses', type: 'choice', choices: [{ value: '0', label: 'No unit' }, { value: '1', label: 'One unit' }], programs: ['capts'], group: 'Billing', start: null, startLabel: 'TV', startSource: null },
   { key: 'county_report_days', label: 'Progress report after the month ends', type: 'number', unit: 'days', programs: ['capts'], group: 'Reports', start: null, startLabel: 'TV', startSource: null, min: 1, max: 60 },
   { key: 'county_invoice_days', label: 'Invoice after the month ends', type: 'number', unit: 'days', programs: ['capts'], group: 'Reports', start: null, startLabel: 'TV', startSource: null, min: 1, max: 90 },
+  { key: 'visit_location', label: 'Location recorded at the start and end of a home or community visit', type: YES, programs: ['ecm', 'cs', 'chw', 'doula', 'asthma', 'tcs', 'maternal', 'medicare', 'ccm', 'reentry', 'prerelease', 'street', 'bh', 'other'], group: 'Services', start: null, startLabel: 'TV', startSource: null },
   { key: 'group_size', label: 'Group counseling size per facilitator', type: 'number', unit: 'people', programs: ['capts', 'bh'], group: 'Services', start: '6', startLabel: 'TV', startSource: 'Research default', min: 1, max: 40 },
 ];
 const BY_KEY = new Map(RULES.map((r) => [r.key, r]));

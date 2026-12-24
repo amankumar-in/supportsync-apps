@@ -258,6 +258,8 @@ defineObject({
     pick('cancel_reason', 'Cancellation reason', 'appointment_cancel_reason'), text('cancel_note', 'Cancellation note', { maxLength: 1000 }), pick('cancelled_by_party', 'Canceled by', 'appointment_cancelled_party', { readOnly: true }), user('cancelled_by', 'Cancellation recorded by', { readOnly: true }), datetime('cancelled_at', 'Cancellation date', { readOnly: true }), bool('late_cancel', 'Late cancellation', { readOnly: true }),
     pick('no_show_reason', 'No-show reason', 'appointment_no_show_reason'),
     ref('rescheduled_from_id', 'Rescheduled from', 'calendar_event', { readOnly: true }), ref('rescheduled_to_id', 'Rescheduled to', 'calendar_event', { readOnly: true }), pick('reschedule_reason', 'Reschedule reason', 'appointment_reschedule_reason'), pick('rescheduled_by', 'Rescheduled by', 'appointment_rescheduled_by'),
+    // Where a visit began and ended, when the plan's rule asks for it (modules/scheduling/visit-location.ts). Shown only on the visit itself.
+    json('location_start', 'Location at the start', { readOnly: true, ownScreen: true }), json('location_end', 'Location at the end', { readOnly: true, ownScreen: true }),
     user('safety_user_id', 'Safety check-in by', { readOnly: true }), datetime('safety_started_at', 'Safety check-in started', { readOnly: true }), datetime('safety_expected_end', 'Expected to check out', { readOnly: true }),
     datetime('safety_ended_at', 'Checked out safely', { readOnly: true }), user('safety_contact_id', 'Also alerted', { readOnly: true }), datetime('safety_alerted_at', 'Safety alert sent', { readOnly: true }),
     datetime('checked_in_at', 'Check-in time', { readOnly: true }), user('checked_in_by', 'Checked in by', { readOnly: true }),
