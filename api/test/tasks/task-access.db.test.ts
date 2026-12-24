@@ -300,4 +300,14 @@ describe.skipIf(!url)('task access and links', () => {
     await new Promise((done) => setTimeout(done, 300));
     expect((await inbox(ben)).filter((n) => n === 'Avery Admin mentioned you on a task | Zztest formatted')).toHaveLength(1);
   });
+
+  it('hears on the task what became of a signature asked for from it (TASK-205)', async () => {
+    const { completedListeners, declinedListeners } = await import('../../src/modules/documents/sign-events.js');
+    const m = await member({ care_manager_id: ana.user.id }); const task = await engine.createRecord(admin, 'task', { subject: 'Zztest get it signed', member_id: m.id });
+    const asked = { object: 'task', record_id: task.id, title: 'ZZTEST release', signed_document_id: null } as never;
+    for (const listener of completedListeners) await listener(admin, asked).catch(() => undefined);
+    for (const listener of declinedListeners) await listener(admin, asked, {} as never, 'ZZTEST no').catch(() => undefined);
+    const words = (await db.query<{ subject: string }>(`select subject from activity where object = 'task' and record_id = $1 and type = 'note' order by subject`, [task.id])).map((r) => r.subject);
+    expect(words).toEqual(['Declined to sign: “ZZTEST release”', 'Signed: “ZZTEST release”']);
+  });
 });

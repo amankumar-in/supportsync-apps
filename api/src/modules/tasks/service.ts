@@ -15,6 +15,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { noteMarks, readNote } from '../../platform/notes.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
+import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { rollToBusinessDay } from '../workflow/calendar.js';
 import { agencySetup, isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
@@ -46,6 +47,16 @@ const people = (value: unknown): string[] => (Array.isArray(value) ? value.filte
 export const dayIn = (at: Date, tz: string): string => dayInZone(tz, at);
 
 let installed = false;
+// A signature asked for from a task comes back to it: what was signed or declined is written there, with the signed copy among its files (TASK-205).
+const onTheTask = async (ctx: Ctx, request: Record<string, unknown>, words: string, file: unknown): Promise<void> => {
+  if (request.object !== 'task' || !request.record_id) return;
+  const at = now();
+  await query(`insert into activity (agency_id, object, record_id, type, subject, occurred_at, created_at, updated_at) values ($1,'task',$2,'note',$3,$4,$4,$4)`, [ctx.agency.id, request.record_id, words.slice(0, 300), at]);
+  if (file) await query(`insert into doc_link (agency_id, document_id, object, record_id, created_at) values ($1,$2,'task',$3,$4) on conflict do nothing`, [ctx.agency.id, file, request.record_id, at]);
+};
+onRequestCompleted((ctx, request) => onTheTask(ctx, request as unknown as Record<string, unknown>, `Signed: “${String((request as unknown as Record<string, unknown>).title)}”`, (request as unknown as Record<string, unknown>).signed_document_id));
+onRequestDeclined((ctx, request) => onTheTask(ctx, request as unknown as Record<string, unknown>, `Declined to sign: “${String((request as unknown as Record<string, unknown>).title)}”`, null));
+
 export function installTaskEvents(): void {
   if (installed) return;
   installed = true;
