@@ -768,7 +768,7 @@ defineObject({
       const decided = (r: Record<string, unknown> | null | undefined) => ['approved', 'partial', 'denied'].includes(String(r?.status ?? ''));
       if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) throw badRequest('Enter the date of the plan’s decision.');
       // An approval says where it was seen, and has the plan's number or its notice behind it (ELIG-164).
-      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]); if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && (!now_('evidence_source') || !(now_('plan_reference') || now_('evidence_document_id')))) throw badRequest('Enter the evidence source, and the plan’s number or its notice.');
+      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]); if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && (!now_('evidence_source') || !(now_('plan_reference') || now_('evidence_document_id')))) throw fieldError(now_('evidence_source') ? 'plan_reference' : 'evidence_source', 'Enter the evidence source, and the plan’s number or its notice.');
       await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;

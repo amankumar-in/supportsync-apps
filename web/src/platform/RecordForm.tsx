@@ -80,6 +80,18 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     setAllFields(false);
   }, [open, record, defaults, fields, form, meta.user.id]);
 
+  // A record added from a case opens with what the case already says: its program and health plan. What was typed stays.
+  const caseId = !record && typeof defaults?.episode_id === 'string' ? defaults.episode_id : null;
+  useEffect(() => {
+    const wanted = ['program_id', 'payer_id'].filter((key) => fields.has(key));
+    if (!open || !caseId || !wanted.length) return undefined;
+    let gone = false;
+    void api<Record<string, unknown>>(`/api/o/episode/${caseId}`).then((from) => {
+      if (!gone) form.setFieldsValue(Object.fromEntries(wanted.filter((key) => from[key] && !form.getFieldValue(key)).map((key) => [key, from[key]])));
+    }).catch(() => undefined); // Only a convenience: the fields stay to be chosen by hand.
+    return () => { gone = true; };
+  }, [open, caseId, fields, form]);
+
   useEffect(() => {
     if (!open || !focus) return undefined;
     const t = setTimeout(() => { form.scrollToField(focus, { behavior: 'smooth', block: 'center' }); (form.getFieldInstance(focus) as { focus?: () => void } | undefined)?.focus?.(); }, 350);

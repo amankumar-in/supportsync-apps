@@ -186,7 +186,7 @@ export async function startRenewal(ctx: Ctx, memberId: string) {
  */
 export async function decideContinue(ctx: Ctx, memberId: string, input: { decision: 'continue' | 'step_down'; note: string }) {
   const { draft, episode } = await renewalDraft(ctx, memberId);
-  if (input.note.trim().length < 10) throw badRequest('Say why, in a sentence: what the goals and the member’s situation show.');
+  if (input.note.trim().length < 10) throw fieldError('note', 'Say why, in a sentence: what the goals and the member’s situation show.');
   const today = todayOf(ctx);
   if (draft.packet_review_status === 'pending') throw conflict('The packet is with the reviewer. Ask them to return it before changing this.');
   await updateRecord(ctx, 'authorization', String(draft.id), { continue_decision: input.decision, continue_decided_by: ctx.user.id, continue_decided_on: today, continue_note: input.note.trim(), packet_review_status: null }, { system: true, reason: input.decision === 'continue' ? 'Recorded: the member still needs the service' : 'Recorded: the member is ready to step down' });
@@ -220,7 +220,7 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   const a = await getRecord(ctx, 'authorization', authorizationId);
   if (a.packet_review_status !== 'pending') throw badRequest('This packet is not waiting for review.');
   if (a.packet_review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw fieldError('comment', 'Say what needs to change.');
   await updateRecord(ctx, 'authorization', authorizationId, { packet_review_status: decision, packet_reviewed_by: ctx.user.id, packet_reviewed_at: now().toISOString(), packet_review_comment: comment ?? null }, { system: true, reason: decision === 'approved' ? 'Renewal packet approved' : 'Renewal packet returned for changes' });
   const { closeReview } = await import('../clinical/common.js');
   await closeReview(ctx, 'authorization', authorizationId, 'reauthorization', decision, comment);
@@ -255,7 +255,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   if (missing.length && !input.overrideReason?.trim()) throw badRequest(`Not ready to send: ${missing.map((i) => inText(i.label)).join('; ')}. Complete these, or say why the request is going without them.`);
   const today = todayOf(ctx);
   const requestedOn = input.requestedOn ?? today;
-  if (requestedOn > today) throw badRequest('The date sent cannot be in the future.');
+  if (requestedOn > today) throw fieldError('requestedOn', 'The date sent cannot be in the future.');
   const calendar = await calendarFor(ctx.agency.id);
   const decisionDue = input.expedited ? addCalendarDays(requestedOn, 3) : addBusinessDays(requestedOn, 5, calendar);
   const values = {
@@ -304,9 +304,9 @@ export async function recordInfoRequest(ctx: Ctx, authorizationId: string, input
   await openRequest(ctx, authorizationId, ['submitted', 'pended']);
   const today = todayOf(ctx);
   const askedOn = input.askedOn ?? today;
-  if (!input.what.trim()) throw badRequest('Say what the plan asked for.');
-  if (askedOn > today) throw badRequest('The date the plan asked cannot be in the future.');
-  if (input.dueOn < askedOn) throw badRequest('The reply cannot be due before the plan asked.');
+  if (!input.what.trim()) throw fieldError('what', 'Say what the plan asked for.');
+  if (askedOn > today) throw fieldError('askedOn', 'The date the plan asked cannot be in the future.');
+  if (input.dueOn < askedOn) throw fieldError('dueOn', 'The reply cannot be due before the plan asked.');
   const owner = await ownerOf(ctx, await getRecord(ctx, 'authorization', authorizationId, { audit: false })); const { createTask } = await import('../clinical/common.js');
   await createTask(ctx, { subject: 'Send the plan what it asked for', description: input.what.trim(), ...owner, due_date: input.dueOn, priority: 'high', source: 'Authorization', source_key: `authorization:${authorizationId}:reply` });
   await updateRecord(ctx, 'authorization', authorizationId, { status: 'pended', info_requested: input.what.trim(), info_requested_on: askedOn, info_due: input.dueOn, info_replied_on: null, info_reply_reference: null, decision_due: null }, { system: true, reason: 'The plan asked for more information' });
@@ -318,8 +318,8 @@ export async function recordInfoReply(ctx: Ctx, authorizationId: string, input: 
   const a = await openRequest(ctx, authorizationId, ['pended']);
   const today = todayOf(ctx);
   const repliedOn = input.repliedOn ?? today;
-  if (repliedOn > today) throw badRequest('The date of the reply cannot be in the future.');
-  if (a.info_requested_on && repliedOn < day(a.info_requested_on)!) throw badRequest('The reply cannot be before the plan asked.');
+  if (repliedOn > today) throw fieldError('repliedOn', 'The date of the reply cannot be in the future.');
+  if (a.info_requested_on && repliedOn < day(a.info_requested_on)!) throw fieldError('repliedOn', 'The reply cannot be before the plan asked.');
   const calendar = await calendarFor(ctx.agency.id);
   const due = a.expedited === true ? addCalendarDays(repliedOn, 3) : addBusinessDays(repliedOn, 5, calendar);
   await updateRecord(ctx, 'authorization', authorizationId, { status: 'submitted', info_replied_on: repliedOn, info_reply_reference: input.reference?.trim() || null, info_reply_proof_id: input.proofDocumentId ? await proofOf(ctx, String(a.member_id), input.proofDocumentId) : null, decision_due: due, decision_overdue_flagged_at: null }, { system: true, reason: 'Reply sent to the plan' });
@@ -367,10 +367,10 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
   const a = await openRequest(ctx, authorizationId, ['submitted', 'pended']);
   const today = todayOf(ctx);
   const decisionOn = input.decisionOn ?? today;
-  if (decisionOn > today) throw badRequest('The decision date cannot be in the future.');
-  if (a.requested_on && decisionOn < day(a.requested_on)!) throw badRequest('The decision cannot be dated before the request was sent.');
+  if (decisionOn > today) throw fieldError('decisionOn', 'The decision date cannot be in the future.');
+  if (a.requested_on && decisionOn < day(a.requested_on)!) throw fieldError('decisionOn', 'The decision cannot be dated before the request was sent.');
   if (input.decision === 'denied') {
-    if (!input.reason?.trim()) throw badRequest('Record the reason the plan gave for the denial.');
+    if (!input.reason?.trim()) throw fieldError('reason', 'Record the reason the plan gave for the denial.');
     await updateRecord(ctx, 'authorization', authorizationId, { status: 'denied', decision_on: decisionOn, denial_reason: input.reason.trim(), decision_due: null }, { system: true, reason: 'The plan denied the request' });
     await decided(ctx, a, decisionOn);
     // The plan sends the member its own notice. Care records are kept, and a person decides what happens next.
@@ -378,12 +378,12 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
     await createRecord(ctx, 'task', { subject: 'Authorization denied: decide the next step with the member', description: `The plan denied the authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: a.member_id, episode_id: a.episode_id ?? null, due_date: addCalendarDays(today, 2), priority: 'high', status: 'open' }, { system: true });
     return { ok: true };
   }
-  if (!input.planReference?.trim()) throw badRequest('Enter the plan’s authorization number from its notice.');
-  if (!input.startDate || !input.endDate) throw badRequest('Enter the period the plan approved.');
-  if (input.endDate < input.startDate) throw badRequest('The approved period cannot end before it starts.');
-  if (!input.evidenceSource) throw badRequest('Evidence source is required: say where the plan’s approval came from.');
+  if (!input.planReference?.trim()) throw fieldError('planReference', 'Enter the plan’s authorization number from its notice.');
+  if (!input.startDate || !input.endDate) throw fieldError(input.startDate ? 'endDate' : 'startDate', 'Enter the period the plan approved.');
+  if (input.endDate < input.startDate) throw fieldError('endDate', 'The approved period cannot end before it starts.');
+  if (!input.evidenceSource) throw fieldError('evidenceSource', 'Evidence source is required: say where the plan’s approval came from.');
   if (input.evidenceDocumentId) await getRecord(ctx, 'document', input.evidenceDocumentId);
-  if (input.decision === 'partial' && !input.reason?.trim()) throw badRequest('Say what the plan did not approve.');
+  if (input.decision === 'partial' && !input.reason?.trim()) throw fieldError('reason', 'Say what the plan did not approve.');
   await updateRecord(ctx, 'authorization', authorizationId, {
     status: input.decision, decision_on: decisionOn, plan_reference: input.planReference.trim().toUpperCase(), start_date: input.startDate, end_date: input.endDate, units_authorized: input.unitsAuthorized ?? null, decision_due: null,
     denial_reason: input.decision === 'partial' ? input.reason!.trim() : null, renewal_due: addCalendarDays(input.endDate, -(await leadDays(ctx, String(a.payer_id)))),

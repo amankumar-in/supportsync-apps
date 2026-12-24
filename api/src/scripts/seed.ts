@@ -9,6 +9,9 @@ import { addUserToAgency, createAgency } from '../lib/agencies.js';
 import type { Ctx } from '../lib/context.js';
 import { syncObjectTables } from '../platform/ddl.js';
 import { clearDemoStaff, loadDemoRecords } from '../modules/platform-console/tenants/demo-data.js';
+import { initWorkflowModule } from '../modules/workflow/index.js';
+import { idle } from '../modules/workflow/runtime.js';
+import { seedWorkflowDefaults } from '../modules/workflow/seed.js';
 import { saveWorkforceSettings } from '../modules/workforce/settings.js';
 import { validateRegistry } from '../platform/registry.js';
 
@@ -46,6 +49,10 @@ const ctx: Ctx = {
   role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'seed', userAgent: 'seed',
 };
 await loadDemoRecords(ctx, ids);
+// The plan's workflow runs on the demonstration cases, as at every new agency: without it no due date is ever set.
+await initWorkflowModule();
+await seedWorkflowDefaults(agency.id);
+await idle();
 // Clearance is enforced, as at every new agency: the staff above are cleared, and one new hire is not, so that both can be seen.
 await clearDemoStaff(ctx, Object.values(ids).filter((id) => id !== adminId));
 await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Nia Newhire', email: 'new_hire@demo.supportsync.test', password, title: 'Lead care manager' });
