@@ -249,7 +249,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Safe contact**: a member of a domestic violence group is asked about each phone number, email and address (`programs/safe-contact.ts`). Without a check in the last 30 days, or after any of them changed, nothing reaches the person and a task asks for a new check.
   Any other way to reach a member (a call, a visit) asks `safeContactProblem(agency, member, today, address?)`; with the number or address it also says whether that one is safe. A message is checked again as it leaves. The places a contact detail can stand are in
   `programs/reach.ts`; a new field that holds a professional's number is named in `PROFESSIONAL`. The dialog is `modules/county/SafetyCheck.tsx`.
-- Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
+- Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). New behavior that changes what an agency already does ships behind a release flag: the server asks `assertReleased('<key>', who)`, the web `can('release.<key>')`,
+  and it is off until an Operator creates the flag in the console and turns it on for an agency (logged). A protection is never behind a flag. A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
