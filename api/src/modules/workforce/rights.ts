@@ -128,11 +128,17 @@ defineAction({
 
 defineAction({
   name: 'set_staff_places', title: 'Set a person’s site and programs', effect: 'change', permission: ['workforce.manage'], description: 'Sets the site a staff member works at and the programs they work in. The courses and screenings of the programs are assigned at once.',
-  input: z.object({ user_id: PERSON('Staff member'), site_id: z.uuid().nullable().describe('The site, or empty.'), program_ids: z.array(z.uuid()).max(100).describe('All programs of the person.') }),
+  input: z.object({ user_id: PERSON('Staff member'), site_id: z.uuid().nullable().describe('The site, or empty.'), program_ids: z.array(z.uuid()).max(100).describe('All programs of the person.'),
+    limit_program_ids: z.array(z.uuid()).max(100).optional().describe('The person sees only the leads and referrals of these programs. Empty for no limit. Leave out to keep.'),
+    limit_counties: z.array(z.string().max(60)).max(60).optional().describe('The person sees only the leads and referrals of these counties. Empty for no limit. Leave out to keep.'),
+    limit_site_ids: z.array(z.uuid()).max(100).optional().describe('The person sees only the leads and referrals of programs at these sites. Empty for no limit. Leave out to keep.') }),
   run: async (ctx, i) => {
     const [profile] = await query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, i.user_id]); if (!profile) throw notFound('Staff profile');
     if (i.site_id && !(await query(`select 1 from o_site where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, i.site_id])).length) throw fieldError('site_id', 'Choose a site of your agency.');
-    await updateRecord(ctx, 'staff_profile', profile.id, { site_id: i.site_id, [INTERNAL]: true }, { system: true }); await setPrograms(ctx, i.user_id, i.program_ids); return { ok: true };
+    const limits = Object.fromEntries((['limit_program_ids', 'limit_counties', 'limit_site_ids'] as const).flatMap((k) => (i[k] ? [[k, i[k]]] : [])));
+    // Nobody widens or lifts the limit on their own access.
+    if (Object.keys(limits).length && i.user_id === ctx.user.id) throw forbidden('Somebody else must change your own limits.');
+    await updateRecord(ctx, 'staff_profile', profile.id, { site_id: i.site_id, ...limits, [INTERNAL]: true }, { system: true }); await setPrograms(ctx, i.user_id, i.program_ids); return { ok: true };
   },
 });
 
