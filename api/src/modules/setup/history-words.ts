@@ -51,7 +51,7 @@ async function fieldLines(ctx: Ctx, item: string, before: Bag | null, after: Bag
   for (const l of plainLines(a, b, (k) => SETTING[k] ?? wordsOf(k))) {
     if (l.field === 'access') { const [x, y] = [(a?.access ?? {}) as Bag, (b?.access ?? {}) as Bag]; const as = (v: unknown) => (v === 'hidden' ? 'hidden' : v === 'read' ? 'view only' : 'can edit'); out.push({ ...l, inside: [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((r) => x[r] !== y[r]).map((r) => `${roles.get(r) ?? 'A deleted role'}: ${as(x[r])} to ${as(y[r])}`) }); continue; }
     const [from, to] = [await word(l.field, a?.[l.field]), await word(l.field, b?.[l.field])]; if (from === null && to === null) continue;
-    out.push(l.field === 'dependsOn' && from === to ? { ...l, from: null, to: null, inside: [`Values offered for the answers of ${to} changed`] } : { field: l.field, label: l.label, from: typeof a?.[l.field] === 'boolean' || typeof b?.[l.field] === 'boolean' ? from ?? 'No' : from, to: typeof a?.[l.field] === 'boolean' || typeof b?.[l.field] === 'boolean' ? to ?? 'No' : to });
+    out.push(l.field === 'dependsOn' && from === to ? { ...l, from: null, to: null, inside: [`Changed dependent values of ${to}`] } : { field: l.field, label: l.label, from: typeof a?.[l.field] === 'boolean' || typeof b?.[l.field] === 'boolean' ? from ?? 'No' : from, to: typeof a?.[l.field] === 'boolean' || typeof b?.[l.field] === 'boolean' ? to ?? 'No' : to });
   }
   return out;
 }

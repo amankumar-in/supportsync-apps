@@ -37,7 +37,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
   };
   return (
     <Drawer open size={640} className="ss-form-drawer" title={field ? field.label : `New field on ${data.object.plural.toLowerCase()}`} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{field ? 'Save' : 'Add field'}</Button></Space>}>
-      <Notice of={[problem && { tone: 'bad', title: problem }, field?.problem && { tone: 'bad', title: 'This field does not work', why: field.problem }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem }, field?.problem && { tone: 'bad', title: 'This field has an error', why: field.problem }]} />
       <Form form={form} layout="vertical" initialValues={answersOf(field)} onValuesChange={(c: Partial<Answers>) => {
         setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if (c.link) form.setFieldValue('of', undefined);
       }}>
@@ -58,12 +58,12 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
         </>)}
         {type === 'lookup' && own && <Form.Item name="ref" label="Linked to" rules={need('Linked to')}><Select disabled={Boolean(field)} showSearch={{ optionFilterProp: 'label' }} options={meta.objects.map((o) => ({ value: o.key, label: o.plural }))} /></Form.Item>}
         {type === 'autonumber' && own && <><div className="fs-two"><Form.Item name="prefix" label="Starts with"><Input maxLength={12} placeholder="REF-" /></Form.Item><Form.Item name="digits" label="Digits"><InputNumber min={1} max={10} className="ss-full" /></Form.Item></div>
-          {!field && <Form.Item name="number_existing" valuePropName="checked"><Checkbox>Number the records that exist, oldest first</Checkbox></Form.Item>}</>}
+          {!field && <Form.Item name="number_existing" valuePropName="checked"><Checkbox>Number existing records, oldest first</Checkbox></Form.Item>}</>}
         {!field && <Form.Item name="section" label="Section"><Select allowClear placeholder="Additional information" showSearch={searchBox(data.sections.length)} options={data.sections.map((s) => ({ value: s.key, label: s.label }))} /></Form.Item>}
         <Form.Item name="help" label="Help text"><Input.TextArea maxLength={300} autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
         {typed && type !== 'autonumber' && !locked && <>
-          <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? ' by the product' : ''}</Checkbox></Form.Item>
-          {(data.object.key === 'member' || data.object.key === 'referral') && <Form.Item name="quickAdd" valuePropName="checked"><Checkbox>Ask on quick add</Checkbox></Form.Item>}
+          <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? 'by SupportSync' : ''}</Checkbox></Form.Item>
+          {(data.object.key === 'member' || data.object.key === 'referral') && <Form.Item name="quickAdd" valuePropName="checked"><Checkbox>Show on quick add</Checkbox></Form.Item>}
           <Form.Item name="offFilters" valuePropName="checked"><Checkbox>Leave out of search filters</Checkbox></Form.Item>
           {own && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>No two records can have the same value</Checkbox></Form.Item>}
           {own && <Limits type={type} display={a.display} dates={others.filter((f) => DATES.includes(f.type)).map((f) => ({ value: f.key, label: f.label }))} />}
@@ -79,7 +79,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
 }
 
 function Limits({ type, display, dates }: { type: string; display?: string; dates: Array<{ value: string; label: string }> }) {
-  if (type === 'text') return <div className="fs-two"><Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Form of the value" extra="9 is a digit, A a letter, * either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>;
+  if (type === 'text') return <div className="fs-two"><Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Format" extra="9 is a digit, A a letter, * either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>;
   if (type === 'textarea') return <Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={100000} /></Form.Item>;
   if (NUMBERS.includes(type)) return <>
     {type === 'number' && <Form.Item name="display" label="Shown as"><Select allowClear placeholder="Number" options={[{ value: 'rating', label: 'Stars' }, { value: 'duration', label: 'Hours and minutes' }]} /></Form.Item>}
@@ -125,6 +125,6 @@ function FormulaPart({ data, object, type, field, settings }: { data: FieldsData
   return <div className="fs-formula">
     <Form.Item name="formula" label="Formula" rules={need('Formula')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} spellCheck={false} placeholder="[Beds] - [Used beds]" onSelect={(e) => { const t = e.target as HTMLTextAreaElement; at.current = [t.selectionStart, t.selectionEnd]; }} /></Form.Item>
     <div className="fs-insert"><Select aria-label="Insert field" placeholder="Insert field" value={null} showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={320} options={fields} onChange={(v: string | null) => v && put(v)} /><Select aria-label="Insert function" placeholder="Insert function" value={null} showSearch={{ filterOption: (q, o) => `${o?.value} ${(o as { help?: string }).help}`.toLowerCase().includes(q.toLowerCase()) }} popupMatchSelectWidth={320} options={(functions.data?.functions ?? []).map((f) => ({ value: f.name, label: <span className="fs-fn"><b>{f.name}</b><small>{f.help}</small></span>, help: f.help }))} onChange={(v: string | null) => v && put(`${v}()`)} /><Button loading={busy} disabled={!text?.trim()} onClick={() => void test()}>Test</Button></div>
-    {tried && (tried.rows.length ? <dl className="fs-tried">{tried.rows.map((r) => <div key={r.id}><dt>{r.name}</dt><dd>{r.empty.length > 0 ? <span className="fs-none">{r.empty.length > 1 ? `${r.empty.slice(0, -1).join(', ')} and ${r.empty.at(-1)}` : r.empty[0]} {r.empty.length === 1 ? 'is' : 'are'} empty</span> : r.value === null ? <span className="fs-none">No result</span> : <FieldValue field={{ key: 'value', label: 'Result', type } as FieldDef} record={{ id: r.id, value: r.value } as unknown as RecordRow} />}</dd></div>)}</dl> : <Typography.Paragraph type="secondary">The formula works. There are no {data.object.plural.toLowerCase()} to show it on.</Typography.Paragraph>)}
+    {tried && (tried.rows.length ? <dl className="fs-tried">{tried.rows.map((r) => <div key={r.id}><dt>{r.name}</dt><dd>{r.empty.length > 0 ? <span className="fs-none">{r.empty.length > 1 ? `${r.empty.slice(0, -1).join(', ')} and ${r.empty.at(-1)}` : r.empty[0]} {r.empty.length === 1 ? 'is' : 'are'} empty</span> : r.value === null ? <span className="fs-none">No result</span> : <FieldValue field={{ key: 'value', label: 'Result', type } as FieldDef} record={{ id: r.id, value: r.value } as unknown as RecordRow} />}</dd></div>)}</dl> : <Typography.Paragraph type="secondary">The formula works. There are no {data.object.plural.toLowerCase()} to preview it on.</Typography.Paragraph>)}
   </div>;
 }
