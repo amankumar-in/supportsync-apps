@@ -61,7 +61,7 @@ export function checkValue(column: Column, value: string, kind?: FileKind, versi
   const own = valueListFor(column);
   if (own?.pattern && !regex(own.pattern).test(value)) return `"${value}" is not in the form of a Medi-Cal ID (${own.source}, ${own.edition}).`;
   if (own?.values.length && !own.values.some((c) => c.code === value)) return `"${value}" is not on the list of ${own.source}, ${own.edition}.`;
-  if (format.allowed && !format.allowed.includes(value)) return `"${value}" is not allowed here. Use ${format.description}.`;
+  if (format.allowed && !format.allowed.includes(value)) return `"${value}" is not allowed here. Allowed: ${format.description}.`;
   if (format.pattern && !regex(format.pattern).test(value)) return `"${value}" is not in the expected form: ${format.description}.`;
   if ((column.format === 'date' || column.format === 'date_numeric_or_slash' || (column.format === 'date_or_zero' && value !== '00/00/0000')) && !realDate(value)) return `"${value}" is not a real calendar date.`;
   if (column.format === 'period') {
@@ -91,7 +91,7 @@ export function validateRows(kind: FileKind, rows: Row[], options: ValidateOptio
       const value = (row[column.id] ?? '').trim();
       const add = (level: Problem['level'], code: string, message: string) => problems.push({ row: index, column: column.id, label: column.label, level, code, message, page: column.page });
       if (!value) {
-        if (column.requirement === 'Yes') add('error', 'required', 'This value is required and is missing.');
+        if (column.requirement === 'Yes') add('error', 'required', 'Required value is missing.');
         else if (column.requirement === 'Conditional' && column.condition && conditionHolds(column.condition, row, idByLabel)) add('error', 'conditional', `This value is required because ${conditionText(kind, column.condition, options.version)}.`);
         continue;
       }

@@ -1,6 +1,6 @@
 // Loading and changing plan file setups (packaging profiles). Every change is a version: from which day it counts, who made it and why.
 // A file keeps the number of the version it was read or made with. Precedent: the versioned partner profiles of an EDI gateway.
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, fieldError, ifMissing, notFound } from '../../lib/errors.js';
@@ -24,7 +24,7 @@ export const editionToday = (ctx: Ctx, kind: FileKind): string => versionInForce
 /** Files of a plan that has not confirmed its layout are for practice only. The sample plan of a demo is complete, and what is sent to it goes nowhere. */
 export const isPractice = (profile: Profile): boolean => !['confirmed', 'fictional'].includes(profile.status);
 
-export const NOT_CONFIRMED_WARNING = 'This plan has not confirmed its file layout. The statewide DHCS layout is used in its place. Check with the plan before sending or relying on real files.';
+export const NOT_CONFIRMED_WARNING = 'The plan has not confirmed its file layout, so the DHCS layout is used.';
 
 /** Brings an untouched starting point up to date; null when there is nothing to do. */
 function upgradeStarter(files: Profile['files']): Profile['files'] | null {
@@ -40,8 +40,11 @@ function upgradeStarter(files: Profile['files']): Profile['files'] | null {
 }
 
 /** Makes sure the agency has the DHCS reference layout, and a CenCal starting point when CenCal is one of its payers. */
-export async function ensureDefaults(ctx: Ctx): Promise<void> {
-  await ensureLayouts(); await applyDue(ctx);
+export async function ensureDefaults(ctx: Ctx): Promise<void> { await ensureLayouts(); await oneAtATime(ctx, () => defaults(ctx)); }
+/** Two pages that open at the same moment would both write the next version of a setup, and one of them would fail. */
+const oneAtATime = (ctx: Ctx, run: () => Promise<void>): Promise<void> => atOnce(async () => { await query('select pg_advisory_xact_lock(hashtext($1))', [`plan-file-setup:${ctx.agency.id}`]); await run(); });
+async function defaults(ctx: Ctx): Promise<void> {
+  await planned(ctx);
   const existing = await query<{ id: string; payer_id: string | null; is_reference: boolean | null }>(`select id, payer_id, is_reference from o_exchange_profile where agency_id = $1 and deleted_at is null`, [ctx.agency.id]);
   if (!existing.some((p) => p.is_reference)) {
     const base = statewideDefault();
@@ -92,6 +95,9 @@ export const versionsOf = (ctx: Ctx, profileId: string): Promise<ProfileVersion[
 
 /** Planned changes whose day has come. Asked whenever a setup is read, so that a file made on that day already follows them. */
 export async function applyDue(ctx: Ctx): Promise<void> {
+  const [due] = await query(`select 1 from exchange_profile_version where agency_id = $1 and version is null and effective_on <= $2::date limit 1`, [ctx.agency.id, todayIn(ctx.agency.timezone, now())]); if (due) await oneAtATime(ctx, () => planned(ctx));
+}
+async function planned(ctx: Ctx): Promise<void> {
   const due = await query<{ id: string; profile_id: string; patch: Partial<Pick<Change, 'files' | 'holidays'>>; reason: string; effective_on: string; changed_by: string | null; changed_by_name: string; changed_at: string }>(
     `select id, profile_id, patch, reason, to_char(effective_on, 'YYYY-MM-DD') as effective_on, changed_by, changed_by_name, changed_at from exchange_profile_version where agency_id = $1 and version is null and effective_on <= $2::date order by effective_on`, [ctx.agency.id, todayIn(ctx.agency.timezone, now())]);
   for (const d of due) {

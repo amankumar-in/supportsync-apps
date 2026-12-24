@@ -52,6 +52,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     const r = await ask(m); await gathered(r.id); const built = await packet.buildPacket(f.officer, await f.get('records_request', r.id), 'Zztest Packet');
     expect(built.extension).toBe('zip'); expect(Buffer.from(built.data).includes('ZZTEST sheet.csv')).toBe(true);
   });
+  it('lists the resources shared with the member, once and with their names', async () => {
+    const m = await person(); await make('resource_share', { member_id: m, items: [], summary: 'ZZTEST Harbor Pantry; ZZTEST Night Shelter', method: 'told', shared_at: '2026-12-11T18:00:00Z', shared_by: f.officer.user.id });
+    const r = await ask(m); const items = await gathered(r.id); expect(items.filter((i) => i.object === 'resource_share').map((i) => i.label)).toEqual(['Shared resources · 1']);
+    await f.steps(f.officer, 'records_request', r.id, 'packet'); const words = await wordsOf(r.id); expect(words).toContain('ZZTEST Harbor Pantry'); expect(words).toContain('Told in person or by phone');
+  });
 
   it('gives a representative only what the contact on file allows, and never the confidential address', async () => {
     const m = await person({ street: '77 Quiet Lane', city: 'Lompoc', state: 'CA', zip: '93436', phone: '8055550177', confidential_address: true, confidential_phone: true, confidential_reason: 'ZZTEST reason', location_notes: 'Behind the 77 Quiet Lane gate' });

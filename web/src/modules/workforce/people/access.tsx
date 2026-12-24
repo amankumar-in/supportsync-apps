@@ -3,7 +3,7 @@
 // sign in. Shown only to people allowed to manage users.
 import { LeavingDialog } from '../../package/LeavingDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Descriptions, Form, Input, Modal, Radio, Select, Skeleton, Space, Typography } from 'antd';
+import { Alert, App, Button, Descriptions, Form, Input, Modal, Radio, Select, Skeleton, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -56,7 +56,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const access = useWorkforce<Access>(`staff/${userId}/access`);
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
+  const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string; link?: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
   const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>();
   if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
@@ -67,28 +67,15 @@ export function AccessTab({ userId }: { userId: string }) {
   };
   const save = (key: string, json: Record<string, unknown>, done: string) => run(key, () => api(`/api/setup/users/${a.membership_id}`, { method: 'PATCH', json }), done);
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });
-<<<<<<< HEAD
-  const reset = async ({ identityCheck }: { identityCheck: string }) => { if (await run('reset', async () => setCode({ ...(await api<{ code: string }>(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true, identityCheck } })), label: 'Recovery code' }), 'Password reset link sent')) setResetting(false); };
-=======
-  const reset = () => modal.confirm({ title: 'Send password reset link?', content: `${a.email} gets a one-time link that expires in 30 minutes. ${a.name} is signed out everywhere.`, okText: 'Send link', onOk: () => sendReset() });
-  // Where email is held, nothing goes out: the link is shown here to hand over.
-  const sendReset = async () => {
-    setBusy('reset');
-    try {
-      const r = await api<{ link?: string }>(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true } });
-      if (r.link) modal.info({ title: 'No email was sent', content: <><p>Give {a.name} this link. It works once, for 30 minutes.</p><Input readOnly value={r.link} aria-label="Password link" onFocus={(e) => e.target.select()} /><Button className="ss-gap-top" onClick={() => void navigator.clipboard.writeText(r.link!).then(() => message.success('Link copied'), () => message.error('Could not copy. Select the link and copy it.'))}>Copy link</Button></>, okText: 'Done' });
-      else void message.success('Password reset link sent');
-      await refresh();
-    } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Something went wrong.'); } finally { setBusy(null); }
-  };
->>>>>>> origin/area/member-website
+  const reset = async ({ identityCheck }: { identityCheck: string }) => { if (await run('reset', async () => setCode({ ...(await api<{ code: string; link?: string }>(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true, identityCheck } })), label: 'Recovery code' }), 'Password reset')) setResetting(false); };
   const cancel = () => modal.confirm({ title: 'Cancel invitation?', content: 'The link stops working. The staff record stays.', okText: 'Cancel invitation', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { method: 'DELETE' }), 'Invitation canceled') });
   const renew = () => run('invite', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/invitation`, { json: {} })), label: 'Enrollment code' }), 'New invitation sent');
   const recode = () => run('code', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/enrollment-code`, { json: {} })), label: 'Enrollment code' }), 'New code created');
 
   return (
     <div className="wf-stack">
-      {code && <CodeOnce {...code} />}
+      {code && <CodeOnce code={code.code} label={code.label} />}
+      {code?.link && <Alert type="info" showIcon title="No email was sent" description={<>Give {a.name} this link and the code. The link works once, for 30 minutes.<Typography.Paragraph copyable className="ss-gap-top">{code.link}</Typography.Paragraph></>} />}
       <Modal open={resetting} title={`Reset the password of ${a.name}?`} okText="Send link and create code" confirmLoading={busy === 'reset'} onCancel={() => setResetting(false)} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void reset(v)}>
           <Form.Item name="identityCheck" label="How did you check who this person is?" extra={`${a.name} is signed out everywhere and gets a link at ${a.email}. The link works for 30 minutes and needs the code that you see next.`} rules={[{ required: true, message: 'Identity check is required.' }]}>

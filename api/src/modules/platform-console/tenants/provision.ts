@@ -1,12 +1,10 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
-<<<<<<< HEAD
 import { saveWorkforceSettings } from '../../workforce/settings.js';
-=======
 import { handOverLink } from '../../../auth/held-link.js';
+import { newCode } from '../../portal/recovery.js';
 import { reachesOutside } from '../outside.js';
->>>>>>> origin/area/member-website
 import { usDay } from '../../../lib/words.js';
 import { STATUSES, type Status } from '../holdings.js';
 import { query } from '../../../db/client.js';
@@ -247,13 +245,13 @@ export async function resendInvitation(agencyId: string, userId: string, operato
 }
 
 /** A new password link for an administrator of an agency whose email is held, to hand over. */
-export async function passwordLink(agencyId: string, userId: string, operator: Operator): Promise<string> {
+export async function passwordLink(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string }> {
   const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
   if (!member) throw notFound('Person');
   if (await reachesOutside(agencyId, 'email')) throw badRequest('This agency sends real email. The person asks for a link with “Forgot password”.');
-  const url = await handOverLink(userId);
+  const url = await handOverLink(userId); const code = await newCode(userId, agencyId, 'admin', operator.user.name, null);
   await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `A password link for ${member.name} was made to hand over.` });
-  return url;
+  return { url, code };
 }
 
 /** How many days before the end the owner asked to be told: seven unless the demo request says otherwise (SCRM-228). */

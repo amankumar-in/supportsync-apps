@@ -302,7 +302,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
       const errors = rowProblems.filter((p) => p.level === 'error').length;
       if (errors && (match.status === 'matched' || match.status === 'new')) {
         fits = match.status; const candidates = match.memberId ? [{ id: match.memberId, name: match.label ?? '', reasons: ['Same Medi-Cal ID (CIN)'], score: 100 }] : match.candidates;
-        match = { ...match, status: 'review', memberId: null, reason: `${count(errors, 'value')} on this row ${errors === 1 ? 'is' : 'are'} missing or wrong.`, candidates };
+        match = { ...match, status: 'review', memberId: null, reason: `${count(errors, 'value')} missing or invalid`, candidates };
       }
     }
     if (match.status === 'skipped') counts.skipped += 1; else counts[match.status] += 1;
@@ -727,7 +727,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
   await assertPlanFilesOpen(ctx); if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
   // The way the plan delivers its files is part of what it confirms (PROG-044). Until it is on record, assigned members are keyed by hand.
   if (!isFictionalOnly(ctx.agency) && file.profile_id && !(await getRecord(ctx, 'exchange_profile', String(file.profile_id), { system: true })).delivery_route) throw conflict('It is not recorded how this plan delivers its files, so its files can’t be applied. Record the delivery route under File setup. Until then, enter the members by hand.');
-  if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Tick the box to say you understand before applying.`);
+  if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Confirm that this is a practice file before you apply it.`);
   const a = await applyContext(ctx, file);
   const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);
   if (file.kind === 'MIF' && pending.length && !a.programs.ecm) throw badRequest('Add an Enhanced Care Management program (Setup > Programs, type ECM) before applying a member file.');

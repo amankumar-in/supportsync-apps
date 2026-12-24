@@ -51,7 +51,7 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
     if (f.status === 'draft') return <Button type="primary" disabled={!ready} onClick={() => setAsk('submit')}>Submit for approval</Button>;
     if (f.status === 'awaiting_approval') return <Button type="primary" disabled={own} loading={busy === 'approve'} onClick={() => void approve()}>Approve</Button>;
     if (f.status === 'approved') return <Button type="primary" loading={busy === 'generate'} onClick={() => void make()}>Make file</Button>;
-    if (f.status === 'generated') return real ? <Button type="primary" onClick={() => setAsk('send')}>Send file</Button> : <Button type="primary" onClick={() => setAsk('hand')}>Record manual submission</Button>;
+    if (f.status === 'generated') return real ? <Button type="primary" onClick={() => setAsk('send')}>{staffSend(view.route) ? 'Record submission' : 'Send file'}</Button> : <Button type="primary" onClick={() => setAsk('hand')}>Record manual submission</Button>;
     if (['sent', 'recorded'].includes(f.status)) return <Button type="primary" onClick={() => setAsk('confirm')}>Record confirmation</Button>;
     if (f.status === 'acknowledged') return <Button type="primary" onClick={() => setAsk('answer')}>Record plan’s answer</Button>;
     if (f.status === 'rejected' && latest) return <Button type="primary" loading={busy === 'correct'} onClick={() => void correct()}>Create corrected version</Button>;
@@ -119,7 +119,7 @@ function Aside({ view, options }: { view: FileView; options: Options }) {
   const f = view.file; const out = f.direction === 'outbound'; const s = view.summary;
   return <>
     <Side title="Details"><Facts items={([
-      ['Health plan', f.payer_name], ['File setup', f.profile_id && options.can.setup ? <Link to={paths.plan(f.profile_id)}>{f.profile_name}{f.profile_version ? `, version ${f.profile_version}` : ''}</Link> : f.profile_name], ['File name', f.file_name && <span className="bl-break">{f.file_name}</span>], ['Size', bytes(f.size_bytes)], ['Fingerprint', <Fingerprint key="h" value={f.sha256} />],
+      ['Health plan', f.payer_name], ['File setup', f.profile_id && options.can.setup ? <Link to={paths.plan(f.profile_id)}>{f.profile_name}{f.profile_version ? `, version ${f.profile_version}` : ''}</Link> : f.profile_name], Boolean(f.file_name) && ['File name', <span key="n" className="bl-break">{f.file_name}</span>], Boolean(f.size_bytes) && ['Size', bytes(f.size_bytes)], Boolean(f.sha256) && ['Fingerprint', <Fingerprint key="h" value={f.sha256} />],
       ['Rows', out ? `${s.included ?? 0}${s.excluded ? `, ${s.excluded} excluded` : ''}` : f.row_count], !out && ['Lists', f.scope === 'full' ? 'All assigned members' : f.scope === 'additions' ? 'New members only' : null],
       out ? ['Prepared by', f.prepared_by_name] : ['Received by', f.received_by_name ?? (f.source === 'sftp' ? 'Collected automatically' : null)], out && ['Approved by', f.approved_by_name], out && ['Submission method', routeWord(f.delivery_route ?? view.route)], !out && ['Applied by', f.applied_by_name], out && ['Confirmation number', f.ack_reference ?? f.delivery_reference],
     ] as Array<[string, React.ReactNode] | false>).filter((x): x is [string, React.ReactNode] => Boolean(x && x[1]))} /></Side>
@@ -166,12 +166,14 @@ function Dialogs({ ask, view, options, onClose, modal }: { ask: Ask; view: FileV
   }
 }
 
+/** Staff upload or email the file themselves; the product records it. */
+const staffSend = (route?: string | null) => route === 'portal' || route === 'secure_email';
 function SendFile({ view, onClose, onDone, inform }: { view: FileView; onClose: () => void; onDone: () => void; inform: (title: string, content: string) => void }) {
   const { message } = App.useApp(); const f = view.file; const set = view.route && view.route !== 'not_set' ? view.route : undefined; const own = useQuery({ queryKey: ['exchange', 'sends', { file_id: f.id }], queryFn: () => act<{ approvals: Array<{ route: SendRoute }> }>('list_plan_file_sends', { file_id: f.id }) });
   const ok = (r: SendRoute) => (!set || r === set || Boolean(own.data?.approvals.some((a) => a.route === r))) && (r !== 'sftp' || view.connection);
   const routes = (Object.keys(FILE_ROUTES) as SendRoute[]).map((value) => ({ value, label: FILE_ROUTES[value], disabled: !ok(value), note: value === 'sftp' && !view.connection ? 'No connection' : !ok(value) ? 'Needs approval' : undefined }));
   return (
-    <FormDialog<{ route: SendRoute; at?: string; reference?: string; proof?: ProofFile }> title="Send file" ok="Send" wide initial={{ route: set && ok(set) ? set : undefined }} onClose={onClose} onSave={async (v) => {
+    <FormDialog<{ route: SendRoute; at?: string; reference?: string; proof?: ProofFile }> title={staffSend(set) ? 'Record submission' : 'Send file'} ok={staffSend(set) ? 'Record' : 'Send'} wide initial={{ route: set && ok(set) ? set : undefined }} onClose={onClose} onSave={async (v) => {
       const after = await step(f.id, 'deliver', { route: v.route, reference: v.reference ?? '', ...(v.at ? { at: v.at } : {}), document_ids: v.proof ? [v.proof.id] : [] }); onDone();
       if (after.file.status === 'generated') inform('The file was not sent', 'It stays under Deliveries with the reason and the next try.'); else message.success(after.file.status === 'simulated' ? 'Simulated, not sent' : v.route === 'sftp' ? 'File sent' : 'Submission recorded');
     }}>

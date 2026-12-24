@@ -1,5 +1,6 @@
 // Month close: what is still open for a month, worked in its list or accepted with a note, then Close. The figures, the unbilled services and every packet of the
 // month stand beside it. Precedent: the close checklist of the leading practice systems and the "close the books" step of accounting packages.
+import { AiText } from '../ai/AiText';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
@@ -82,7 +83,7 @@ export function MonthClosePage() {
       {asking?.kind === 'accept' && <ReasonModal onClose={() => setAsking(null)} request={{ title: 'Accept open item', okText: 'Accept', label: 'Note', about: `${asking.item.label}: ${asking.item.count}. If more is added, the item opens again.`, onSubmit: async (note) => { await act('accept_month_item', { period, item: asking.item.key, note }); done('Item accepted'); } }} />}
       {asking?.kind === 'reopen' && <ReasonModal onClose={() => setAsking(null)} request={{ title: `Reopen ${name}`, okText: 'Reopen month', about: 'Entries can then be dated in this month again. The packet it was closed with is kept.', onSubmit: async (reason) => { await act('reopen_billing_month', { period, reason }); done('Month reopened'); } }} />}
       {asking?.kind === 'close' && <FormDialog<{ comment?: string }> title={`Close ${name}`} ok="Close month" about={older ? 'Every month before it closes with it. Nothing can be posted with a date in these months after that.' : 'Nothing can be posted with a date in this month after it is closed.'} onClose={() => setAsking(null)} onSave={async (v) => { await act('close_billing_month', { period, ...(v.comment?.trim() ? { comment: v.comment.trim() } : {}) }); done('Month closed'); }}>
-        <Form.Item name="comment" label="Comment for the packet"><Input.TextArea maxLength={2000} autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item></FormDialog>}
+        <AiText place="month" name="comment" label="Comment for the packet" max={2000} canStartEmpty around={() => ({ period: period ?? '' })} /></FormDialog>}
       {asking?.kind === 'export' && period && <ExportDialog period={period} onClose={() => setAsking(null)} onAccounts={() => setAsking({ kind: 'accounts' })} />}
       {asking?.kind === 'accounts' && <AccountsDialog onClose={() => setAsking(null)} onSaved={() => done('Accounts saved')} />}
     </Page>

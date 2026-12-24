@@ -23,11 +23,7 @@ import { PLANS, PROGRAMS } from '../registry.js';
 import { companyAgency, ensureCompanyWorkspace, joinCompany } from '../sales/company.js';
 import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
-<<<<<<< HEAD
-import { changeTenant, listTenants, provisionAgency, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
-=======
-import { changeTenant, listTenants, provisionAgency, passwordLink, resendInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
->>>>>>> origin/area/member-website
+import { changeTenant, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
 import { closeRequest, listRequests, openRequest } from './requests.js';
 
 type P = { Params: Record<string, string> };
@@ -74,13 +70,9 @@ export async function tenantRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post<P>('/api/console/agencies/:id/reset', async (request) => { await resetDemo(request.params.id!, z.object({ name: z.string() }).parse(request.body).name, await forAgency(request, 'tenants.manage')); return { ok: true }; });
-<<<<<<< HEAD
   app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')));
   app.delete<P>('/api/console/agencies/:id/invitations/:user', async (request) => { await revokeInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')); return { ok: true }; });
-=======
-  app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => ({ url: await resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')) }));
-  app.post<P>('/api/console/agencies/:id/password-links/:user', async (request) => ({ url: await passwordLink(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')) }));
->>>>>>> origin/area/member-website
+  app.post<P>('/api/console/agencies/:id/password-links/:user', async (request) => passwordLink(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')));
   app.post<P>('/api/console/agencies/:id/package', async (request) => { const o = await forAgency(request, 'entitlements.edit'); await requireConfirmed(request, o); await assignPackage(request.params.id!, z.object({ packageKey: z.string(), from: day.nullish(), to: day.nullish(), orderRef: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body), o); return { ok: true }; });
 
   // ---- packages ----

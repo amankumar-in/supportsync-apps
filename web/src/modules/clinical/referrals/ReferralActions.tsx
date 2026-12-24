@@ -1,4 +1,5 @@
 // The questions behind the buttons of an outgoing referral: its next status, a follow-up, sending it on.
+import { AiText } from '../../ai/AiText';
 import { App, Form, Input, Select } from 'antd';
 import { useNavigate } from 'react-router';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -43,7 +44,7 @@ export function FollowUpDialog({ referral, onClose }: { referral: RecordRow; onC
   const { message } = App.useApp(); const refresh = useRefreshClinical(); const days = useClinicalSettings().data?.settings.referralFollowUpDays;
   return (
     <FormDialog<{ note: string; nextDate?: string }> title="Record follow-up" ok="Save follow-up" onClose={onClose} onSave={async (v) => { await cPost(`/referrals-out/${referral.id}/follow-up`, { note: v.note.trim(), nextDate: v.nextDate ?? null }); refresh(); message.success('Follow-up saved'); }}>
-      <Form.Item name="note" label="Comments" rules={[required('Comments')]}><Input.TextArea autoFocus autoSize={{ minRows: 3, maxRows: 10 }} maxLength={4000} /></Form.Item>
+      <AiText place="referral" name="note" label="Comments" rules={[required('Comments')]} rows={[3, 10]} max={4000} autoFocus />
       <Form.Item name="nextDate" label="Next follow-up date" extra={days ? `${days} ${days === 1 ? 'day' : 'days'} from today when left empty.` : undefined}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>
     </FormDialog>
   );

@@ -1,4 +1,5 @@
 // The questions asked while a follow-up item is worked: what was sent, what the payer decided, how it ends, and what the author of a note is asked to amend.
+import { AiText } from '../ai/AiText';
 import { App, Form, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
 import { agencyToday, formatDate } from '../../lib/format';
@@ -93,7 +94,7 @@ export function AmendmentDialog({ item, onClose }: { item: WorkItem; onClose: ()
   const save = useSave();
   return (
     <FormDialog<{ what: string }> title="Ask for a note amendment" ok="Create task" about="The signed note is not changed. Its author gets a task to add an amendment." onClose={onClose} onSave={(v) => save(billingPost(`/follow-up/${item.id}/amendment`, { what: v.what.trim() }), 'Task created for the author')}>
-      <Form.Item name="what" label="What needs to change" rules={[required('What needs to change'), { min: 10, message: 'Say a little more.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} placeholder="The place of service was the member’s home; the end time is missing" /></Form.Item>
+      <AiText place="billing" field="amendment" name="what" label="What needs to change" rules={[required('What needs to change'), { min: 10, message: 'Say a little more.' }]} placeholder="The place of service was the member’s home; the end time is missing" />
     </FormDialog>
   );
 }
@@ -102,7 +103,7 @@ export function NoteDialog({ n = 1, onRun, onClose }: { n?: number; onRun: (acti
   return (
     <FormDialog<{ action: string; text: string }> title={n > 1 ? `Add a note to ${count(n, 'item')}` : 'Add a note'} ok="Add note" initial={{ action: 'note' }} onClose={onClose} onSave={(v) => onRun(v.action, v.text.trim())}>
       <Form.Item name="action" label="What was done" rules={[required('What was done')]}><Select options={ACTIONS.map((a) => ({ value: a.value, label: a.label }))} showSearch={searchBox(ACTIONS.length)} /></Form.Item>
-      <Form.Item name="text" label="Note" rules={[required('Note')]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={1000} placeholder="Who you spoke with, what they said, the reference number" /></Form.Item>
+      <AiText place="billing" field="item_note" name="text" label="Note" rules={[required('Note')]} rows={[3, 10]} placeholder="Who you spoke with, what they said, the reference number" />
     </FormDialog>
   );
 }

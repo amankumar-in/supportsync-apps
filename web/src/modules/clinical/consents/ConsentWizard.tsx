@@ -19,24 +19,14 @@ type Criteria = Partial<Record<'managed_care' | 'bh_services' | 'ji_prerelease',
 interface Draft {
   kind: 'ascmi' | 'other' | null; type: string | null; criteria: Criteria; explained: boolean; choices: Record<string, string>; contact_choice: string | null; contact_phone: string;
   categories: string[]; recipient_name: string; recipient_organization_id: string | null; purpose: string; expires_on: string | null; expiry_event: string; title: string;
-<<<<<<< HEAD
   child_treatment: boolean | null; signers: string[]; signer_name: string; signer_relationship: string | null; signer_contact_id: string | null; determined_by: string | null; method: string | null;
-  signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null; signature_request_id: string | null; document_id: string | null;
-=======
-  child_treatment: boolean | null; signers: string[]; signer_name: string; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; method: string | null;
   signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; recording_agreed: boolean; notes: string; episode_id: string | null; signature_request_id: string | null; document_id: string | null;
->>>>>>> origin/area/member-website
 }
 const blank = (today: string, type?: string | null): Draft => ({
   kind: type ? (isAscmiType(type) ? 'ascmi' : 'other') : null, type: type && !isAscmiType(type) ? type : null, criteria: {}, explained: false, choices: {}, contact_choice: null, contact_phone: '',
   categories: [], recipient_name: '', recipient_organization_id: null, purpose: '', expires_on: null, expiry_event: '', title: '',
-<<<<<<< HEAD
   child_treatment: null, signers: [], signer_name: '', signer_relationship: null, signer_contact_id: null, determined_by: null, method: null, signed_on: today, received_on: null,
-  document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null, signature_request_id: null, document_id: null,
-=======
-  child_treatment: null, signers: [], signer_name: '', signer_relationship: null, legal_rep_authority: false, determined_by: null, method: null, signed_on: today, received_on: null,
   document_ref: '', witness: '', recording_ref: '', recording_agreed: false, notes: '', episode_id: null, signature_request_id: null, document_id: null,
->>>>>>> origin/area/member-website
 });
 const STEPS = ['Form', 'Review with signer', 'Choices', 'Signature', 'Review'];
 
@@ -155,14 +145,9 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         ...(release ? { categories: draft.categories, recipient_name: draft.recipient_name.trim() || null, recipient_organization_id: draft.recipient_organization_id, purpose: draft.purpose.trim() || null } : {}),
         ...(!ascmi ? { expires_on: draft.expires_on, expiry_event: draft.expiry_event.trim() || null } : {}),
         child_treatment: ascmi && panel.member.under_own_age ? draft.child_treatment : null, signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null,
-<<<<<<< HEAD
         signer_contact_id: forAdult ? draft.signer_contact_id : null, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
-        document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
-=======
-        legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
         document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null,
         recording_agreed: draft.method === 'verbal' && Boolean(draft.recording_ref.trim()) && draft.recording_agreed, notes: draft.notes.trim() || null,
->>>>>>> origin/area/member-website
       });
       message.success('Consent recorded');
       refresh(); onClose();
