@@ -59,7 +59,7 @@ export async function setSheet(ctx: Ctx, projectId: string, sheet: SheetMap): Pr
   }
   for (const [k, h] of Object.entries(sheet.special)) if (!(k in SPECIALS) || (h && !f.headers.includes(h))) throw badRequest(`“${h}” is not a column of this file.`);
   sheet.columns = await Promise.all(sheet.columns.map((c) => fill(p, fields, c, table.rows.map((r) => cellOf({ ...c, fallback: null }, (x) => r[f.headers.indexOf(x)] ?? '')))));
-  const [saved] = await query<Mapping>(`update mig_mapping set content = $2, author_name = $3 where id = $1 and state = 'draft' returning *`, [m.id, JSON.stringify({ sheets: m.content.sheets.map((s) => (s.file_name === sheet.file_name ? sheet : s)) }), ctx.user.name]); if (!saved) throw conflict('This version was published meanwhile.'); return saved;
+  const [saved] = await query<Mapping>(`update mig_mapping set content = $2, author_name = $3 where id = $1 and state = 'draft' returning *`, [m.id, JSON.stringify({ sheets: m.content.sheets.map((s) => (s.file_name === sheet.file_name ? sheet : s)) }), ctx.user.name]); if (!saved) throw conflict('This version was already published.'); return saved;
 }
 
 /** What still stops a sheet: a column nobody decided on, a missing ID, a date that can be read two ways. */
@@ -92,7 +92,7 @@ export async function staffNames(p: Project): Promise<Array<{ source: string; co
 export async function setStaff(ctx: Ctx, projectId: string, source: string, input: { user_id?: string | null; former?: boolean }): Promise<{ user_id: string }> {
   const p = await openProject(ctx, projectId, { lead: true }); let userId = input.user_id ?? null; if (!source.trim()) throw badRequest('Name is required.');
   if (input.former) { const [kept] = await query<{ user_id: string }>(`select user_id from mig_staff where project_id = $1 and source = $2 and historical`, [p.id, source]); userId = kept?.user_id ?? (await formerStaff(ctx, source)); }
-  else if (!userId || !(await query(`select 1 from membership where agency_id = $1 and user_id = $2`, [p.agency_id, userId])).length) throw badRequest('Staff: choose a person in this agency.');
+  else if (!userId || !(await query(`select 1 from membership where agency_id = $1 and user_id = $2`, [p.agency_id, userId])).length) throw badRequest('Staff: choose a staff member.');
   await query(`insert into mig_staff (project_id, source, name, user_id, historical) values ($1,$2,$2,$3,$4) on conflict (project_id, source) do update set user_id = excluded.user_id, historical = excluded.historical`, [p.id, source, userId, Boolean(input.former)]);
   await query(`insert into import_external_id (agency_id, object, system, external_id, record_key, created_at) values ($1,'user',$2,$3,$4,$5) on conflict (agency_id, object, system, external_id) do update set record_key = excluded.record_key`, [p.agency_id, systemOf(p), source, userId, now()]); await log(ctx, p.id, 'staff', input.former ? 'Kept a name as former staff' : 'Linked a name to a staff member'); return { user_id: userId! };
 }

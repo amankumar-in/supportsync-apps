@@ -69,7 +69,7 @@ export async function loadProject(agencyId: string, id: string): Promise<Project
 /** People are let into staging by name. Anyone else gets the same answer as for a project that does not exist, and the attempt is on the log. */
 export async function openProject(ctx: Ctx, id: string, need: { slot?: Slot; lead?: boolean } = {}): Promise<Project> {
   const p = await loadProject(ctx.agency.id, id); const slots = slotsOf(p, ctx.user.id); const [person] = await query<{ state: string }>(`select state from mig_person where project_id = $1 and user_id = $2`, [p.id, ctx.user.id]);
-  if (!slots.length && person?.state !== 'approved') { await log(ctx, p.id, 'refused', 'Not on the list of people for this migration'); throw person?.state === 'asked' ? forbidden('Your access waits for the privacy approver.') : notFound('Migration'); }
+  if (!slots.length && person?.state !== 'approved') { await log(ctx, p.id, 'refused', 'Not on the list of people for this migration'); throw person?.state === 'asked' ? forbidden('Your access is pending approval by the privacy approver.') : notFound('Migration'); }
   if (need.slot && !slots.includes(need.slot)) throw forbidden(`Only the ${SLOTS[need.slot].toLowerCase()} approver can do this.`);
   if (need.lead && p.lead_id !== ctx.user.id && !slots.includes('owner')) throw forbidden('Only the migration lead or the agency owner can do this.');
   return p;
