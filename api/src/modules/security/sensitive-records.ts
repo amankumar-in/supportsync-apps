@@ -255,7 +255,7 @@ defineAction({
 /** The starting table of the research (PLAT-049), as proposals until the privacy officer decides. A tag that the source does not name stays open and is shown as a note.
  *  Data, so that the full table can be put in without other changes. */
 export const PROPOSED: Array<{ role: string; tags: SensitiveTag[]; note?: string }> = [
-  { role: 'clinician', tags: [], note: 'Proposed: five of the six tags. Which ones is not decided yet.' }, { role: 'care_manager', tags: ['mental_health'] }, { role: 'billing_specialist', tags: [], note: 'Proposed: none.' }, { role: 'agency_admin', tags: [], note: 'Proposed: none.' },
+  { role: 'clinician', tags: ['sensitive_service', 'abortion', 'minor_consent', 'hiv', 'mental_health'], note: 'Proposed: every tag except substance use treatment, which the staff of that program are approved for by name.' }, { role: 'care_manager', tags: ['mental_health'] }, { role: 'billing_specialist', tags: [], note: 'Proposed: none.' }, { role: 'agency_admin', tags: [], note: 'Proposed: none.' },
 ];
 registerDdl(`create table if not exists tag_request (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, object text not null, record_id uuid not null, member_id uuid, asked_by text not null, asked_by_name text not null, reason text not null, asked_at timestamptz not null, decided_at timestamptz, decided_by text)`, `alter table tag_request add column if not exists note text`,
   `create unique index if not exists tag_request_open on tag_request (agency_id, object, record_id) where decided_at is null`);

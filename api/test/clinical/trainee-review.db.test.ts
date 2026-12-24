@@ -33,7 +33,7 @@ describe.skipIf(!url)('trainees and reviews', () => {
     await act(supervisor, 'set_trainee_hold_access', { member_id: member, user_id: trainee.user.id, allowed: true, reason: 'Works with this member' }); expect(await sees()).toEqual([member]);
     await act(supervisor, 'set_trainee_hold_access', { member_id: member, user_id: trainee.user.id, allowed: false }); expect(await sees()).toEqual([]);
     trainee.role.record_access = 'own'; expect(await sees()).toEqual([]); await expect(engine.getRecord(trainee, 'member', member)).rejects.toMatchObject({ statusCode: 404 }); trainee.role.record_access = 'all';
-    await engine.updateRecord(admin, 'member', member, { safety_hold: false, safety_hold_reason: 'ZZTEST over' }); expect(await sees()).toEqual([member]);
+    await engine.updateRecord(supervisor, 'member', member, { safety_hold: false, safety_hold_reason: 'ZZTEST over' }); expect(await sees()).toEqual([member]);
   });
 
   it('keeps an approval until the checklist is ticked, and shows what changed after a return', async () => {

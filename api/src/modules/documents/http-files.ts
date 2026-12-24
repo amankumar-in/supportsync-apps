@@ -161,7 +161,7 @@ export async function fileRoutes(app: FastifyInstance) {
     const [versions, links, requests, sends, drafts, earlier, newer] = await Promise.all([
       listVersions(ctx, document.id), documentLinks(ctx, document.id),
       ctx.can('signature_request.view') ? query(`select id, number, title, status, progress, sent_at, completed_at, signed_document_id from o_signature_request where agency_id = $1 and deleted_at is null and (document_id = $2 or signed_document_id = $2) order by created_at desc`, [ctx.agency.id, document.id]) : [],
-      ctx.can('document_send.view') ? query(`select id, number, destination, route, status, sent_at, sent_by, ack_reference, document_version from o_document_send where agency_id = $1 and deleted_at is null and document_id = $2 order by sent_at desc`, [ctx.agency.id, document.id]) : [],
+      ctx.can('document_send.view') ? query(`select id, number, destination, route, status, sent_at, sent_by, ack_reference, proof_document_id, document_version from o_document_send where agency_id = $1 and deleted_at is null and document_id = $2 order by sent_at desc`, [ctx.agency.id, document.id]) : [],
       query(`select id, version, status, template_id from doc_draft where agency_id = $1 and (document_id = $2 or final_document_id = $2) order by created_at desc limit 5`, [ctx.agency.id, document.id]),
 copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     ]);

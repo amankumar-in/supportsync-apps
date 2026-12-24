@@ -95,3 +95,8 @@ export async function keepMemberMessageRoles(): Promise<void> {
 export async function closeAuditToSupervisors(): Promise<void> {
   await query(`with todo as (insert into startup_step (key, agency_id) select 'audit_supervisor', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'audit.view') from todo where r.agency_id = todo.agency_id and r.system and r.key = 'supervisor'`);
 }
+
+/** A safety hold is lifted by a supervisor or a safety administrator only (PLAT-160). The privacy officer and the administrator could once; either can be given the role of safety administrator as well. */
+export async function leaveHoldsToSafety(): Promise<void> {
+  await query(`with todo as (insert into startup_step (key, agency_id) select 'hold_lifters', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'safety.lift_hold') from todo where r.agency_id = todo.agency_id and r.key not in ('supervisor', 'safety_admin') and coalesce(r.based_on, '') not in ('supervisor', 'safety_admin')`);
+}

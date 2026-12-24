@@ -73,6 +73,16 @@ describe.skipIf(!url)('signals to the privacy officer', () => {
     expect((await signals('pat', 'all')).find((s) => s.id === seen!.id)!.incident_number).toBeTruthy();
   });
 
+  it('tells when somebody opens their own record or that of a VIP, once with a number, and never whose', async () => {
+    const make = async (last: string, more: object = {}) => { const r = await call('sam', 'POST', '/api/o/member', { first_name: 'ZZTEST', last_name: last, date_of_birth: '1980-01-01', ...more }); expect(r.s, JSON.stringify(r.b)).toBeLessThan(300); return r.b.id as string; };
+    const own = await make('Own', { email: people.sam!.email.toUpperCase() }); const known = await make('Known'); const plain = await make('Plain');
+    // Only the privacy officer marks a VIP.
+    const vip = (who: string) => call(who, 'POST', '/api/actions/mark_vip_record', { member_id: known, vip: true }); expect((await vip('sam')).s).toBe(403); const marked = await vip('pat'); expect(marked.s, JSON.stringify(marked.b)).toBe(200);
+    const open = (id: string) => call('sam', 'GET', `/api/o/member/${id}`); await open(plain); await open(own); await open(own); await open(known);
+    await expect.poll(async () => (await about('Own member record asked for'))[0]?.facts).toEqual([{ name: 'Pages opened', value: 2 }]); await expect.poll(async () => (await about('VIP record opened'))[0]?.facts).toEqual([{ name: 'Pages opened', value: 1 }]);
+    const all = await signals(); expect(all.filter((s) => /Own member|VIP/.test(s.title))).toHaveLength(2); for (const id of [own, known]) expect(JSON.stringify(all)).not.toContain(id);
+  });
+
   it('shows a signal about the officer to the backup only, and nothing to anyone else', async () => {
     for (let i = 0; i < 5; i += 1) expect((await call('pat', 'POST', '/api/security/signing/check', { secret: 'not-the-password' })).s).toBeGreaterThanOrEqual(400);
     expect(await about('Repeated wrong identity checks')).toEqual([]);

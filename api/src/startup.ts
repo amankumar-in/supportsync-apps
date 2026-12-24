@@ -19,7 +19,7 @@ import { fillAcceptanceDates, moveReferralPaths } from './modules/clinical/refer
 import { adoptAgreements } from './modules/partners/agreements.js';
 import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
-import { closeAuditToSupervisors, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles } from './modules/compliance/role-sync.js';
+import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
@@ -48,6 +48,7 @@ export const START_STEPS: StartStep[] = [
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
   { key: 'audit_supervisor', failed: 'The audit log could not be closed to supervisors', run: closeAuditToSupervisors },
+  { key: 'hold_lifters', failed: 'Lifting safety holds could not be left to supervisors and safety administrators', run: leaveHoldsToSafety },
   { key: 'partner_role', failed: 'Referrals could not be taken from the partner role', run: removeReferralsFromPartnerRole },
   { key: 'plan_form_roles', failed: 'Roles for plan forms could not be kept', run: keepPlanFormRoles },
   { key: 'plan_file_roles', failed: 'Roles for plan files could not be kept', run: keepPlanFileRoles },

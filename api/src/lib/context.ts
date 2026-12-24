@@ -1,6 +1,6 @@
 import type { SensitiveTag } from '../platform/sensitive.js';
 import { dayIn } from './agency-date.js';
-import { MORE_ROLES, type Reach, type RolePart, together } from '../platform/staff-roles.js';
+import { MORE_ROLES, OWN_MEMBERS, type Reach, type RolePart, together } from '../platform/staff-roles.js';
 import { createHash } from 'node:crypto';
 import { cameFromElsewhere, otherSite } from './same-site.js';
 import { insideHours, openGrant } from '../auth/access-hours.js';
@@ -20,7 +20,7 @@ import { SEAT_OUT } from '../modules/platform-console/usage.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
-declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
+declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; device?: string | null; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
 export interface AgencyRow {
@@ -42,6 +42,8 @@ export interface Ctx {
   ip: string;
   userAgent: string;
   /** SupportSync staff who look into a ticket with the agency's approval (platform-console/support-access.ts): they only read. `members`: only these, or null for all. */
+  /** The members this person is, or acts for, on the member website: closed to them at work (PLAT-041). */
+  ownMembers?: string[];
   support?: { id: string; name: string; members: string[] | null; tags: SensitiveTag[]; ends: Date };
   /** The sign-in this request belongs to, when it came from a signed-in person. */
   sessionId?: string;
@@ -77,7 +79,7 @@ export const sessionMark = (id: string): string => createHash('sha256').update(i
 export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   const ctx = await across('sign-in', () => memberOf(request));
   // From here on the database shows this request nothing but this agency.
-  enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, ...(ctx.support ? { support: ctx.support.name } : {}) });
+  enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, ...(ctx.support ? { support: ctx.support.name } : {}) });
   // Tagged records stay closed unless this request names what the person opened with a reason.
   if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
   return ctx;
@@ -90,19 +92,19 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
 
   const rows = await query<Record<string, unknown>>(
     `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
-            r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, m.access_ends_on, ${MORE_ROLES}, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
+            r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, m.access_ends_on, ${MORE_ROLES}, ${OWN_MEMBERS}, (select f.device_id::text from session_fact f where f.session_id = ${agencyId ? '$3' : '$2'}) as device_id, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
        from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
       order by m.created_at asc limit 1`,
-    agencyId ? [user.id, agencyId] : [user.id],
+    [user.id, ...(agencyId ? [agencyId] : []), request.staff?.sessionId ?? null],
   );
   const row = rows[0];
   if (!row) {
     const s = agencyId ? await (await import('../modules/platform-console/support-access.js')).supportCtx(request, user, agencyId) : null;
-    if (s) { request.ownAgency = s.agency.id; const { permissions, withheld } = heldPermissions(s.agency, s.permissions, (await switchedOff('read_only', s.agency.id))?.message); return { ...s.ctx, agency: s.agency, permissions, withheld, can: (p) => permissions.has(p), ip: request.ip, sessionId: request.staff!.sessionId, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }; }
+    if (s) { request.ownAgency = s.agency.id; if (request.staff) request.staff.device = (await factOf(request.staff.sessionId)).device_id; const { permissions, withheld } = heldPermissions(s.agency, s.permissions, (await switchedOff('read_only', s.agency.id))?.message); return { ...s.ctx, agency: s.agency, permissions, withheld, can: (p) => permissions.has(p), ip: request.ip, sessionId: request.staff!.sessionId, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }; }
     throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
   }
-  const agency = row.agency as AgencyRow; request.ownAgency = agency.id; if (request.staff) Object.assign(request.staff, { agencyId: agency.id, role: row.r_name });
+  const agency = row.agency as AgencyRow; request.ownAgency = agency.id; if (request.staff) Object.assign(request.staff, { agencyId: agency.id, role: row.r_name, device: row.device_id });
   if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
   const all = rolesOfRow(row, agency.timezone); if (request.staff) request.staff.role = all.roles.map((r) => r.name).join(', ');
@@ -135,6 +137,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
     agency,
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
     role: roleOfRow(row, all),
+    ownMembers: (row.own_members ?? []) as string[],
     permissions,
     withheld,
     notCleared,

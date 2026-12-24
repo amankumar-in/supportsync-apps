@@ -206,6 +206,8 @@ export interface SendInput {
   sentAt?: Date;
   /** The federal notice and the scope of the consent went with substance use treatment records (42 CFR 2.32). */
   part2Notice?: boolean;
+  /** Proof that staff sent it: the number they were given, or the file they got (PLAT-227). */
+  reference?: string | null; proofDocumentId?: string | null;
   /** Recorded by hand after it left, also when no consent allowed it. */
   happened?: boolean;
 }
@@ -233,6 +235,9 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
   if (!ctx.can('document_send.create')) throw forbidden('Your role does not allow you to record sends.');
   const doc = await getDocument(ctx, input.documentId);
   await readBlob(ctx.agency.id, doc.sha256);
+  // The proof is a file this person may open, and never the document itself.
+  const proof = input.proofDocumentId ? await getDocument(ctx, input.proofDocumentId) : null; if (proof?.id === doc.id) throw fieldError('proof_document_id', 'Choose the confirmation, not the document that was sent.');
+  const reference = input.reference?.trim() || null;
   let disclosureId: string | null = null;
   let notice: string | null = null; let withoutBasis: string | null = null;
   const about = await memberBehind(ctx, doc);
@@ -247,7 +252,7 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
     if (disclosure.part2_notice === true) notice = PART2_NOTICE;
   }
   const send = await createRecord(ctx, 'document_send', internal({
-    document_id: doc.id, disclosure_id: disclosureId, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, retry_reason: input.retryReason ?? null, ...(input.sentAt ? { sent_at: input.sentAt.toISOString() } : {}),
+    document_id: doc.id, disclosure_id: disclosureId, ack_reference: reference, proof_document_id: proof?.id ?? null, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, retry_reason: input.retryReason ?? null, ...(input.sentAt ? { sent_at: input.sentAt.toISOString() } : {}),
     note: [input.note?.trim(), notice ? `Sent with the notice: ${notice}` : null].filter(Boolean).join('\n') || null,
     // The disclosure field is set only here, so the save runs as the system's own; the permission was checked above.
   }), { system: true });
@@ -377,10 +382,11 @@ defineAction({
     document_id: z.string().uuid().describe('The document.'), recipient: z.string().trim().min(1, 'Recipient is required.').max(200).describe('Who receives it.'), detail: z.string().max(300).optional().describe('Address, fax number, or portal.'),
     route: z.enum(['portal', 'secure_email', 'fax', 'mail', 'sftp', 'hand', 'other']).describe('How it was sent.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'mistake', 'other']).optional().describe('Why (member documents).'),
     categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information in it (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'), note: z.string().max(1000).optional().describe('Note.'),
+    reference: z.string().trim().max(200).optional().describe('Confirmation number that the recipient, the portal or the fax machine gave.'), proof_document_id: z.string().uuid().optional().describe('File that proves the sending, such as the fax report.'),
     part2_notice: z.boolean().optional().describe('The person confirms that the federal notice page and the scope of the consent went with substance use treatment records.'),
     already_sent: z.boolean().optional().describe('The document already left, although the sharing check does not allow it: the entry then says that there was no legal basis.'),
   }),
-  run: (ctx, i) => sendOutside(ctx, { part2Notice: i.part2_notice, happened: i.already_sent, documentId: i.document_id, recipient: i.recipient, detail: i.detail, route: i.route, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason, note: i.note }),
+  run: (ctx, i) => sendOutside(ctx, { reference: i.reference, proofDocumentId: i.proof_document_id, part2Notice: i.part2_notice, happened: i.already_sent, documentId: i.document_id, recipient: i.recipient, detail: i.detail, route: i.route, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason, note: i.note }),
 });
 defineAction({
   name: 'fax_document', title: 'Send a document by fax', effect: 'final', permission: ['document.view', 'document_send.create'], description: 'Faxes a PDF and records the send. A health plan is faxed only at its approved number.',

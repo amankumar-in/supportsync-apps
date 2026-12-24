@@ -430,6 +430,12 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 /** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
 export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+  const reach = reachSql(ctx, sql, def, alias, asIf); if (!ctx.ownMembers?.length || !def) return reach;
+  // Nobody opens their own record, or that of a person they act for, with their staff sign-in, whatever their role.
+  const f = def.key === 'member' ? 'id' : def.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; if (!f) return reach;
+  const others = `(${alias}.${f} is null or ${alias}.${f} <> all(${sql.p(ctx.ownMembers)}::uuid[]))`; return reach ? `(${reach} and ${others})` : others;
+}
+function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
   if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
   // Somebody in training stays away from a member with a safety hold also where the agency lets them open every member.
@@ -1005,15 +1011,18 @@ export async function outsideMembers(ctx: Ctx, object: string, ids: string[], q:
   return [...new Set(ids)].filter((id) => !near.has(id));
 }
 /** The same check for a step that saves by itself as the system, such as the calendar. Refuses, or answers which members were chosen from outside the caseload, for `logChosen` after the save. */
+const OWN_RECORD = 'This is your own record, or that of a person you act for. A colleague has to do this.';
 export async function mayPutMembers(ctx: Ctx, object: string, ids: string[], field = 'member_id'): Promise<string[]> {
+  if (ids.some((id) => ctx.ownMembers?.includes(id))) throw fieldError(field, OWN_RECORD);
   const outside = await outsideMembers(ctx, object, ids); if (outside.length && !maySaveBeyond(ctx, object)) throw fieldError(field, 'Member: this member is outside your caseload.');
   return outside;
 }
 
 async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<string, unknown>, custom: Record<string, unknown>, issues: FieldIssue[], q: typeof query): Promise<string[]> {
   const fields = object.fields.filter((f) => f.type === 'lookup' && f.ref === 'member' && (f.custom ? custom : columns)[f.key]); const valueOf = (f: FieldDef) => String((f.custom ? custom : columns)[f.key]);
+  for (const f of fields) if (ctx.ownMembers?.includes(valueOf(f))) issues.push({ path: f.key, message: OWN_RECORD });
   const outside = fields.length ? await outsideMembers(ctx, object.key, fields.map(valueOf), q) : [];
-  if (!maySaveBeyond(ctx, object.key)) for (const f of fields) if (outside.includes(valueOf(f))) issues.push({ path: f.key, message: `${f.label}: this member is outside your caseload.` });
+  if (!maySaveBeyond(ctx, object.key)) for (const f of fields) if (outside.includes(valueOf(f)) && !ctx.ownMembers?.includes(valueOf(f))) issues.push({ path: f.key, message: `${f.label}: this member is outside your caseload.` });
   return outside;
 }
 
