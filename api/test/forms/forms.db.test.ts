@@ -117,8 +117,9 @@ describe.skipIf(!url)('forms', () => {
     const [who] = await db.query<{ email: string }>(`select email from "user" where id = $1`, [trainee]);
     const signed = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: process.env.BETTER_AUTH_URL! }, payload: { email: who!.email, password: PASS } });
     people.toni = { id: trainee, cookie: String([signed.headers['set-cookie']].flat()[0]).split(';')[0]! };
+    // On this case, because a case with its own care manager is not open to the member's other care managers.
     await db.query(`update o_member set care_manager_id = $2 where id = $1`, [member.id, trainee]);
-    await db.query(`update o_episode set backup_care_manager_id = $2 where id = $1`, [episode.id, trainee]); // the case is a circle of its own (PROG-038)
+    await db.query(`update o_episode set backup_care_manager_id = $2 where id = $1`, [episode.id, trainee]);
     const found = async (who: string) => (await request(who, 'GET', '/api/forms/lookup/member?q=ZZTEST')).b.options.map((o: { id: string }) => o.id);
     expect(await found('admin')).toContain(hidden.id);
     expect(await found('toni')).not.toContain(hidden.id);

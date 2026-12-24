@@ -117,6 +117,8 @@
 .sg-props label:not(.ant-checkbox-wrapper) { display: grid; gap: var(--ss-4); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .sg-props > .ant-btn { align-self: flex-start; }
 .sg-props-acts { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
+.sg-offers > li { align-items: start; }
+.sg-offer-acts { display: flex; gap: var(--ss-4); }
 .sg-code { display: block; word-break: break-all; font-size: var(--ss-text-small); }
 .sg-unseen { fill: var(--ant-color-bg-container); }
 .sg-unseen-words { fill: var(--ant-color-text); }
@@ -147,6 +149,7 @@
 .ss-place-label { font-weight: 600; pointer-events: none; }
 .ss-place-handle { cursor: nwse-resize; fill: #fff; stroke-width: 1.5; touch-action: none; }
 .ss-place-static { cursor: default; }
+.ss-place-offer .ss-place-box { stroke-dasharray: 5 3; fill-opacity: 0.12; }
 .ss-sig-c0 { background: #1677ff; } .ss-place-c0 .ss-place-box, .ss-place-c0 .ss-place-handle { fill: #1677ff; stroke: #0958d9; } .ss-place-c0 .ss-place-label { fill: #003eb3; }
 .ss-sig-c1 { background: #eb2f96; } .ss-place-c1 .ss-place-box, .ss-place-c1 .ss-place-handle { fill: #eb2f96; stroke: #c41d7f; } .ss-place-c1 .ss-place-label { fill: #9e1068; }
 .ss-sig-c2 { background: #52c41a; } .ss-place-c2 .ss-place-box, .ss-place-c2 .ss-place-handle { fill: #52c41a; stroke: #389e0d; } .ss-place-c2 .ss-place-label { fill: #237804; }

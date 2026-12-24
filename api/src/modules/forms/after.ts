@@ -150,7 +150,7 @@ async function sendForSigning(ctx: Ctx, requestId: string): Promise<void> {
 export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'helper'): Promise<string> {
   await sendForSigning(ctx, requestId);
   // The person asked for, while they still have to sign; after that, whoever is next. A second signer is reached by the same button.
-  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status <> 'signed' order by (kind = $3) desc, position limit 1`, [ctx.agency.id, requestId, kind]);
+  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status not in ('signed', 'skipped') order by (kind = $3) desc, position limit 1`, [ctx.agency.id, requestId, kind]);
   if (!signer) throw badRequest('Everyone has signed this form.');
   return (await startInPerson(ctx, requestId, signer.id)).url;
 }

@@ -7,17 +7,21 @@ import { env } from '../../env.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, logFailure, notFound } from '../../lib/errors.js';
 import './admin.js';
 import './vault.js';
+import './suggest.js';
 import { getDocument, logAccess } from './files.js';
 import { disposition } from './http-files.js';
 import { coverSheet, markUnfiled, receiveFile, saveScan } from './intake.js';
 import { redact } from './library.js';
 import { keepThumbnail, officeView, thumbnailOf } from './preview.js';
-import { checkPassword, openLink, recordOpen, sharedDocument, watermarked } from './public-files.js';
+import { answerFromLink, askedFor, fileAnswer } from './ask-member.js';
+import { tellWatchers } from './folder-watch.js';
+import { countIntake, openIntakeKey } from './intake-keys.js';
+import { checkGuest, checkGuestCode, checkPassword, openLink, sendGuestCode, recordOpen, sharedDocument, watermarked } from './public-files.js';
 import { moveFolderLimits } from './sharing.js';
-import { discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, type Received } from './storage.js';
+import { cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, type Received } from './storage.js';
 import { addPart, assertAllowedType, cancelUpload, finishUpload, PART_BYTES, startUpload, uploadState } from './uploads.js';
 
 const id = z.object({ id: z.string().uuid() });
@@ -135,22 +139,53 @@ export async function libraryRoutes(app: FastifyInstance) {
   });
 
   // ----- Outside people. No account, no names, rate limited. -----
+  const opening = z.object({ password: z.string().max(200).optional(), guest: z.string().max(200).optional() });
+  app.post<{ Params: { token: string } }>('/api/public/files/:token/code', async (request) => {
+    throttle(request);
+    return sendGuestCode(await openLink(request.params.token, 'view'), z.object({ email: z.string().trim().email('Type your complete email address.').max(200) }).parse(request.body).email);
+  });
+  app.post<{ Params: { token: string } }>('/api/public/files/:token/confirm', async (request) => {
+    throttle(request);
+    const body = z.object({ email: z.string().trim().email('Type your complete email address.').max(200), code: z.string().trim().min(1, 'Code is required.').max(12) }).parse(request.body);
+    return checkGuestCode(await openLink(request.params.token, 'view'), body.email, body.code);
+  });
   app.post<{ Params: { token: string } }>('/api/public/files/:token', async (request) => {
     throttle(request);
     const link = await openLink(request.params.token, 'view');
-    checkPassword(link, (request.body as { password?: string } | undefined)?.password);
+    const { guest, password } = opening.parse(request.body ?? {});
+    const who = await checkGuest(link, guest);
+    checkPassword(link, password);
     const doc = await sharedDocument(link);
-    return { agency: link.agency_name, name: doc.name, mime: doc.mime, can_download: !link.no_download, expires_at: link.expires_at };
+    return { agency: link.agency_name, name: doc.name, mime: doc.mime, can_download: !link.no_download, expires_at: link.expires_at, for: who?.email ?? null };
   });
   app.post<{ Params: { token: string } }>('/api/public/files/:token/content', async (request, reply) => {
     throttle(request);
     const link = await openLink(request.params.token, 'view');
-    checkPassword(link, (request.body as { password?: string } | undefined)?.password);
+    const { guest, password } = opening.parse(request.body ?? {});
+    const who = await checkGuest(link, guest);
+    checkPassword(link, password);
     const doc = await sharedDocument(link);
     let data = await readBlob(link.agency_id, doc.sha256);
-    if (link.watermark) data = await watermarked(data, doc.mime, `${link.agency_name} · shared copy · ${dayIn(link.timezone, now())}`);
-    await recordOpen(link, request.ip);
+    if (link.watermark) data = await watermarked(data, doc.mime, `${who?.email ?? `${link.agency_name} · shared copy`} · ${dayIn(link.timezone, now())}`);
+    await recordOpen(link, request.ip, who);
     return reply.header('content-type', doc.mime).header('content-disposition', disposition(doc.name, true)).header('cache-control', 'private, no-store').send(data);
+  });
+  // A scanner's folder, or a fax or mail service, with its own key.
+  app.post('/api/public/scans', { bodyLimit: MAX_FILE_BYTES }, async (request, reply) => {
+    throttle(request);
+    const { ctx, keyId, source, name } = await openIntakeKey(request.headers.authorization);
+    if (!request.isMultipart()) throw badRequest('Send the file as a form upload.');
+    let sender: string | null = null; const documents: Array<{ id: string; number: string | null; filed: boolean }> = [];
+    for await (const part of request.parts({ limits: { files: 10, fileSize: MAX_FILE_BYTES } })) {
+      if (part.type !== 'file') { if (part.fieldname === 'sender') sender = String(part.value).slice(0, 120); continue; }
+      const data = await part.toBuffer();
+      const { document, filed } = await receiveFile(ctx, { name: cleanName(part.filename || 'Scan.pdf'), data, source, sender: sender ?? name });
+      documents.push({ id: document.id, number: document.number, filed });
+    }
+    if (!documents.length) throw badRequest('Send at least one file.');
+    await countIntake(keyId, documents.length);
+    reply.code(201);
+    return { received: documents.length, documents };
   });
   app.get<{ Params: { token: string } }>('/api/public/uploads/:token', async (request) => {
     throttle(request);
@@ -168,18 +203,23 @@ export async function libraryRoutes(app: FastifyInstance) {
       const { ctxForUser } = await import('../reports/store.js');
       const ctx: Ctx | null = await ctxForUser(link.agency_id, link.created_by);
       if (!ctx) throw badRequest('This link is not valid anymore. Ask the person who sent it for a new one.');
+      const asked = link.todo_id ? await askedFor(ctx, link.todo_id) : null;
+      let answer: { name: string; mime: string; size: number; sha256: string; document_id: string } | null = null;
       for (const file of received) {
         const type = assertAllowedType(ctx, file.name, file.received.head);
-        const kept = await keepBlob(link.agency_id, file.received, type.mime);
+        const kept = await keepBlob(link.agency_id, file.received, type.mime, file.name);
         const { createDocument } = await import('./files.js');
         // Filed where the link points, as supplied by the other person; it waits there for staff to check it.
-        const document = await createDocument(ctx, {
+        const document = asked ? await fileAnswer(ctx, asked, { ...kept, name: file.name, mime: type.mime }) : await createDocument(ctx, {
           ...kept, name: file.name, mime: type.mime, source: link.member_id ? 'member_supplied' : 'file_request', description: `Sent in for: ${link.title}`, tags: link.member_id ? ['member reported'] : [],
           ...(link.member_id ? { memberId: link.member_id, links: [{ object: 'member', recordId: link.member_id }] } : { folderId: link.target_id }),
         });
+        answer ??= { name: document.name, mime: type.mime, size: kept.size, sha256: kept.sha256, document_id: document.id };
         await audit(link, document.id, request.ip);
+        await tellWatchers(link.agency_id, document.id, 'upload', null).catch(logFailure('Folder notices'));
       }
       await query(`update doc_public_link set uploads = uploads + $2, last_used_at = $3 where id = $1`, [link.id, received.length, now()]);
+      if (link.todo_id && answer) await answerFromLink(ctx, link.todo_id, answer);
       const { notifyUsers } = await import('../scheduling/notify.js');
       await notifyUsers(link.agency_id, [link.created_by], { kind: 'action', title: 'A requested document was uploaded', link: link.member_id ? `/o/member/${link.member_id}` : `/documents?folder=${link.target_id}` });
       reply.code(201);

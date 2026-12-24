@@ -42,7 +42,7 @@ export function SigningInboxPage() {
   const asked = params.get('tab') as Tab | null;
   const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
   // One solid button on the page: the request of mine that runs out first.
-  const next = [...rows.mine].filter((r) => r.my_turn).sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
+  const next = [...rows.mine].filter((r) => r.my_turn && r.my_role !== 'editor').sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
   const sign = async (row: InboxRow) => {
     setOpening(row.id);
     try { const link = await api<{ url: string }>(`/api/esign/requests/${row.id}/my-link`, { json: {} }); void navigate(link.url); }
@@ -56,7 +56,7 @@ export function SigningInboxPage() {
   const when = (title: string, key: 'sent_at' | 'expires_at' | 'completed_at'): TableColumnsType<InboxRow>[number] => ({ title, dataIndex: key, render: (v: string | null) => (v ? formatDate(v) : '') });
   const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> };
   const owner: TableColumnsType<InboxRow>[number] = { title: 'Sent by', dataIndex: 'owner_id', render: (v: string | null) => (v ? personName(v) : '') };
-  const go: TableColumnsType<InboxRow>[number] = { title: '', key: 'go', align: 'right', render: (_, r) => (r.my_turn ? <Button type={r.id === next ? 'primary' : 'default'} loading={opening === r.id} onClick={() => void sign(r)}>Review and sign</Button> : <span>Waiting for {(r.waiting_on ?? []).join(', ')}</span>) };
+  const go: TableColumnsType<InboxRow>[number] = { title: '', key: 'go', align: 'right', render: (_, r) => (r.my_turn && r.my_role === 'editor' ? <Button onClick={() => void navigate(`/documents/signing/${r.id}`)}>Review and edit</Button> : r.my_turn ? <Button type={r.id === next ? 'primary' : 'default'} loading={opening === r.id} onClick={() => void sign(r)}>Review and sign</Button> : <span>Waiting for {(r.waiting_on ?? []).join(', ')}</span>) };
   const columns: Record<Tab, TableColumnsType<InboxRow>> = {
     mine: [name, when('Sent', 'sent_at'), when('Expires', 'expires_at'), go],
     waiting: [name, status, people, { title: 'Signed', dataIndex: 'progress' }, when('Sent', 'sent_at'), when('Expires', 'expires_at'), owner],

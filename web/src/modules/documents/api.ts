@@ -9,12 +9,12 @@ export interface DocumentRow {
   version: number; /** The plan's edition, on the final copy of a plan form. */ edition?: string | null; pages: number | null; signers?: string | null; locked_by?: string | null; mismatch?: boolean | null; locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null; owner_id: string | null;
   created_at: string; created_by: string | null; updated_at: string; deleted_at: string | null; snippet?: string | null; link_count?: number; custom?: Record<string, unknown>;
 }
-export type Level = 'viewer' | 'commenter' | 'editor' | 'manager';
-export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; restricted: boolean | null; starred: boolean | null; shared: boolean; level: Level | null; count: number }
+export type Level = 'uploader' | 'previewer' | 'viewer' | 'commenter' | 'viewer_uploader' | 'editor' | 'manager';
+export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; restricted: boolean | null; starred: boolean | null; shared: boolean; level: Level | null; /** May add files, also without seeing what is in it. */ adds: boolean; count: number }
 export interface DocumentSettings { signing_expiry_days: number; reminder_days: number; expiry_notice_days: number[]; storage_limit_gb: number }
 export interface Overview {
   folders: Folder[]; roles: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; tag_colors: Array<{ tag: string; color: string }>; unfiled: number | null;
-  library: { public_links: boolean; upload_links: boolean; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; tags: Array<{ tag: string; count: number }>;
+  library: { public_links: boolean; upload_links: boolean; guest_links: boolean; share_domains: string[]; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; tags: Array<{ tag: string; count: number }>;
   usage: { bytes: number; files: number; documents: number; trashed: number; versions: number; limitBytes: number | null; byCategory: Array<{ category: string | null; bytes: number; documents: number }> };
   limits: { maxBytes: number; maxFiles: number; types: string[]; scanner: { connected: boolean; label: string }; pdfText: boolean };
   settings: DocumentSettings; fax: { connected: boolean; label: string; detail: string };
@@ -50,7 +50,7 @@ export function formatBytes(bytes: number | null | undefined): string {
 const authHeaders = (): Record<string, string> => { const id = activeAgency.get(); return { ...(id ? { 'x-agency-id': id } : {}), ...restrictedHeader() }; };
 
 /** Fetches file bytes through the signed-in session (every open is recorded by the server). */
-export async function fetchBytes(path: string, init: RequestInit = {}): Promise<{ data: ArrayBuffer; type: string; name: string }> {
+export async function fetchBytes(path: string, init: RequestInit = {}): Promise<{ data: ArrayBuffer; type: string; name: string; /** To be read on the screen only. */ previewOnly: boolean }> {
   let response: Response;
   try { response = await fetch(`${API_URL}${path}`, { credentials: 'include', ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string> | undefined) } }); }
   catch { throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); }
@@ -61,7 +61,7 @@ export async function fetchBytes(path: string, init: RequestInit = {}): Promise<
   const header = response.headers.get('content-disposition') ?? '';
   const encoded = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];
   const name = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(header)?.[1] ?? 'download';
-  return { data: await response.arrayBuffer(), type: response.headers.get('content-type') ?? 'application/octet-stream', name };
+  return { data: await response.arrayBuffer(), type: response.headers.get('content-type') ?? 'application/octet-stream', name, previewOnly: response.headers.get('x-document-access') === 'preview' };
 }
 
 export function saveBytes(data: ArrayBuffer, type: string, name: string): void {
@@ -104,7 +104,7 @@ export async function downloadZip(ids: string[], reason?: string): Promise<void>
   saveBytes(file.data, file.type, file.name);
 }
 
-export interface UploadFields { folder_id?: string | null; object?: string; record_id?: string; category?: string | null; description?: string; tags?: string[]; sensitive?: boolean; expires_on?: string | null; on_duplicate?: 'ask' | 'keep_both' | 'new_version' | 'skip'; note?: string }
+export interface UploadFields { folder_id?: string | null; object?: string; record_id?: string; category?: string | null; description?: string; tags?: string[]; sensitive?: boolean; expires_on?: string | null; on_duplicate?: 'ask' | 'keep_both' | 'new_version' | 'skip'; note?: string; /** What the file is: proof that something was sent or decided. */ kind?: 'evidence' }
 
 /** Uploads one file with progress. Returns a handle that can cancel it. */
 export function uploadFile(path: string, file: File, fields: UploadFields | Record<string, string>, onProgress: (percent: number) => void): { done: Promise<{ results?: UploadResult[] } & Record<string, unknown>>; cancel: () => void } {

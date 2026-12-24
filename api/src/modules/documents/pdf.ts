@@ -549,7 +549,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
       }
       continue;
     }
-    if ((field.type === 'signature' || field.type === 'initials') && field.image) {
+    if (['signature', 'initials', 'drawing'].includes(field.type) && field.image) {
       const image = await doc.embedPng(field.image);
       const room = field.caption ? h * 0.78 : h;
       const scale = Math.min(w / image.width, room / image.height);

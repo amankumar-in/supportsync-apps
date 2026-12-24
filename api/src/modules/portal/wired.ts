@@ -14,6 +14,7 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { createDocument } from '../documents/files.js';
+import { held } from '../documents/esign.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
 import { checkFileType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
@@ -241,11 +242,11 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
 
 // ---------- Documents to sign (documents module) ----------
 
-interface SignerLine { wants_paper_at: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
+interface SignerLine { wants_paper_at: Date | null; wait_days: number | null; not_before: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
 
 async function signerLines(view: View): Promise<SignerLine[]> {
   const rows = await query<SignerLine>(
-    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, r.episode_id, r.title, r.order_mode, r.expires_at
+    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, s.wait_days, s.not_before, r.episode_id, r.title, r.order_mode, r.expires_at
        from sig_signer s join o_signature_request r on r.id = s.request_id
       where s.agency_id = $1 and r.agency_id = $1 and r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and r.member_id = $2 order by r.sent_at desc nulls last, s.position`, [view.agency.id, view.member.id]);
   const rules = await episodeRules(view);
@@ -253,7 +254,7 @@ async function signerLines(view: View): Promise<SignerLine[]> {
   for (const row of rows.filter((r) => rules.see('todos', r.episode_id))) byRequest.set(row.request_id, [...(byRequest.get(row.request_id) ?? []), row]);
   const mine: SignerLine[] = [];
   for (const lines of byRequest.values()) {
-    const active = new Set(activeSigners(lines.map((l) => ({ id: l.id, position: l.position, status: l.status })), lines[0]!.order_mode));
+    const active = new Set(activeSigners(lines.map((l) => ({ id: l.id, position: l.position, status: l.status, held: held(l) })), lines[0]!.order_mode));
     for (const line of lines) {
       if (!active.has(line.id) || line.status === 'signed' || line.status === 'declined') continue;
       // Nobody signs in another person's place: a member sees their own line, a helper only the line that names them.
@@ -305,7 +306,7 @@ export async function openToSign(view: View, signerId: string) {
   const line = isUuid(signerId) ? (await signerLines(view)).find((l) => l.id === signerId) : undefined;
   if (!line) throw neutral();
   // A consent or release signed here needs the member's password again for this document (FORM-202).
-  if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release')`, [line.id, view.agency.id, view.account.user_id]);
+  if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release') and s.identity_check not in ('access_code', 'phone_code', 'sso', 'id_check')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
   await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
