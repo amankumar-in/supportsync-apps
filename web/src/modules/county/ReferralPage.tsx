@@ -58,7 +58,7 @@ export function ReferralPage() {
         { title: 'Units', key: 'units', render: (_, x) => (!d.can_edit || !live ? x.units ?? '' : <InputNumber key={`${x.event_id}:${x.units}`} aria-label={`Units on ${formatDate(x.on)}`} className="cy-units" size="small" min={0} max={24} disabled={!x.attendance} defaultValue={x.units ?? undefined} placeholder={x.suggested === null ? undefined : String(x.suggested)} onBlur={(e) => { const v = e.target.value.trim() === '' ? null : Number(e.target.value); if (v !== null && !Number.isNaN(v) && v !== x.units) void set(x, { units: v }); }} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />) },
         { title: 'On the invoice', key: 'invoice', render: (_, x) => <>{!d.can_edit || !live ? (x.invoice === null ? '' : x.invoice ? 'Yes' : 'No') : <Choose label={`On the invoice, ${formatDate(x.on)}`} disabled={!x.attendance} value={x.invoice === null ? null : x.invoice ? 'yes' : 'no'} onChange={(v) => void set(x, { invoice: v === 'yes' })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />}{x.invoice_number && <small className="cy-sub">Invoice {x.invoice_number}</small>}</> },
       ]} />}
-      {live && L.sessions.some((x) => x.attendance && x.units === null) && <p className="cy-by">The gray number is what the program’s rule suggests. Type a number to set it yourself.</p>}
+      {live && L.sessions.some((x) => x.attendance && x.units === null) && <p className="cy-by">Gray numbers come from the program’s rules. Enter a number to override.</p>}
     </Section>
   );
   return (
@@ -81,7 +81,7 @@ export function ReferralPage() {
             {Boolean(r.reporting) && <Fold title="Reporting instructions" summary={String(r.reporting).slice(0, 90)}><p className="cy-words">{String(r.reporting)}</p></Fold>}
             {Boolean(r.notes) && <Fold title="Notes" summary={String(r.notes).slice(0, 90)}><p className="cy-words">{String(r.notes)}</p></Fold>}
             {Array.isArray(r.closing_done) && <Fold title="Closing checklist" summary={`${r.closing_done.length} steps done`}><Facts items={(r.closing_done as Array<{ step: string; by_name: string; at: string }>).map((c) => [c.step, `${c.by_name}, ${formatDateTime(c.at)}`])} /></Fold>}
-            {can('document.view') && <Fold title="Documents" summary="The county’s letters and what was filed with them"><RecordFiles object="county_authorization" id={r.id} label={String(r.number)} category="referral" emptyText="No documents" /></Fold>}
+            {can('document.view') && <Fold title="Documents" summary="County letters and attachments"><RecordFiles object="county_authorization" id={r.id} label={String(r.number)} category="referral" emptyText="No documents" /></Fold>}
             <Fold title="History" summary={`Last change ${formatDateTime(r.updated_at)}`}><RecordHistory object="county_authorization" id={r.id} /></Fold>
           </Folds>
         </Columns>
