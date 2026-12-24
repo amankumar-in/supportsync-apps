@@ -115,11 +115,11 @@ function DaySheet() {
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
 
-  const byStaff = useMemo(() => {
+  const byStaff = (() => {
     const map = new Map<string, CalEvent[]>();
     for (const e of shown) { const k = e.staff_id ?? 'none'; map.set(k, [...(map.get(k) ?? []), e]); }
     return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
-  }, [shown, staffById]);
+  })();
 
   return (
     <CalPage
