@@ -19,6 +19,7 @@ import { fillAcceptanceDates, moveReferralPaths } from './modules/clinical/refer
 import { adoptAgreements } from './modules/partners/agreements.js';
 import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
+import { completeStandardRoles } from './modules/setup/standard-roles.js';
 import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, grantRecordRights, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
@@ -65,6 +66,8 @@ export const START_STEPS: StartStep[] = [
   { key: 'plan_areas', failed: 'Care plan areas without a need could not be marked', run: markAreasWithoutNeed },
   { key: 'import_permissions', failed: 'Import permissions could not be granted', run: grantImportPermissions },
   { key: 'lead_export_health', failed: 'The permission to export leads with health information could not be granted', run: grantExportOfHealthLeads },
+  // After every step that moves a permission or takes one away.
+  { key: 'standard_roles', failed: 'New permissions could not be added to the standard roles', run: completeStandardRoles },
   { key: 'catalog', failed: 'New modules could not be added to packages', run: syncCatalog },
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
