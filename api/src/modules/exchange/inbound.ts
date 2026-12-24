@@ -9,6 +9,7 @@ import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
 import { claim, release } from './sftp.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { assertPlanFilesOpen } from './send.js';
 import { differs, type Proposal } from './proposals.js';
 import { openChange } from '../eligibility/reviews.js';
 import { count } from '../../lib/words.js';
@@ -185,6 +186,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
 }
 
 export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
+  await assertPlanFilesOpen(ctx);
   // Two copies of one file that arrive at the same moment are read one after the other, so the second finds the first.
   const key = `file:${input.payerId}:${input.kind}:${createHash('sha256').update(input.data).digest('hex')}`; for (let tries = 0; !(await claim(ctx.agency.id, key, 5)); tries += 1) { if (tries >= 60) throw conflict('This file is being read right now. Try again in a minute.'); await new Promise((r) => setTimeout(r, 250)); }
   try { return await receiveOne(ctx, input); } finally { await release(ctx.agency.id, key); }
@@ -721,7 +723,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
   if (file.direction !== 'inbound' || !isInboundKind(file.kind)) throw badRequest('Only a file received from a plan can be applied.');
   if (file.status === 'replaced') throw badRequest('The plan sent a corrected file, which was applied. This one stays on record and is not applied.');
   if (file.status === 'blocked') throw badRequest('This file could not be read, so it cannot be applied. Fix the plan’s file setup or ask the plan for a corrected file.');
-  if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
+  await assertPlanFilesOpen(ctx); if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
   if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Tick the box to say you understand before applying.`);
   const a = await applyContext(ctx, file);
   const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);

@@ -17,7 +17,7 @@ import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../m
 import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
 import '../modules/exchange/proposals.js';
 import { followUpSentFiles } from '../modules/exchange/delivery.js';
-import { SENT, recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, decideProtectedContact, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
+import { SENT, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, decideProtectedContact, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
 import { checkProfile, NAME_PARTS, readTemplate, recognizeName, templatesToAskFor, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
 import { confirmProfile, createProfile, dropPlanned, editionToday, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile, versionsOf } from '../modules/exchange/profiles.js';
 import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues, codesOf, effectiveOf, fileSchema, valueListFor, type FileKind } from '../modules/exchange/schema.js';
@@ -29,7 +29,10 @@ import { closeTask, createTask, notify } from '../modules/clinical/common.js';
 import { collectDuePlanFiles, collectPlanFiles } from '../modules/exchange/pickup.js';
 import { planFilePeople, reportingOwner } from '../modules/exchange/people.js';
 import { checkTask, OPEN_ROW } from '../modules/exchange/queue.js';
-import { connectionFor, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
+import { saveSecret, withSecret } from '../modules/exchange/connections.js';
+import { comparePeriods, gapOwners, labelsOf, proofPack, reportFile, validationReport, warningGroups } from '../modules/exchange/report.js';
+import { deliverOutbound, recordEnteredByHand, retryDueSends } from '../modules/exchange/send.js';
+import { connectionFor, testConnection } from '../modules/exchange/sftp.js';
 import { isAway } from '../modules/messaging/rules.js';
 import { userSetting } from '../modules/messaging/settings.js';
 import { addBusinessDays } from '../modules/workflow/calendar.js';
@@ -80,21 +83,35 @@ async function fileView(ctx: Ctx, id: string) {
     // Shown on a file still being prepared or approved, so nobody signs off on rows that no longer match the records.
     outOfDate: file.kind !== 'CUSTOM' && !inbound && ['draft', 'awaiting_approval'].includes(String(file.status)) ? changesText(await changesSinceBuilt(ctx, file as RecordRow)) : null,
     connection: file.direction === 'outbound' && file.payer_id ? Boolean(await connectionFor(ctx, String(file.payer_id), 'rtf')) : false,
+    warnings: !inbound && file.kind !== 'CUSTOM' && file.status === 'draft' ? await warningGroups(ctx.agency.id, id) : [],
+    // How the plan takes this file, by its setup.
+    route: !inbound && file.kind !== 'CUSTOM' && file.profile_id ? packagingOf(toProfile(await getRecord(ctx, 'exchange_profile', String(file.profile_id), { system: true })), file.kind as FileKind).route ?? 'not_set' : null,
+    proof: await proofOf(ctx, file.proof),
   };
+}
+
+async function proofOf(ctx: Ctx, given: unknown) {
+  const list = (given as Array<{ document_id: string; what: string; on: string; by: string }> | null) ?? []; if (!list.length) return [];
+  const names = new Map((await query<{ id: string; name: string }>(`select id, name from o_document where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, list.map((p) => p.document_id)])).map((d) => [d.id, d.name])); return list.map((p) => ({ ...p, name: names.get(p.document_id) ?? 'Document' }));
 }
 
 /** One calendar line per expected file, with whether it arrived or left. */
 /** The rows of a plan's file name everybody in it, whatever program they are in. Only people who work on plan files read them; whoever may only view sees the files and their counts. */
 const assertRows = (ctx: Ctx) => { assertCan(ctx, 'exchange_file.view'); if (!ctx.can('exchange_file.edit') && !ctx.can('exchange_file.create')) throw forbidden('The rows of a plan file are open to people who work on plan files.'); };
+/** Where a file stands, in the words of the reporting calendar. A period counts as reported once the plan confirmed the file. */
+function stageOf(state: string, f: { status: string; errors: number } | undefined): string {
+  if (f && ['acknowledged', 'accepted'].includes(f.status)) return 'reported'; if (f?.status === 'rejected') return 'rejected'; if (state === 'done') return f?.status === 'sent' ? 'sent' : 'received'; if (state === 'overdue') return 'overdue';
+  return !f ? 'not_started' : ['approved', 'generated'].includes(f.status) ? 'ready' : f.errors ? 'errors' : 'building';
+}
 export async function calendar(ctx: Ctx, today: string) {
   const from = addDays(today, -45);
   const to = addDays(today, 45);
   const profiles = await query<{ id: string; name: string; payer_id: string; payer_name: string; status: string; files: Profile['files']; holidays: string[] | null; set_up_on: string }>(
     `select pr.id, pr.name, pr.payer_id, p.name as payer_name, pr.status, pr.files, pr.holidays, to_char((pr.created_at at time zone '${(ctx.agency.timezone || 'America/Los_Angeles').replace(/'/g, '')}')::date, 'YYYY-MM-DD') as set_up_on from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.payer_id is not null`, [ctx.agency.id]);
-  const files = await query<{ id: string; number: string; kind: string; payer_id: string; direction: string; status: string; period_start: string | null; period_end: string | null; created_on: string; delivered_on: string | null }>(
-    `select id, number, kind, payer_id, direction, status, to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
+  const files = await query<{ id: string; number: string; kind: string; payer_id: string; direction: string; status: string; errors: number; period_start: string | null; period_end: string | null; created_on: string; delivered_on: string | null }>(
+    `select id, number, kind, payer_id, direction, status, coalesce(error_count, 0)::int as errors, to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
             to_char((created_at at time zone $2)::date, 'YYYY-MM-DD') as created_on, to_char((delivered_at at time zone $2)::date, 'YYYY-MM-DD') as delivered_on
-       from o_exchange_file where agency_id = $1 and deleted_at is null and kind <> 'CUSTOM' and status not in ('cancelled','blocked') and created_at > $3::date - 120 order by created_at`,
+       from o_exchange_file where agency_id = $1 and deleted_at is null and kind <> 'CUSTOM' and status not in ('cancelled','blocked','simulated') and created_at > $3::date - 120 order by created_at`,
     [ctx.agency.id, ctx.agency.timezone || 'America/Los_Angeles', today]);
   const items: Array<Record<string, unknown>> = [];
   for (const profile of profiles) {
@@ -119,7 +136,7 @@ export async function calendar(ctx: Ctx, today: string) {
           const state = done ? 'done' : e.due < today ? 'overdue' : match ? 'in_progress' : e.due === today ? 'due_today' : 'upcoming';
           items.push({
             key: `${profile.id}:${kind}:${cadence.label ?? ''}:${e.due}`, kind, kindName: FILE_NAMES[kind].name, direction, payerId: profile.payer_id, payerName: profile.payer_name, profileId: profile.id, profileStatus: profile.status,
-            label: e.label || cadenceText(cadence), due: e.due, windowStart: e.windowStart, periodStart: e.periodStart, periodEnd: e.periodEnd, state, timingConfirmed: e.confirmed, basis: e.basis, source: e.source,
+            label: e.label || cadenceText(cadence), due: e.due, windowStart: e.windowStart, periodStart: e.periodStart, periodEnd: e.periodEnd, state, stage: stageOf(state, match), timingConfirmed: e.confirmed, basis: e.basis, source: e.source,
             file: match ? { id: match.id, number: match.number, status: match.status } : null,
             message: state === 'overdue' ? (direction === 'inbound' ? 'Expected from the plan and not received.' : match ? 'Past its date and not sent yet.' : 'Past its date and not started.') : null,
           });
@@ -200,7 +217,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     };
     reportingTimer = setInterval(() => { void tick(); }, 6 * 60 * 60 * 1000); reportingTimer.unref();
     setTimeout(() => { void tick(); }, 90_000).unref();
-    pickupTimer ??= setInterval(() => { void collectDuePlanFiles().catch((error: Error) => app.log.error({ error: error.message }, 'Collecting plan files failed')); }, 10 * 60 * 1000); pickupTimer.unref();
+    pickupTimer ??= setInterval(() => { void collectDuePlanFiles().catch((error: Error) => app.log.error({ error: error.message }, 'Collecting plan files failed')); void retryDueSends().catch((error: Error) => app.log.error({ error: error.message }, 'Sending plan files again failed')); }, 10 * 60 * 1000); pickupTimer.unref();
   });
   // ---------- what every screen needs ----------
   app.get('/api/exchange/options', async (request) => {
@@ -209,14 +226,15 @@ export async function exchangeRoutes(app: FastifyInstance) {
     await ensureDefaults(ctx);
     const payers = await query(`select id, name, short_name, type, ack_window_days from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);
     const profiles = await query(`select id, name, payer_id, status, is_reference, confirmation_ref, confirmed_on, files from o_exchange_profile where agency_id = $1 and deleted_at is null order by is_reference desc nulls last, name`, [ctx.agency.id]);
-    const connections = await query<Record<string, unknown>>(`select id, name, payer_id, status, last_test_ok, last_tested_at, secret_name from o_exchange_connection where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+    const connections = await query<Record<string, unknown>>(`select id, name, payer_id, status, last_test_ok, last_tested_at, secret_name, route, send_plan_files, offered_fingerprint, file_encryption from o_exchange_connection where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+    const signIn = await withSecret(ctx.agency.id, connections as Array<{ id: string; secret_name?: unknown }>);
     const programs = await query(`select id, name, type from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
     const people = await query(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
     return {
       today: todayIn(ctx.agency.timezone), schemaVersion: SCHEMA_VERSION, statewideNote: STATEWIDE_NOTE, notConfirmedWarning: NOT_CONFIRMED_WARNING,
       files: schemaSummary(), payers, programs, people,
       profiles: profiles.map((p) => ({ ...p, files: undefined, enabled: FILE_KINDS.filter((k) => (p.files as Profile['files'])?.[k]?.enabled !== false && (p.files as Profile['files'])?.[k]) })),
-      connections: connections.map(({ secret_name, ...c }) => ({ ...c, secretIsSet: secretIsSet(secret_name) })),
+      connections: connections.map(({ secret_name: _, ...c }) => ({ ...c, secretIsSet: signIn.has(String(c.id)) })),
       routes: Object.entries(routeLabels).map(([value, label]) => ({ value, label })), extraSources: EXTRA_SOURCES, nameParts: NAME_PARTS, sampleOffered: isFictionalOnly(ctx.agency) && !profiles.some((p) => p.status === 'fictional'), questionsForPlan: QUESTIONS_FOR_PLAN,
       can: {
         receive: ctx.can('exchange_file.create'), work: ctx.can('exchange_file.edit'), setup: ctx.can('exchange_profile.edit'), createSetup: ctx.can('exchange_profile.create'),
@@ -270,8 +288,10 @@ export async function exchangeRoutes(app: FastifyInstance) {
       requireSecondApprover: z.boolean().optional(), reviewScore: z.number().int().min(40, 'Use a number from 40 to 100.').max(100, 'Use a number from 40 to 100.').optional(), taskAssigneeId: z.string().nullable().optional(), backupId: z.string().nullable().optional(),
       inboundGraceDays: z.number().int().min(0).max(30, 'Use a number from 0 to 30.').optional(), reminderDays: z.number().int().min(1, 'Use a number from 1 to 30.').max(30, 'Use a number from 1 to 30.').optional(), maxFileMb: z.number().int().min(1, 'Use a number from 1 to 50.').max(50, 'Use a number from 1 to 50.').optional(),
       staff: z.record(z.string(), z.object({ type: z.enum(['1', '2']).optional(), phone: z.string().regex(/^\d{10}$/, 'Enter phone numbers as 10 digits.').optional().or(z.literal('')) })).optional(),
-      csServiceByProgram: z.record(z.string(), z.string()).optional(), repeatReferralStatus: z.record(z.string(), z.boolean()).optional(), ackDays: z.record(z.string(), z.number().int().min(1).max(60)).optional(), crosswalks: z.record(z.string(), z.unknown()).optional(),
-    }).parse(request.body);
+      csServiceByProgram: z.record(z.string(), z.string()).optional(), repeatReferralStatus: z.record(z.string(), z.boolean()).optional(), ackDays: z.record(z.string(), z.number().int().min(1).max(60)).optional(),
+      // A method without a value is not confirmed: its contacts are listed as gaps and are in no count.
+      crosswalks: z.object({ outreachMethod: z.record(z.string(), z.enum(['In-Person', 'Telephonic/electronic']).nullable()).optional(), interactionMethod: z.record(z.string(), z.enum(['in_person', 'remote']).nullable()).optional() }).strict().optional(),
+    }).strict().parse(request.body);
     const before = await getSettings(ctx.agency.id);
     const saved = await saveSettings(ctx, body as never);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'exchange_settings', summary: 'Changed plan data file settings', changes: Object.fromEntries(Object.keys(body).map((k) => [k, { from: (before as never)[k], to: (saved as never)[k] }])), ip: ctx.ip, userAgent: ctx.userAgent });
@@ -345,6 +365,12 @@ export async function exchangeRoutes(app: FastifyInstance) {
   });
 
   // ---------- connections ----------
+  /** Writes or replaces the password or key. It is stored encrypted and never comes back in an answer. */
+  app.put<{ Params: { id: string } }>('/api/exchange/connections/:id/secret', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'exchange_connection.edit');
+    return saveSecret(ctx, request.params.id, z.object({ secret: z.string('Password or key is required.').min(1, 'Password or key is required.').max(20_000) }).parse(request.body).secret);
+  });
   app.post<{ Params: { id: string } }>('/api/exchange/connections/:id/test', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_connection.edit');
@@ -433,28 +459,28 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.create');
     const body = z.object({ kind: z.string().refine(isOutboundKind, 'Choose which file to prepare.'), payerId: uuid('the plan'), periodStart: isoDate, periodEnd: isoDate, correctsFileId: uuid('the file to correct').nullable().optional() }).parse(request.body);
-    const file = await startOutbound(ctx, body as never);
+    assertCan(ctx, 'plan_files.send'); const file = await startOutbound(ctx, body as never);
     reply.code(201);
     return fileView(ctx, file.id);
   });
   const step = (path: string, run: (ctx: Ctx, id: string, body: unknown) => Promise<RecordRow>) => app.post<{ Params: { id: string } }>(`/api/exchange/files/:id/${path}`, async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'exchange_file.edit');
+    assertCan(ctx, 'plan_files.send');
     await run(ctx, request.params.id, request.body ?? {});
     return fileView(ctx, request.params.id);
   });
   step('refresh', (ctx, id) => refreshOutbound(ctx, id));
-  step('submit', (ctx, id, body) => submitOutbound(ctx, id, z.object({ acknowledgeWarnings: z.boolean().optional() }).parse(body)));
+  step('submit', (ctx, id, body) => submitOutbound(ctx, id, z.object({ reasons: z.record(z.string(), z.string().max(500)).optional() }).parse(body)));
   step('approve', (ctx, id, body) => decideOutbound(ctx, id, { approve: true, ...z.object({ note: z.string().max(500).optional() }).parse(body) }));
   step('return', (ctx, id, body) => decideOutbound(ctx, id, { approve: false, ...z.object({ note: z.string().trim().min(1, 'Say what needs to change.').max(500) }).parse(body) }));
   step('generate', (ctx, id) => generateOutbound(ctx, id));
-  step('deliver', (ctx, id, body) => deliverOutbound(ctx, id, z.object({ route: z.enum(['sftp', 'portal', 'secure_email']), reference: z.string().max(250).nullable().optional() }).parse(body)));
-  step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), note: z.string().trim().min(10, 'Say which template you filled in and who it went to.').max(1000) }).parse(body)));
+  step('deliver', (ctx, id, body) => deliverOutbound(ctx, id, z.object({ route: z.enum(['sftp', 'portal', 'secure_email'], 'Choose how the file goes.'), reference: z.string().max(250).nullable().optional(), at: z.string().max(40).nullable().optional(), document_ids: z.array(z.uuid()).max(10).nullable().optional() }).parse(body)));
+  step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), at: z.string().max(40).nullable().optional(), document_ids: z.array(z.uuid()).max(10).nullable().optional(), note: z.string().trim().min(10, 'Say which template you filled in and who it went to.').max(1000) }).parse(body)));
   step('acknowledge', (ctx, id, body) => acknowledgeOutbound(ctx, id, z.object({ reference: z.string().trim().min(1, 'Enter the plan’s confirmation.').max(250), receivedOn: isoDate.nullable().optional(), note: z.string().max(500).nullable().optional() }).parse(body)));
   step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Say why this file is being canceled.').max(500) }).parse(body).reason));
   app.patch<{ Params: { id: string } }>('/api/exchange/rows/:id', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'exchange_file.edit');
+    assertCan(ctx, 'plan_files.send');
     const body = z.object({ reason: z.string().max(500).optional(), excluded: z.boolean() }).parse(request.body);
     const { file, row } = await editRow(ctx, request.params.id, body);
     return { row, summary: await outboundSummary(file.id) };
@@ -462,7 +488,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/exchange/rows/:id/protected-contact', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'exchange_file.edit');
+    assertCan(ctx, 'plan_files.send');
     const { file, row } = await decideProtectedContact(ctx, request.params.id, z.object({ share: z.boolean('Choose whether the plan gets it.'), reason: z.string().trim().min(1, 'Reason is required.').max(500) }).parse(request.body));
     return { row, summary: await outboundSummary(file.id) };
   });
@@ -471,7 +497,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.get('/api/exchange/files', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.view');
-    const q = z.object({ direction: z.enum(['inbound', 'outbound']).optional(), kind: z.string().optional(), payerId: z.string().optional(), status: z.string().optional(), q: z.string().max(100).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25) }).parse(request.query);
+    const q = z.object({ direction: z.enum(['inbound', 'outbound']).optional(), kind: z.string().optional(), payerId: z.string().optional(), status: z.string().optional(), from: isoDate.optional(), to: isoDate.optional(), q: z.string().max(100).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25) }).parse(request.query);
     const where = ['f.agency_id = $1'];
     const params: unknown[] = [ctx.agency.id];
     const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
@@ -479,6 +505,9 @@ export async function exchangeRoutes(app: FastifyInstance) {
     if (q.kind) add('f.kind = ?', q.kind);
     if (q.payerId && isUuid(q.payerId)) add('f.payer_id = ?', q.payerId);
     if (q.status) add('f.status = ?', q.status);
+    // A file of a period that touches these days; one without a period counts by the day it came or was made.
+    if (q.from) add('coalesce(f.period_end, agency_day(f.agency_id, f.created_at)) >= ?::date', q.from);
+    if (q.to) add('coalesce(f.period_start, agency_day(f.agency_id, f.created_at)) <= ?::date', q.to);
     if (q.q?.trim()) add(`(f.file_name ilike ? or f.number ilike $${params.length + 1} or f.sha256 ilike $${params.length + 1})`, `%${q.q.trim().replace(/[%_\\]/g, '\\$&')}%`);
     const [count] = await query<{ n: number }>(`select count(*)::int as n from o_exchange_file f where ${where.join(' and ')}`, params);
     const rows = await query(`${FILE_SQL} where ${where.join(' and ')} order by f.created_at desc limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`, params);
@@ -500,18 +529,33 @@ export async function exchangeRoutes(app: FastifyInstance) {
     };
     const [count] = await query<{ n: number }>(`select count(*)::int as n from exchange_file_row where file_id = $1 and agency_id = $2 ${filter[q.show]}`, [file.id, ctx.agency.id]);
     const rows = await query(
-      `select id, row_index, raw, "values", extras, problems, member_id, member_label, match_status, match_reason, candidates, change, change_cells, overrides, links, excluded, excluded_reason, result - 'hints' - 'notes' as result, applied_at
+      `select id, row_key, row_index, raw, "values", extras, problems, member_id, member_label, match_status, match_reason, candidates, change, change_cells, overrides, links, excluded, excluded_reason, result - 'hints' - 'notes' as result, applied_at
          from exchange_file_row where file_id = $1 and agency_id = $2 ${filter[q.show]} order by row_index limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`, [file.id, ctx.agency.id]);
     const columns = isFileKind(file.kind) ? allFiles().find((f) => f.id === file.kind)!.columns.map((c) => ({ id: c.id, label: c.label, table: c.table, requirement: c.requirement, format: c.format, codes: c.codes })) : [];
     if (q.page === 1) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: 'Opened the rows of a plan data file', ip: ctx.ip, userAgent: ctx.userAgent });
-    return { rows, total: count?.n ?? 0, page: q.page, pageSize: q.pageSize, columns };
+    const owners = file.direction === 'outbound' && file.status === 'draft' ? await gapOwners(ctx, file.id) : {};
+    return { rows: rows.map(({ row_key, ...r }) => ({ ...r, owner: owners[String(row_key)] ?? null })), total: count?.n ?? 0, page: q.page, pageSize: q.pageSize, columns, labels: isFileKind(file.kind) ? labelsOf(file.kind, String(file.schema_version ?? '') || undefined) : {} };
+  });
+  /** Every issue with its rule and the page of the state's guide; the same as a file with `download`. */
+  app.get<{ Params: { id: string } }>('/api/exchange/files/:id/report', async (request, reply) => {
+    const ctx = await requireMember(request); assertRows(ctx); const q = z.object({ level: z.enum(['error', 'warning']).optional(), column: z.string().max(60).optional(), download: z.enum(['1']).optional() }).parse(request.query);
+    const file = await getRecord(ctx, 'exchange_file', request.params.id); if (!q.download) return validationReport(ctx, file, q);
+    return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="${String(file.number)}_validation.csv"`).send(await reportFile(ctx, file, q));
+  });
+  /** What is different from the last file the plan got. */
+  app.get<{ Params: { id: string } }>('/api/exchange/files/:id/compare', async (request) => {
+    const ctx = await requireMember(request); assertRows(ctx); const file = await getRecord(ctx, 'exchange_file', request.params.id); if (!isOutboundKind(file.kind)) throw badRequest('Only a file for a plan can be compared.'); return comparePeriods(ctx, file);
+  });
+  app.get<{ Params: { id: string } }>('/api/exchange/files/:id/proof-pack', async (request, reply) => {
+    const ctx = await requireMember(request); assertRows(ctx); const pack = await proofPack(ctx, await getRecord(ctx, 'exchange_file', request.params.id));
+    return reply.header('Content-Type', 'application/zip').header('Content-Disposition', `attachment; filename="${pack.name}"`).send(pack.data);
   });
   /** The stored copy, byte for byte. Every download is recorded. */
   app.get<{ Params: { id: string } }>('/api/exchange/files/:id/download', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.view');
-    if (!ctx.can('data.export') && !ctx.can('exchange_file.edit')) throw forbidden('Downloading a file needs permission to export data or to work on plan data files.');
     const file = await getRecord(ctx, 'exchange_file', request.params.id, { system: true });
+    if (!ctx.can('data.export') && !ctx.can(file.direction === 'outbound' && file.kind !== 'CUSTOM' ? 'plan_files.send' : 'exchange_file.edit')) throw forbidden('Downloading a file needs permission to export data or to work on plan data files.');
     if (!file.sha256) throw badRequest('This file has not been made yet, so there is nothing to download.');
     const data = await readKept(ctx.agency.id, String(file.sha256));
     await logEvent(ctx, file.id, 'downloaded', `Downloaded ${String(file.file_name)}.`, { sha256: file.sha256 });

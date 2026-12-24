@@ -4,6 +4,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import { audit } from '../../platform/audit.js';
 import crosswalks from './schemas/crosswalks.json' with { type: 'json' };
 
 export interface StaffEntry { type?: '1' | '2'; phone?: string }
@@ -55,6 +56,8 @@ export async function saveSettings(ctx: Ctx, patch: Partial<ExchangeSettings>): 
 /** Adds a line to a file's history. */
 export async function logEvent(ctx: Ctx, fileId: string | null, action: string, summary: string, detail: Record<string, unknown> = {}): Promise<void> {
   await query(`insert into exchange_event (agency_id, file_id, at, user_id, user_name, action, summary, detail) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [ctx.agency.id, fileId, now(), ctx.user.id, ctx.user.name, action, summary, JSON.stringify(detail)]);
+  // The audit trail gets the step and the file, not the words: a row's history can name a member.
+  if (fileId) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'exchange_file', recordId: fileId, summary: `Plan data file: ${action.replaceAll('_', ' ')}`, ip: ctx.ip, userAgent: ctx.userAgent });
 }
 
 export const todayIn = dayIn;

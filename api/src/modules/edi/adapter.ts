@@ -16,6 +16,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { secretOf } from '../exchange/connections.js';
 import { connectionFor, pullFiles, pushFile } from '../exchange/sftp.js';
 import './tables.js';
 
@@ -64,7 +65,7 @@ export function readiness(partner: Partner | null, transaction: EdiTransaction):
   if (!['manual', 'stedi'].includes(partner.route) && !partner.envelope.senderId) gaps.push('our ID with this payer (ISA06)');
   if (!['manual', 'stedi'].includes(partner.route) && !partner.envelope.receiverId) gaps.push('the payer’s ID (ISA08)');
   if (['sftp', 'availity'].includes(partner.route)) {
-    if (!c.host || !c.username || !c.secret_name) gaps.push('the server address, user name and secret');
+    if (!c.host || !c.username || !(c.secret_set_at || c.secret_name)) gaps.push('the server address, user name and password or key');
     if (['837p', '837i', '276', '278', '270', 'rtf'].includes(transaction) && !c.outbound_folder) gaps.push('the folder for files we send');
   }
   if (partner.route === 'core' && !c.endpoint_url) gaps.push('the real-time web address');
@@ -104,7 +105,7 @@ export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransa
   switch (p.route) {
     case 'sftp': case 'availity': {
       try {
-        const remotePath = await pushFile(p.connection, file.name, Buffer.from(file.text, 'utf8'));
+        const remotePath = await pushFile(p.connection, file.name, Buffer.from(file.text, 'utf8'), ctx);
         result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Placed in the ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. The payer’s acknowledgment (999) comes back in its folder.` };
       } catch (error) { result = { ok: false, route: p.route, reference: null, message: (error as Error).message }; }
       break;
@@ -121,8 +122,10 @@ export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransa
 /** Real-time X12 in a CAQH CORE SOAP envelope (Rule 2.2.0), the payer's credentials read from the named server setting. */
 async function sendCore(p: Partner, x12: string, transaction: EdiTransaction): Promise<SendResult> {
   const { buildCoreEnvelope, readCoreEnvelope, caqhCredentials } = await import('../eligibility/transports.js');
-  const creds = caqhCredentials(process.env as Record<string, string | undefined>, String(p.connection.secret_name ?? '').replace(/^EXCHANGE_SFTP_/, '') || null);
-  if (!creds) return { ok: false, route: 'core', reference: null, message: 'The real-time sign-in is not set on the server.' };
+  // What was typed on the connection comes first; the server setting is the older way.
+  const typed = p.connection.secret_set_at && p.connection.username ? await secretOf(p.connection) : null;
+  const creds = typed ? { username: String(p.connection.username), password: typed } : caqhCredentials(process.env as Record<string, string | undefined>, String(p.connection.secret_name ?? '').replace(/^EXCHANGE_SFTP_/, '') || null);
+  if (!creds) return { ok: false, route: 'core', reference: null, message: 'No user name and password are saved for this connection.' };
   const payloadType = transaction === '270' ? 'X12_270_Request_005010X279A1' : transaction === '276' ? 'X12_276_Request_005010X212' : transaction === '278' ? 'X12_278_Request_005010X217E1_2' : 'X12_005010_Request_Batch_Submission';
   const payloadId = createHash('sha256').update(x12).digest('hex').slice(0, 32);
   const envelope = buildCoreEnvelope({ x12, payloadId, at: now(), senderId: p.envelope.senderId, receiverId: p.envelope.receiverId, username: creds.username, password: creds.password, payloadType });

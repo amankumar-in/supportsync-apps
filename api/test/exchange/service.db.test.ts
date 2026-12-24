@@ -36,6 +36,8 @@ describe.skipIf(!url)('plan data files with a database', () => {
   const count = async (table: string, where = '') => Number((await db.query<{ n: number }>(`select count(*)::int as n from ${table} where agency_id = $1 and deleted_at is null ${where}`, [ctx.agency.id]))[0]!.n);
   const mifFile = async (rows: ReturnType<typeof mifRow>[]) => (await packaging.writePlanFile(profiles.toProfile(profile), 'MIF', rows)).buffer;
   const receive = async (rows: ReturnType<typeof mifRow>[], name = 'MIF_ZZTEST.csv', scope?: 'full' | 'additions') => inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: name, data: await mifFile(rows), source: 'upload', scope });
+  /** Sends for approval with a reason for each kind of warning. */
+  const accept = async (id: string) => { const { warningGroups } = await import('../../src/modules/exchange/report.js'); return outbound.submitOutbound(ctx, id, { reasons: Object.fromEntries((await warningGroups(ctx.agency.id, id)).map((g) => [g.key, 'ZZTEST checked'])) }); };
   const fileRows = (fileId: string) => db.query<Record<string, any>>(`select * from exchange_file_row where file_id = $1 order by row_index`, [fileId]);
 
   beforeAll(async () => {
@@ -280,12 +282,17 @@ describe.skipIf(!url)('plan data files with a database', () => {
     });
     expect(second.values).toMatchObject({ 'ECM_RTF.T5.27': '2', 'ECM_RTF.T5.10': 'NA', 'ECM_RTF.T6.03': '1', 'ECM_RTF.T6.04': '0' });
     const problems = (r: Record<string, any>, level: string) => r.problems.filter((p: { level: string }) => p.level === level).map((p: { column: string }) => p.column);
-    // The first member's referral has no status recorded: engagement is not read as one.
-    expect(problems(first, 'error').sort()).toEqual(['ECM_RTF.T7.06', 'ECM_RTF.T7.07']);
+    // The first member's referral has no status recorded: engagement is not read as one. Populations nobody answered are not sent as No.
+    expect(problems(first, 'error').sort()).toEqual(['ECM_RTF.T5.10', 'ECM_RTF.T7.06', 'ECM_RTF.T7.07']); expect([first.values['ECM_RTF.T5.10'], first.values['ECM_RTF.T5.18']]).toEqual(['', '0']);
+    const flags = async (name: string, input: Record<string, unknown>) => (await import('../../src/platform/actions.js')).runAction(ctx, name, input) as Promise<any>;
+    expect(await flags('decide_unknown_flags', { file_id: file.id, send_as: 'NA', reason: 'ZZTEST the plan accepts it' })).toEqual({ rows: 1 }); expect(problems((await fileRows(file.id)).find((r) => r.member_id === m1)!, 'error').sort()).toEqual(['ECM_RTF.T7.06', 'ECM_RTF.T7.07']);
+    const asked = await flags('show_population_flags', { episode_id: enrolled.id }); expect(asked.flags.find((f: any) => f.key === 'ECM_RTF.T5.13')).toMatchObject({ answer: 'yes', confirmed: true });
+    await flags('set_population_flags', { episode_id: enrolled.id, flags: Object.fromEntries(asked.flags.filter((f: any) => !f.answer).map((f: any) => [f.key, f.key === 'ECM_RTF.T5.11' ? 'yes' : 'no'])), evidence: 'ZZTEST assessment' });
+    await outbound.refreshOutbound(ctx, file.id); expect((await fileRows(file.id)).find((r) => r.member_id === m1)!).toMatchObject({ overrides: {}, values: { 'ECM_RTF.T5.10': '0', 'ECM_RTF.T5.11': '1' } });
     expect(problems(second, 'error').sort()).toEqual(['ECM_RTF.T5.29', 'ECM_RTF.T7.06', 'ECM_RTF.T7.07']);
     expect(problems(second, 'warning')).toEqual(expect.arrayContaining(['ECM_RTF.T5.26']));
     expect(second.problems.some((p: { code: string }) => p.code === 'uncounted')).toBe(true);
-    await expect(outbound.submitOutbound(ctx, file.id, { acknowledgeWarnings: true })).rejects.toThrow(/must be fixed first/);
+    await expect(accept(file.id)).rejects.toThrow(/must be fixed first/);
     await expect(outbound.startOutbound(ctx, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-02-01', periodEnd: '2026-02-28' })).rejects.toThrow(/already being prepared/);
 
     // A person records the statuses, each on its own date. Both are in the period, so the file has a row for each.
@@ -376,23 +383,23 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(await outbound.changesSinceBuilt(ctx, await engine.getRecord(ctx, 'exchange_file', rtfId))).toEqual({ added: [], removed: [], changed: [] });
     expect(await inPerson()).toBe('1');
     await attempt('2026-02-20');
-    await expect(outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true })).rejects.toThrow(/Records changed after this file was prepared: 1 row changed/);
+    await expect(accept(rtfId)).rejects.toThrow(/Records changed after this file was prepared: 1 row changed/);
     expect(await inPerson()).toBe('2');
-    await expect(outbound.submitOutbound(ctx, rtfId, {})).rejects.toThrow(/warning/);
-    expect((await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true })).status).toBe('awaiting_approval');
+    await expect(outbound.submitOutbound(ctx, rtfId, {})).rejects.toThrow(/Give a reason for this warning/);
+    expect((await accept(rtfId)).status).toBe('awaiting_approval');
     await expect(outbound.decideOutbound(ctx, rtfId, { approve: true })).rejects.toThrow(/second person/);
     // The same after it was sent for approval: the approver cannot approve rows that no longer match the records.
     await attempt('2026-02-21');
     await expect(outbound.decideOutbound(other, rtfId, { approve: true })).rejects.toThrow(/Records changed after this file was submitted: 1 row changed/);
     await outbound.decideOutbound(other, rtfId, { approve: false, note: 'Update the rows' });
     await outbound.refreshOutbound(ctx, rtfId);
-    await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true });
+    await accept(rtfId);
     await db.query(`update o_outreach_attempt set deleted_at = now() where agency_id = $1 and attempted_at in ('2026-02-20T18:00:00Z', '2026-02-21T18:00:00Z')`, [ctx.agency.id]);
     // Records removed since are caught the same way.
     await expect(outbound.decideOutbound(other, rtfId, { approve: true })).rejects.toThrow(/1 row changed/);
     await outbound.decideOutbound(other, rtfId, { approve: false, note: 'Update the rows' });
     await outbound.refreshOutbound(ctx, rtfId);
-    await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true });
+    await accept(rtfId);
     await expect(outbound.editRow(ctx, (await fileRows(rtfId))[0]!.id, { excluded: true, reason: 'x' })).rejects.toThrow(/cannot be changed/);
     expect((await outbound.decideOutbound(other, rtfId, { approve: true })).status).toBe('approved');
     const made = await outbound.generateOutbound(ctx, rtfId);
@@ -415,7 +422,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     // The proposed member identity columns must be agreed with the plan before its setup can be confirmed.
     await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email', cites: 'ZZTEST letter' })).rejects.toThrow(/not marked as agreed/);
     const rtfSpec = profiles.toProfile(profile).files.ECM_RTF!;
-    profile = await profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...rtfSpec, extraColumns: (rtfSpec.extraColumns ?? []).map((x) => ({ ...x, mutuallyAgreed: true, agreementRef: 'ZZTEST: agreed by email 02/20/2026' })) } }, reason: 'ZZTEST: agreed columns' });
+    profile = await profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...rtfSpec, route: 'portal', extraColumns: (rtfSpec.extraColumns ?? []).map((x) => ({ ...x, mutuallyAgreed: true, agreementRef: 'ZZTEST: agreed by email 02/20/2026' })) } }, reason: 'ZZTEST: agreed columns' });
     profile = await profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email from the plan’s ECM data team, 02/20/2026', cites: 'ZZTEST template of 02/20/2026' });
     const made = await outbound.generateOutbound(ctx, rtfId);
     expect(made.practice).toBe(false);
@@ -451,10 +458,14 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect((await fileRows(v2.id)).filter((r) => r.values['ECM_RTF.T7.06']).map((r) => r.values['ECM_RTF.T7.06']).sort()).toEqual(['1', '2', '3', '4', '5']);
     const { runAction } = await import('../../src/platform/actions.js'); const [told] = await db.query<{ id: string }>(`select id from referral_status_entry where agency_id = $1 and status = 'loop_closed'`, [ctx.agency.id]);
     await expect(runAction(ctx, 'correct_referral_status', { entry_id: told!.id, status: 'loop_closed', on: '2026-02-16', closure_reason: '1', reason: 'ZZTEST wrong day' })).rejects.toThrow(/already reported/);
-    await outbound.submitOutbound(ctx, v2.id, { acknowledgeWarnings: true });
+    // The plan rejected the first version, so the same rows again are refused.
+    await expect(accept(v2.id)).rejects.toThrow(/Nothing changed since the version that was sent/);
+    await engine.updateRecord(ctx, 'member', await memberId('90000001A'), { phone: '8055557778' }, { system: true }); await db.query(`update audit_log set at = '2026-02-12T18:00:00Z' where agency_id = $1 and object = 'member' and changes ? 'phone' and action = 'update'`, [ctx.agency.id]); await outbound.refreshOutbound(ctx, v2.id);
+    const { comparePeriods } = await import('../../src/modules/exchange/report.js'); expect(await comparePeriods(ctx, await engine.getRecord(ctx, 'exchange_file', v2.id, { system: true }))).toMatchObject({ added: [], removed: [], changed: [{ cells: [{ before: '8055557777', after: '8055557778' }] }] });
+    await accept(v2.id);
     await outbound.decideOutbound(other, v2.id, { approve: true });
     await outbound.generateOutbound(ctx, v2.id);
-    await outbound.deliverOutbound(ctx, v2.id, { route: 'secure_email' });
+    await outbound.deliverOutbound(ctx, v2.id, { route: 'portal' });
     expect((await engine.getRecord(ctx, 'exchange_file', rtfId, { system: true })).status).toBe('replaced');
   });
 
@@ -476,7 +487,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
 
   it('collects and sends by SFTP through the saved connection, never overwriting a file', async () => {
     // A real agency on record for this test: a demo one never opens a connection to a plan (outside.db.test.ts).
-    const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await patchPlatformInfo(ctx.agency.id, { kind: 'production', baaReference: 'ZZTEST BAA' });
+    const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await patchPlatformInfo(ctx.agency.id, { kind: 'production', baaReference: 'ZZTEST BAA', goAhead: { reference: 'ZZTEST', by: 'ZZTEST', at: '2026-01-01T00:00:00Z' } });
     const remote = new Map<string, Buffer>([['/in/MIF_ZZTEST_3.csv', await mifFile([mifRow(7)])], ['/in/readme.pdf', Buffer.from('x')]]);
     sftp.setSftpConnector(async (s) => {
       if (s.secret !== 'zztest-not-a-real-password') throw new Error('All configured authentication methods failed');
@@ -505,7 +516,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const missing = await make('exchange_connection', { name: 'ZZTEST no secret', payer_id: payer.id, host: 'sftp.example.invalid', username: 'zztest', secret_name: 'EXCHANGE_SFTP_NOT_SET' });
     expect(await sftp.testConnection(ctx, missing.id)).toMatchObject({ ok: false });
     sftp.setSftpConnector(null);
-    await patchPlatformInfo(ctx.agency.id, { kind: 'demo', baaReference: null });
+    await patchPlatformInfo(ctx.agency.id, { kind: 'demo', baaReference: null, goAhead: null });
   });
 
   it('changing a confirmed setup marks it not confirmed again', async () => {

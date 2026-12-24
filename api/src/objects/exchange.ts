@@ -4,6 +4,7 @@
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import '../modules/exchange/tables.js';
+import { checkConnection } from '../modules/exchange/connections.js';
 import { area, bool, date, datetime, json, multi, num, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -18,6 +19,7 @@ definePicklist('exchange_direction', 'Direction', [c('inbound', 'Received'), c('
 definePicklist('exchange_file_status', 'File status', [
   c('received', 'Received, not checked', 'default'), c('checked', 'Checked, ready to apply', 'blue'), c('blocked', 'Cannot be read', 'red'), c('applied', 'Applied', 'green', true),
   c('draft', 'Being prepared', 'default'), c('awaiting_approval', 'Pending approval', 'gold'), c('approved', 'Approved', 'blue'), c('generated', 'File made, not sent', 'cyan'),
+  c('simulated', 'Simulated, not sent', 'purple', true), c('recorded', 'Recorded manually', 'green', true),
   c('sent', 'Sent', 'green'), c('acknowledged', 'Plan confirmed receipt', 'green', true), c('accepted', 'Accepted by the plan', 'green', true), c('rejected', 'Rejected by the plan', 'red'), c('replaced', 'Replaced by a corrected file', 'default', true), c('cancelled', 'Canceled', 'default', true),
 ], true);
 definePicklist('exchange_profile_status', 'Plan confirmation', [
@@ -26,6 +28,8 @@ definePicklist('exchange_profile_status', 'Plan confirmation', [
 definePicklist('exchange_route', 'Submission method', [c('sftp', 'Secure file transfer (SFTP)'), c('portal', 'Upload on the plan’s portal'), c('secure_email', 'Secure email'), c('upload', 'Uploaded here by a person'), c('download', 'Downloaded by a person')], true);
 definePicklist('exchange_collect', 'File collection', [c('off', 'By hand'), c('hour', 'Every hour'), c('day', 'Every day')], true);
 definePicklist('exchange_plan_collect', 'Plan file collection', [c('off', 'By hand'), c('expected', 'When a file is expected'), c('day', 'Every day'), c('hour', 'Every hour')], true);
+definePicklist('exchange_file_encryption', 'File encryption', [c('not_confirmed', 'Not confirmed', 'orange'), c('none', 'None'), c('pgp', 'OpenPGP, with the plan’s public key')], true);
+definePicklist('exchange_plan_send', 'Sending from SupportSync', [c('off', 'Off'), c('ask', 'When a person sends the file'), c('made', 'As soon as the file is made')], true);
 definePicklist('exchange_sftp_auth', 'Authentication', [c('password', 'Password'), c('key', 'Private key')], true);
 definePicklist('exchange_mapping_direction', 'Direction', [c('import', 'Bring records in'), c('export', 'Send records out')], true);
 
@@ -57,7 +61,7 @@ defineObject({
   fields: [
     pick('kind', 'File kind', 'exchange_file_kind', { required: true, readOnly: true }), pick('direction', 'Direction', 'exchange_direction', { required: true, readOnly: true }),
     pick('status', 'Status', 'exchange_file_status', { required: true, readOnly: true }), ref('payer_id', 'Plan', 'payer', { readOnly: true }), ref('profile_id', 'Plan file setup', 'exchange_profile', { readOnly: true }),
-    ref('mapping_id', 'Column map', 'exchange_mapping', { readOnly: true }), text('schema_version', 'Layout version', { readOnly: true }), num('profile_version', 'Setup version', { readOnly: true }), bool('practice', 'Practice file', { readOnly: true }), bool('entered_by_hand', 'Entered manually', { readOnly: true }), pick('scope', 'Scope', 'exchange_file_scope', { readOnly: true }),
+    ref('mapping_id', 'Column map', 'exchange_mapping', { readOnly: true }), text('schema_version', 'Layout version', { readOnly: true }), num('profile_version', 'Setup version', { readOnly: true }), bool('practice', 'Practice file', { readOnly: true }), bool('entered_by_hand', 'Entered manually', { readOnly: true }), json('warning_reasons', 'Accepted warnings', { readOnly: true }), json('proof', 'Proof', { readOnly: true }), pick('scope', 'Scope', 'exchange_file_scope', { readOnly: true }),
     date('period_start', 'Period start', { readOnly: true }), date('period_end', 'Period end', { readOnly: true }),
     text('file_name', 'File name', { readOnly: true, searchable: true }), text('sha256', 'SHA-256 hash', { readOnly: true, searchable: true }), num('size_bytes', 'Size (bytes)', { readOnly: true }), text('content_type', 'File type', { readOnly: true }),
     pick('source', 'Source', 'exchange_route', { readOnly: true }), text('remote_path', 'Remote path', { readOnly: true }),
@@ -100,8 +104,10 @@ defineObject({
     text('companion_guide', 'Companion guide', { maxLength: 250 }), date('agreement_signed_on', 'Agreement signed date'), multi('certified', 'Certified', 'edi_transaction'),
     text('host', 'Host', { maxLength: 255 }), num('port', 'Port', { default: 22, min: 1, max: 65535 }), text('username', 'Username', { maxLength: 120 }),
     pick('auth', 'Authentication', 'exchange_sftp_auth', { default: 'password', required: true }),
-    text('secret_name', 'Credential setting name', { help: 'Starts with EXCHANGE_SFTP_. The value is set on the server and never stored here.' }),
-    text('host_fingerprint', 'Host fingerprint (SHA-256)', { help: 'The connection is refused if the server shows a different fingerprint.' }),
+    text('secret_name', 'Credential setting name', { readOnly: true }), datetime('secret_set_at', 'Credential changed on', { readOnly: true }), user('secret_set_by', 'Credential changed by', { readOnly: true }),
+    text('host_fingerprint', 'Host fingerprint (SHA-256)', { help: 'The connection is refused if the server shows a different fingerprint.' }), text('offered_fingerprint', 'New fingerprint shown by the server', { readOnly: true }), datetime('offered_on', 'New fingerprint shown on', { readOnly: true }),
+    pick('file_encryption', 'File encryption', 'exchange_file_encryption', { default: 'not_confirmed' }), text('encryption_confirmed_by', 'Encryption confirmed by', { maxLength: 200 }), date('encryption_confirmed_on', 'Encryption confirmed on'), area('pgp_key', 'Public key of the plan', { visibleWhen: { field: 'file_encryption', in: ['pgp'] } }), text('pgp_fingerprint', 'Fingerprint of the public key', { readOnly: true }), date('pgp_expires_on', 'Public key expires on', { readOnly: true }),
+    pick('send_plan_files', 'Sending from SupportSync', 'exchange_plan_send', { default: 'off', readOnly: true }), date('plan_approved_on', 'Plan’s written approval', { readOnly: true }), ref('plan_approval_id', 'Approval of the plan', 'document', { readOnly: true }), date('agency_authorized_on', 'Agency’s written authorization', { readOnly: true }), ref('agency_authorization_id', 'Authorization of the agency', 'document', { readOnly: true }), user('sending_on_by', 'Sending switched on by', { readOnly: true }), datetime('sending_on_at', 'Sending switched on', { readOnly: true }),
     text('inbound_folder', 'Inbound folder', { maxLength: 400 }), text('outbound_folder', 'Outbound folder', { maxLength: 400 }), pick('collect_every', 'Collect X12 files', 'exchange_collect', { default: 'off', help: 'Acknowledgments, remittances, enrollment files and authorization answers. Each file still waits for the usual review.' }), pick('collect_plan_files', 'Collect plan files', 'exchange_plan_collect', { default: 'off', help: 'Member files and authorization status files. Each one is checked and waits for a person.' }),
     datetime('last_tested_at', 'Last tested date', { readOnly: true }), bool('last_test_ok', 'Last test passed', { readOnly: true }), text('last_test_message', 'Last test result', { readOnly: true }),
     datetime('last_pull_at', 'Last pull date', { readOnly: true }), datetime('last_plan_pull_at', 'Last plan file collection', { readOnly: true }), bool('last_plan_pull_ok', 'Last collection worked', { readOnly: true }), text('last_plan_pull_message', 'Last collection result', { readOnly: true }), area('notes', 'Notes'),
@@ -109,17 +115,18 @@ defineObject({
   sections: [
     { key: 'main', label: 'Connection', columns: 2, fields: ['name', 'payer_id', 'status', 'route', 'transactions', 'usage', 'agreement_signed_on', 'certified', 'companion_guide'] },
     { key: 'envelope', label: 'Envelope IDs', columns: 3, fields: ['submitter_id', 'submitter_qualifier', 'receiver_id', 'receiver_qualifier', 'application_receiver', 'ids_confirmed_on', 'ids_confirmed_by', 'element_separator', 'component_separator', 'segment_terminator', 'taxonomy_on'] },
-    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'collect_every', 'collect_plan_files', 'endpoint_url', 'notes'] },
+    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'file_encryption', 'encryption_confirmed_by', 'encryption_confirmed_on', 'pgp_key', 'collect_every', 'collect_plan_files', 'endpoint_url', 'notes'] },
     { key: 'test', label: 'Last test', columns: 3, fields: ['last_tested_at', 'last_test_ok', 'last_test_message', 'last_pull_at', 'last_plan_pull_at', 'last_plan_pull_ok', 'last_plan_pull_message'] },
   ],
   listColumns: ['name', 'payer_id', 'host', 'username', 'status', 'last_tested_at', 'last_test_ok'],
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (hook, next, existing) => {
       const secret = (next.secret_name ?? existing?.secret_name) as string | undefined;
       if (secret !== undefined && secret !== null && secret !== '' && !SECRET_NAME.test(String(secret))) throw badRequest('The server setting name must start with EXCHANGE_SFTP_ and use capital letters, numbers and underscores only. Enter the name, never the password itself.');
+      await checkConnection(next, existing, hook.system === true);
       const route = String(next.route ?? existing?.route ?? 'sftp');
       const host = String((next.host ?? existing?.host) ?? '');
-      if (['sftp', 'availity'].includes(route) && (!host || !(next.username ?? existing?.username) || !secret)) throw badRequest('A secure file transfer connection needs the server address, the user name and the name of the server setting that holds the password or key.');
+      if (['sftp', 'availity'].includes(route) && (!host || !(next.username ?? existing?.username))) throw badRequest('A secure file transfer connection needs the server address and the user name.');
       if (route === 'core' && !(next.endpoint_url ?? existing?.endpoint_url)) throw badRequest('A real-time connection needs the payer’s web address.');
       const usage = String(next.usage ?? existing?.usage ?? 'T');
       if (usage === 'P' && !(next.agreement_signed_on ?? existing?.agreement_signed_on)) throw badRequest('Production files need the trading partner agreement date. Until the payer signs it and certifies testing, keep Test.');

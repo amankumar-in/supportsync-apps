@@ -23,7 +23,7 @@ route('POST /api/exchange/files/:id/refresh', 'refresh_plan_data_file', 'Rebuild
 route('POST /api/exchange/files/:id/submit', 'submit_plan_data_file', 'Send plan file for approval', 'final', 'Submits a prepared file for approval. id: the file.', { fields: { acknowledgeWarnings: 'true to accept warnings' } });
 route('POST /api/exchange/files/:id/approve', 'approve_plan_data_file', 'Approve a plan data file', 'final', 'Approves a file waiting for approval. id: the file.');
 route('POST /api/exchange/files/:id/return', 'return_plan_data_file', 'Return a plan file', 'change', 'Returns a file to its preparer with what needs to change. id: the file.');
-route('POST /api/exchange/files/:id/generate', 'generate_plan_data_file', 'Make the plan file', 'change', 'Makes the actual file from an approved version; it is not sent. id: the file.');
+route('POST /api/exchange/files/:id/generate', 'generate_plan_data_file', 'Make the plan file', 'final', 'Makes the actual file from an approved version; it is not sent. id: the file.');
 route('POST /api/exchange/files/:id/deliver', 'send_plan_data_file', 'Send a plan data file', 'final', 'Delivers the file to the health plan by the chosen route, or records that a person did. id: the file.', { fields: { reference: 'confirmation reference' } });
 route('POST /api/exchange/files/:id/entered-by-hand', 'record_plan_file_entered_by_hand', 'Record file entered by hand', 'final', 'Records that staff entered the file\'s contents into the plan\'s portal or template and sent it. id: the file.');
 route('POST /api/exchange/files/:id/acknowledge', 'record_plan_file_receipt', 'Record plan\'s receipt of file', 'change', 'Records the health plan\'s confirmation that it received a sent file. id: the file.', { fields: { reference: 'plan\'s confirmation' } });
@@ -36,6 +36,9 @@ route('GET /api/exchange/members/:id/plan-data', 'get_member_plan_data', 'Get me
 route('POST /api/exchange/jobs/export', 'export_records_with_column_map', 'Export records with column map', 'final', 'Makes an export file of records using an outgoing column map and keeps it for download.', { fields: { mappingId: 'column map id' } });
 route('POST /api/exchange/mappings', 'save_column_map', 'Save a column map', 'change', 'Creates or changes a column map for importing or exporting records.', { fields: { id: 'column map id, to change one', object: 'record type key', payerId: 'health plan id', columns: 'file header to record field' } });
 route('DELETE /api/exchange/profiles/:id/planned', 'remove_planned_plan_file_change', 'Remove a planned setup change', 'change', 'Removes the change of a plan file setup that was planned for a later day. id: the file setup.');
+route('GET /api/exchange/files/:id/report', 'get_plan_file_validation_report', 'Get the validation report', 'read', 'Lists every error and warning of a plan file with its row, column, rule and page of the state guide. id: plan file ID.');
+route('GET /api/exchange/files/:id/compare', 'compare_plan_file_with_last_period', 'Compare with the last period', 'read', 'Shows members added and removed and values changed since the last file the plan got. id: plan file ID.');
+skip('takes a password or key', 'PUT /api/exchange/connections/:id/secret');
 skip('file upload', 'POST /api/exchange/profiles/:id/template/:kind', 'POST /api/exchange/recognize', 'POST /api/exchange/inbound', 'POST /api/exchange/jobs/headers', 'POST /api/exchange/jobs/dry-run', 'POST /api/exchange/jobs/import');
-skip('file download', 'GET /api/exchange/profiles/:id/template/:kind', 'GET /api/exchange/files/:id/download');
+skip('file download', 'GET /api/exchange/profiles/:id/template/:kind', 'GET /api/exchange/files/:id/download', 'GET /api/exchange/files/:id/proof-pack');
 skip('a person decides what leaves about a protected member', 'POST /api/exchange/rows/:id/protected-contact');

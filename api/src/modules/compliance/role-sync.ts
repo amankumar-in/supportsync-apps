@@ -9,7 +9,7 @@ export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
   'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'rx.prepare', 'rx.prescribe', 'rx.manage', 'dv.roster', 'notes.approve_funds',
-  'intake.mailbox', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'resources.manage', 'partners.manage',
+  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'resources.manage', 'partners.manage',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
@@ -40,6 +40,12 @@ export async function grantModulePermissions(): Promise<void> {
 export async function keepPlanFormRoles(): Promise<void> {
   await query(`update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || array['plan_form.attest', 'plan_form.finalize']) p) from agency a where a.id = r.agency_id and not r.system and 'plan_form.edit' = any(r.permissions) and not coalesce((a.settings->>'planFormRolesKept')::boolean, false)`);
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{planFormRolesKept}', 'true'::jsonb) where not coalesce((settings->>'planFormRolesKept')::boolean, false)`);
+}
+
+/** Sending files to plans has its own right since plan files got their own workspace. A role an agency made that worked on them keeps what it could do. */
+export async function keepPlanFileRoles(): Promise<void> {
+  await query(`update role r set permissions = r.permissions || array['plan_files.send'] from agency a where a.id = r.agency_id and not r.system and 'exchange_file.create' = any(r.permissions) and not 'plan_files.send' = any(r.permissions) and not coalesce((a.settings->>'planFileRolesKept')::boolean, false)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{planFileRolesKept}', 'true'::jsonb) where not coalesce((settings->>'planFileRolesKept')::boolean, false)`);
 }
 
 /** Community Relations works with partners, not with the people they refer: a referral names a member and their needs. Taken off the standard role once per agency. */

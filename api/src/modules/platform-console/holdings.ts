@@ -34,7 +34,7 @@ const OBJECT: Record<string, string> = { destination_contact: 'clinical', assess
   coverage: 'eligibility', coverage_change: 'eligibility', authorization: 'eligibility', auth_flag: 'eligibility', eligibility_check: 'eligibility', eligibility_batch: 'eligibility', plan_form: 'documents',
   consent: 'safety', disclosure: 'safety', disclosure_refusal: 'safety', records_request: 'safety', legal_hold: 'safety', privacy_incident: 'safety', grievance: 'safety', incident_report: 'safety', access_review: 'safety', retention_rule: 'safety', corrective_action: 'safety', compliance_duty: 'safety', plan_requirement: 'safety',
 };
-const PERMISSION: Array<[RegExp, string]> = [[/^scheduling\./, 'scheduling'], [/^(notes|meds|orders|rx|forms|recordings|transcripts)\./, 'clinical'], [/^messaging\./, 'messaging'], [/^billing\./, 'billing'], [/^eligibility\./, 'eligibility'], [/^reports\./, 'reports'], [/^(workforce|time|credentialing|training|grants)\./, 'workforce'], [/^foster\./, 'foster']];
+const PERMISSION: Array<[RegExp, string]> = [[/^scheduling\./, 'scheduling'], [/^(notes|meds|orders|rx|forms|recordings|transcripts)\./, 'clinical'], [/^messaging\./, 'messaging'], [/^billing\./, 'billing'], [/^eligibility\./, 'eligibility'], [/^reports\./, 'reports'], [/^plan_files\./, 'exchange'], [/^(workforce|time|credentialing|training|grants)\./, 'workforce'], [/^foster\./, 'foster']];
 
 export const moduleOfObject = (key: string): string => OBJECT[key] ?? GROUP[getObject(key)?.group ?? ''] ?? 'core';
 const known = new Map<string, string>();

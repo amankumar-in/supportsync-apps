@@ -50,6 +50,66 @@ registerDdl(
      created_at timestamptz not null default now(),
      unique (agency_id, link_key)
    )`,
+  // One line per file and destination: the key is made from the file's fingerprint and where it goes, so a retry can never become a second delivery.
+  `create table if not exists exchange_send (
+     id uuid primary key default gen_random_uuid(),
+     agency_id uuid not null references agency(id) on delete cascade,
+     file_id uuid not null,
+     payer_id uuid,
+     connection_id uuid,
+     file_version integer,
+     route text not null,
+     destination text not null,
+     send_key text not null,
+     by_hand boolean not null default false,
+     state text not null,
+     tries integer not null default 0,
+     next_try_at timestamptz,
+     sent_at timestamptz,
+     recorded_at timestamptz not null,
+     user_id text,
+     user_name text,
+     owner_id text,
+     reference text,
+     sent_name text,
+     sent_sha256 text,
+     sent_size bigint,
+     encrypted boolean not null default false,
+     problem text,
+     unique (agency_id, send_key)
+   )`,
+  `create index if not exists exchange_send_file on exchange_send (file_id)`,
+  // A person with the right allowed a way that is not the plan's usual one, or a second destination, with a reason.
+  `create table if not exists exchange_send_approval (
+     id uuid primary key default gen_random_uuid(),
+     agency_id uuid not null references agency(id) on delete cascade,
+     file_id uuid not null,
+     route text not null,
+     reason text not null,
+     by_id text not null,
+     by_name text not null,
+     at timestamptz not null
+   )`,
+  // The password or key of a connection, encrypted with the agency's own key. It is written and replaced, and never shown.
+  `create table if not exists exchange_secret (
+     connection_id uuid primary key,
+     agency_id uuid not null references agency(id) on delete cascade,
+     sealed bytea not null,
+     set_by text,
+     set_at timestamptz not null
+   )`,
+  `create table if not exists exchange_connection_event (
+     id uuid primary key default gen_random_uuid(),
+     agency_id uuid not null references agency(id) on delete cascade,
+     connection_id uuid not null,
+     at timestamptz not null,
+     user_id text,
+     user_name text,
+     action text not null,
+     ok boolean not null,
+     summary text not null
+   )`,
+  `create index if not exists exchange_connection_event_of on exchange_connection_event (connection_id, at desc)`,
   // Everything that happened to a file, in order: who, when, what.
   `create table if not exists exchange_event (
      id uuid primary key default gen_random_uuid(),
