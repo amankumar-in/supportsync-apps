@@ -133,7 +133,8 @@ async function seriesExceptions(ctx: Ctx, master: EventRow): Promise<Array<{ occ
  *  consent for this kind of visit is on file. Only for a person who may see the member. */
 /** The charge this visit led to, for people who see charges. */
 async function chargeOf(ctx: Ctx, row: EventRow) {
-  if (!ctx.can('service_line.view')) return null;
+  // A series itself is charged for no day: each day's charge is on that day's own row.
+  if (!ctx.can('service_line.view') || row.rrule) return null;
   const [line] = await query<{ id: string; number: string; status: string }>(`select id, number, status from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and (calendar_event_id = $2 or note_id = $3) order by created_at limit 1`, [ctx.agency.id, row.id, row.note_id]);
   return line ?? null;
 }

@@ -217,7 +217,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   return (
     <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
       {sensitive.dialog}
-      {paying && event.member_id && <PaymentModal open onClose={() => setPaying(false)} memberId={event.member_id} eventId={event.id} paymentFor="copay" />}
+      {paying && event.member_id && <PaymentModal open onClose={() => setPaying(false)} memberId={event.member_id} eventId={event.instance_id} paymentFor="copay" />}
       <div className="cal-details-bar">
         {event.can_edit && !event.external_source && <Tooltip title="Edit"><Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => host.editEvent(event.instance_id)} /></Tooltip>}
         {event.can_edit && (boot?.permissions.calendar_event.delete || event.organizer_id === me) && <Tooltip title={locked ? 'Change the status before deleting' : 'Delete'}><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={locked} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
@@ -284,7 +284,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         </div>
       )}
 
-      {isAppointment && !off && event.can_edit && event.id && <SafetyCheckIn eventId={event.id} />}
+      {isAppointment && !off && event.can_edit && event.id && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
 
       <div className="cal-details-body">
         {where}
@@ -349,7 +349,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         </Typography.Text>
       </div>
       {reschedule.dialog}
-      {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}
+      {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.instance_id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}
       {starting && event.member_id && <StartFormModal open onClose={() => setStarting(null)} memberId={event.member_id} memberName={memberName(event)} formId={starting} episodeId={event.episode_id ?? undefined} />}
       {addingCoverage && <RecordForm object="coverage" open defaults={{ member_id: event.member_id }} defaultLabels={{ member_id: memberName(event) ?? 'Member' }} onClose={() => setAddingCoverage(false)} onSaved={() => { setAddingCoverage(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} title="New coverage" />}
       {rosterOpen && <GroupRosterDrawer event={event} onClose={() => setRosterOpen(false)} />}

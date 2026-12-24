@@ -297,7 +297,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if ((await getEvent(ctx, ref.id, null)).event.access !== 'details') throw notFound('Calendar entry');
     const [messages, reminders] = await Promise.all([
       query(`select id, channel, kind, status, subject, send_after, created_at, sent_at, error, (member_id is not null) as to_member from outbox_message where agency_id = $1 and related_event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
-      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
+      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 and ($3::text is null or occurrence = $3) order by created_at desc limit 200`, [ctx.agency.id, ref.id, ref.occurrence ?? null]),
     ]);
     return { messages, reminders };
   });

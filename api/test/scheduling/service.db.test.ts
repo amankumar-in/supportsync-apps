@@ -402,6 +402,29 @@ describe.skipIf(!url)('scheduling with a database', () => {
     await actions.deleteEvent(admin, id);
   });
 
+  it('keeps a safety check-in, a status and a payment day to that day of a repeating visit', async () => {
+    const made = await actions.createEvent(admin, { kind: 'appointment', title: 'ZZTEST Daily visit', member_id: memberId, start_at: at(29, 14), end_at: at(29, 15), rrule: 'FREQ=DAILY;COUNT=3' }, { override_reason: 'Test' });
+    const id = String(made.event!.id);
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/scheduling/safety.js');
+    const { localKey } = tz;
+    const key = (day: number) => localKey(tz.toLocal(new Date(at(day, 14)), LA));
+    const first = `${id}_${key(29)}`; const second = `${id}_${key(30)}`;
+    await runAction(admin, 'start_safety_checkin', { event_id: first, minutes: 30, backup_id: ana.user.id });
+    expect(await runAction(admin, 'get_safety_checkin', { event_id: second })).toMatchObject({ started_at: null, ended_at: null });
+    const dayOne = await actions.dayRowId(admin, first);
+    expect(dayOne).not.toBe(id);
+    expect(await runAction(admin, 'get_safety_checkin', { event_id: first })).toMatchObject({ mine: true });
+    const [series] = await db.query<{ safety_started_at: Date | null }>(`select safety_started_at from o_calendar_event where id = $1`, [id]);
+    expect(series!.safety_started_at).toBeNull();
+    await actions.changeStatus(admin, id, 'check_in', { occurrence: second.slice(id.length + 1) });
+    const dayTwo = await actions.dayRowId(admin, second);
+    expect(dayTwo).not.toBe(dayOne);
+    expect((await engine.getRecord(admin, 'calendar_event', dayOne)).status).toBe('scheduled');
+    expect((await engine.getRecord(admin, 'calendar_event', dayTwo)).status).toBe('checked_in');
+    await expect(actions.dayRowId(admin, id)).rejects.toThrow(/which occurrence/);
+    await actions.deleteEvent(admin, id, { scope: 'all' });
+  });
+
   it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {
     const payer = await make('payer', { name: 'ZZTEST Plan', payer_id: 'ZZ001', type: 'medi_cal_mcp' });
     const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 3, service_code: 'G9008' });

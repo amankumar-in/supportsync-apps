@@ -487,6 +487,15 @@ export async function readRow(ctx: Ctx, id: string, occurrence?: string | null):
   return { row: t.row, master: t.master, start: t.row.start_at, end: t.row.end_at, own: true };
 }
 
+/** The stored row of one day, for what is written about that day only (a safety check-in, a payment, a charge). A date of a
+ *  series that has no row of its own gets one, so that nothing about one day lands on the whole series. */
+export async function dayRowId(ctx: Ctx, instance: string): Promise<string> {
+  const { id, occurrence } = parseInstanceId(instance);
+  const t = await target(ctx, id, occurrence);
+  await assertCanSee(ctx, t.row);
+  return (await single(ctx, id, occurrence, new UndoLog(ctx))).id;
+}
+
 /** A single concrete entry to act on: the row itself, or one occurrence of a series given its own row. */
 async function single(ctx: Ctx, id: string, occurrence: string | null | undefined, undo: UndoLog): Promise<EventRow> {
   const t = await target(ctx, id, occurrence);
