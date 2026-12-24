@@ -38,7 +38,7 @@ export async function startUpload(view: View, todoId: string | null, file: { nam
 /** A piece that is not the next one changes nothing: the answer says where to go on from. */
 export async function addPiece(view: View, id: string, at: number, body: unknown) {
   const row = await mine(view, id);
-  if (!Buffer.isBuffer(body) || !body.length || body.length > UPLOAD_PIECE || at + body.length > row.size) throw badRequest('This part of the file could not be read. Send it again.');
+  if (!Buffer.isBuffer(body) || !body.length || body.length > UPLOAD_PIECE || at + body.length > row.size) throw badRequest('Part of this file couldn’t be read. Send it again.');
   if (at !== row.received) return { received: row.received };
   await query(`insert into portal_upload_part (upload_id, at, bytes) values ($1, $2, $3) on conflict do nothing`, [row.id, at, body]);
   await query(`update portal_upload set received = $2 where id = $1 and received = $3`, [row.id, at + body.length, at]);
@@ -51,14 +51,14 @@ async function whole(view: View, id: string) {
   if (row.received !== row.size) throw badRequest('Part of the file is still missing. Send it again.');
   const parts = await query<{ bytes: Buffer }>(`select bytes from portal_upload_part where upload_id = $1 order by at`, [row.id]);
   const bytes = Buffer.concat(parts.map((p) => p.bytes));
-  if (createHash('sha256').update(bytes).digest('hex') !== row.sha256) { await query(`delete from portal_upload where id = $1`, [row.id]); throw badRequest('The file did not arrive whole. Send it again.'); }
+  if (createHash('sha256').update(bytes).digest('hex') !== row.sha256) { await query(`delete from portal_upload where id = $1`, [row.id]); throw badRequest('The file didn’t arrive completely. Send it again.'); }
   return { row, bytes };
 }
 const forget = (id: string) => query(`delete from portal_upload where id = $1`, [id]);
 
 export async function finishUpload(view: View, id: string, category: UploadCategory) {
   const { row, bytes } = await whole(view, id);
-  if (row.for_message) throw badRequest('This file goes with a message.');
+  if (row.for_message) throw badRequest('This file belongs to a message.');
   const received = await receive(Readable.from([bytes]));
   try {
     const file = await storeUpload(view, fileName(view, category, row.name), received, row.todo_id ? await uploadAbout(view, row.todo_id) : {});
@@ -71,7 +71,7 @@ export async function finishUpload(view: View, id: string, category: UploadCateg
 /** A file for a message passes the same checks as any other upload, and is filed on the record as member reported (PORT-163). */
 export async function takeForMessage(view: View, id: string): Promise<{ name: string; mime: string; size: number; bytes: Buffer; done: () => Promise<unknown> }> {
   const { row, bytes } = await whole(view, id);
-  if (!row.for_message) throw badRequest('This file cannot go with a message.');
+  if (!row.for_message) throw badRequest('This file can’t be attached to a message.');
   const received = await receive(Readable.from([bytes]));
   try {
     // Named in the member's own words for it: a photo or a file, and the day.

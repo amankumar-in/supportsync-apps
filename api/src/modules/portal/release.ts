@@ -71,7 +71,7 @@ export async function noteSharing(ctx: Ctx, note: Record<string, unknown>): Prom
 }
 
 defineAction({
-  name: 'note_member_hold', title: 'See whether a note is held from the member', effect: 'read', permission: ['notes.sign'],
+  name: 'note_member_hold', title: 'View note holds', effect: 'read', permission: ['notes.sign'],
   description: 'Says whether one signed note is held back from the member website, and why.', input: z.object({ note_id: z.string().describe('The note.') }),
   run: async (ctx, i) => { await theirNote(ctx, i.note_id); return { hold: await openHold(ctx.agency.id, i.note_id), reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })) }; },
 });

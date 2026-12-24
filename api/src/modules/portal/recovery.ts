@@ -85,7 +85,7 @@ export async function staffCode(ctx: Ctx, memberId: string, input: { account_id:
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Gave a one-time sign-in code for the member website after checking identity' });
   await logEvent({ agencyId: ctx.agency.id, memberId, accountId: account.id, actorKind: 'staff', actorName: ctx.user.name, action: 'recovery_code_given', detail: { identity_method: input.identity_method } });
   await tell((await accountsOf(account.user_id)).find((a) => a.id === account.id), { en: 'A sign-in code was given', es: 'Se entregó un código de acceso' },
-    { en: 'Our staff gave a one-time code for your account. If you did not ask for help signing in, call us.', es: 'Nuestro personal entregó un código de un solo uso para su cuenta. Si no pidió ayuda para entrar, llámenos.' });
+    { en: 'Our staff gave a one-time code for your account. If you did not ask for help signing in, call us.', es: 'Nuestro personal generó un código de un solo uso para su cuenta. Si no pidió ayuda para iniciar sesión, llámenos.' });
   return { code, minutes: STAFF_MINUTES };
 }
 
