@@ -122,3 +122,23 @@
 @media (max-width: 600px) { .mb-action-item { grid-template-columns: 1fr; } }
 .cs-contact-number { margin: 0; font-size: var(--ss-text-lead); }
 .cs-source { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+
+/* The short card of a member, opened beside their name on any screen. */
+.mb-card { width: min(340px, calc(100vw - 48px)); }
+.mb-card-top { display: flex; align-items: center; gap: var(--ss-12); margin-bottom: var(--ss-12); }
+.mb-card-top > div { min-width: 0; flex: 1; }
+.mb-card-top a { font-weight: 600; font-size: var(--ss-text-lead); }
+.mb-card-top span { display: block; color: var(--ant-color-text-secondary); }
+.mb-card-top > .pg-tag { flex: none; }
+.pg-who .mb-card-open { padding: 0; height: auto; }
+
+/* Search in one chart, and who opened it. */
+.chs-box { max-width: 640px; margin-bottom: var(--ss-16); }
+.chs-hits { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
+.chs-hits li { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.chs-hits a { display: inline-flex; align-items: center; gap: var(--ss-8); font-weight: 600; }
+.chs-hits small { margin-inline-start: var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.chs-hits p { margin: var(--ss-4) 0 0; overflow-wrap: anywhere; }
+.chs-bar { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.chs-bar > * { width: 190px; }
+@media (max-width: 600px) { .chs-bar > * { width: 100%; } }

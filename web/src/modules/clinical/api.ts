@@ -76,6 +76,7 @@ export interface ChartView {
   allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean; reviewed: { by: string | null; on: string } | null };
   vitals: { latest: RecordRow | null; recent: RecordRow[]; ranges: VitalRange[]; ranges_confirmed: boolean; minor: boolean; growth_loaded: boolean; growth_source: string | null; readings: Record<string, { flags: Record<string, 'low' | 'high'>; percentiles: { weight: number | null; height: number | null; bmi: number | null } | null }> };
   /** The parts of the record the member's programs use; null: all. */ sections: string[] | null;
+  /** Parts where somebody asked and there is nothing. A part that is empty and not here was not asked about. */ none: Record<string, { by: string; on: string }>;
   immunizations: RecordRow[]; histories: RecordRow[]; transitions: RecordRow[]; labs: RecordRow[]; consents: RecordRow[]; screenings: ChartScreening[]; flags: ChartFlag[];
   icd10: { release: string; codes: number };
 }

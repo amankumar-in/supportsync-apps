@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
 import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
@@ -144,7 +145,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const role = await query(`select 1 from role where id = $1 and agency_id = $2`, [body.roleId, ctx.agency.id]);
-      if (!role.length) throw badRequest('Select a role.');
+      if (!role.length) throw badRequest('Select a role.'); if (body.roleId !== target.role_id) await assertRoleInUse(ctx, body.roleId);
     }
     if (body.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [body.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
     if (body.status === 'deactivated' && target.user_id === ctx.user.id) throw badRequest('You cannot deactivate your own access.');
@@ -177,7 +178,8 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get('/api/setup/roles', async (request) => {
     const ctx = await requireMember(request);
     const roles = await query(`select r.id, r.key, r.name, r.description, r.permissions, r.record_access, r.system, (select count(*)::int from membership m where m.role_id = r.id and m.status = 'active') as people from role r where r.agency_id = $1 order by r.system desc, r.name`, [ctx.agency.id]);
-    return { roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles : roles.map((r) => ({ id: r.id, name: r.name })) };
+    const trainees = await traineesOn(ctx); // A role nobody can be given is still listed, so that its permissions can be read.
+    return { roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles.map((r) => ({ ...r, in_use: r.key !== 'trainee' || trainees })) : roles.map((r) => ({ id: r.id, name: r.name })) };
   });
 
   const roleSchema = z.object({ name: z.string().min(2).max(80), description: z.string().max(400).nullable().optional(), permissions: z.array(z.string()), recordAccess: z.enum(['own', 'team', 'all']) });
@@ -496,7 +498,7 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/closings/:id/decide', async (request) => (await closing()).decide(await requireMember(request), uid.parse(request.params.id), z.object({ decision: z.enum(['continue', 'discontinue']), reason: z.string().trim().min(10, 'Say why, in a sentence.').max(2000) }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/closings/:id/reasons', async (request) => (await closing()).saveReasons(await requireMember(request), uid.parse(request.params.id), z.object({ dhcsReason: z.string().max(40), detail: z.string().max(1000).nullable().optional(), loopReason: z.string().max(4).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/closings/:id/discussion', async (request) => (await closing()).saveDiscussion(await requireMember(request), uid.parse(request.params.id), z.object({ discussed: z.boolean(), on: dayString.nullable().optional(), note: z.string().max(2000).nullable().optional(), whyNot: z.string().max(1000).nullable().optional() }).parse(request.body)));
-  app.post<{ Params: { id: string } }>('/api/closings/:id/handoff', async (request) => (await closing()).saveHandoff(await requireMember(request), uid.parse(request.params.id), z.object({ receivingService: z.string().max(300).nullable().optional(), levelOfCare: z.string().max(300).nullable().optional(), note: z.string().max(2000).nullable().optional(), endDate: dayString.nullable().optional(), shortNoticeReason: z.string().max(1000).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/handoff', async (request) => (await closing()).saveHandoff(await requireMember(request), uid.parse(request.params.id), z.object({ disposition: z.string().max(60).nullable().optional(), receivingService: z.string().max(300).nullable().optional(), levelOfCare: z.string().max(300).nullable().optional(), note: z.string().max(2000).nullable().optional(), endDate: dayString.nullable().optional(), shortNoticeReason: z.string().max(1000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string; taskId: string } }>('/api/closings/:id/tasks/:taskId', async (request) => (await closing()).resolveTask(await requireMember(request), uid.parse(request.params.id), uid.parse(request.params.taskId), z.object({ action: z.enum(['done', 'reassign', 'cancel']), to: z.string().max(100).nullable().optional(), reason: z.string().max(500).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string; referralId: string } }>('/api/closings/:id/referrals/:referralId', async (request) => (await closing()).resolveReferral(await requireMember(request), uid.parse(request.params.id), uid.parse(request.params.referralId), z.object({ action: z.enum(['close', 'hand_over']), reason: z.string().max(10).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/closings/:id/request-approval', async (request) => (await closing()).requestApproval(await requireMember(request), uid.parse(request.params.id), z.object({ reviewerId: z.string().max(100).nullable().optional() }).parse(request.body ?? {}).reviewerId));

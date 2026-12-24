@@ -13,7 +13,7 @@ const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) =
 
 interface Aging { bucket: string; hoursLeft: number; daysOverdue: number }
 interface UnsignedNote { id: string; number: string; type: string; status: string; service_date: string; member_id: string; first_name: string | null; last_name: string | null; author_id: string; author_name: string | null; late_entry: boolean | null; sign_due_at: string | null; cosigner_name: string | null; returned_at: string | null; return_comment: string | null; aging: Aging | null; days_waiting_for_cosign: number | null }
-interface UnsignedView { scope: string; signDueHours: number; counts: Record<string, number>; byAuthor: Array<{ author_id: string; author_name: string | null; drafts: number; overdue: number; pending_cosign: number }>; notes: UnsignedNote[] }
+interface UnsignedView { scope: string; signDueHours: number; counts: Record<string, number>; byAuthor: Array<{ author_id: string; author_name: string | null; drafts: number; overdue: number; pending_cosign: number; oldest_cosign_days: number | null; average_days: number | null; signed: number }>; notes: UnsignedNote[] }
 interface DueItem { episode_id: string | null; episode_number: string | null; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue?: boolean; response_id?: string | null; why?: string; authorization_id?: string | null }
 interface ReviewsDue { today: string; reviews: Array<{ id: string; number: string; version: number; review_due: string; member_id: string; first_name: string | null; last_name: string | null; care_manager_name: string | null; overdue: boolean }>; plansDue: Array<{ episode_id: string; episode_number: string; member_id: string; first_name: string | null; last_name: string | null; care_plan_due: string; overdue: boolean }>; undated: UndatedCase[] }
 
@@ -77,6 +77,8 @@ export function Documentation() {
                       { title: 'Unsigned drafts', dataIndex: 'drafts', align: 'right', sorter: (a, b) => a.drafts - b.drafts },
                       { title: 'Overdue', dataIndex: 'overdue', align: 'right', sorter: (a, b) => a.overdue - b.overdue, render: (v: number) => <span className={v ? 'cls-bad ss-num' : 'ss-num'}>{v}</span> },
                       { title: 'Pending co-signature', dataIndex: 'pending_cosign', align: 'right', sorter: (a, b) => a.pending_cosign - b.pending_cosign },
+                      { title: 'Oldest waiting', key: 'old', align: 'right', sorter: (a, b) => (a.oldest_cosign_days ?? -1) - (b.oldest_cosign_days ?? -1), render: (_, a) => (a.oldest_cosign_days === null ? '' : `${a.oldest_cosign_days} ${a.oldest_cosign_days === 1 ? 'day' : 'days'}`) },
+                      { title: 'Service to signature, last 90 days', key: 'avg', align: 'right', sorter: (a, b) => (a.average_days ?? -1) - (b.average_days ?? -1), render: (_, a) => (a.average_days === null ? 'No signed notes' : `${a.average_days} ${a.average_days === 1 ? 'day' : 'days'} on average (${a.signed} ${a.signed === 1 ? 'note' : 'notes'})`) },
                     ]}
                   />
                 </Card>

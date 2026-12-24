@@ -2,7 +2,7 @@
 // the review queue and the facts forms are prefilled from.
 import { isOpened } from '../../platform/sensitive.js';
 import { supervisorFor } from '../workforce/supervisor.js';
-import { plainWords, usDays } from '../../lib/words.js';
+import { count, plainWords, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -93,15 +93,22 @@ export async function taskAssignee(ctx: Ctx, who: string | undefined, authorId: 
 // ----- Review queue -----
 export interface ReviewInput { type: string; object: string; record_id: string; summary: string; member_id?: string | null; episode_id?: string | null; reviewer_id?: string | null; due_date?: string | null; checklist?: unknown }
 /** The person the agency named for this kind of review, for the case's program first. Never the author, and nobody who has left. */
-async function namedReviewer(ctx: Ctx, input: ReviewInput): Promise<string | null> {
-  const lines = settingsOf(ctx).reviewers.filter((l) => l.type === input.type && l.user_id !== ctx.user.id); if (!lines.length) return null;
+export async function namedReviewer(ctx: Ctx, input: Pick<ReviewInput, 'type' | 'episode_id'>): Promise<{ user: string | null; role: string | null } | null> {
+  // What a trainee wrote goes to the supervisor of record, whoever is named for the others.
+  const lines = ctx.role.key === 'trainee' ? [] : settingsOf(ctx).reviewers.filter((l) => l.type === input.type && l.user_id !== ctx.user.id); if (!lines.length) return null;
   const [e] = input.episode_id ? await query<{ program_id: string | null }>(`select program_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, input.episode_id]) : [];
-  for (const line of [...lines.filter((l) => l.program_id && l.program_id === e?.program_id), ...lines.filter((l) => !l.program_id)]) if ((await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, line.user_id])).length) return line.user_id;
+  for (const line of [...lines.filter((l) => l.program_id && l.program_id === e?.program_id), ...lines.filter((l) => !l.program_id)]) {
+    const people = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $4 and ($2::text is null or m.user_id = $2) and ($3::uuid is null or (m.role_id = $3 and 'notes.cosign' = any(r.permissions)))`, [ctx.agency.id, line.role_id ? null : line.user_id ?? '', line.role_id ?? null, ctx.user.id])).map((p) => p.user_id);
+    // One person in the role gets it by name. With several it waits for the first of them who takes it.
+    if (people.length === 1) return { user: people[0]!, role: null }; if (people.length) return { user: null, role: line.role_id! };
+  }
   return null;
 }
 /** Puts something in a supervisor's queue. A returned item that is sent again reopens the same item with a new round. */
 export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRow> {
-  const reviewer = input.reviewer_id ?? (await namedReviewer(ctx, input)) ?? (await supervisorOf(ctx, ctx.user.id, input.episode_id));
+  const named = input.reviewer_id ? null : await namedReviewer(ctx, input); const role = named?.role ?? null;
+  const reviewer = input.reviewer_id ?? named?.user ?? (role ? null : await supervisorOf(ctx, ctx.user.id, input.episode_id));
+  const checklist = [...((input.checklist ?? []) as unknown[]), ...(settingsOf(ctx).reviewChecklists[input.type] ?? []).map((label) => ({ label, done: false, ask: true }))]; const lines = checklist.length ? checklist : null;
   if (reviewer === ctx.user.id) throw badRequest('You cannot review your own work. Choose another reviewer.');
   const earlier = await query<{ id: string; status: string; round: number; history: unknown[] | null }>(
     `select id, status, round, history from o_review_item where agency_id = $1 and object = $2 and record_id = $3 and type = $4 and deleted_at is null order by created_at desc limit 1`,
@@ -113,15 +120,17 @@ export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRo
   if (earlier[0] && ['pending', 'returned'].includes(earlier[0].status)) {
     item = await sysUpdate(ctx, 'review_item', earlier[0].id, {
       status: 'pending', reviewer_id: reviewer, requested_by: ctx.user.id, requested_at: at, decided_at: null, decided_by: null, summary: input.summary,
-      round: earlier[0].status === 'returned' ? Number(earlier[0].round ?? 1) + 1 : Number(earlier[0].round ?? 1), history: [...(earlier[0].history ?? []), entry], checklist: input.checklist ?? null,
+      round: earlier[0].status === 'returned' ? Number(earlier[0].round ?? 1) + 1 : Number(earlier[0].round ?? 1), history: [...(earlier[0].history ?? []), entry], checklist: lines, reviewer_role_id: role,
     });
   } else {
     item = await sysCreate(ctx, 'review_item', {
       type: input.type, object: input.object, record_id: input.record_id, summary: input.summary.slice(0, 250), member_id: input.member_id ?? null, episode_id: input.episode_id ?? null,
-      requested_by: ctx.user.id, requested_at: at, reviewer_id: reviewer, due_date: input.due_date ?? null, status: 'pending', history: [entry], round: 1, checklist: input.checklist ?? null, owner_id: reviewer ?? ctx.user.id,
+      requested_by: ctx.user.id, requested_at: at, reviewer_id: reviewer, due_date: input.due_date ?? null, status: 'pending', history: [entry], round: 1, checklist: lines, reviewer_role_id: role, owner_id: reviewer ?? ctx.user.id,
     });
   }
-  await notify(ctx, reviewer, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
+  const told = role ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and role_id = $2 and status = 'active'`, [ctx.agency.id, role])).map((p) => p.user_id) : [reviewer];
+  for (const who of told) await notify(ctx, who, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
+  await closeTask(ctx, `review_return:${input.object}:${input.record_id}`);
   return item;
 }
 
@@ -131,6 +140,12 @@ export async function findReview(ctx: Ctx, object: string, recordId: string, typ
     [ctx.agency.id, object, recordId, type],
   );
   return rows[0] ?? null;
+}
+
+/** An approval stands for every line of the agency's checklist, wherever the reviewer approves. */
+export async function assertChecked(ctx: Ctx, object: string, recordId: string, type: string): Promise<void> {
+  const [item] = await query<{ status: string; checklist: Array<{ ask?: boolean; done?: boolean }> | null }>(`select status, checklist from o_review_item where agency_id = $1 and object = $2 and record_id = $3 and type = $4 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, object, recordId, type]);
+  const open = item?.status === 'pending' ? (item.checklist ?? []).filter((c) => c.ask && !c.done).length : 0; if (open) throw badRequest(`Tick the checklist in the review queue first. ${count(open, 'line')} left.`);
 }
 
 /** Records the reviewer's decision on the queue item. An approval is not a signature on a plan form and ticks no attestation. */
