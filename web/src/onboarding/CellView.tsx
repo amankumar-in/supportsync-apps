@@ -36,7 +36,7 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
           {!d.intact && <Alert type="error" showIcon className="ss-gap-bottom" title="The approval record was changed outside the product" />}
           {cell.capped && <Alert type="info" showIcon className="ss-gap-bottom" title={cell.capped} />}
           <Steps size="small" className="ss-gap-bottom" current={cell.level} items={[{ title: 'By hand' }, ...cell.steps.map((s) => ({ title: s.name }))]} />
-          {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Section key={s.level}  title={`To reach ${s.name}`} ><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Section>)}
+          {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Section key={s.level}  title={`Requirements for ${s.name}`} ><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Section>)}
           <Section title="Confirmations" >
             <DataTable<{ key: FactKey }> size="small" pagination={false} rowKey="key" opens={frozen ? null : { run: (r) => setAsk({ kind: 'fact', key: r.key }) }} dataSource={(Object.keys(FACTS) as FactKey[]).map((key) => ({ key }))}
               columns={[
