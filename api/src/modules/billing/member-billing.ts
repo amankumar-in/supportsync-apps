@@ -12,7 +12,7 @@ import { mine, mineOf } from './access.js';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, forbidden, needs } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import type { RecordRow } from '../../platform/types.js';
 import { notSent, sendToPerson } from '../messaging/send.js';
@@ -229,10 +229,10 @@ export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialCl
   // A Medicare member is billed for a service only with a signed Advance Beneficiary Notice on file for it.
   const { abnOnFile, medicareCoverageOn } = await import('./medicare.js');
   const day = String(isoDate(line.service_date));
-  if ((await medicareCoverageOn(ctx, line.member_id, day)) && !(await abnOnFile(ctx, line.member_id, (line.service_code as string) ?? null, day))) throw badRequest('The member has Medicare Part B on the date of service. Billing the member needs a signed Advance Beneficiary Notice (ABN) on file for this service. Add the ABN on the member’s billing tab.');
+  if ((await medicareCoverageOn(ctx, line.member_id, day)) && !(await abnOnFile(ctx, line.member_id, (line.service_code as string) ?? null, day))) throw needs('The member has Medicare Part B on the date of service. Billing the member needs a signed Advance Beneficiary Notice (ABN) on file for this service. Add the ABN on the member’s billing tab.', { to: `/o/member/${line.member_id}?tab=billing`, label: 'Open the member’s billing' });
   // Where the agency has scales, a sliding fee is what the member was measured at for the date of service, and never a typed amount.
   const { hasScales, slidingFeeOn, slidingShare } = await import('./sliding-fee.js'); const found = input.financialClass === 'sliding_fee' ? await slidingFeeOn(ctx, String(line.member_id), day) : null;
-  if (input.financialClass === 'sliding_fee' && !found && (await hasScales(ctx))) throw badRequest(`The member has no sliding fee for ${onDay(day, 'en-US')}. Set it on their account first.`);
+  if (input.financialClass === 'sliding_fee' && !found && (await hasScales(ctx))) throw needs(`The member has no sliding fee for ${onDay(day, 'en-US')}. Set it on their account first.`, { to: `/o/member/${line.member_id}?tab=billing`, label: 'Open the member’s billing' });
   if (found && !(n(line.charge) > 0)) throw badRequest('The charge has no amount, so the sliding fee can\'t be calculated. Enter the price first.');
   const worked = found ? slidingShare(found.band, n(line.charge)) : null;
   if (worked !== null && input.amount !== null && input.amount !== undefined && Math.abs(input.amount - worked) > 0.005) throw fieldError('amount', `The member’s sliding fee for this charge is ${dollars(worked)} (${found!.number}).`);

@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, needs } from '../../lib/errors.js';
 import { count, usDays } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { closeTask, createTask } from '../clinical/common.js';
@@ -69,7 +69,7 @@ defineAction({
       if (i.decision !== 'leave') assertCan(ctx, 'billing.correct');
       if (i.decision !== 'leave') for (const id of new Set(list.map((r) => String(r.claim_id)))) {
         const own = list.filter((r) => String(r.claim_id) === id);
-        if (i.decision === 'correct' && !own[0]!.payer_claim_number) throw fieldError('charge_ids', `Claim ${String(own[0]!.number)} has no payer claim number yet. Record it on the claim first; a corrected claim must name it.`);
+        if (i.decision === 'correct' && !own[0]!.payer_claim_number) throw needs(`Claim ${String(own[0]!.number)} has no payer claim number yet. Record it on the claim first; a corrected claim must name it.`, { to: `/o/claim/${String(own[0]!.claim_id)}`, label: 'Open the claim' }, 'charge_ids');
         if (String(own[0]!.claim_now) !== id) { results.set(id, 'A new claim was already started.'); continue; }
         const [r] = await rebillMany(ctx, [{ claimId: id, type: i.decision === 'correct' ? 'corrected' : 'new_claim' }], `Change ${String(change.number)}: ${i.instruction}`); if (!r?.ok || !r.newClaimId) { failed.push(`${String(own[0]!.number)}: ${r?.message ?? 'not started'}`); continue; }
         for (const l of own) await repriceLine(ctx, String(l.line_id)); await recomputeClaim(ctx, r.newClaimId); results.set(id, r.message);

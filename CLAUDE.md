@@ -77,6 +77,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - What is typed in a record form is kept on the server, and while there is no connection locked on the device for a day (`lib/form-draft.ts`, `lib/device-drafts.ts`): never of a restricted record, a phone number or an address.
 - A download goes through `lib/api.ts`, so that a slow one shows its progress and can be canceled (`lib/waiting.ts`).
 - Long text that could be lost when a session ends is held with `useTyped` (`lib/typed.ts`), encrypted, and put back after the sign-in.
+- A refusal because something is missing on another page is `needs(words, { to, label, may })` (`lib/errors.ts`): the screen offers the button that leads there (`shell/FixFirst.tsx`), only to who holds `may`.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.

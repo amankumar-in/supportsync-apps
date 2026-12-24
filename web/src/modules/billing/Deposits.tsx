@@ -35,7 +35,7 @@ export function DepositsPage() {
       )}
       {ask === 'import' && <ImportDialog onClose={() => setAsk(null)} />}
       {ask === 'add' && <FormDialog<{ date: string; amount: number; description?: string; reference?: string }> title="Add deposit" ok="Add deposit" initial={{ date: agencyToday() }} onClose={() => setAsk(null)} onSave={async (v) => { const r = await billingPost<{ matched: number }>('/deposits', v); refresh(); message.success(r.matched ? 'Deposit added and matched' : 'Deposit added'); }}>
-        <div className="bl-form-row"><Form.Item name="date" label="Deposit date" rules={[required('Deposit date')]}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') > agencyToday()} /></Form.Item><Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber min={0.01} precision={2} prefix="$" className="ss-full" /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="date" label="Deposit date" rules={[required('Deposit date')]}><DateInput what="Deposit date" max="today" /></Form.Item><Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber min={0.01} precision={2} prefix="$" className="ss-full" /></Form.Item></div>
         <Form.Item name="description" label="Description"><Input maxLength={250} /></Form.Item><Form.Item name="reference" label="Reference"><Input maxLength={80} /></Form.Item>
       </FormDialog>}
       {matching && <MatchDeposit deposit={matching} onClose={() => setMatching(null)} />}

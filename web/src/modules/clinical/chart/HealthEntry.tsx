@@ -63,7 +63,7 @@ export function StopMedication({ med, onClose, onDone }: { med: RecordRow; onClo
     <Modal open title={`Stop ${String(med.name)}`} okText="Stop medication" okButtonProps={{ loading: busy }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ stopped_on: agencyToday() }} onFinish={(v) => void save(v)}>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select showSearch={searchBox(options.length)} options={options} /></Form.Item>
-        <Form.Item name="stopped_on" label="Stop date" rules={[{ required: true, message: 'Stop date is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="stopped_on" label="Stop date" rules={[{ required: true, message: 'Stop date is required.' }]}><DateInput what="Stop date" max="today" /></Form.Item>
         <Form.Item name="comment" label="Comment" rules={reason === 'other' ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input.TextArea rows={2} maxLength={400} /></Form.Item>
       </Form>
     </Modal>

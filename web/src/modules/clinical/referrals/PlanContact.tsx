@@ -18,7 +18,6 @@ const METHODS = [{ value: 'phone', label: 'Phone' }, { value: 'secure_email', la
 const methodOf = (v: string | null) => METHODS.find((m) => m.value === v)?.label ?? '';
 export type PlanAsk = 'answer' | 'inquiry' | 'notice' | { inquiry: PlanLine };
 const DUTY: Record<PlanDuty['state'], [Tone, string]> = { done: ['good', 'Received'], waiting: ['none', 'Expected'], overdue: ['warn', 'Overdue at the plan'], later: ['none', 'After closing'] };
-const future = (d: { format: (f: string) => string }) => d.format('YYYY-MM-DD') > agencyToday();
 
 export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'Health plan' }: { duties: PlanDuty[]; lines: PlanLine[]; confirmed: boolean; notice?: { how: string | null; confirmed: boolean } | null; onAsk?: (ask: PlanAsk) => void; title?: string }) {
   const label = usePickLabel(); const source = duties[0]?.source;
@@ -44,26 +43,26 @@ export function PlanDialog({ ask, object, id, onClose, onSaved }: { ask: PlanAsk
   const file = <Form.Item name="file" label="Letter or notice"><FileField object={object} record={id} /></Form.Item>;
   if (typeof ask === 'object') return (
     <FormDialog<{ answer: string; on: string }> title="Record answer" ok="Save answer" about={`Asked ${formatDate(ask.inquiry.on_date)} by ${ask.inquiry.source ?? ask.inquiry.by_name}.`} initial={{ on: today }} onClose={onClose} onSave={async (v) => { await act('record_plan_inquiry_answer', { inquiry_id: ask.inquiry.id, ...v }); refresh(); onSaved?.(); }}>
-      <Form.Item name="answer" label="Answer" rules={[required('Answer')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} /></Form.Item><Form.Item name="on" label="Date of the answer" rules={[required('Date of the answer')]}><DateInput disabledDate={future} /></Form.Item>
+      <Form.Item name="answer" label="Answer" rules={[required('Answer')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} /></Form.Item><Form.Item name="on" label="Date of the answer" rules={[required('Date of the answer')]}><DateInput what="Date of the answer" max="today" /></Form.Item>
     </FormDialog>
   );
   if (ask === 'inquiry') return (
     <FormDialog<Record<string, string>> title="Record inquiry" ok="Save inquiry" initial={{ on: today }} onClose={onClose} onSave={(v) => save('record_plan_inquiry', { ...v, note: v.note?.trim() || null })}>
-      <Form.Item name="on" label="Date asked" rules={[required('Date asked')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="method" label="Method" rules={[required('Method')]}><Choose options={METHODS} /></Form.Item><Form.Item name="asked_by" label="Requested by (if not you)"><Input maxLength={200} /></Form.Item><Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
+      <Form.Item name="on" label="Date asked" rules={[required('Date asked')]}><DateInput what="Date asked" max="today" /></Form.Item><Form.Item name="method" label="Method" rules={[required('Method')]}><Choose options={METHODS} /></Form.Item><Form.Item name="asked_by" label="Requested by (if not you)"><Input maxLength={200} /></Form.Item><Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
     </FormDialog>
   );
   if (ask === 'notice') return (
     <FormDialog<Record<string, unknown>> title="Record notice" ok="Save notice" initial={{ on: today }} onClose={onClose} onSave={({ file: f, ...v }) => save('record_plan_notice', { ...v, document_id: (f as ProofFile | undefined)?.id ?? null })}>
       <Form.Item name="notice" label="Notice about" rules={[required('Notice')]}><Choose options={[{ value: 'authorization', label: 'Authorization decision' }, { value: 'member_decision', label: 'Decision told to the member' }, { value: 'closure', label: 'Closure' }]} /></Form.Item>
       <Form.Item noStyle dependencies={['notice']}>{(f) => (f.getFieldValue('notice') === 'closure' ? <Form.Item name="closure_reason" label="Reason the plan gave"><Choose options={(picklist('referral_loop_closure')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item> : null)}</Form.Item>
-      <Form.Item name="on" label="Date received" rules={[required('Date received')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="method" label="Method" rules={[required('Method')]}><Choose options={METHODS} /></Form.Item>{file}<Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
+      <Form.Item name="on" label="Date received" rules={[required('Date received')]}><DateInput what="Date received" max="today" /></Form.Item><Form.Item name="method" label="Method" rules={[required('Method')]}><Choose options={METHODS} /></Form.Item>{file}<Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
     </FormDialog>
   );
   return (
     <FormDialog<Record<string, unknown>> title="Record decision" ok="Save decision" initial={{ received_on: today }} onClose={onClose} onSave={({ file: f, ...v }) => save('record_plan_authorization_status', { ...v, document_id: (f as ProofFile | undefined)?.id ?? null })}>
       <Form.Item name="status" label="Authorization status" rules={[required('Authorization status')]}><Choose options={(picklist('plan_auth_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label, ...(o.value === 'denied' ? { note: 'Closes the referral with the reason Authorization Denied.' } : { note: '' }) }))} /></Form.Item>
-      <Form.Item noStyle dependencies={['status']}>{(f) => { const s = f.getFieldValue('status') as string; return <>{['approved', 'denied'].includes(s) && <Form.Item name="decision_on" label="Decision date" rules={[required('Decision date')]}><DateInput disabledDate={future} /></Form.Item>}{s === 'denied' && <Form.Item name="denial_reason" label="Reason the plan gave"><Input maxLength={500} /></Form.Item>}</>; }}</Form.Item>
-      <Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="source" label="Source" rules={[required('Source')]}><Input maxLength={200} placeholder="Letter, portal, or name of the person at the plan" /></Form.Item>{file}
+      <Form.Item noStyle dependencies={['status']}>{(f) => { const s = f.getFieldValue('status') as string; return <>{['approved', 'denied'].includes(s) && <Form.Item name="decision_on" label="Decision date" rules={[required('Decision date')]}><DateInput what="Decision date" max="today" /></Form.Item>}{s === 'denied' && <Form.Item name="denial_reason" label="Reason the plan gave"><Input maxLength={500} /></Form.Item>}</>; }}</Form.Item>
+      <Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput what="Date received" max="today" /></Form.Item><Form.Item name="source" label="Source" rules={[required('Source')]}><Input maxLength={200} placeholder="Letter, portal, or name of the person at the plan" /></Form.Item>{file}
     </FormDialog>
   );
 }

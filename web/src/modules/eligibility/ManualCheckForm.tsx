@@ -34,7 +34,7 @@ export function ManualCheckForm({ open, onClose, memberId, memberName, coverageI
         {corrects && <Form.Item name="correctionReason" label="What was wrong" rules={REQUIRED('What was wrong')}><Input maxLength={500} /></Form.Item>}
         <Form.Item name="result" label="Result" rules={[{ required: true, message: 'Result is required.' }]}><Choose options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }, { value: 'not_found', label: 'Member not found' }]} /></Form.Item>
         <div className="elig-two">
-          <Form.Item name="serviceDate" label="Date asked about" rules={[{ required: true, message: 'Date asked about is required.' }]}><DateInput /></Form.Item><Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DateInput /></Form.Item>
+          <Form.Item name="serviceDate" label="Date asked about" rules={[{ required: true, message: 'Date asked about is required.' }]}><DateInput /></Form.Item><Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DateInput what="Date checked" max="today" /></Form.Item>
           <Form.Item required name="source" label="Source"><Choose options={SOURCES} /></Form.Item>
           {result === 'active' && <>
             <Form.Item name="planName" label="Plan"><Input maxLength={200} autoComplete="off" /></Form.Item><Form.Item name="coverageStart" label="Coverage start"><DateInput /></Form.Item><Form.Item name="coverageEnd" label="Coverage end"><DateInput /></Form.Item>

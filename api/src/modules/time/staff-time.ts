@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { picklistOptions } from '../../platform/engine.js';
 import { sysCreate, sysUpdate } from '../clinical/common.js';
@@ -75,7 +75,7 @@ const splitByDay = async (agencyId: string, userId: string, days: string[]) => n
 export async function unsplit(ctx: Ctx, userId: string, days: Array<{ day: string; minutes: number }>): Promise<number> { const have = await splitByDay(ctx.agency.id, userId, days.map((d) => d.day)); return days.reduce((n, d) => n + Math.max(0, d.minutes - (have.get(d.day) ?? 0)), 0); }
 export async function putFromCard(ctx: Ctx, userId: string, days: Array<{ day: string; minutes: number }>): Promise<void> {
   const have = await splitByDay(ctx.agency.id, userId, days.map((d) => d.day)); const left = days.map((d) => ({ date: d.day, minutes: d.minutes - (have.get(d.day) ?? 0) })).filter((d) => d.minutes > 0); if (!left.length) return;
-  const own = (await sources(ctx)).find((s) => s.type === 'agency_unfunded' && s.active); if (!own) throw badRequest('Turn on the agency’s own funds under Funding sources first. Unallocated hours go there.');
+  const own = (await sources(ctx)).find((s) => s.type === 'agency_unfunded' && s.active); if (!own) throw needs('Turn on the agency’s own funds under Funding sources first. Unallocated hours go there.', { to: '/funding/sources', label: 'Open Funding sources', may: 'funding.manage' });
   for (const d of left) await sysCreate(ctx, 'staff_time', { ...d, user_id: userId, activity: 'unassigned', funding_source_id: own.id, cost_code: own.cost_code, from_card: true });
 }
 export const dropFromCard = (ctx: Ctx, userId: string, period: { start: string; end: string }) => query(`update o_staff_time set deleted_at = $5 where agency_id = $1 and user_id = $2 and date between $3::date and $4::date and from_card and deleted_at is null`, [ctx.agency.id, userId, period.start, period.end, now()]);

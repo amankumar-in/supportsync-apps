@@ -98,7 +98,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     <div className="cs">
       <NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} />
       {enrolling && <Ask title="Confirm enrollment" ok="Confirm enrollment" done="Saved" onClose={() => setEnrolling(false)} initial={{ on: suggested ?? agencyToday() }} run={(v) => enroll(undefined, v.on as string)}>
-        <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}
       <Stages label="Case stage" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label }))} />
       <Facts items={[

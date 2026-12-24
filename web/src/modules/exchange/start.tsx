@@ -107,5 +107,5 @@ export function RecordByHand({ options, onClose }: { options: Options; onClose: 
 /** How and when a file went by hand, with the number the plan gave. */
 export const SentHow = ({ routes = asRoutes }: { routes?: Array<{ value: SendRoute; label: string; note?: string; disabled?: boolean }> }) => <>
   <Form.Item name="route" label="Submission method" rules={[required('Submission method')]}><Choose options={routes} /></Form.Item>
-  <div className="bl-form-row"><Form.Item name="at" label="Date and time" rules={[required('Date and time')]}><DateInput showTime /></Form.Item><Form.Item name="reference" label="Confirmation number"><Input maxLength={250} /></Form.Item></div>
+  <div className="bl-form-row"><Form.Item name="at" label="Date and time" rules={[required('Date and time')]}><DateInput what="Date and time" max="today" showTime /></Form.Item><Form.Item name="reference" label="Confirmation number"><Input maxLength={250} /></Form.Item></div>
 </>;

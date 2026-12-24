@@ -50,6 +50,8 @@ import { useLive, useServiceNotice } from '../lib/live';
 import { BulkBar, FileBar } from './BulkBar';
 import { PausedServices } from './Paused';
 import { TemplateApprovals } from './TemplateApproval';
+import { BulkBar } from './BulkBar';
+import { FixFirst } from './FixFirst';
 import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
 import { GlobalSearch } from './Search';
@@ -251,6 +253,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       <SigningCheck />
       <OpeningReason />
       <Writing />
+      <FixFirst />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
         defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}

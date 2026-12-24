@@ -67,7 +67,7 @@ function RecordAgreement({ log, channel, who, onClose, onDone }: { log: Communic
           <Form.Item name="topics" label="What the signed agreement covers" rules={[{ required: true, message: 'Choose what the agreement covers.' }]}><Checkbox.Group className="msg-topics" options={log.topics.map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>
           <Form.Item name="proof" label="Signed agreement" rules={[{ required: true, message: 'Signed agreement is required.' }]}>{member ? <FileField object="member" record={member} label="Select file" /> : <span />}</Form.Item>
         </>}
-        <Form.Item name="agreed_on" label="Date agreed" rules={[{ required: true, message: 'Date agreed is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="agreed_on" label="Date agreed" rules={[{ required: true, message: 'Date agreed is required.' }]}><DateInput what="Date agreed" max="today" /></Form.Item>
         <Form.Item name="note" label="Note"><Input maxLength={500} /></Form.Item>
       </Form>
     </Modal>

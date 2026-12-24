@@ -42,6 +42,8 @@
 .ss-content { --ss-top: calc(var(--ss-bar) + var(--ss-notices, 0px)); }
 .ss-notices-place { position: sticky; top: var(--ss-bar); z-index: 99; flex: none; }
 body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: 2050; }
+/* The button that leads to what is missing stays within reach over an open form. */
+.ss-notices-place:has(.ss-fix) { z-index: 1100; }
 .ss-notices { max-height: 40dvh; overflow-y: auto; background: var(--ss-surface); }
 .ss-notices .ant-notification { position: static; inset: auto; width: 100%; max-width: none; height: auto; max-height: none; padding: 0; overflow: visible; transform: none; }
 .ss-notices .ant-notification-list-content { display: block; height: auto !important; transform: none !important; }

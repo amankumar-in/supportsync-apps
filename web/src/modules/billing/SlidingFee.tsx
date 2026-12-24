@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput, LookupInput } from '../../platform/FieldInput';
+import { DateInput, LookupInput, DateSince } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Facts, Fold, Nothing, Section, Side, Status, type Tone } from '../../ui/Page';
@@ -54,7 +54,7 @@ export function SetSlidingFee({ memberId, onClose }: { memberId: string; onClose
         <Form.Item noStyle shouldUpdate>{() => { const v = form.getFieldsValue(true) as Partial<Measure>; return <WorkedOut memberId={memberId} v={v} />; }}</Form.Item>
         {files && <Form.Item name="proof" label="Proof of income" rules={[required('Proof of income')]}><Choose options={[{ value: 'file', label: 'Document on file' }, { value: 'none', label: 'No document' }]} /></Form.Item>}
         <Form.Item noStyle dependencies={['proof']}>{(f) => (f.getFieldValue('proof') === 'none' ? <ReasonField name="no_proof_reason" label="Reason for no document" /> : <Form.Item name="proof_id" label="Document" rules={[required('Document')]}><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: memberId }]} placeholder="Pay stub, tax return or award letter" /></Form.Item>)}</Form.Item>
-        <Form.Item name="expires_on" label="Last day" extra="Leave blank to use the scale."><DateInput /></Form.Item>
+        <Form.Item name="expires_on" label="Last day" extra="Leave blank to use the scale."><DateSince since="starts_on" what="Last day" /></Form.Item>
       </>}
     </FormDialog>
   );
@@ -96,7 +96,7 @@ function ScalePanel({ scale, edit, onClose, onCopy }: { scale: Scale | null; edi
     <Drawer open size={640} title={scale.name} onClose={onClose} extra={edit && <Button onClick={() => onCopy(scale)}>Copy as new scale</Button>} footer={edit ? <div className="bl-dialog-foot"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save scale</Button></div> : undefined}>
       <Facts items={[['First day', formatDate(scale.effective_from)], ['Guideline for one person', money(scale.income_one)], ['Each further person', money(scale.income_more)], ['Source', scale.source], ['Duration', `${scale.valid_months} months`], ['Members assessed with it', scale.used]]} />
       <Section title="Bands"><Facts items={scale.bands.map((b, i) => [b.up_to === null ? `Above ${scale.bands[i - 1]?.up_to ?? 0}%` : `Up to ${b.up_to}%`, b.words])} /></Section>
-      {edit && <Form form={form} layout="vertical" initialValues={{ name: scale.name, effective_to: scale.effective_to }}><Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={80} /></Form.Item><Form.Item name="effective_to" label="Last day" extra="This scale has been used for members, so its figures can’t be changed."><DateInput /></Form.Item></Form>}
+      {edit && <Form form={form} layout="vertical" initialValues={{ name: scale.name, effective_to: scale.effective_to }}><Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={80} /></Form.Item><Form.Item name="effective_to" label="Last day" extra="This scale has been used for members, so its figures can’t be changed."><DateSince since="effective_from" what="Last day" /></Form.Item></Form>}
       <FormError>{error}</FormError>
     </Drawer>
   );
@@ -104,7 +104,7 @@ function ScalePanel({ scale, edit, onClose, onCopy }: { scale: Scale | null; edi
     <Drawer open size={640} title={isNew ? 'Add scale' : 'Change scale'} onClose={onClose} footer={<div className="bl-dialog-foot"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save scale</Button></div>}>
       <Form form={form} layout="vertical" initialValues={scale ? { ...scale, ...(isNew ? { name: '', effective_from: undefined, effective_to: undefined } : {}) } : { ...GUIDELINE, valid_months: 12, effective_from: agencyToday(), bands: [{ up_to: 100, pays: 'flat' }, { up_to: 200, pays: 'percent' }, { up_to: null, pays: 'percent', value: 100 }] }}>
         <Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={80} /></Form.Item>
-        <div className="bl-form-row"><Form.Item name="effective_from" label="First day" rules={[required('First day')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="Last day"><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="effective_from" label="First day" rules={[required('First day')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="Last day"><DateSince since="effective_from" what="Last day" /></Form.Item></div>
         <div className="bl-form-row"><Form.Item name="income_one" label="Guideline for one person, a year" rules={[{ required: true, message: 'Guideline for one person is required.' }]}><InputNumber min={0.01} precision={2} prefix="$" className="ss-full" /></Form.Item><Form.Item name="income_more" label="Each further person, a year" rules={[{ required: true, message: 'Each further person is required.' }]}><InputNumber min={0.01} precision={2} prefix="$" className="ss-full" /></Form.Item></div>
         <Form.Item name="source" label="Source of the figures" rules={[required('Source of the figures')]}><Input maxLength={200} /></Form.Item>
         <Form.Item name="valid_months" label="Months until income is checked again" rules={[{ required: true, message: 'Months is required.' }]}><InputNumber min={1} max={24} precision={0} className="bl-filter" /></Form.Item>

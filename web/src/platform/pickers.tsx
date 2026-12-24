@@ -43,8 +43,8 @@ function usePhoneCalendar(first = false) {
 const wallNow = (showTime?: unknown) => () => { const at = dayjs(zoned().format('YYYY-MM-DDTHH:mm')); return showTime ? at : at.startOf('day'); };
 const Told = ({ children }: { children: ReactNode }) => <span className="ss-date-told" role="alert"><Icon name="warning" />{children}</span>;
 
-type OneDateProps = Omit<DatePickerProps, 'onChange' | 'value' | 'defaultValue' | 'multiple'> & { value?: Dayjs | null; onChange?: (date: Dayjs | null, text: string) => void };
-function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledDate, minDate, maxDate, status, ...rest }: OneDateProps) {
+type OneDateProps = Omit<DatePickerProps, 'onChange' | 'value' | 'defaultValue' | 'multiple'> & { value?: Dayjs | null; onChange?: (date: Dayjs | null, text: string) => void; /** Why this day cannot be chosen, in words for the person who typed it. */ refusal?: (date: Dayjs) => string | null };
+function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledDate, minDate, maxDate, status, refusal, ...rest }: OneDateProps) {
   const [wrong, setWrong] = useState<string | null>(null); const calendar = usePhoneCalendar(Boolean(rest.defaultOpen));
   const unit = showTime ? 'minute' : 'day'; const formats = ways(format, showTime ? DATETIME_FORMATS : DATE_FORMATS); const once = useOnce<Dayjs | null>((a, b) => same(a, b, unit));
   const plain = !rest.picker || rest.picker === 'date';
@@ -54,7 +54,7 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledD
       {...rest} status={wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format}
       onFocus={(e, i) => { once.clear(); if (plain) chooseAll(e); onFocus?.(e, i); }}
       onBlur={(e, i) => { const typed = plain ? typedDate(e.target, formats, wallNow(showTime)) : null; const half = plain ? unfinished(e, typed) : null; const out = typed && !allowed(typed);
-        if (half || out) { setWrong(half ? `“${half}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.` : 'This date can’t be chosen here.'); if (value) { once.tell(null); onChange?.(null, ''); } } else setWrong(null);
+        if (half || out) { setWrong(half ? `“${half}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.` : refusal?.(typed!) ?? 'This date can’t be chosen here.'); if (value) { once.tell(null); onChange?.(null, ''); } } else setWrong(null);
         if (typed && allowed(typed) && !same(typed, value, unit)) { once.tell(typed); onChange?.(typed, typed.format(formats[0])); } onBlur?.(e, i); }}
       onKeyDown={(e, stop) => { const typed = plain && e.key === 'Enter' && e.target instanceof HTMLInputElement ? dayShortcut(e.target.value, wallNow(showTime)) : null; if (typed && allowed(typed)) { stop(); e.preventDefault(); setWrong(null); onChange?.(typed, typed.format(formats[0])); } rest.onKeyDown?.(e, stop); }}
       onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (next) setWrong(null); calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}

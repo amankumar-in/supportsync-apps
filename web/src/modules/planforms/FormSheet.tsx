@@ -31,7 +31,7 @@ const choose = (all: ControlState[], w: Writing, c: ControlState, on: string) =>
 /** A date box in the list: a day is chosen, and written on the form the way the form wants it. */
 function DateBox({ id, c, w }: { id: string; c: ControlState; w: Writing }) {
   const shape = c.date!; const [day, setDay] = useState(() => dayIn(c.text, shape)); const odd = Boolean(c.text?.trim()) && !day;
-  return <div><DatePicker id={id} className="ss-full" value={day} maxDate={c.past ? agencyDay() : undefined} onChange={(d) => { const next = (d as Dayjs | null) ?? null; setDay(next); w.text(c.name, next ? next.format(shape) : ''); }} onBlur={() => w.leave()} />{odd && <small className="pf-odd">Now “{c.text}”, which is not a date.</small>}</div>;
+  return <div><DatePicker id={id} className="ss-full" value={day} maxDate={c.past ? agencyDay() : undefined} refusal={() => 'Date can’t be in the future.'} onChange={(d) => { const next = (d as Dayjs | null) ?? null; setDay(next); w.text(c.name, next ? next.format(shape) : ''); }} onBlur={() => w.leave()} />{odd && <small className="pf-odd">Now “{c.text}”, which is not a date.</small>}</div>;
 }
 const isAssistant = (w: Writing, c: ControlState) => w.assistant.has(c.name) && (c.type !== 'check' || c.on === w.checks[c.name]);
 

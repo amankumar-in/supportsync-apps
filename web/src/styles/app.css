@@ -394,6 +394,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-form-item .ant-form-item-explain, .ant-form-item .ant-form-item-extra { font-size: var(--ss-text-small); }
 /* A link inside a sentence is told apart by more than its color (WCAG 1.4.1). */
 .ant-form-item-extra a { text-decoration: underline; }
+/* A typed date that was refused says why itself; "is required" under it would only repeat that the box is now empty. */
+.ant-form-item:has(.ss-date-told) .ant-form-item-explain { display: none; }
 .ant-descriptions .ant-descriptions-item-label { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
 /* A label over its value stands close to it, and well away from the value above. */
 .ant-descriptions tr > th.ant-descriptions-item { padding-bottom: 0 !important; }

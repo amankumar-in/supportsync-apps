@@ -14,9 +14,12 @@ export function AssignDialog({ episodeId, member, onClose }: { episodeId: string
   const { message } = App.useApp(); const { option } = useMeta(); const client = useQueryClient();
   const q = useQuery({ queryKey: ['care-manager-choices', episodeId], queryFn: () => act<{ people: Person[]; lead: string | null; backup: string | null }>('list_care_manager_choices', { episode_id: episodeId }) });
   const [form] = Form.useForm<{ role: 'lead' | 'backup'; user_id: string; note?: string }>(); const [busy, setBusy] = useState(false);
+  const role = Form.useWatch('role', form) ?? 'lead';
+  // Whoever holds the role already, and the lead as their own backup, would only be refused.
+  const holds = (id: string) => (role === 'lead' ? id === q.data?.lead : id === q.data?.backup || id === q.data?.lead);
   const language = (v: string) => option('language', v)?.label ?? v;
   const words = (p: Person) => [p.name, `${many(p.cases, 'open case')}${p.limit ? ` of ${p.limit}` : ''}`, p.languages.map(language).join(', '), p.user_id === q.data?.lead ? 'leads now' : p.user_id === q.data?.backup ? 'backup now' : '', p.not_cleared ? 'not cleared' : '', p.in_program ? '' : 'not in this program'].filter(Boolean).join(' · ');
-  const choices = (q.data?.people ?? []).map((p) => ({ value: p.user_id, label: words(p), disabled: !p.in_program || Boolean(p.not_cleared) }));
+  const choices = (q.data?.people ?? []).map((p) => ({ value: p.user_id, label: words(p), disabled: !p.in_program || Boolean(p.not_cleared) || holds(p.user_id) }));
   const save = async () => {
     const values = await form.validateFields().catch(() => null); if (!values) return;
     setBusy(true);
@@ -28,7 +31,7 @@ export function AssignDialog({ episodeId, member, onClose }: { episodeId: string
   return (
     <Modal open title={`Change care manager: ${member}`} okText="Assign" confirmLoading={busy} onOk={() => void save()} onCancel={() => onClose(false)} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ role: 'lead' }}>
-        <Form.Item name="role" label="Role"><Radio.Group options={[{ value: 'lead', label: 'Lead care manager' }, { value: 'backup', label: 'Backup' }]} /></Form.Item>
+        <Form.Item name="role" label="Role"><Radio.Group onChange={() => form.resetFields(['user_id'])} options={[{ value: 'lead', label: 'Lead care manager' }, { value: 'backup', label: 'Backup' }]} /></Form.Item>
         <Form.Item name="user_id" label="Person" rules={[{ required: true, message: 'Person is required.' }]}>
           {choices.length > 0 && choices.length <= 8 ? <Radio.Group className="cs-people" options={choices} /> : <Select showSearch={{ optionFilterProp: 'label' }} loading={q.isLoading} options={choices} />}
         </Form.Item>

@@ -22,13 +22,13 @@ export function RequestTransfer({ d, onClose }: { d: CaseWorkView; onClose: () =
   );
 }
 
-export function TransferAnswer({ t, from, today, onClose }: { t: NonNullable<CaseProgram['transfer']>; from: string; today: string; onClose: () => void }) {
+export function TransferAnswer({ t, from, onClose }: { t: NonNullable<CaseProgram['transfer']>; from: string; onClose: () => void }) {
   const [accepted, setAccepted] = useState<boolean | null>(null);
   return (
     <Ask title="Record the plan’s answer" ok="Save answer" done="Answer saved" onClose={onClose} run={(v) => act('decide_program_transfer', { transfer_id: t.id, accepted: v.accepted === 'yes', reference: v.reference, effective_on: v.accepted === 'yes' ? v.effective_on : null, reason: v.accepted === 'yes' ? null : v.reason })}>
       <Form.Item name="accepted" label={`Did the plan accept the transfer to ${t.to}?`} rules={need('Answer')}><Choose options={[{ value: 'yes', label: 'Accepted' }, { value: 'no', label: 'Not accepted' }]} onChange={(x) => setAccepted(x === 'yes')} /></Form.Item>
       <Form.Item name="reference" label="Plan’s written answer" rules={need('Plan’s written answer')}><Input maxLength={250} placeholder="Letter of Jan 5, 2027, or a reference number" /></Form.Item>
-      {accepted === true && <Form.Item name="effective_on" label="Effective date" rules={need('Effective date')} extra={`On this day the case in ${from} closes and one in ${t.to} opens.`}><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') < today} /></Form.Item>}
+      {accepted === true && <Form.Item name="effective_on" label="Effective date" rules={need('Effective date')} extra={`On this day the case in ${from} closes and one in ${t.to} opens.`}><DateInput what="Effective date" min="today" /></Form.Item>}
       {accepted === false && <Form.Item name="reason" label="Reason the plan gave" rules={need('Reason')} extra={`The member stays in ${from}, and a supervisor reviews what comes next.`}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>}
     </Ask>
   );

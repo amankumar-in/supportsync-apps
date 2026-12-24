@@ -14,7 +14,7 @@ export function SharingDialog({ memberId, initial, onClose }: { memberId: string
     <Modal open title="Immunization registry sharing" okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={() => onClose(false)} width={480} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ choice: initial?.choice ?? undefined, told_on: initial?.told_on?.slice(0, 10) ?? agencyToday() }}>
         <Form.Item name="choice" label="Who may see the member’s vaccines in CAIR2" rules={[{ required: true, message: 'Choice is required.' }]}><Radio.Group className="ir-choice" options={[{ value: 'share', label: 'Other clinicians who use the registry' }, { value: 'lock', label: 'Only the providers who gave them' }]} /></Form.Item>
-        <Form.Item name="told_on" label="Date member or guardian was told" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="told_on" label="Date member or guardian was told" rules={[{ required: true, message: 'Date is required.' }]}><DateInput what="Date member or guardian was told" max="today" /></Form.Item>
       </Form>
     </Modal>
   );

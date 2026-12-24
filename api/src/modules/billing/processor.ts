@@ -16,7 +16,7 @@ import { onOneServer } from '../../db/locks.js';
 import { enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, logFailure, needs } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { fieldError } from './access.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -107,7 +107,7 @@ export async function signingPayment(ctx: Ctx, memberId: string, amount: number)
 }
 
 async function needsBirth(ctx: Ctx, memberId: string) {
-  if (!(await get(ctx, 'member', memberId)).date_of_birth) throw badRequest('The member’s date of birth is not on file. The payment page asks for it before it shows an amount, so add it first.');
+  if (!(await get(ctx, 'member', memberId)).date_of_birth) throw needs('The member’s date of birth is not on file. The payment page asks for it before it shows an amount, so add it first.', { to: `/o/member/${memberId}?edit=1&field=date_of_birth`, label: 'Add date of birth', may: 'member.edit' });
 }
 /** Texts the member a link to pay. The text says who sends it and nothing about an amount or a service: somebody else may read the phone (PORT-216).
  *  Each link takes one payment, and a new link closes the one before it. */

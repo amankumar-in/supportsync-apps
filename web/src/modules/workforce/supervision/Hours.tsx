@@ -146,7 +146,7 @@ function Correct({ entry, waits, onClose, onDone }: { entry: Entry; waits: boole
     <Modal open title="Correct hours" okText={waits ? 'Submit correction' : 'Save correction'} confirmLoading={busy} onCancel={onClose} destroyOnHidden
       onOk={() => void form.validateFields().then(async (v) => { setBusy(true); const ok = await act.save(() => api(`/api/workforce/supervision/hours/${entry.id}/correct`, { json: v }), waits ? 'Correction submitted for approval' : 'Hours corrected'); setBusy(false); if (ok) { onDone(); onClose(); } }).catch(() => null)}>
       <Form form={form} layout="vertical" initialValues={{ date: entry.date, hours: entry.hours }}>
-        <Form.Item name="date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput what="Date" max="today" /></Form.Item>
         <Form.Item name="hours" label="Hours" rules={[{ required: true, message: 'Hours is required.' }]}><InputNumber min={0.25} max={24} step={0.25} inputMode="decimal" /></Form.Item>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={300} /></Form.Item>
       </Form>

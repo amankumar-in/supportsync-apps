@@ -1,13 +1,13 @@
 import { DocumentInput } from './DocumentInput';
 import { cinNote, mbiNote } from '../lib/cin';
-import { agencyToday } from '../lib/format';
-import { Button, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
+import { formatDate } from '../lib/format';
+import { Button, Form, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
 import { Stars } from './Stars';
 import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
-import { lazy, Suspense, useContext, useState } from 'react';
+import { lazy, Suspense, useContext, useState, type ComponentProps } from 'react';
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
 import { useAgencyZone, useClockZone, useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
@@ -27,26 +27,40 @@ interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => v
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
 const zoneShort = (tz: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName')?.value ?? tz;
-export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
+export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label, min, max, what: named }: InputProps<string> & { /** The first and last day that can be chosen: a date, or 'today'. The calendar offers no other day, and a typed one is refused in words. A moment with `max="today"` also stops at this time of day. */ min?: string | null; max?: string | null; /** What the date is, for the words of a refusal. */ what?: string; /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
   // A time is typed in the zone in which times are shown; a day is the agency's.
   const agency = useAgencyZone(); const clock = useClockZone(); const tz = showTime ? clock : agency;
   const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
   const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);
+  const day = (bound?: string | null) => (bound === 'today' ? agencyNow(tz).format('YYYY-MM-DD') : bound ? bound.slice(0, 10) : null);
+  const first = day(min); const last = day(max);
+  const outside = (d: Dayjs) => { const key = d.format('YYYY-MM-DD'); return Boolean((first && key < first) || (last && key > last)); };
+  const todayOpen = !outside(agencyNow(tz).startOf('day'));
+  // A moment that may not lie ahead: the hours and minutes after this one are not offered today.
+  const clock = showTime && max === 'today' ? (d: Dayjs | null) => { const at = agencyNow(tz); if (!d || !d.isSame(at, 'day')) return {}; const after = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i); return { disabledHours: () => after(at.hour() + 1, 24), disabledMinutes: (h: number) => (h === at.hour() ? after(at.minute() + 1, 60) : []) }; } : undefined;
+  const words = (d: Dayjs) => { const key = d.format('YYYY-MM-DD'); const what = named ?? label ?? 'Date'; if (last && key > last) return max === 'today' ? `${what} can’t be in the future.` : `${what} can’t be after ${formatDate(last)}.`; if (first && key < first) return min === 'today' ? `${what} can’t be in the past.` : `${what} can’t be before ${formatDate(first)}.`; return null; };
   return (
     <DatePicker
       id={id}
       disabled={disabled} autoFocus={open} defaultOpen={open}
-      className={className} disabledDate={disabledDate} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
+      className={className} disabledDate={disabledDate || first || last ? (d: Dayjs) => outside(d) || Boolean(disabledDate?.(d)) : undefined} disabledTime={clock} refusal={words} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
       format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
       value={shown}
       showNow={false}
       showToday={false}
-      renderExtraFooter={() => <Button type="link" size="small" onClick={() => pick(showTime ? agencyNow(tz) : agencyNow(tz).startOf('day'))}>{showTime ? 'Now' : 'Today'}</Button>}
+      renderExtraFooter={() => todayOpen && !disabledDate?.(agencyNow(tz)) && <Button type="link" size="small" onClick={() => pick(showTime ? agencyNow(tz) : agencyNow(tz).startOf('day'))}>{showTime ? 'Now' : 'Today'}</Button>}
       onChange={(date) => pick(date)}
       {...(showTime && clock !== agency ? { suffix: <span className="ss-zone">{zoneShort(clock)}</span> } : {})}
     />
   );
+}
+
+/** The last day of a period in a form: nothing before the first day, which is the form's field named `since`, is offered. */
+export function DateSince({ since, ...props }: ComponentProps<typeof DateInput> & { since: NonNullable<ComponentProps<typeof Form.Item>['name']> }) {
+  const form = Form.useFormInstance();
+  const first = Form.useWatch(since, form) as string | undefined;
+  return <DateInput {...props} min={first ?? props.min} />;
 }
 
 export function TimeInput({ value, onChange, id, disabled }: InputProps<string>) {
@@ -165,7 +179,7 @@ function DurationInput({ value, onChange, id, disabled }: InputProps<number>) {
 /** `among` limits a list to the choices that go with another answer. `first` names the field to answer before this one. */
 export function FieldInput({ field, initialLabel, pipeline, among, first, day, filters, ...props }: InputProps & { filters?: Filter[]; day?: string | null; field: FieldDef; initialLabel?: string; pipeline?: string | null; among?: string[] | null; first?: string }) {
   const p = props as InputProps<never>;
-  const ends = field.dates && ((day: Dayjs) => { const key = day.format('YYYY-MM-DD'); return field.dates === 'not_future' ? key > agencyToday() : key < agencyToday(); });
+  const ends = { max: field.dates === 'not_future' ? 'today' : undefined, min: field.dates === 'not_past' ? 'today' : undefined, what: field.label };
   if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   if (/time_zone$/.test(field.key)) return <ZoneSelect {...(p as object)} allowClear={!field.required} placeholder="Agency default" value={props.value as string | null} onChange={(v) => props.onChange?.(v)} />;
   if (hasShape(field.format)) {
@@ -188,8 +202,8 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
       return <InputNumber {...(p as object)} className="ss-full" prefix="$" min={field.min} max={field.max} placeholder={field.placeholder} precision={2} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'percent':
       return <InputNumber {...(p as object)} className="ss-full" suffix="%" min={field.min ?? 0} max={field.max} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
-    case 'date': return <DateInput {...(props as InputProps<string>)} disabledDate={ends} />;
-    case 'datetime': return <DateInput {...(props as InputProps<string>)} showTime disabledDate={ends} />;
+    case 'date': return field.after ? <DateSince since={field.after} {...(props as InputProps<string>)} {...ends} /> : <DateInput {...(props as InputProps<string>)} {...ends} />;
+    case 'datetime': return <DateInput {...(props as InputProps<string>)} showTime {...ends} />;
     case 'time': return <TimeInput {...(props as InputProps<string>)} />;
     // A yes/no question with no default is unanswered until someone answers it: nothing is pre-selected (research p4
     // d_explain). Toggles with a default stay switches.

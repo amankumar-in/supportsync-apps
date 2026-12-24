@@ -108,7 +108,7 @@ function ExpenseForm({ view, expense, trip, onClose }: { view: ExpensesView; exp
         <Form.Item name="type" label="Type" rules={[{ required: true, message: 'Type is required.' }]}><PicklistInput picklist="staff_expense_type" /></Form.Item>
         {!expense && mileage && list.length > 0 && <Form.Item name="calendar_event_id" label="Appointment"><Select allowClear showSearch optionFilterProp="label" onChange={fill} options={list.map((t) => ({ value: t.id, label: words(t) }))} /></Form.Item>}
         {(expense || !mileage || !list.length) && <Form.Item name="calendar_event_id" hidden><Input /></Form.Item>}
-        <Form.Item name="date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput what="Date" max="today" /></Form.Item>
         <Form.Item name="description" label="Purpose" extra="Leave out member names." rules={[{ required: true, whitespace: true, message: 'Purpose is required.' }]}><Input maxLength={300} /></Form.Item>
         {mileage ? <>
           <div className="cp-two"><Form.Item name="from_place" label="From" rules={[{ required: true, whitespace: true, message: 'From is required.' }]}><Input maxLength={200} /></Form.Item><Form.Item name="to_place" label="To" rules={[{ required: true, whitespace: true, message: 'To is required.' }]}><Input maxLength={200} /></Form.Item></div>

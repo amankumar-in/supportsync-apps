@@ -61,7 +61,7 @@ export function PaymentFields({ locked, noTotal }: { locked?: boolean; noTotal?:
   return (
     <div className="bl-rem-header">
       <Form.Item name="payerId" label="Payer" rules={[required('Payer')]}><LookupInput object="payer" disabled={locked} /></Form.Item>
-      <Form.Item name="paymentDate" label="Payment date" rules={[required('Payment date')]}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') > agencyToday()} /></Form.Item>
+      <Form.Item name="paymentDate" label="Payment date" rules={[required('Payment date')]}><DateInput what="Payment date" max="today" /></Form.Item>
       {!noTotal && <Form.Item name="total" label="Total paid" rules={[{ required: true, message: 'Total paid is required.' }]}><InputNumber className="ss-full" precision={2} prefix="$" /></Form.Item>}
       <Form.Item name="method" label="Payment method"><PicklistInput picklist="payment_method" /></Form.Item>
       <Form.Item name="reference" label="Check or EFT number"><Input maxLength={80} /></Form.Item>

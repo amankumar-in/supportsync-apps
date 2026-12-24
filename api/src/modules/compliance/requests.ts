@@ -4,7 +4,7 @@ import { addressLines, memberReach } from '../members/contact-use.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, ifMissing } from '../../lib/errors.js';
+import { badRequest, forbidden, ifMissing, needs } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { getRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -339,7 +339,7 @@ async function undecided(ctx: Ctx, r: RecordRow, leaveOut: boolean) {
   return entriesToDecide(ctx, rows.filter((d) => !done.has(d.id)), r.requester !== 'member', r.requester === 'representative' && (age === null || age < 18));
 }
 async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
-  if (!ctx.agency.phone) throw badRequest('Add the agency’s phone number on Agency profile first. The accounting names it.');
+  if (!ctx.agency.phone) throw needs('Add the agency’s phone number on Agency profile first. The accounting names it.', { to: '/setup/agency', label: 'Open Agency profile', may: 'setup.agency' });
   const found = await entriesFor(ctx, r, leaveOutTpo); const { from, to, suspended, notListed } = found;
   const left = new Set(decisionsOf(r).filter((d) => !d.list).map((d) => d.disclosure_id)); const rows = found.rows.filter((d) => !left.has(d.id));
   const [kinds, purposes, bases, m, contact] = await Promise.all([picklistOptions(ctx.agency.id, 'disclosure_category'), picklistOptions(ctx.agency.id, 'disclosure_purpose'), picklistOptions(ctx.agency.id, 'disclosure_basis'), memberOf(ctx, r), rightsContact(ctx)]);
@@ -349,7 +349,7 @@ async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
     `Why: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}`, d.legal_basis === 'none' ? 'This information was sent without your consent or another legal basis.' : `Legal basis: ${d.basis_detail || label(bases, d.legal_basis)}`].filter(Boolean).join('\n');
   // 45 CFR 164.528(b)(2): the date, who received it with the address if known, what was disclosed, and why.
   const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n\nThis is a list of the times ${ctx.agency.name} shared your health information.${leaveOutTpo ? ' It does not list sharing for treatment, payment or health care operations, sharing with you, or sharing that you authorized.' : ''}\n\n${rows.length ? rows.map(entry).join('\n\n') : 'There is nothing to list for this period.'}\n\n## Questions and complaints\n${complaintText(contact, ctx.agency.name)}`;
-  if (contact.includes('[')) throw badRequest('The agency has no phone number on file, and the letter must have one. Add it to the agency profile first.');
+  if (contact.includes('[')) throw needs('The agency has no phone number on file, and the letter must have one. Add it to the agency profile first.', { to: '/setup/agency', label: 'Open Agency profile', may: 'setup.agency' });
   const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'records' }), footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
   return { doc, listed: rows.length, suspended, notListed };
 }

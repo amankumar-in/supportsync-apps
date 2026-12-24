@@ -28,7 +28,6 @@ export const useNeeds = (on = true) => useQuery({ queryKey: ['records', 'need_ca
 
 type Values = Record<string, unknown> & { shared: string[]; tracked: 'yes' | 'no'; via: 'direct' | 'network' };
 const KEEP = ['member_id', 'episode_id', 'handover', 'taken_over_by', 'taken_over_at', 'service', 'service_detail', 'priority', 'reason', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'what_was_sent', 'route', 'route_id', 'external_network', 'external_reference', 'payer_id', 'referral_type', 'referrer_kind', 'follow_up_date', 'follow_up_owner_id'];
-const future = (d: { format: (f: string) => string }) => d.format('YYYY-MM-DD') > agencyToday();
 
 /** `from` carries where the need was found: a care plan goal, a note, a screening, a directory listing. The referral keeps the link. `draft` continues one that was not sent yet. */
 export function NewReferralDrawer({ open, onClose, member, from, draft, onCreated }: { open: boolean; onClose: () => void; member?: { id: string; name: string } | null; from?: From | null; draft?: RecordRow | null; onCreated?: (referral: RecordRow) => void }) {
@@ -115,7 +114,7 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
           {refused ? <Notice of={[{ tone: 'bad', title: refused, action: org && !tracked && can('partners.manage') && <Link to={`/o/organization/${org}?tab=agreements`}><Button size="small">Agreements</Button></Link> }]} />
             : kinds && confirmed.length > 0 ? <Form.Item name="route_id" label="Confirmed address or number" initialValue={confirmed.length === 1 ? confirmed[0]!.id : undefined} rules={[required('Confirmed address or number')]}><Select placeholder="Select" options={confirmed.map((r) => ({ value: r.id, label: `${r.kind === 'fax' ? formatPhone(r.value) : r.value}, confirmed ${formatDate(r.confirmed_on)} with ${r.confirmed_with}` }))} /></Form.Item>
               : kinds && routes ? <Notice of={[{ tone: 'warn', title: 'No confirmed address or number for this method is on file', why: 'Confirm it with the organization, or choose another method. The draft can be saved.', action: can('partners.manage') && <Link to={`/o/organization/${org}?tab=agreements`}><Button size="small">Add route</Button></Link> }]} /> : null}
-          <div className="bl-form-row">{!byLink && <Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={future} /></Form.Item>}<Form.Item name="follow_up_date" label="Follow-up date" extra={days ? `Leave blank for ${days} ${days === 1 ? 'day' : 'days'} after the date sent.` : undefined} rules={must('follow_up_date', 'Follow-up date')}><DateInput /></Form.Item></div>
+          <div className="bl-form-row">{!byLink && <Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput what="Date sent" max="today" /></Form.Item>}<Form.Item name="follow_up_date" label="Follow-up date" extra={days ? `Leave blank for ${days} ${days === 1 ? 'day' : 'days'} after the date sent.` : undefined} rules={must('follow_up_date', 'Follow-up date')}><DateInput /></Form.Item></div>
           <Form.Item name="follow_up_owner_id" label="Follow-up owner" rules={[required('Follow-up owner')]}><UserInput /></Form.Item>
         </Section>
       </Form>

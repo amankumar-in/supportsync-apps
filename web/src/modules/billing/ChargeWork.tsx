@@ -121,7 +121,7 @@ function AddHold({ onClose }: { onClose: () => void }) {
           <Form.Item noStyle dependencies={['scope']}>{() => { const scope = (form.getFieldValue('scope') ?? 'payer') as Scope; const name = SCOPES.find((s) => s.value === scope)!.label; return <Form.Item key={scope} name="target" label={name} rules={[required(name)]}>{scope === 'code' ? <Input maxLength={5} className="bl-mono" /> : scope === 'staff' ? <UserInput /> : <LookupInput object={scope} />}</Form.Item>; }}</Form.Item>
           <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><PicklistInput picklist="hold_reason" /></Form.Item>
           <Form.Item name="note" label="Waiting for"><Input maxLength={200} /></Form.Item>
-          <Form.Item name="until" label="Last day, if known"><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>
+          <Form.Item name="until" label="Last day, if known"><DateInput what="Last day, if known" min="today" /></Form.Item>
         </>
       )}
     </FormDialog>

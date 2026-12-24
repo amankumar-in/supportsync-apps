@@ -1,3 +1,4 @@
+import { needs } from '../../lib/errors.js';
 // Referrals to a program whose records carry a sensitive tag (domestic violence, substance use treatment): the referral takes the tag as it arrives, by whatever
 // way, and until somebody approved opens it nobody reads who it is about or what for. What still has to work is here: who gets it, who hears of it, how a
 // task about it is worded, and the neutral line in the inbox. The database keeps the referral itself closed (db/tags.ts).
@@ -36,7 +37,7 @@ export async function checkRecordTag(ctx: HookContext, next: Values, existing: V
   if (!next.record_tag || next.record_tag === existing?.record_tag) return;
   if (!tagKeyReady()) throw fieldError('record_tag', 'Sensitive tags are not ready on this server yet.');
   if (next.record_tag !== 'part2') return; const [a] = await ctx.query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [ctx.agencyId]);
-  if (!part2Mode(a?.settings)) throw fieldError('record_tag', 'Turn on Part 2 mode in Compliance settings first.');
+  if (!part2Mode(a?.settings)) throw needs('Turn on Part 2 mode in Compliance settings first.', { to: '/admin/compliance', label: 'Open Compliance settings', may: 'compliance.manage' }, 'record_tag');
 }
 
 // ----- Two kinds that are about a person before there is a member -----

@@ -40,10 +40,10 @@ function ItemPanel({ row, d, onClose }: { row: RecordRow | null; d: CaseWorkView
   const run = (v: Values) => save.mutateAsync({ id: row?.id, values: { ...(row ? {} : { member_id: d.episode.member_id, episode_id: d.episode.id }), ...Object.fromEntries(FIELDS.filter((k) => k in v).map((k) => [k, k === 'permanent' ? v[k] === 'yes' : v[k] ?? null])) } });
   return (
     <FormPanel title={row ? String(row.item) : 'Add item'} ok={row ? 'Save item' : 'Add item'} done={row ? 'Item saved' : 'Item added'} readOnly={Boolean(row) && !can('remediation_item.edit')} onClose={onClose} run={run}
-      initial={row ? { ...Object.fromEntries(FIELDS.map((k) => [k, row[k] ?? undefined])), permanent: row.permanent === true ? 'yes' : row.permanent === false ? 'no' : undefined, status: ['partial', 'delivered'].includes(String(row.status)) ? 'approved' : row.status } : { quantity: 1, status: 'proposed' }}><ItemFields today={d.today} /></FormPanel>
+      initial={row ? { ...Object.fromEntries(FIELDS.map((k) => [k, row[k] ?? undefined])), permanent: row.permanent === true ? 'yes' : row.permanent === false ? 'no' : undefined, status: ['partial', 'delivered'].includes(String(row.status)) ? 'approved' : row.status } : { quantity: 1, status: 'proposed' }}><ItemFields /></FormPanel>
   );
 }
-function ItemFields({ today }: { today: string }) {
+function ItemFields() {
   const form = Form.useFormInstance(); const v = (Form.useWatch([], form) ?? {}) as Values; const { field } = useMeta(); const f = (k: string) => <FieldInput field={field('remediation_item', k)!} />;
   return (
     <>
@@ -56,8 +56,8 @@ function ItemFields({ today }: { today: string }) {
         <>
           <Form.Item name="approval_reference" label="Plan’s approval" rules={need('Plan’s approval')}><Input maxLength={160} placeholder="Number, or the letter and its date" /></Form.Item>
           <div className="pr-pair"><Form.Item name="approved_from" label="Approved from" rules={need('Approved from')}><DateInput /></Form.Item><Form.Item name="approved_to" label="Approved to" rules={need('Approved to')}><DateInput /></Form.Item></div>
-          {v.permanent === 'yes' && <div className="pr-pair"><Form.Item name="owner_notice_on" label="Written notice to the owner" extra="Needed before it is installed."><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') > today} /></Form.Item><Form.Item name="member_notice_on" label="Written notice to the member"><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') > today} /></Form.Item></div>}
-          <div className="pr-pair"><Form.Item name="delivered_quantity" label="Delivered so far"><InputNumber min={0} max={v.quantity ?? undefined} precision={0} className="ss-full" /></Form.Item>{Number(v.delivered_quantity) > 0 && <Form.Item name="delivered_on" label="Delivered on" rules={need('Delivered on')}><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') > today} /></Form.Item>}</div>
+          {v.permanent === 'yes' && <div className="pr-pair"><Form.Item name="owner_notice_on" label="Written notice to the owner" extra="Needed before it is installed."><DateInput what="Written notice to the owner" max="today" /></Form.Item><Form.Item name="member_notice_on" label="Written notice to the member"><DateInput what="Written notice to the member" max="today" /></Form.Item></div>}
+          <div className="pr-pair"><Form.Item name="delivered_quantity" label="Delivered so far"><InputNumber min={0} max={v.quantity ?? undefined} precision={0} className="ss-full" /></Form.Item>{Number(v.delivered_quantity) > 0 && <Form.Item name="delivered_on" label="Delivered on" rules={need('Delivered on')}><DateInput what="Delivered on" max="today" /></Form.Item>}</div>
         </>
       )}
       <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>

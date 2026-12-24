@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing, needs } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -205,7 +205,7 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
   if (form.state) {
     // What the save rules will ask for is checked now, so a signed form can always be recorded.
     if (isAscmi(form.key) && !more.ownPart2) {
-      if (!phone) throw fieldError('member_id', 'Add the member’s phone number first. The form asks about contact by text and phone.');
+      if (!phone) throw needs('Add the member’s phone number first. The form asks about contact by text and phone.', { to: `/o/member/${member.id}?edit=1&field=phone`, label: 'Add phone number', may: 'member.edit' }, 'member_id');
       const every = Object.fromEntries(ascmiForms[form.key].permissions.map((p) => [p, ascmiAnswers[0]]));
       const problems = ascmiProblems({ type: form.key, choices: every, contact_choice: ascmiContactChoices[0], contact_phone: phone, signers: kinds, determined_by: payload.determined_by ?? 'member', sud_treatment: more.childTreatment?.answer ?? null, minor_consent: Boolean(member.is_minor_consent), method: 'electronic', signed_on: today, date_of_birth: dob, legal_rep_authority: payload.legal_rep_authority, criteria: more.criteria ?? undefined }, { verbalConsentAccepted: false });
       if (problems.length) throw badRequest(problems.join(' '));

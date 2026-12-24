@@ -8,7 +8,7 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
+import { DateInput, LookupInput, PicklistInput, DateSince } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Count, Fold, Nothing, Section, Status, type Tone } from '../../ui/Page';
 import { useAll, useBillingRefresh } from './data';
@@ -57,7 +57,7 @@ function RulePanel({ rule, payerId, payerName, contractId, kind, onClose }: { ru
           {has('place_of_service') && <Form.Item name="place_of_service" label="Place of service" rules={v.kind === 'place_of_service' ? [required('Place of service')] : [{ validator: async (_: unknown, x: unknown) => { if (!x && !form.getFieldValue('modifiers')) throw new Error('Enter a place of service, modifiers, or both.'); } }]} dependencies={v.kind === 'place_of_service' ? [] : ['modifiers']}><PicklistInput picklist="place_of_service" /></Form.Item>}
           {(has('modifiers') || has('service_code')) && <div className="bl-form-row">{has('modifiers') && <Form.Item name="modifiers" label="Modifiers" rules={[...(v.kind === 'required_modifier' ? [required('Modifiers')] : []), MODIFIERS_RULE]}><Input className="bl-code" placeholder="95" /></Form.Item>}{has('service_code') && <Form.Item name="service_code" label="Procedure code" rules={[CODE_RULE]}><Input className="bl-code" maxLength={7} placeholder="All codes" /></Form.Item>}</div>}
           <Form.Item name="contract_id" label="Contract"><LookupInput object="payer_contract" placeholder="All contracts" initialLabel={rule ? label(rule, 'contract_id') : undefined} filters={v.payer_id ? [{ field: 'payer_id', op: 'eq', value: v.payer_id }] : undefined} /></Form.Item>
-          <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
+          <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateSince since="effective_from" what="To" /></Form.Item></div>
           <Form.Item name="status" label="Source" rules={[required('Source')]}><Choose options={[{ value: 'confirmed', label: 'Health plan' }, { value: 'agency_policy', label: 'Agency policy' }]} /></Form.Item>
           {v.status === 'confirmed' && <div className="bl-form-row"><Form.Item name="confirmed_by_name" label="Person at the plan" rules={[required('Person at the plan')]}><Input maxLength={120} /></Form.Item><Form.Item name="confirmed_on" label="Confirmed on" rules={[required('Confirmed on')]}><DateInput /></Form.Item></div>}
           <Form.Item name="source" label="Document and page" rules={[required('Document and page')]}><Input maxLength={300} placeholder="Provider manual, section 7, page 14" /></Form.Item>

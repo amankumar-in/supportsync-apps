@@ -13,7 +13,7 @@ import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -349,7 +349,7 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   const practiceSetting = def.settings?.practiceModeSetting as keyof typeof settings | undefined;
   // The state's transition tool starts from a clinician's recorded decision, and from nothing else.
   const decision = def.key === toc.TOOL_KEY ? await toc.openDecision(ctx, input.memberId) : null;
-  if (def.key === toc.TOOL_KEY && !decision) throw badRequest('Record the clinician’s decision to transition or add services first, on the member’s assessments.');
+  if (def.key === toc.TOOL_KEY && !decision) throw needs('Record the clinician’s decision to transition or add services first, on the member’s assessments.', { to: `/o/member/${input.memberId}?tab=chart-assessments`, label: 'Open assessments' });
   // The plan's own answer on who may run the state's screening tools comes before the agency's general setting (PROG-074).
   const designated = practiceSetting === 'screeningDesignated' ? await ruleFor(query, ctx.agency.id, facts.episode as Record<string, unknown>, 'mh_screening_designated', todayOf(ctx)) : null;
   // Where a plan's rule decides, the agency's own setting does not: without the plan's designation the tool is not offered for a real member.

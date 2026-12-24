@@ -52,7 +52,7 @@ function ReleaseDialog({ stay, today, onClose }: { stay: RecordRow; today: strin
   const save = useSaveRecord('custody_stay'); const { field } = useMeta(); const known = stay.prerelease_services && stay.prerelease_services !== 'unknown';
   return (
     <Ask title="Record release" ok="Record release" done="Release recorded" onClose={onClose} initial={{ released_on: day(stay.expected_release_on) && day(stay.expected_release_on)! <= today ? day(stay.expected_release_on) : undefined, prerelease_services: known ? stay.prerelease_services : undefined, release_county: stay.release_county ?? undefined }} run={(v) => save.mutateAsync({ id: stay.id, values: { released_on: v.released_on, prerelease_services: v.prerelease_services, release_county: v.release_county ?? null } })}>
-      <Form.Item name="released_on" label="Release date" rules={need('Release date')}><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') > today} /></Form.Item>
+      <Form.Item name="released_on" label="Release date" rules={need('Release date')}><DateInput what="Release date" max="today" /></Form.Item>
       <Form.Item name="prerelease_services" label="Received pre-release services" rules={need('Answer')} extra="If yes, the first and second meetings are planned from the release date."><Choose options={KNOWN} /></Form.Item>
       <Form.Item name="release_county" label="County after release"><FieldInput field={field('custody_stay', 'release_county')!} /></Form.Item>
     </Ask>
