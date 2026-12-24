@@ -101,10 +101,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: for t in nixpacks grype gitleaks; do bash scripts/get-tool.sh $t; done
-      # The same builder as the host, from the same folder.
-      - run: bash scripts/say-why.sh ./.tools/nixpacks build ${{ matrix.part }} --name checked-${{ matrix.part }}
+      - run: for t in railpack grype gitleaks; do bash scripts/get-tool.sh $t; done
+      # The same builder and version as the host (its build log names them), from the same folder. Another builder puts other packages in, and then this judges an image that never runs.
+      - run: |
+          (cd ${{ matrix.part }} && RAILPACK_DEPLOY_APT_PACKAGES='... curl wget' ../.tools/railpack prepare . --plan-out ../plan.json --info-out ../info.json)
+          docker buildx create --use --name look-builder
+          bash scripts/say-why.sh docker buildx build --load -t built-${{ matrix.part }} -f plan.json --build-arg BUILDKIT_SYNTAX=ghcr.io/railwayapp/railpack-frontend:v0.43.0@sha256:355ef61fae6f2551103cd8b10c710cb07167dd353d561f15c69b8d7ac1c676cc ${{ matrix.part }}
         timeout-minutes: 25
+      # The server runs what was built. Of the pages, the host keeps only the finished files and puts them into the plain web server.
+      - run: |
+          if [ ${{ matrix.part }} = api ]; then docker tag built-api checked-api
+          else printf 'FROM nginx:alpine\nCOPY --from=built-web /app/dist /app\n' | docker buildx --builder default build --pull=false -t checked-web - ; fi
       # Stops at a critical fault that has a repair. The full list stands in the log.
       - run: bash scripts/say-why.sh ./.tools/grype docker:checked-${{ matrix.part }} --only-fixed --fail-on critical
       - name: No secret in the image
