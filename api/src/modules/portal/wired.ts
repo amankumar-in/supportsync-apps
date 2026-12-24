@@ -50,7 +50,7 @@ export interface PortalAppointment {
   /** The address or video link is held back until the person shows again that it is them. */
   place_locked?: boolean;
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
-  how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
+  how: string | null; where: string | null; /** The agency’s preparation notes. */ prep?: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean; /** The agency asks the member to get ready for this visit. */ prepare: boolean;
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
@@ -60,7 +60,7 @@ const own = <T>(view: View, run: () => Promise<T>): Promise<T> => (view.self ? o
 const consentFor = (how: unknown): VisitConsent | null => (how === 'video' || how === 'telehealth' ? 'telehealth_video' : how === 'phone' ? 'telehealth_audio' : null);
 
 /** The address and the video link are shown only after the person showed recently that it is them (SCHD-225); signing in counts. */
-export const withoutPlaces = (list: PortalAppointment[]): PortalAppointment[] => list.map((a) => (a.where || a.video_link ? { ...a, where: null, video_link: null, place_locked: true } : a));
+export const withoutPlaces = (list: PortalAppointment[]): PortalAppointment[] => list.map((a) => (a.where || a.video_link || a.prep ? { ...a, where: null, video_link: null, prep: null, place_locked: true } : a));
 
 export async function listAppointments(view: View): Promise<{ available: boolean; upcoming: PortalAppointment[]; past: PortalAppointment[] }> {
   if (!has(view, 'scheduling')) return { available: false, upcoming: [], past: [] };

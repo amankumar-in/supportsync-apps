@@ -24,7 +24,9 @@ export const acting = { get: () => actingMember, set: (id: string | null) => { a
 
 /** The "confirm it is you" dialog (prove.tsx) while the website is open. A step refused until then is sent again after it. */
 let prover: ((strong: boolean) => Promise<boolean>) | null = null;
-export const setProver = (ask: (strong: boolean) => Promise<boolean>) => { prover = ask; return () => { prover = null; }; };
+// Several requests of one page are refused together: they wait on one dialog.
+let asking: Promise<boolean> | null = null;
+export const setProver = (ask: (strong: boolean) => Promise<boolean>) => { prover = (strong) => (asking ??= ask(strong).finally(() => { asking = null; })); return () => { prover = null; }; };
 async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
   const response = await send();
   if (response.status !== 403 || !prover) return response;
@@ -66,7 +68,7 @@ export async function portalDownload(path: string): Promise<void> {
 
 /** A file kept in the page for showing it; the caller lets the address go when it leaves. */
 export async function portalFile(path: string): Promise<{ url: string; type: string }> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() });
+  const response = await sendingAgain(() => fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() }));
   if (!response.ok) { const body = await response.json().catch(() => null); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   const blob = await response.blob();
   return { url: URL.createObjectURL(blob), type: blob.type };

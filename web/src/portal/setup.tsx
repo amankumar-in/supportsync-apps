@@ -7,7 +7,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useBrand } from '../lib/brand';
 import { agencyHint, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
-import { passkeysHere } from './passkeys-here';
+import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
+import { addPasskey } from './security';
 import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
@@ -139,7 +140,16 @@ export function SignInPage() {
   const { t } = usePortal();
   const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const client = useQueryClient();
   // Where this account belongs, asked of the server now that the password was right (lib/sign-in.ts): staff who came here go to the staff app.
-  const enterSite = async () => { navigate(await openSite(client, next || '/my')); };
+  const goIn = async () => { navigate(await openSite(client, next || '/my')); };
+  // After a password, a device that has no passkey of ours is offered one, once (PORT-023).
+  const [offering, setOffering] = useState(false);
+  const enterSite = async () => {
+    if (passkeysHere() && !passkeyNote()) {
+      const mine = await papi<unknown[]>('/api/auth/passkey/list-user-passkeys').catch(() => null);
+      if (mine && !mine.length) { setOffering(true); return; }
+    }
+    await goIn();
+  };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Set when the password was right and a code is on its way: the days this device may be remembered, 0 for never.
@@ -167,10 +177,25 @@ export function SignInPage() {
     try {
       const optionsJSON = await papi<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkey/generate-authenticate-options');
       await papi('/api/auth/passkey/verify-authentication', { json: { response: await startAuthentication({ optionsJSON }) } });
-      await enterSite();
+      notePasskey('held'); await goIn();
     } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') setProblem((e as PortalError).status === 0 ? t.offline : t.passkeyNotWorking); }
     finally { setBusy(false); }
   };
+  const setUp = async () => {
+    setBusy(true); setProblem(null);
+    try { if (await addPasskey(t.passkeyOther)) await goIn(); }
+    catch { setProblem(t.passkeyFailed); }
+    finally { setBusy(false); }
+  };
+  const leads = passkeysHere() && passkeyNote() === 'held';
+  if (offering) return (
+    <Frame title={t.passkeyOffer}>
+      <Typography.Paragraph>{t.passkeysWhat}</Typography.Paragraph>
+      {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
+      <Button type="primary" size="large" block loading={busy} onClick={() => void setUp()}>{t.passkeyAdd}</Button>
+      <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => { notePasskey('declined'); void goIn(); }}>{t.passkeyNotNow}</Button>
+    </Frame>
+  );
   if (coding !== null) return (
     <Frame title={t.codeTitle}>
       <Typography.Paragraph>{t.codeTexted}</Typography.Paragraph>
@@ -190,12 +215,13 @@ export function SignInPage() {
     <Frame title={t.signIn}>
       {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={hasTyped() ? `${t.signedOutIdle} ${t.typedKept}` : t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
+      {leads && <Button type="primary" size="large" block className="ss-gap-bottom" loading={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
         <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
-        <Button type="primary" htmlType="submit" block loading={busy}>{t.signIn}</Button>
+        <Button type={leads ? 'default' : 'primary'} htmlType="submit" block loading={busy}>{t.signIn}</Button>
       </Form>
-      {passkeysHere() && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
+      {passkeysHere() && !leads && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/forgot-password">{t.forgot}</Link></Typography.Paragraph>
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></Typography.Paragraph>
     </Frame>
