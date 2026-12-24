@@ -417,7 +417,7 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 export async function askTermsCall(view: View) {
   noPreview(view);
   const task = await followUp(view, 'Call the member about electronic documents', `The member asks to hear the terms for electronic documents in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
-  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   return { ok: true };
 }
 
@@ -679,7 +679,7 @@ export async function callInstead(view: View, threadId?: string | null) {
   await assertCanMessage(view);
   if (threadId && !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
   const made = await followUp(view, 'Call the member instead of writing', 'Reason: asked on the Messages page for a call.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
-  if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de cuidado.' : 'We could not ask for the call. Please call your care team.');
+  if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de atención.' : 'We could not ask for the call. Please call your care team.');
   if (threadId) await addEvent(view.agency.id, threadId, `${view.self ? 'The member' : view.actorName} asked for a call instead.`, null);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'call_asked', detail: { thread_id: threadId ?? null } });
   return { ok: true };
@@ -1467,7 +1467,7 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
         where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and c.expires_on = (m.date_of_birth + interval '18 years')::date and c.expires_on between $2::date - 90 and $2::date
           and not exists (select 1 from portal_todo t where t.agency_id = c.agency_id and t.source_key = 'turned_18_consent:' || c.member_id)`, [agency.id, today]);
     for (const member of ended) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: null, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`, description: 'A consent signed for a minor ended on the 18th birthday. The member has a to-do to ask for a new one.' });
-    for (const member of ended) await createTodo(systemCtxFor(agency), member.member_id, { kind: 'review', title: 'A permission you gave ended when you turned 18. Ask your care team for a new one.', in_spanish: { title: 'Un permiso que dio terminó cuando cumplió 18 años. Pida uno nuevo a su equipo de cuidado.' }, only_member: true, source_key: `turned_18_consent:${member.member_id}` });
+    for (const member of ended) await createTodo(systemCtxFor(agency), member.member_id, { kind: 'review', title: 'A permission you gave ended when you turned 18. Ask your care team for a new one.', in_spanish: { title: 'Un permiso que dio terminó cuando cumplió 18 años. Pida uno nuevo a su equipo de atención.' }, only_member: true, source_key: `turned_18_consent:${member.member_id}` });
     for (const grant of ending) await createTask(systemCtxFor(agency), { subject: `A helper’s access ends on ${formatDay(grant.expires_on)}: renew it or let it end`, member_id: grant.member_id, assignee_id: grant.lead, due_date: today, source: 'Helper access', source_key: `grant_expiry:${grant.id}` });
   }
 }

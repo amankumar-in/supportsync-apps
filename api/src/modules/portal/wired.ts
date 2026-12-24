@@ -436,10 +436,10 @@ export const readUpload = (agencyId: string, sha256: string) => readBlob(agencyI
 
 /** A stored value in the reader's words. A code never reaches a member's screen, and Spanish gets Spanish. */
 const WORDS: Record<string, [string, string]> = {
-  staff: ['Your care team', 'Su equipo de cuidado'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Proveedor de otra oficina'],
+  staff: ['Your care team', 'Su equipo de atención'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Proveedor de otra oficina'],
   not_started: ['Not started', 'Sin empezar'], in_progress: ['In progress', 'En curso'], on_hold: ['On hold', 'En pausa'], met: ['Met', 'Logrado'], partly_met: ['Partly met', 'Logrado en parte'], not_met: ['Not met', 'No logrado'], discontinued: ['Stopped', 'Terminado'],
   planned: ['Planned', 'Planeado'], done: ['Done', 'Hecho'], cancelled: ['Canceled', 'Cancelado'],
-  'Lead care manager': ['Lead care manager', 'Coordinador principal'], 'Care manager': ['Care manager', 'Coordinador de cuidado'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Médico de cabecera'],
+  'Lead care manager': ['Lead care manager', 'Coordinador principal'], 'Care manager': ['Care manager', 'Coordinador de atención'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Médico de cabecera'],
   'Behavioral health provider': ['Behavioral health provider', 'Proveedor de salud mental'], Psychiatrist: ['Psychiatrist', 'Psiquiatra'], Specialist: ['Specialist', 'Especialista'], 'Housing provider': ['Housing provider', 'Ayuda con vivienda'], 'Probation or parole contact': ['Probation or parole contact', 'Contacto de libertad condicional'],
   'Social worker': ['Social worker', 'Trabajador social'], 'Family supporter': ['Family supporter', 'Apoyo familiar'], Caregiver: ['Caregiver', 'Cuidador'], Pharmacy: ['Pharmacy', 'Farmacia'], 'Health plan contact': ['Health plan contact', 'Contacto del plan de salud'], 'School contact': ['School contact', 'Contacto de la escuela'], Other: ['Other', 'Otro'],
 };
@@ -500,7 +500,7 @@ export async function reportStepDone(view: View, id: string) {
   if (!step) throw neutral();
   if (step.told) return { ok: true };
   const task = await followUp(view, 'Confirm a care plan step the member reports as done', `Step: ${step.what}`, 'follow_up', stepKey(id));
-  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'plan_step_reported', detail: { step: id } });
   return { ok: true };
 }
@@ -512,7 +512,7 @@ export async function careTeam(view: View) {
   const people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> = [];
   const staff = await staffNames(view.agency.id, [view.member.care_manager_id, view.member.backup_care_manager_id]);
   const lead = view.member.care_manager_id ? staff.get(view.member.care_manager_id) : undefined;
-  if (lead) people.push({ name: lead.name, role: view.lang === 'es' ? 'Coordinador de cuidado' : 'Care manager', phone: view.agency.phone, lead: true });
+  if (lead) people.push({ name: lead.name, role: view.lang === 'es' ? 'Coordinador de atención' : 'Care manager', phone: view.agency.phone, lead: true });
   const backup = view.member.backup_care_manager_id ? staff.get(view.member.backup_care_manager_id) : undefined;
   if (backup && backup.name !== lead?.name) people.push({ name: backup.name, role: view.lang === 'es' ? 'Coordinador suplente' : 'Backup care manager', phone: view.agency.phone, lead: false });
   if (has(view, 'clinical')) {

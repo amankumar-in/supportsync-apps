@@ -218,17 +218,17 @@ export type Lang = 'en' | 'es';
 export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') ? 'es' : 'en');
 export const optOutLine = 'Reply STOP to opt out.';
 export const optOutIn = (lang: Lang) => (lang === 'es' ? 'Responda STOP para no recibir más mensajes.' : optOutLine);
-export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un nuevo mensaje seguro' : 'You have a new secure message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
+export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un mensaje nuevo' : 'You have a new message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
 export const sensitiveSms = (agencyName: string, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Por favor llámenos.' : 'Please call us.'} ${optOutIn(lang)}`;
 /** A name that tells what kind of care somebody gets. Such a name is kept out of subject lines, which a lock screen shows. */
 export const namesCare = (name: string) => /recovery|mental|behavio|therap|substance|addiction|rehab|counsel|psych|detox|sober|methadone|\bhiv\b|housing|homeless|shelter/i.test(name);
 export const neutralEmail = (agencyName: string, link?: string | null, lang: Lang = 'en') => lang === 'es'
-  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `Tiene un nuevo mensaje seguro de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
-  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `You have a new secure message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
+  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `Tiene un mensaje nuevo de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
+  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `You have a new message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
-  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'elemento' : 'elementos'} por revisar ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review ${link}`;
+  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}. ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do. ${link}`;
   return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'elemento' : 'elementos'} por revisar.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review.\n\nSign in to review: ${link}` };
 };
 

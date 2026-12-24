@@ -16,8 +16,8 @@ const STARTER: Array<Record<string, unknown>> = [
   { name: 'Phone check-in', name_es: 'Llamada de seguimiento', default_duration: 20, modalities: ['phone'], default_location_type: 'phone', place_of_service: '02', note_type: 'phone_contact' },
   { name: 'Video visit', name_es: 'Visita por video', default_duration: 30, modalities: ['video'], default_location_type: 'telehealth', place_of_service: '02', telehealth_allowed: true, interpreter_task: true },
   { name: 'Comprehensive assessment', name_es: 'Evaluación completa', default_duration: 90, modalities: ['home_visit', 'in_person', 'video'], default_location_type: 'member_home', note_type: 'assessment', telehealth_allowed: true, interpreter_task: true },
-  { name: 'Care plan meeting', name_es: 'Reunión sobre su plan de cuidado', default_duration: 60, modalities: ['home_visit', 'in_person', 'video'], default_location_type: 'member_home', note_type: 'care_plan', telehealth_allowed: true, interpreter_task: true },
-  { name: 'Care team conference', name_es: 'Reunión del equipo de cuidado', default_duration: 30, modalities: ['in_person', 'video', 'phone'], default_location_type: 'telehealth', note_type: 'care_coordination', telehealth_allowed: true },
+  { name: 'Care plan meeting', name_es: 'Reunión sobre su plan de atención', default_duration: 60, modalities: ['home_visit', 'in_person', 'video'], default_location_type: 'member_home', note_type: 'care_plan', telehealth_allowed: true, interpreter_task: true },
+  { name: 'Care team conference', name_es: 'Reunión del equipo de atención', default_duration: 30, modalities: ['in_person', 'video', 'phone'], default_location_type: 'telehealth', note_type: 'care_coordination', telehealth_allowed: true },
 ];
 
 /** Gives every agency that has no appointment type the starter set. Returns how many agencies were set up. */
