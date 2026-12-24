@@ -5,7 +5,9 @@
 // No processor is connected in this build: connecting one needs the agency's own merchant account and agreement.
 // Until then an administrator can switch on the TEST processor, which moves no money and says so on every screen, so the
 // whole flow (link, result, posting, refund, automatic payments) can be tried end to end.
-import { mailIn } from '../messaging/mail.js';
+import { button, mailIn } from '../messaging/mail.js';
+import { memberLink } from '../portal/links.js';
+import { opensOnWebsite } from '../portal/reads-messages.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { mine } from './access.js';
 import { randomBytes } from 'node:crypto';
@@ -392,6 +394,18 @@ export async function runDuePlans(ctx: Ctx): Promise<{ taken: number; failed: nu
 }
 
 /** One plan's payment, read again under the lock: a second run at the same moment finds nothing due. Gives back the messages to send afterwards. */
+/** Whether this person can open the bills on the member website and pay there. */
+const paysOnline = async (ctx: Ctx, person: { object: 'member' | 'member_contact'; id: string }): Promise<boolean> => memberBillingSettings(ctx).on && processorFor(ctx).connected && opensOnWebsite(ctx.agency.id, person, 'billing');
+/** While the card is tried again nothing is to be paid, so the button only opens the bills: whoever paid then could pay twice. Once the plan is paused it is the way to pay. */
+const failedMail = (again: boolean, bills: string | null) => ({
+  en: mailIn('en', 'Your payment did not go through', 'We couldn’t take your automatic payment.', ...(again
+    ? ['We’ll try again in a few days, so there is nothing you need to do now.', bills && button('View your bills', bills, true), 'If your card has changed, please call us and we’ll update it.']
+    : ['Your payment plan is paused for now.', bills && 'You can pay online whenever it suits you.', bills && button('Pay online', bills, true), 'Please call us, and we’ll help you set up your plan again.'])),
+  es: mailIn('es', 'Su pago no se realizó', 'No pudimos hacer su pago automático.', ...(again
+    ? ['Lo intentaremos de nuevo en unos días. No tiene que hacer nada por ahora.', bills && button('Ver sus facturas', bills, true), 'Si su tarjeta cambió, llámenos y la actualizaremos.']
+    : ['Su plan de pagos está en pausa por ahora.', bills && 'Puede pagar en línea cuando guste.', bills && button('Pagar en línea', bills, true), 'Llámenos y le ayudaremos a activar su plan de nuevo.'])),
+});
+
 async function takeDue(ctx: Ctx, planId: string, day: string, out: { taken: number; failed: number; completed: number }): Promise<(() => Promise<void>) | null> {
     const plan = await get(ctx, 'payment_plan', planId); const memberId = String(plan.member_id); const dueOn = isoDate(plan.retry_on) ?? isoDate(plan.next_due);
     if (plan.status !== 'active' || !dueOn || String(dueOn) > day) return null;
@@ -420,7 +434,7 @@ async function takeDue(ctx: Ctx, planId: string, day: string, out: { taken: numb
     const payer = await billTo(ctx, await get(ctx, 'member', memberId));
     const told = payer.kind === 'ask' ? { sent: false as const, reasons: [payer.why] } : await sendToPerson({ agencyId: ctx.agency.id, userId: null, to: payer.kind === 'guarantor' ? { helperId: String(payer.contact.id) } : { memberId }, channel: 'either', use: 'autopay_failed', about: { object: 'payment_plan', id: String(plan.id) }, key: `${plan.id}:${plan.next_due}:${tries}`, subject: { en: 'A payment did not go through', es: 'Un pago no se realizó' },
       words: { en: `Your automatic payment did not go through. ${retryOn ? 'We will try again in a few days.' : 'Your payment plan is paused.'} Please call us if your card has changed.`, es: `Su pago automático no se realizó. ${retryOn ? 'Lo intentaremos de nuevo en unos días.' : 'Su plan de pagos está en pausa.'} Llámenos si su tarjeta cambió.` },
-      mail: { en: mailIn('en', 'Your payment did not go through', 'We couldn’t take your automatic payment.', retryOn ? 'We’ll try again in a few days, so there is nothing you need to do now.' : 'Your payment plan is paused for now.', retryOn ? 'If your card has changed, please call us and we’ll update it.' : 'Please call us, and we’ll help you set it up again.'), es: mailIn('es', 'Su pago no se realizó', 'No pudimos hacer su pago automático.', retryOn ? 'Lo intentaremos de nuevo en unos días. No tiene que hacer nada por ahora.' : 'Su plan de pagos está en pausa por ahora.', retryOn ? 'Si su tarjeta cambió, llámenos y la actualizaremos.' : 'Llámenos y le ayudaremos a activarlo de nuevo.') } });
+      mail: failedMail(retryOn !== null, await paysOnline(ctx, payer.kind === 'guarantor' ? { object: 'member_contact', id: String(payer.contact.id) } : { object: 'member', id: memberId }) ? memberLink(ctx.agency, '/bills') : null) });
     const { notify } = await import('../messaging/notify.js');
     if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'All retries failed and the plan is paused. Call the member.'}${told.sent ? '' : ` The member wasn't notified. ${told.reasons.join(' ')}`}`, link: `/billing/member-accounts/${memberId}` }).catch(logFailure('Notice of a failed automatic payment'));
     };

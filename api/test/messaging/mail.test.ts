@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from '../../src/env.js';
 import { emailHtml } from '../../src/modules/messaging/email-html.js';
 import { cleanDoc, docHtml } from '../../src/modules/messaging/rich-text.js';
-import { button, calendarLinks, eachWord, hello, type Mail, mailIn, mailText, small, text } from '../../src/modules/messaging/mail.js';
+import { button, calendarLinks, eachWord, hello, type Mail, mailIn, mailText, small, text, withNumber } from '../../src/modules/messaging/mail.js';
 
 const base = 'https://api.example.test';
 const agency = (over: Record<string, unknown> = {}) => ({ name: 'ZZTEST Harbor Care', phone: null, address: null, branding: {}, settings: {}, ...over }) as any;
@@ -41,6 +41,13 @@ describe('emails made of parts', () => {
   it('writes the agency’s phone line in the language of the email', () => {
     const a = agency({ phone: '+18055550123' }); const of = (lang: 'en' | 'es') => { const m = mailIn(lang, 'Hola', 'Hola'); return foot(emailHtml(a, mailText(m), base, { mail: m })); };
     expect(of('es')).toContain('Teléfono (805)'); expect(of('en')).toContain('Phone (805)');
+  });
+  it('tells the number once beside “call us”, in both languages, and not where it stands already', () => {
+    const of = (m: Mail) => mailText(withNumber(m, '(805) 555-0123'));
+    expect(of(mailIn('en', 'x', 'Questions? Please call us.', small('Or call us later.')))).toBe('Questions? Please call us at (805) 555-0123.\n\nOr call us later.');
+    expect(of(mailIn('es', 'x', 'Si no fue usted, llámenos lo antes posible.'))).toBe('Si no fue usted, llámenos al (805) 555-0123 lo antes posible.');
+    for (const said of ['Please call us at (805) 555-0123.', 'Call us at our office.', 'Nothing to do.']) expect(of(mailIn('en', 'x', said))).toBe(said);
+    expect(mailText(withNumber(mailIn('en', 'x', 'Please call us.'), null))).toBe('Please call us.');
   });
   it('puts two calendars on offer without details of the visit', () => {
     const cal = calendarLinks({ title: 'Appointment', start: new Date('2026-12-28T18:00:00Z'), end: new Date('2026-12-28T18:30:00Z'), file: null }); const links = JSON.stringify(cal); expect(links).toContain('calendar.google.com'); expect(links).toContain('outlook'); expect(links).toContain('Appointment');

@@ -4,8 +4,8 @@
 // quiet hours and carry the minimum necessary (no diagnosis, program or note content).
 import { openTags } from '../../db/scope.js';
 import { discreetFor } from '../messaging/discreet.js';
-import { bookerMail, dayCard, intoCalendar, videoLink } from './appointment-mail.js';
-import { button, hello, type Mail, mailOf, mailText, type MailBlock, text } from '../messaging/mail.js';
+import { appointmentLink, bookerMail, dayCard, intoCalendar, videoLink, withoutLink } from './appointment-mail.js';
+import { button, hello, type Mail, mailOf, mailText, type MailBlock, text, withNumber } from '../messaging/mail.js';
 import { calendarTitle, demoOf } from './demo-words.js';
 import { tellInstead } from '../messaging/call-instead.js';
 import { isOff } from '../messaging/notices.js';
@@ -17,7 +17,7 @@ import { composeOutside, pickVariant, renderTemplate as fillTemplate, sensitiveS
 import { aboutPerson, neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings, titleInEmail } from './access.js';
 import type { EventRow } from './events.js';
 import { REPLY, shortWords, tellsDetails, wordsFor } from './member-words.js';
-import { messagingSettings } from '../messaging/settings.js';
+import { messagingSettings, numberOf } from '../messaging/settings.js';
 import { needsShortText } from '../messaging/agreements.js';
 import { detailsAllowed } from '../messaging/text-details.js';
 import { buildIcs, type IcsEvent } from './ics.js';
@@ -208,14 +208,14 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed' || purpose === 'feedback') return { ok: false, reason: 'call_only' };
     return { ok: true, channel, to, language: lang, send_after: sendAfter, call_us: true, ...callUsWords(agency.name, lang, channel) };
   }
-  const link = options.link ?? `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const link = options.link ?? appointmentLink(row);
   const join = videoLink(row); const video = join && ['reminder', 'confirm', 'created', 'changed'].includes(purpose) ? (lang === 'es' ? `Para entrar a la visita por video: ${join}` : `To join the video visit: ${join}`) : null;
   const details = channel === 'email' || await detailsAllowed(agency, memberId);
   const person = { first_name: member.preferred_name || member.first_name, preferred_name: member.preferred_name || member.first_name };
   // Reminders that run by themselves do not name the person, so it is read here.
   const staffName = options.staffName ?? (row.staff_id ? (await query<{ name: string }>(`select name from "user" where id = $1`, [row.staff_id]))[0]?.name : null);
   const sender = messagingSettings(agency).displayName; const long = (text: string, l: 'en' | 'es') => composeOutside('sms', 'operational', text, { agencyName: sender, lang: l }).body.length >= 160;
-  const fill = (text: string) => { const r = fillTemplate(text, { person, member: person, agency: { name: sender, phone: agency.phone ?? '' }, me: {}, link: { appointment: link, video: join ?? '' }, appointment: { date: when.date, time: when.time, staff: staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' } }); return { ...r, text: tidyStops(r.text) }; };
+  const fill = (text: string) => { const r = fillTemplate(text, { person, member: person, agency: { name: sender, phone: agency.phone ?? '' }, me: {}, link: { appointment: link ?? '', video: join ?? '' }, appointment: { date: when.date, time: when.time, staff: staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' } }); return { ...r, text: tidyStops(r.text) }; };
   let chosen: { subject: string | null; body: string; lang: 'en' | 'es'; templateId: string | null };
   if (options.templateId) {
     // The one that staff chose for this run of reminders.
@@ -226,11 +226,13 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   } else chosen = await wordsFor(agency.id, purpose, channel, { lang, language: member.written_language }, details);
   // One day of a repeating appointment cannot be named by a "1".
   if (channel === 'sms' && row.rrule) chosen = { ...chosen, body: chosen.body.replace(` ${REPLY[chosen.lang]}`, '') };
+  // An entry that has no address of its own is told without one: never a button that opens nothing.
+  if (!link) chosen = { ...chosen, body: withoutLink(chosen.body) };
   let body = fill(chosen.body); const subject = fill(chosen.subject ?? '');
-  if (body.missing.length || subject.missing.length) return { ok: false, reason: 'template_incomplete' };
+  if (body.missing.length || subject.missing.length || !body.text.trim()) return { ok: false, reason: 'template_incomplete' };
   // Without a written agreement a text stays under 160 characters: the shortest words then, which also stand in for a longer template of the agency.
   const brief = channel === 'sms' && (long(body.text, chosen.lang) || (video && !body.text.includes(join!) && long(`${body.text} ${video}`, chosen.lang))) && await needsShortText(agency.id, memberId, to);
-  if (brief && long(body.text, chosen.lang)) body = fill(row.rrule ? shortWords(purpose, lang, details).replace(` ${REPLY[lang]}`, '') : shortWords(purpose, lang, details));
+  if (brief && long(body.text, chosen.lang)) { const least = row.rrule ? shortWords(purpose, lang, details).replace(` ${REPLY[lang]}`, '') : shortWords(purpose, lang, details); body = fill(link ? least : withoutLink(least)); }
   // The member's own link into a video visit stands in every message that tells its time. Where one short text cannot hold both the
   // usual words and the link, the link goes: without it the member cannot get into the visit.
   const linked = brief && video && long(`${body.text} ${video}`, chosen.lang) ? `${sender}: ${lang === 'es' ? 'visita por video' : 'video visit'}${details ? ` ${when.date}, ${when.time}` : ''}: ${join}` : null;
@@ -255,7 +257,7 @@ async function memberMail(agency: AgencyRow, row: EventRow, purpose: MemberMessa
     const line = blocks.findIndex((b) => b.kind === 'text' && b.text === whenLine); const card = await dayCard(agency, row, { lang, zone, start, ...(line < 0 ? { said: true } : {}), ...(purpose === 'cancelled' ? { off: true } : {}) });
     if (line >= 0) blocks.splice(line, 1, card); else blocks.splice(first >= 0 ? first : Math.min(2, blocks.length), 0, card);
   }
-  return { ...mail, lang, title: TITLES[purpose][lang], blocks };
+  return withNumber({ ...mail, lang, title: TITLES[purpose][lang], blocks }, numberOf(agency));
 }
 interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }
 

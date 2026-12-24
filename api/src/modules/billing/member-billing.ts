@@ -384,9 +384,16 @@ const receiptWords = (receipt: Row) => ({
   es: `Recibimos $${n(receipt.amount).toFixed(2)} el ${onDay(receipt.received_on, 'es-US')}. Recibo ${receipt.number}. Gracias.`,
 });
 
-const receiptMail = (receipt: Row) => {
-  const one = (lang: 'en' | 'es', locale: string, title: string, thanks: string, paid: string, on: string, no_: string) => mailIn(lang, title, thanks, { kind: 'amount', label: paid, amount: `$${n(receipt.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }, { kind: 'facts', facts: [{ label: on, value: onDay(receipt.received_on, locale) }, { label: no_, value: String(receipt.number) }] });
-  return { en: one('en', 'en-US', 'Your receipt', 'Thank you for your payment.', 'Amount paid', 'Date', 'Receipt'), es: one('es', 'es-US', 'Su recibo', 'Gracias por su pago.', 'Cantidad pagada', 'Fecha', 'Recibo') };
+/** What a payment was for, in words that say nothing about the care. */
+export const PAID_FOR: Record<'en' | 'es', Record<string, string>> = { en: { copay: 'Copay', balance: 'Account balance', self_pay: 'Self-pay services', prepayment: 'Payment in advance' }, es: { copay: 'Copago', balance: 'Saldo de la cuenta', self_pay: 'Servicios que usted paga', prepayment: 'Pago por adelantado' } };
+/** `left`: what is still to be paid with this payment on the account; null where the agency does not bill members. */
+const receiptMail = (receipt: Row, left: number | null) => {
+  const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const one = (lang: 'en' | 'es', title: string, thanks: string, w: { paid: string; on: string; what: string; no: string; left: string }) => {
+    const lines: Array<[string, string | null | undefined]> = [[w.on, onDay(receipt.received_on, lang === 'es' ? 'es-US' : 'en-US')], [w.what, PAID_FOR[lang][String(receipt.payment_for)]], [w.no, String(receipt.number)], [w.left, left === null ? null : money(left)]];
+    return mailIn(lang, title, thanks, { kind: 'amount', label: w.paid, amount: money(n(receipt.amount)) }, { kind: 'facts', facts: lines.flatMap(([label, value]) => (value ? [{ label, value }] : [])) });
+  };
+  return { en: one('en', 'Your receipt', 'Thank you for your payment.', { paid: 'Amount paid', on: 'Date', what: 'Payment for', no: 'Receipt', left: 'Remaining balance' }), es: one('es', 'Su recibo', 'Gracias por su pago.', { paid: 'Cantidad pagada', on: 'Fecha', what: 'Concepto', no: 'Recibo', left: 'Saldo por pagar' }) };
 };
 
 /** Gives the receipt to the member (print, email or text) and locks it. Each delivery is recorded. */
@@ -396,7 +403,7 @@ export async function issueReceipt(ctx: Ctx, id: string, how: 'print' | 'email' 
   if (receipt.status === 'voided') throw badRequest('A voided receipt can\'t be issued.');
   let messageId: string | null = null; let waits: string | null = null;
   if (how !== 'print') {
-    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(receipt.member_id) }, channel: how === 'text' ? 'sms' : 'email', use: 'payment_receipt', words: receiptWords(receipt), mail: receiptMail(receipt), subject: { en: `Your receipt ${receipt.number}`, es: `Su recibo ${receipt.number}` }, about: { object: 'member_receipt', id: String(receipt.id) } });
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(receipt.member_id) }, channel: how === 'text' ? 'sms' : 'email', use: 'payment_receipt', words: receiptWords(receipt), mail: receiptMail(receipt, memberBillingSettings(ctx).on ? Math.max(0, (await memberAccount(ctx, String(receipt.member_id))).balance) : null), subject: { en: `Your receipt ${receipt.number}`, es: `Su recibo ${receipt.number}` }, about: { object: 'member_receipt', id: String(receipt.id) } });
     if (!answer.sent) throw badRequest(`${notSent(answer)} Print the receipt instead.`);
     messageId = answer.messageId; waits = answer.waits;
   }

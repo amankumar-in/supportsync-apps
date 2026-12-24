@@ -93,6 +93,14 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     expect((await outbox(who))[0].body).toContain(own.confirm_token);
   });
 
+  it('never offers a link that is not there: the email then tells the day and place without a button', async () => {
+    const who = await member('Hazel', { ok_text: false, ok_email: true, email: `zztest-hazel-${Date.now()}@example.test` }); const a = await visit(27, 14, who, { location_type: 'member_home' }); await db.query(`update o_calendar_event set confirm_token = null where id = $1`, [a]);
+    const { composeMemberMessage } = await import('../../src/modules/scheduling/notify.js'); const [row] = await db.query<any>(`select * from o_calendar_event where id = $1`, [a]);
+    const made: any = await composeMemberMessage(ana.agency, row, who, 'reminder', { channel: 'email' }); expect(made).toMatchObject({ ok: true, channel: 'email' });
+    expect(made.body).not.toMatch(/null|undefined|appointment\/|open this link/); expect(made.body).toContain('Where: Your home'); expect(made.mail.blocks.some((b: any) => b.kind === 'button')).toBe(false);
+    const whole: any = await composeMemberMessage(ana.agency, { ...row, confirm_token: 'zz-token' }, who, 'reminder', { channel: 'email' }); expect(whole.mail.blocks.find((b: any) => b.kind === 'button').url).toMatch(/\/appointment\/zz-token$/); expect(whole.mail.blocks.find((b: any) => b.kind === 'calendar').file).toContain('zz-token');
+  });
+
   it('puts the link into a video visit in the short text, before the other words', async () => {
     const who = await member('Iris'); const a = await visit(25, 9, who);
     await db.query(`update o_calendar_event set location_type = 'telehealth', telehealth_url = 'https://video.example.test/r/zz' where id = $1`, [a]);

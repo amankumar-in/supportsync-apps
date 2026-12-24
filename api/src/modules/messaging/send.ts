@@ -8,8 +8,8 @@ import type { AgencyRow } from '../../lib/context.js';
 import { badRequest, logFailure, notFound } from '../../lib/errors.js';
 import { callInstead, tellInstead } from './call-instead.js';
 import { loadPerson, peopleOnAddress, type PersonObject } from './people.js';
-import { eachWord, type Mail, mailText } from './mail.js';
-import { messagingSettings } from './settings.js';
+import { eachWord, type Mail, mailText, withNumber } from './mail.js';
+import { messagingSettings, numberOf } from './settings.js';
 import { memberLink } from '../portal/links.js';
 import { composeOutside, itemWords, langOf, STAFF_ASSISTED, type Check, type MergeData, type NoticeEvent } from './rules.js';
 import { decide, logBlocked, missingText, renderFor, templatesFor, type TemplateRow } from './service.js';
@@ -67,7 +67,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
 
   async function one(channel: 'sms' | 'email', ask: boolean): Promise<SendAnswer> {
     const lang = langOf(person!.language); const es = lang === 'es'; let body = pick(input.words, es) ?? ''; let subject = pick(input.subject, es) ?? null; let approved = input.approved !== false; let templateId: string | null = null;
-    let mail = channel === 'email' ? input.mail?.[es ? 'es' : 'en'] ?? null : null; if (mail) { if (!es) mail = await eachWord(mail, (w) => inOwnWords(agency!.id, w)); body = mailText(mail); }
+    let mail = channel === 'email' ? input.mail?.[es ? 'es' : 'en'] ?? null : null; if (mail) { if (!es) mail = await eachWord(mail, (w) => inOwnWords(agency!.id, w)); mail = withNumber(mail, numberOf(agency!)); body = mailText(mail); }
     if (!es && input.words) { if (!mail) body = await inOwnWords(agency!.id, body); subject = subject && await inOwnWords(agency!.id, subject); }
     if (rule.neutral) {
       const at = (page: string) => itemWords(memberLink(agency!, page), lang, input.count, messagingSettings(agency!).displayName); let w = at(input.page?.item ?? '');

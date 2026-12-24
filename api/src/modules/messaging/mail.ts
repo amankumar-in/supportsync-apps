@@ -31,6 +31,12 @@ export async function eachWord(m: Mail, say: (words: string) => Promise<string>)
   const blocks = await Promise.all(m.blocks.map(async (b): Promise<MailBlock> => (b.kind === 'text' || b.kind === 'small' || b.kind === 'heading' ? { ...b, text: await say(b.text) } : b.kind === 'button' ? { ...b, label: await say(b.label) } : b.kind === 'link' ? { ...b, before: await say(b.before), label: await say(b.label) } : b.kind === 'facts' ? { ...b, facts: await facts(b.facts) } : b.kind === 'day' && b.facts ? { ...b, facts: await facts(b.facts) } : b)));
   return { ...m, ...(m.title ? { title: await say(m.title) } : {}), blocks };
 }
+/** "Please call us" with the number beside it, the first time that it stands in the email, unless the email tells the number already. */
+export function withNumber(m: Mail, number: string | null): Mail {
+  const digits = number?.replace(/\D/g, ''); if (!digits || JSON.stringify(m.blocks).replace(/\D/g, '').includes(digits)) return m;
+  let done = false; const say = (t: string) => (done ? t : t.replace(/\b(call us)\b(?! (?:at|on)\b)|(ll[áa]menos)(?! al\b)/i, (found, en?: string) => { done = true; return `${found} ${en ? 'at' : 'al'} ${number}`; }));
+  return { ...m, blocks: m.blocks.map((b) => (b.kind === 'text' || b.kind === 'small' ? { ...b, text: say(b.text) } : b)) };
+}
 export const button = (label: string, url: string, copy = false): MailBlock => ({ kind: 'button', label, url, ...(copy ? { copy } : {}) });
 /** "Hi Dana," and "Hola, Dana:" */
 export const hello = (name: string | null | undefined, lang: MailLang = 'en'): MailBlock => { const n = name?.trim(); return text(lang === 'es' ? (n ? `Hola, ${n}:` : 'Hola:') : n ? `Hi ${n},` : 'Hello,'); };
