@@ -414,7 +414,7 @@ defineObject({
   description: 'Appointments asked for in the member website',
   nameTemplate: '{status}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Asked by', { readOnly: true, maxLength: 200 }),
+    ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Requested by', { readOnly: true, maxLength: 200 }),
     pick('status', 'Status', 'appointment_request_status', { default: 'open', required: true, readOnly: true }), ref('event_id', 'Appointment', 'calendar_event', { readOnly: true }),
     pick('decline_reason', 'Decline reason', 'appointment_request_decline', { readOnly: true }), text('answer_note', 'Note', { maxLength: 1000 }), user('answered_by', 'Answered by', { readOnly: true }), datetime('answered_at', 'Answer date', { readOnly: true }),
   ],

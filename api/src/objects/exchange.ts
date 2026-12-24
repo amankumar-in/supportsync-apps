@@ -11,8 +11,8 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 // Locked: the software acts on these values.
 definePicklist('exchange_file_scope', 'Scope', [c('full', 'Full list'), c('additions', 'Additions only')], true);
 definePicklist('exchange_file_kind', 'File kind', [
-  c('MIF', 'Member Information File (plan to you)'), c('ECM_RTF', 'ECM Return Transmission File (you to plan)'), c('OUTREACH', 'Initial Outreach Tracker (you to plan)'),
-  c('CS_AUTH', 'Community Supports Authorization Status File (plan to you)'), c('CS_RTF', 'Community Supports Return Transmission File (you to plan)'), c('CUSTOM', 'Other file (your own column map)'),
+  c('MIF', 'Member Information File (from plan)'), c('ECM_RTF', 'ECM Return Transmission File (to plan)'), c('OUTREACH', 'Initial Outreach Tracker (to plan)'),
+  c('CS_AUTH', 'Community Supports Authorization Status File (from plan)'), c('CS_RTF', 'Community Supports Return Transmission File (to plan)'), c('CUSTOM', 'Other file (your own column map)'),
 ], true);
 definePicklist('exchange_direction', 'Direction', [c('inbound', 'Received'), c('outbound', 'Sent')], true);
 definePicklist('exchange_file_status', 'File status', [
@@ -118,7 +118,7 @@ defineObject({
       if (['sftp', 'availity'].includes(route) && (!host || !(next.username ?? existing?.username) || !secret)) throw badRequest('A secure file transfer connection needs the server address, the user name and the name of the server setting that holds the password or key.');
       if (route === 'core' && !(next.endpoint_url ?? existing?.endpoint_url)) throw badRequest('A real-time connection needs the payer’s web address.');
       const usage = String(next.usage ?? existing?.usage ?? 'T');
-      if (usage === 'P' && !(next.agreement_signed_on ?? existing?.agreement_signed_on)) throw badRequest('Production files need the trading partner agreement date. Until the payer signs it and certifies testing, keep Test.');
+      if (usage === 'P' && !(next.agreement_signed_on ?? existing?.agreement_signed_on)) throw badRequest('Production files require a signed trading partner agreement and payer testing certification. Until then, use Test.');
       if (usage === 'P' && existing?.usage !== 'P' && !((next.ids_confirmed_on ?? existing?.ids_confirmed_on) && (next.ids_confirmed_by ?? existing?.ids_confirmed_by))) throw badRequest('Production files need IDs that the payer’s EDI team confirmed. Enter who confirmed them and when.');
       if (String(next.element_separator ?? existing?.element_separator ?? 'star') === 'pipe' && (next.component_separator ?? existing?.component_separator) === 'pipe') throw badRequest('The element separator and the component separator must differ.');
       if (host && !/^[A-Za-z0-9.-]{1,255}$/.test(host)) throw badRequest('Enter the server address without sftp:// and without a folder, for example sftp.plan.example.');

@@ -91,7 +91,7 @@ defineObject({
     pick('todo_kind', 'To-do type', 'todo_kind', { help: 'For member to-dos.' }), text('subject', 'Subject or title', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
     text('shortcut', 'Shortcut', { maxLength: 30 }), json('document_ids', 'Files', { listOf: 'document' }),
     bool('approved', 'Approved for external sending', { default: false, readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
-    pick('used_for', 'Sent for', 'template_use', { help: 'The product sends this template by itself for that event, in place of its own words.' }),
+    pick('used_for', 'Sent for', 'template_use', { help: 'SupportSync sends this template automatically for that event, instead of its default text.' }),
     bool('active', 'Active', { default: true }), num('use_count', 'Use count', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'shortcut', 'todo_kind', 'subject', 'body', 'approved', 'active'] }],
@@ -116,7 +116,7 @@ defineObject({
       const use = next.used_for === undefined ? existing?.used_for : next.used_for; const active = (next.active ?? existing?.active) !== false;
       if (use && !(next.variant_of_id ?? existing?.variant_of_id) && active && (!existing || next.used_for !== undefined || next.active !== undefined || next.channel !== undefined)) {
         const [same] = await ctx.query<{ name: string }>(`select name from o_message_template where agency_id = $1 and used_for = $2 and channel = $3 and variant_of_id is null and coalesce(active, true) and deleted_at is null and ($4::uuid is null or id <> $4) limit 1`, [ctx.agencyId, use, next.channel ?? existing?.channel, existing?.id ?? null]);
-        if (same) throw fieldError('used_for', `“${same.name}” is already sent for this. Change that template, or take it out of use first.`);
+        if (same) throw fieldError('used_for', `“${same.name}” is already used for this event. Change that template or deactivate it first.`);
       }
       await (await import('../modules/messaging/template-versions.js')).holdNewWording(ctx, next, existing);
     },

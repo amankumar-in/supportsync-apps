@@ -185,7 +185,7 @@ defineObject({
       if (existing && next.key !== undefined && next.key !== existing.key && existing.published_version) throw badRequest('The short key cannot change after the form is published.');
       if (next.draft !== undefined && next.draft !== null) {
         if (existing?.locked_content && !isSystemWrite(next) && JSON.stringify(next.draft) !== JSON.stringify(existing.draft)) {
-          throw badRequest('The wording and scoring of this standard form are locked. Make a copy to create your own version.');
+          throw badRequest('This standard form’s wording and scoring are locked. Clone it to create your own version.');
         }
         const problems = checkDefinition(next.draft as FormDefinition);
         if (problems.length) throw badRequest(`This form cannot be saved yet. ${problems.slice(0, 5).join(' ')}`);
@@ -286,7 +286,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Version', columns: 2, fields: ['note_id', 'version', 'reason', 'saved_at', 'saved_by'] }],
   listColumns: ['note_id', 'version', 'reason', 'saved_at', 'saved_by'],
   defaultSort: { field: 'version', dir: 'desc' },
-  hooks: { beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Draft versions are saved by the system.'); } },
+  hooks: { beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Draft versions are saved automatically.'); } },
 });
 
 defineObject({
@@ -337,7 +337,7 @@ defineObject({
     date('start_date', 'Start date', { default: '$today' }), num('review_cycle_months', 'Review cycle (months)', { min: 1, max: 36 }), date('review_due', 'Review due date'), date('last_reviewed_on', 'Last review date', { readOnly: true }),
     area('summary', 'Summary'), area('strengths', 'Strengths'), area('barriers', 'Barriers'), area('member_words', 'Member’s words'),
     area('preferences', 'Preferences'), area('culture', 'Culture, language and beliefs'), area('graduation', 'Ready to leave the program when'),
-    json('domains', 'Domains with no need', { }),
+    json('domains', 'Domains with no identified need', { }),
     bool('member_participated', 'Member participated'), pick('participation_method', 'Participation method', 'participation_method'), date('participation_date', 'Participation date'), text('participants', 'Other participants'),
     datetime('member_signed_at', 'Member signed date', { readOnly: true }), text('member_signer_name', 'Signer name', { readOnly: true }), pick('member_signer_relationship', 'Signer relationship', 'relationship', { readOnly: true }),
     pick('member_signature_method', 'Signature method', 'consent_method', { readOnly: true }), text('member_signature_note', 'Signature note', { readOnly: true }), bool('member_declined_signature', 'Member declined signature', { readOnly: true }), pick('member_decline_reason', 'Reason for no signature', 'signature_decline_reason', { readOnly: true }),
@@ -364,7 +364,7 @@ defineObject({
         if (open.length) throw badRequest('This episode already has a care plan. Open it, or start a new version to change an approved plan.');
       }
       // An area without a need is a mark on the area. Its words, however they were written, become that mark.
-      if (next.domains && typeof next.domains === 'object') next.domains = Object.fromEntries(Object.entries(next.domains as Record<string, unknown>).filter(([, v]) => v).map(([area, v]) => { if (!saysNoNeed(v)) throw badRequest('An area can only be marked as having no need. A need is written as a goal.'); return [area, 'no_need']; }));
+      if (next.domains && typeof next.domains === 'object') next.domains = Object.fromEntries(Object.entries(next.domains as Record<string, unknown>).filter(([, v]) => v).map(([area, v]) => { if (!saysNoNeed(v)) throw badRequest('You can only mark an area as having no need. Add needs as goals.'); return [area, 'no_need']; }));
       if (existing && planLocked(existing.status) && !isSystemWrite(next)) {
         const touched = changed(next, existing, new Set(['reviewer_id']));
         if (touched.length) throw badRequest(existing.status === 'in_review' ? 'This care plan is waiting for approval and cannot be changed until it is approved or returned.' : 'This care plan version is approved and locked. Start a new version to change it.');
@@ -385,8 +385,8 @@ defineObject({
     pick('priority', 'Priority', 'priority', { default: 'normal' }), area('strengths', 'Strengths'), area('barriers', 'Barriers'),
     json('objectives', 'Objectives', { }), multi('core_services', 'ECM core services', 'ecm_core_service'),
     ref('diagnosis_id', 'Related diagnosis', 'diagnosis'), date('met_on', 'Date met'), json('progress_log', 'Progress log', { readOnly: true }), num('position', 'Order'),
-    area('steps_for', 'Goal the steps were made for', { readOnly: true }), user('owner_id', 'Responsible for the goal'), pick('need_status', 'Need status', 'need_status', { default: 'open' }),
-    json('barrier_plans', 'Barriers and what is done about them', { }), json('found_in', 'Assessment findings', { }), bool('withheld', 'Left out of the member’s copy', { default: false }),
+    area('steps_for', 'Goal these steps belong to', { readOnly: true }), user('owner_id', 'Responsible for the goal'), pick('need_status', 'Need status', 'need_status', { default: 'open' }),
+    json('barrier_plans', 'Barriers and plans to address them', { }), json('found_in', 'Assessment findings', { }), bool('withheld', 'Left out of the member’s copy', { default: false }),
   ],
   sections: [
     { key: 'main', label: 'Goal', columns: 2, fields: ['care_plan_id', 'member_id', 'domain', 'priority', 'problem', 'need_status', 'owner_id', 'goal', 'member_words', 'status', 'progress_pct', 'start_date', 'target_date', 'met_on', 'diagnosis_id', 'core_services'] },
@@ -506,7 +506,7 @@ defineObject({
     beforeSave: (_ctx, next, existing) => {
       if (existing && !isSystemWrite(next) && existing.status !== 'requested' && changed(next, existing, new Set(['receipt_id'])).length) throw badRequest('This entry has been decided. Only the receipt can still be added.');
     },
-    beforeDelete: (_ctx, raw) => { if (['approved', 'paid'].includes(String(raw.status))) throw badRequest('An approved or paid entry stays on the record.'); },
+    beforeDelete: (_ctx, raw) => { if (['approved', 'paid'].includes(String(raw.status))) throw badRequest('You can’t delete an approved or paid entry.'); },
   },
 });
 
@@ -550,7 +550,7 @@ defineObject({
   nameTemplate: '{code} {description}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('kind', 'Type', 'diagnosis_kind', { default: 'diagnosis' }),
-    text('code', 'ICD-10 code', { format: 'icd10', searchable: true }), text('snomed_code', 'SNOMED CT code', { maxLength: 18, help: 'When it is known, for example from an outside record.' }), text('description', 'Description', { required: true, searchable: true }),
+    text('code', 'ICD-10 code', { format: 'icd10', searchable: true }), text('snomed_code', 'SNOMED CT code', { maxLength: 18, help: 'If known, for example from an outside record.' }), text('description', 'Description', { required: true, searchable: true }),
     pick('status', 'Status', 'diagnosis_status', { default: 'active', required: true }), bool('is_primary', 'Primary diagnosis'), num('rank', 'Claim order', { min: 1, max: 12 }),
     date('onset_date', 'Onset date'), date('diagnosed_on', 'Diagnosis date'), date('resolved_date', 'Resolved date'), text('diagnosed_by', 'Diagnosed by'), pick('source', 'Source', 'med_source'),
     bool('sensitive', 'Restricted', { }), area('notes', 'Notes'),
@@ -714,7 +714,7 @@ defineObject({
     pick('source', 'Source', 'transition_source', { required: true, default: 'staff' }), date('learned_on', 'Date learned', { default: '$today' }),
     date('follow_up_due', 'Follow-up due date', { }), date('follow_up_done_on', 'Live contact', { readOnly: true }), text('follow_up_how', 'Follow-up method', { readOnly: true }), ref('follow_up_note_id', 'Follow-up note', 'note', { readOnly: true }),
     date('pcp_visit_on', 'Provider visit completed', { readOnly: true }), bool('discharge_papers_received', 'Discharge documents received'), ref('medication_reconciliation_id', 'Medication reconciliation', 'medication_reconciliation', { readOnly: true }),
-    user('owner_user_id', 'Follow-up owner', { help: 'Left empty, it goes to the lead of a recent transition or the care manager.' }), user('backup_user_id', 'Backup owner'), datetime('acknowledged_at', 'Acknowledgment date', { readOnly: true }), user('acknowledged_by', 'Acknowledged by', { readOnly: true }),
+    user('owner_user_id', 'Follow-up owner', { help: 'Leave blank to assign the lead of a recent transition or the care manager.' }), user('backup_user_id', 'Backup owner'), datetime('acknowledged_at', 'Acknowledgment date', { readOnly: true }), user('acknowledged_by', 'Acknowledged by', { readOnly: true }),
     bool('readmission', 'Readmission within 30 days', { readOnly: true }), area('notes', 'Notes'),
     datetime('ack_due_at', 'Acknowledgment due', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }), bool('ends_service', 'Ends ECM services', { readOnly: true }), user('taken_over_from', 'Transferred from', { readOnly: true }), text('source_detail', 'Source detail', { }),
     pick('case_decision', 'Case after this', 'case_decision', { readOnly: true }), user('case_decided_by', 'Decided by', { readOnly: true }), date('case_decided_on', 'Decided on', { readOnly: true }), area('case_decision_reason', 'Reason for the decision', { readOnly: true }),
@@ -834,7 +834,7 @@ defineObject({
 /** The agreement to electronic records is given on the signing page itself, before anything is signed: its event in the signing trail is the proof. */
 async function signatureProof(ctx: HookContext, method: string, requestId: string | null | undefined, documentId: string | null | undefined, memberId: string | null | undefined): Promise<string[]> {
   if (method === 'electronic') {
-    if (!requestId) return ['An electronic signature is collected in the signer’s own session: send the form for signature (Documents › Signature requests), then pick the completed request here.'];
+    if (!requestId) return ['Collect electronic signatures with a signature request (Documents › Signature requests), then select the completed request here.'];
     const [request] = await ctx.query<{ status: string; member_id: string | null }>(`select status, member_id from o_signature_request where id = $1 and agency_id = $2 and deleted_at is null`, [requestId, ctx.agencyId]);
     if (!request) return ['That signature request was not found.'];
     if (request.status !== 'completed') return ['That signature request is not signed yet. The consent can be recorded once everyone has signed.'];
@@ -871,7 +871,7 @@ defineObject({
     date('superseded_on', 'Superseded date', { readOnly: true }), ref('superseded_by_id', 'Superseded by', 'consent', { readOnly: true }), date('ended_on', 'End date'), text('ended_reason', 'End reason'),
     ref('signature_request_id', 'Signature request', 'signature_request'), ref('document_id', 'Signed copy', 'document'), text('document_ref', 'Signed copy', { }), text('document_sha256', 'Signed copy hash', { maxLength: 64 }), text('recording_ref', 'Recording reference'), text('witness', 'Witness'),
     bool('child_treatment', 'Child gets substance use treatment', { sensitive: true, help: 'Asked only for a young child. It decides whether the child signs beside the parent.' }),
-    text('consent_basis', 'Consent basis', { readOnly: true, maxLength: 400, help: 'Worked out from the records when it was signed. It is never changed.' }),
+    text('consent_basis', 'Consent basis', { readOnly: true, maxLength: 400, help: 'Determined from records at signing. It doesn’t change.' }),
     pick('language', 'Language', 'language', { readOnly: true }), ref('template_id', 'Consent form', 'document_template', { readOnly: true }), num('template_version', 'Form version', { readOnly: true }),
     ref('form_response_id', 'Form response', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
@@ -920,7 +920,7 @@ defineObject({
             sud_treatment: value<boolean | null>('child_treatment') ?? null, minor_consent: members[0]?.is_minor_consent === true,
             legal_rep_authority: value<boolean>('legal_rep_authority') === true, criteria: (value('criteria') ?? undefined) as { managed_care?: unknown } | undefined,
           }, { verbalConsentAccepted: plan.ok || isSystemWrite(next) });
-          if (!value('criteria')) problems.push('Answer the three AB 133 questions so the right form is used.');
+          if (!value('criteria')) problems.push('Answer the three AB 133 questions to select the correct form.');
           problems.push(...await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId));
           if (problems.length) throw badRequest(problems.join(' '));
         }
@@ -1014,13 +1014,13 @@ defineObject({
   defaultSort: { field: 'disclosed_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next, existing) => {
-      if (existing && !isSystemWrite(next)) throw badRequest('Entries of the disclosure log cannot be changed. Correct the entry instead.');
+      if (existing && !isSystemWrite(next)) throw badRequest('Disclosure log entries can’t be edited. Correct the entry instead.');
       // Every entry comes through writeDisclosure (modules/compliance/disclosures.ts), after the check of its own path.
-      if (!existing && !isSystemWrite(next)) throw badRequest('Log a disclosure from the member’s record, so that the sharing check runs first.');
+      if (!existing && !isSystemWrite(next)) throw badRequest('Log disclosures from the member’s record so the consent check runs.');
       // One without a legal basis is only what already happened, and says why (logDisclosure, `happened`).
       if (!existing && next.legal_basis === 'none' && !next.basis_detail) throw badRequest('Information cannot be shared without a legal basis.');
     },
-    beforeDelete: () => { throw badRequest('Entries of the disclosure log are kept and cannot be deleted. Correct the entry instead.'); },
+    beforeDelete: () => { throw badRequest('Disclosure log entries can’t be deleted. Correct the entry instead.'); },
   },
 });
 

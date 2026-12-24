@@ -183,7 +183,7 @@ list('program_rule_key', 'Rule', RULES.map((r) => c(r.key, r.label)), true);
 list('rule_status', 'Status', [c('not_confirmed', 'Not confirmed', 'orange'), c('confirmed', 'Confirmed', 'green')], true);
 // The services a health plan or county may contract the agency for. The 14 pre-approved Community Supports, Transitional Rent and the preventive benefits (DHCS Community Supports Policy Guide; provider manual).
 list('plan_service', 'Service', PLAN_SERVICES.map((x) => c(x.key, x.label)), true);
-list('service_mode', 'Service delivery method', [c('referral_only', 'Referral only', 'default'), c('direct', 'Given by the agency', 'green'), c('subcontract', 'Given by a subcontractor', 'cyan')], true);
+list('service_mode', 'How the service is given', [c('referral_only', 'Referral only', 'default'), c('direct', 'Given by the agency', 'green'), c('subcontract', 'Given by a subcontractor', 'cyan')], true);
 list('plan_offer', 'In the plan’s list', [c('offered', 'Offered', 'green'), c('from_date', 'Offered from a later date', 'gold'), c('blank', 'Not stated', 'default')], true);
 list('participation_status', 'Participation', [c('pending', 'Application pending', 'gold'), c('waitlisted', 'Waitlisted', 'orange'), c('active', 'Active', 'green'), c('suspended', 'Suspended', 'red'), c('expired', 'Expired', 'default')], true);
 list('delivery_outcome', 'Outcome', [c('delivered', 'Delivered', 'green'), c('partial', 'Partly delivered', 'gold'), c('cancelled', 'Canceled', 'default'), c('refused', 'Refused by the member', 'orange')], true);

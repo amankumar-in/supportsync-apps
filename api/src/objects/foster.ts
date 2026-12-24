@@ -203,7 +203,7 @@ defineObject({
   description: 'Homes asked about a placement request', nameTemplate: '{home_id}',
   fields: [
     ref('request_id', 'Placement request', 'foster_request', { required: true, readOnly: true }), ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('home_id', 'Home', 'foster_home', { required: true, readOnly: true }), pick('status', 'Answer', 'foster_offer_status', { required: true, default: 'asked', readOnly: true }),
-    datetime('asked_at', 'Asked', { readOnly: true }), user('asked_by', 'Asked by', { readOnly: true }), datetime('answered_at', 'Answered', { readOnly: true }), pick('decline_reason', 'Decline reason', 'foster_decline_reason', { readOnly: true }), area('conflicts', 'Conflicts', { readOnly: true }), area('override_reason', 'Reason for asking anyway', { readOnly: true }), area('note', 'Note', { readOnly: true }),
+    datetime('asked_at', 'Asked', { readOnly: true }), user('asked_by', 'Requested by', { readOnly: true }), datetime('answered_at', 'Answered', { readOnly: true }), pick('decline_reason', 'Decline reason', 'foster_decline_reason', { readOnly: true }), area('conflicts', 'Conflicts', { readOnly: true }), area('override_reason', 'Reason for asking anyway', { readOnly: true }), area('note', 'Note', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Contact', columns: 2, fields: ['request_id', 'home_id', 'status', 'asked_at', 'asked_by', 'answered_at', 'decline_reason', 'conflicts', 'override_reason', 'note'] }],
   listColumns: ['home_id', 'status', 'asked_at', 'asked_by', 'answered_at', 'decline_reason'], defaultSort: { field: 'asked_at', dir: 'desc' },

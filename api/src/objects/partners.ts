@@ -15,7 +15,7 @@ defineObject({
   nameTemplate: '{type} {organization_id}',
   fields: [
     ref('organization_id', 'Organization', 'organization', { required: true }), pick('type', 'Agreement', 'partner_agreement_type', { required: true }), text('title', 'Title', { maxLength: 200, searchable: true }),
-    date('signed_on', 'Signed date', { required: true, dates: 'not_future' }), date('starts_on', 'Start date'), date('expires_on', 'Expiration date', { after: 'signed_on', help: 'Empty when the agreement has no end date.' }),
+    date('signed_on', 'Signed date', { required: true, dates: 'not_future' }), date('starts_on', 'Start date'), date('expires_on', 'Expiration date', { after: 'signed_on', help: 'Leave blank if the agreement has no end date.' }),
     ref('document_id', 'Signed agreement', 'document'), date('ended_on', 'Ended early', { dates: 'not_future' }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Agreement', columns: 2, fields: ['organization_id', 'type', 'title', 'signed_on', 'starts_on', 'expires_on', 'ended_on', 'document_id', 'notes'] }],
