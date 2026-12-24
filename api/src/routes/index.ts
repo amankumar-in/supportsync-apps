@@ -13,6 +13,7 @@ import '../modules/programs/index.js';
 import { installFollowUps } from '../modules/crm/follow-ups.js';
 import { installPartners } from '../modules/crm/partners.js';
 import { installLeadQueues } from '../modules/crm/queues.js';
+import '../modules/crm/near.js';
 import '../modules/crm/stage-facts.js';
 import '../modules/crm/forecast.js';
 import '../modules/duplicates/pairs.js';

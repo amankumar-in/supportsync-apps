@@ -743,3 +743,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .rl-people { list-style: none; margin: 0 0 8px; padding: 0; }
 .rl-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 0; }
 .rl-people span { color: var(--ant-color-text-secondary); }
+/* Shown on a phone only. */
+.ss-only-narrow { display: none; }
+@media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }
+/* Shown on a phone only. */
+.ss-only-narrow { display: none; }
+@media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }
