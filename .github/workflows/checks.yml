@@ -112,8 +112,8 @@ jobs:
       - run: |
           if [ ${{ matrix.part }} = api ]; then docker tag built-api checked-api
           else printf 'FROM nginx:alpine\nCOPY --from=built-web /app/dist /app\n' | docker buildx --builder default build --pull=false -t checked-web - ; fi
-      # Stops at a critical fault that has a repair. The full list stands in the log.
-      - run: bash scripts/say-why.sh ./.tools/grype docker:checked-${{ matrix.part }} --only-fixed --fail-on critical
+      # Stops at a critical fault that has a repair. What was looked at and cannot do anything here stands with its reason in .grype.yaml.
+      - run: bash scripts/say-why.sh bash scripts/look-image.sh checked-${{ matrix.part }}
       - name: No secret in the image
         run: |
           mkdir image && docker create --name look checked-${{ matrix.part }} && docker cp look:/app image/ && docker rm look
