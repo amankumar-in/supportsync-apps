@@ -18,3 +18,6 @@
 ## Alerts
 The product opens an alert for a failed or late backup, errors, waiting queues and an address that does not answer, and calls the people on call (console, Service levels).
 It hears about backups through `BACKUP_REPORT_TOKEN` and about the public address through `UPTIME_REPORT_TOKEN` (`docs/setup/recovery.md`).
+
+`uptime/worker.js` is the look from outside: a Cloudflare Worker with the schedule `*/5 * * * *`. It asks three times before it calls something down, reports to the product, and sends the email itself, because a
+server that is gone cannot raise its own alarm. Its settings stand at the top of the file. Test: `node --test server/uptime/worker.test.mjs`.
