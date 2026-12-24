@@ -20,6 +20,7 @@ h1 { font-size: clamp(38px, 4.7vw, 66px); }
 h2 { font-size: clamp(33px, 3.9vw, 54px); }
 h3 { font-size: clamp(25px, 2.3vw, 32px); font-weight: 750; line-height: 1.16; letter-spacing: -0.014em; text-wrap: balance; }
 .wrap { width: min(1240px, 100% - 2 * var(--gap)); margin-inline: auto; }
+.nb { white-space: nowrap; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 16px; top: 16px; z-index: 9; background: #fff; padding: 12px 16px; }
 
