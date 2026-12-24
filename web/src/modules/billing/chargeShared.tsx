@@ -84,7 +84,7 @@ function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]
       initial={{ code: finding?.code ?? list[0]?.value }} onClose={onClose} onSave={(v) => onSave(finding?.code ?? v.code, v.reason.trim(), v.basis?.trim())}>
       {!finding && list.length > 0 && <Form.Item name="code" label="Check"><Choose options={list} /></Form.Item>}
       {(finding || list.length > 0) && <Form.Item noStyle dependencies={['code']}>{(form) => (finding?.code ?? form.getFieldValue('code')) === 'no_authorization'
-        ? <Form.Item name="basis" label="Plan rule or plan answer that allows it" rules={[{ required: true, min: 10, message: 'Record the plan rule or answer that allows this.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item> : null}</Form.Item>}
+        ? <Form.Item name="basis" label="Plan rule or plan answer" rules={[{ required: true, min: 10, message: 'Enter the plan rule or the plan’s answer.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item> : null}</Form.Item>}
       {(finding || list.length > 0) && <ReasonField label="Why it is right" />}
     </FormDialog>
   );

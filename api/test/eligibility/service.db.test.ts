@@ -116,7 +116,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(String(task.description)).toContain('Coverage was active at the last check and is not active now');
     const notes = await db.query<{ user_id: string; kind: string; link: string }>(`select user_id, kind, link from notification where agency_id = $1 and user_id = $2 and link like '/eligibility/changes/%'`, [ctx.agency.id, careManagerId]);
     expect(notes).toMatchObject([{ user_id: careManagerId, kind: 'eligibility' }]);
-    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Not active');
+    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Inactive');
     // Checking again with the same answer changes nothing and does not add a second task.
     const same = await service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2026-12-20', force: true }, noSleep);
     expect(same.changes).toEqual([]);

@@ -77,7 +77,7 @@ function buildBenefits(summary: Summary | null): BenefitRow[] {
     if (!found) { found = { key: service, service, status: '', copay: [], coinsurance: [], deductible: [], deductibleLeft: [], outOfPocket: [], outOfPocketLeft: [], other: [], authorization: false }; rows.set(service, found); }
     return found;
   };
-  const statusWords: Record<string, string> = { active: 'Covered', inactive: 'Not active', not_covered: 'Not covered', unknown: 'Not stated' };
+  const statusWords: Record<string, string> = { active: 'Covered', inactive: 'Inactive', not_covered: 'Not covered', unknown: 'Not stated' };
   for (const type of summary.serviceTypes) row(type.label || type.code).status = statusWords[type.status] ?? type.status;
   for (const share of summary.costShares) {
     const services = share.serviceTypes.length ? share.serviceTypes : ['All services'];
@@ -163,7 +163,7 @@ function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: Resu
       {(summary?.messages.length ?? 0) > 0 && (<><h2>Payer messages</h2><ul>{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
       {check && (
         <p className="elig-print-foot">
-          Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : check.scheduled_by ? `scheduled check, approved by ${check.scheduled_by}` : check.scheduled_by === '' ? 'scheduled check' : 'SupportSync (automatic)'} · {methodLabel(check.method)}
+          Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : check.scheduled_by ? `scheduled check, schedule set by ${check.scheduled_by}` : check.scheduled_by === '' ? 'scheduled check' : 'SupportSync (automatic)'} · {methodLabel(check.method)}
           {check.trace_number ? ` · Trace number ${check.trace_number}` : ''}{summary?.payerTraceNumber ? ` · Payer confirmation number ${summary.payerTraceNumber}` : ''} · Printed {formatDateTime(new Date().toISOString())} by {meta.user.name}
         </p>
       )}
@@ -191,7 +191,7 @@ interface Props {
 function verdict(check: Check | null, summary: Summary | null, from: string | null, to: string | null): { title: string; why: string; tone?: 'good' | 'bad' | 'warn'; icon: IconName; next: 'correct' | 'again' | 'task' | null } {
   const status = check?.status ?? summary?.status ?? 'unknown'; const day = check?.service_date ? check.service_date.slice(0, 10) : null; const on = day ? ` on ${formatDate(day)}` : ''; const reason = check?.reject_reason || summary?.rejections[0]?.meaning || ''; const fix = check?.reject_fix || summary?.rejections[0]?.fix || '';
   if (status === 'active') { const outside = day && ((from && from > day) || (to && to < day)); return outside ? { title: `Active, but the payer’s dates leave out ${formatDate(day)}`, why: `The payer shows ${dateRange(from, to)}. Ask the payer before billing this day.`, tone: 'warn', icon: 'warning', next: null } : { title: `Active${on}`, why: from || to ? `The payer’s dates include this day: ${dateRange(from, to)}.` : '', tone: 'good', icon: 'ok', next: null }; }
-  if (status === 'inactive') return { title: `Not active${on}`, why: from && to ? `The payer’s dates are ${dateRange(from, to)}.` : to ? `Coverage ended ${formatDate(to)}.` : 'Ask the member about other coverage.', tone: 'bad', icon: 'error', next: 'task' };
+  if (status === 'inactive') return { title: `Inactive${on}`, why: from && to ? `The payer’s dates are ${dateRange(from, to)}.` : to ? `Coverage ended ${formatDate(to)}.` : 'Ask the member about other coverage.', tone: 'bad', icon: 'error', next: 'task' };
   if (status === 'not_found') return { title: 'The payer could not find this member', why: fix || 'Compare the member ID, name and date of birth with the insurance card.', tone: 'warn', icon: 'warning', next: 'correct' };
   if (status === 'pending') return { title: 'Waiting for the payer’s answer', why: 'It appears here by itself.', icon: 'clock', next: null };
   if (status === 'rejected') return { title: reason || 'The payer did not accept the request', why: `${fix ? `${fix} ` : ''}Coverage is not known yet.`, tone: 'warn', icon: 'warning', next: 'correct' };
@@ -217,7 +217,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect
       </Lead>
       <Notice of={[check?.replaced_by_id && { tone: 'warn', title: 'This check was corrected', why: 'It no longer counts as evidence of coverage.', action: onOpenCheck ? <Button size="small" onClick={() => onOpenCheck(check.replaced_by_id!)}>Open the correction</Button> : undefined }]} />
       {changes.length > 0 && (
-        <Section title={check?.previous_check_id ? 'Changed since the last check' : 'To check'} >
+        <Section title={check?.previous_check_id ? 'Changed since the last check' : 'To review'} >
           <ul className="elig-list">{changes.map((c, i) => <li key={i}>{c.importance === 'important' && <Status tone="bad">Important</Status>} {c.message}{has(c.from) && has(c.to) && <span className="elig-was"> Before: {c.from}. Now: {c.to}.</span>}</li>)}</ul>
         </Section>
       )}

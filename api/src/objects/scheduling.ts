@@ -131,7 +131,7 @@ defineObject({
     area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Written by a qualified person.' }),
     num('default_duration', 'Default duration (minutes)', { required: true, default: 60, min: 5, max: 1440 }), multi('modalities', 'Modalities', 'appointment_modality'),
     pick('default_location_type', 'Default location type', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
-    text('service_code', 'Default procedure code', { format: 'hcpcs' }), text('eligibility_service_types', 'Eligibility service type codes', { maxLength: 40, help: 'What the check before this visit asks about, for example 30 or MH. Empty: what the payer or the agency says.' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
+    text('service_code', 'Default procedure code', { format: 'hcpcs' }), text('eligibility_service_types', 'Eligibility service type codes', { maxLength: 40, help: 'For example, 30 or MH. Leave empty to use the payer’s or the agency’s default.' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
     num('buffer_before', 'Buffer before (minutes)', { default: 0, min: 0, max: 240 }), num('buffer_after', 'Buffer after (minutes)', { default: 0, min: 0, max: 240 }),
     bool('interpreter_task', 'Create interpreter task', { default: false }),
     bool('ride_task', 'Create transportation task', { default: false }),

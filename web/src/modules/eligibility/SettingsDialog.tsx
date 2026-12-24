@@ -30,9 +30,9 @@ function Rule({ at, form, payers, programs, onRemove }: { at: number; form: Form
         {every === 'monthly' && <Form.Item name={[at, 'day']} label="Day of the month" rules={need('Day of the month')}><InputNumber min={1} max={28} precision={0} className="ss-full" /></Form.Item>}
         {every === 'before_visit' && <Form.Item name={[at, 'days_before']} label="Business days before the visit" rules={need('Business days')}><InputNumber min={1} max={14} precision={0} className="ss-full" /></Form.Item>}
         {every && every !== 'none' && <Form.Item name={[at, 'hour']} label="Start at" rules={need('Start at')}><Select options={HOURS} /></Form.Item>}
-        <Form.Item name={[at, 'interval_days']} label="A check counts for"><InputNumber min={1} max={365} precision={0} suffix="days" placeholder="Default" className="ss-full" /></Form.Item>
+        <Form.Item name={[at, 'interval_days']} label="A check is good for"><InputNumber min={1} max={365} precision={0} suffix="days" placeholder="Default" className="ss-full" /></Form.Item>
       </div>
-      <div className="elig-rule-foot"><Form.Item name={[at, 'on']} valuePropName="checked" noStyle><Checkbox>On</Checkbox></Form.Item><Button type="text" danger onClick={onRemove}>Remove rule</Button></div>
+      <div className="elig-rule-foot"><Form.Item name={[at, 'on']} valuePropName="checked" noStyle><Checkbox>Rule is on</Checkbox></Form.Item><Button type="text" danger onClick={onRemove}>Remove rule</Button></div>
     </div>
   );
 }
@@ -55,7 +55,7 @@ export function EligibilitySettings({ onClose }: { onClose: () => void }) {
         <Section title="Automatic checks">
           <Form.Item name="monthly" valuePropName="checked"><Checkbox>Every active member, once a month</Checkbox></Form.Item>{monthly && <Form.Item name="monthly_day" label="Day of the month" rules={need('Day of the month')}><InputNumber min={1} max={28} precision={0} className="ss-full" /></Form.Item>}
           <Form.Item name="before" valuePropName="checked"><Checkbox>Members with an upcoming appointment, every day</Checkbox></Form.Item>{before && <Form.Item name="days" label="Business days before the appointment" rules={need('Business days')}><InputNumber min={1} max={14} precision={0} className="ss-full" /></Form.Item>}
-          <div className="elig-two"><Form.Item name="run_hour" label="Start at" rules={need('Start at')}><Select options={HOURS} /></Form.Item><Form.Item name="fresh_days" label="Skip a member answered within" rules={need('Days')}><InputNumber min={1} max={31} precision={0} suffix="days" className="ss-full" /></Form.Item></div>
+          <div className="elig-two"><Form.Item name="run_hour" label="Start at" rules={need('Start at')}><Select options={HOURS} /></Form.Item><Form.Item name="fresh_days" label="Skip members checked in the last" rules={need('Days')}><InputNumber min={1} max={31} precision={0} suffix="days" className="ss-full" /></Form.Item></div>
         </Section>
         <Section title="Payer and program rules">
           <Form.List name="rules">{(fields, { add, remove }) => (<>
@@ -66,7 +66,7 @@ export function EligibilitySettings({ onClose }: { onClose: () => void }) {
         <Section title="Asking payers">
           <Form.Item name="service_types" label="Service types" rules={need('Service types')}><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={(options.data?.serviceTypes ?? []).map((x) => ({ value: x.value, label: `${x.value} ${x.label}` }))} /></Form.Item>
           <div className="elig-two">
-            <Form.Item name="recheck_days" label="A check counts for" rules={need('Days')}>{days}</Form.Item><Form.Item name="duplicate_minutes" label="Show the same answer again for" rules={need('Minutes')}><InputNumber min={0} max={240} precision={0} suffix="minutes" className="ss-full" /></Form.Item>
+            <Form.Item name="recheck_days" label="A check is good for" rules={need('Days')}>{days}</Form.Item><Form.Item name="duplicate_minutes" label="Show the same answer again for" rules={need('Minutes')}><InputNumber min={0} max={240} precision={0} suffix="minutes" className="ss-full" /></Form.Item>
             <Form.Item name="timeout_seconds" label="Wait for an answer" rules={need('Seconds')}><InputNumber min={5} max={60} precision={0} suffix="seconds" className="ss-full" /></Form.Item><Form.Item name="per_minute" label="Most checks per payer and minute" rules={need('Checks per minute')}><InputNumber min={1} max={600} precision={0} className="ss-full" /></Form.Item>
           </div>
           <Form.Item name="limited" valuePropName="checked"><Checkbox>Runs ask payers only at certain hours</Checkbox></Form.Item>{limited && <div className="elig-two"><Form.Item name="ask_from" label="From" rules={need('From')}><Select options={HOURS} /></Form.Item><Form.Item name="ask_to" label="Until" rules={need('Until')}><Select options={HOURS} /></Form.Item></div>}
