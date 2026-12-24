@@ -86,15 +86,15 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         {approved && <Facts items={[
           d.payer && ['Plan', d.payer.name], ['Plan reference', a!.plan_reference ?? 'Not recorded'], ['Approved period', `${formatDate(a!.start_date)} to ${formatDate(a!.end_date)}`],
           a!.units_authorized !== null && ['Units used', `${a!.units_used ?? 0} of ${a!.units_authorized}`], ['Decision date', formatDate(a!.decision_on)],
-          a!.renewal_due && ['Renewal due', <span key="r" className={d.today && a!.renewal_due < d.today ? 'cs-late' : ''}>{formatDate(a!.renewal_due)}</span>], a!.status === 'partial' && a!.denial_reason && ['Not approved', a!.denial_reason],
+          a!.renewal_due && ['Renewal due', <span key="r" className={d.today && a!.renewal_due < d.today ? 'cs-late' : ''}>{formatDate(a!.renewal_due)}<div className="ss-quiet">From the lead time set for the payer (10 days if none is set)</div></span>], a!.status === 'partial' && a!.denial_reason && ['Not approved', a!.denial_reason],
         ]} />}
 
         {waiting && (
           <>
             <Facts items={[
               d.payer && ['Plan', d.payer.name], ['Submitted', [formatDate(a!.requested_on), ROUTES.find((r) => r.value === a!.submitted_via)?.label ?? a!.submitted_via ?? 'No submission method', a!.request_reference, a!.expedited && 'Expedited'].filter(Boolean).join(' · ')],
-              a!.status === 'submitted' && ['Decision due', <span key="d" className={a!.decision_late ? 'cs-late' : ''}>{formatDate(a!.decision_due)}{a!.decision_late ? ': late' : ''}</span>],
-              a!.status === 'pended' && ['Information requested', `${a!.info_requested ?? ''} (${formatDate(a!.info_requested_on)})`], a!.status === 'pended' && ['Reply due', <span key="i" className={a!.info_late ? 'cs-late' : ''}>{formatDate(a!.info_due)}{a!.info_late ? ': late' : ''}</span>],
+              a!.status === 'submitted' && ['Decision due', <span key="d" className={a!.decision_late ? 'cs-late' : ''}>{formatDate(a!.decision_due)}{a!.decision_late ? ': late' : ''}<div className="ss-quiet">The plan’s duty under state law</div></span>],
+              a!.status === 'pended' && ['Information requested', `${a!.info_requested ?? ''} (${formatDate(a!.info_requested_on)})`], a!.status === 'pended' && ['Reply due', <span key="i" className={a!.info_late ? 'cs-late' : ''}>{formatDate(a!.info_due)}{a!.info_late ? ': late' : ''}<div className="ss-quiet">The date the plan’s request gave</div></span>],
             ]} />
             {d.canEdit && (
               <div className="cs-auth-actions">
