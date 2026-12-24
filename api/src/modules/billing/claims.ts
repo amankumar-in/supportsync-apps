@@ -380,7 +380,7 @@ const findBy = (lines: Row[]) => ({ staff_ids: distinct(lines.map((l) => l.rende
 export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { claim: RecordRow }> {
   let claim = await get(ctx, 'claim', claimId);
   // A draft made before the county's own invoice format was on the contract becomes an invoice.
-  if (claim.status === 'draft' && claim.form !== 'invoice' && await countyFormat(ctx, claim)) claim = await update(ctx, 'claim', claimId, { form: 'invoice' }, 'The county contract takes only its own invoice');
+  if (claim.status === 'draft' && claim.form !== 'invoice' && await countyFormat(ctx, claim)) claim = await update(ctx, 'claim', claimId, { form: 'invoice' }, 'The county contract accepts only its own invoice');
   const doc = await buildClaimDoc(ctx, claim);
   const [contract, payer, lines] = await Promise.all([raw(ctx, 'payer_contract', claim.contract_id), raw(ctx, 'payer', claim.payer_id), loadClaimLines(ctx, claim)]);
   const settings = billingSettings(ctx);
@@ -480,7 +480,7 @@ async function releaseLines(ctx: Ctx, lines: Row[]): Promise<void> {
 
 export async function removeLine(ctx: Ctx, claimId: string, lineId: string): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
-  if (claim.status !== 'draft') throw badRequest('Charges can be taken off a draft claim only.');
+  if (claim.status !== 'draft') throw badRequest('Charges can only be removed from a draft claim.');
   const lines = (await loadClaimLines(ctx, claim)).filter((l) => l.id === lineId);
   if (!lines.length || claim.primary_claim_id) throw badRequest('That charge is not on this claim.');
   await releaseLines(ctx, lines);
@@ -719,7 +719,7 @@ async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string 
   if (['transmitted', 'acknowledged'].includes(String(batch.status)) && !left.length) throw conflict(`Batch ${batch.number} was already sent. To send a claim again, correct it and make a new batch.`);
   if (batch.status === 'simulated') throw conflict(`Batch ${batch.number} was simulated. Prepare a new batch to send its claims.`);
   if (!['prepared', 'failed', 'stopped', 'transmitted', 'acknowledged'].includes(String(batch.status)) || !batch.file_content) throw badRequest('This batch has no file to send.');
-  if (!left.length) throw conflict('Nothing in this batch waits to be sent.');
+  if (!left.length) throw conflict('Nothing in this batch is waiting to be sent.');
   // The file holds each claim as it was approved. A claim that changed since then does not leave in it.
   for (const s of left) { const c = await get(ctx, 'claim', s.claim_id); if (c.status !== 'approved' || c.batch_id !== batch.number) throw conflict(`Claim ${c.number} changed after this batch was made, so its file is out of date. Cancel the batch and make a new one.`); }
   const same = await rows(ctx, 'billing_batch', `t.file_sha256 = $2 and t.id <> $3 and t.status in ('transmitted', 'acknowledged')`, [batch.file_sha256, batchId], 'limit 1');
@@ -782,7 +782,7 @@ export async function printedSignature(ctx: Ctx, claim: Row): Promise<string | n
 export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
-  await notWaiting(ctx, claimId, 'so that the claim does not go twice');
+  await notWaiting(ctx, claimId, 'so the claim isn\'t sent twice');
   if (!input.payerClaimNumber && !input.confirmation?.trim() && !input.proofDocumentId) throw fieldError('confirmation', 'Proof is required: a number from the payer, or a file such as the mailing receipt.');
   if (input.sentAt && new Date(input.sentAt).getTime() > now().getTime() + 600_000) throw fieldError('sentAt', 'The date submitted cannot be in the future.');
   if (input.proofDocumentId) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, input.proofDocumentId, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'claim' and record_id = $2`, [input.proofDocumentId, claimId]); if (!linked) throw badRequest('Upload the file on this claim.'); }

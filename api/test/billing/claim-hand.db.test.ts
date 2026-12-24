@@ -49,7 +49,7 @@ describe.skipIf(!url)('claims sent by hand', () => {
     // Neither can go a second time in a file, and what was typed in can still be recorded.
     await expect(t.claims.createBatch(t.approver, { claimIds: [typed.claim.id, next.claim.id] })).rejects.toThrow('goes through the payer’s website'); await expect(t.claims.createBatch(t.approver, { claimIds: [sent.claim.id] })).rejects.toThrow('not approved');
     expect((await t.claims.recordManualSubmission(t.approver, typed.claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST778' })).claim.status).toBe('submitted');
-    await expect(t.claims.recordManualSubmission(t.approver, next.claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('doesn’t cover');
+    await expect(t.claims.recordManualSubmission(t.approver, next.claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('does not cover');
     // The one already sent is answered by hand, and its correction goes the new way with the payer's number.
     const day = await sentOn(sent.claim.id);
     await t.act(t.approver, 'record_payer_answer', { claim_id: sent.claim.id, answer: 'accepted', on: day }); const fix = await t.claims.replaceClaim(t.ctx, sent.claim.id, 'ZZTEST units'); expect(await way(fix.id)).toEqual({ way: 'edi_837p', because: null });
