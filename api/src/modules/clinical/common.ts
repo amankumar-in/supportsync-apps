@@ -1,5 +1,6 @@
 // Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
 // the review queue and the facts forms are prefilled from.
+import { taskLines, type Line } from '../../platform/task-lines.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { isOpened } from '../../platform/sensitive.js';
 import { supervisorFor } from '../workforce/supervisor.js';
@@ -38,7 +39,9 @@ export async function logEvent(ctx: Ctx, object: string, record: { id: string; _
 
 export interface TaskInput {
   subject: string; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
-  type?: string; description?: string | null; source: string; source_key?: string | null;
+  type?: string; description?: string | null; source: string;
+  /** The details as facts and links, in place of `description`. */
+  lines?: Array<Line | null | undefined | false>; source_key?: string | null;
   /** The subject repeats what somebody wrote or an agency named. In a restricted case it moves to the details, which only open with the case. */
   words?: true;
   /** For a date that is the plan’s or the state’s: what it is and where it comes from, shown on the task. */
@@ -59,11 +62,11 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
   // A plan form's title can tell what the case is about. The task of a restricted form names its number, and the words stand on the form.
   const form = input.source_key && /(?:plan_form|form_hold|form_hold_billing):([0-9a-f-]{36})/.exec(input.source_key)?.[1];
   const [closed] = form ? await openTags('follow-up', () => query<{ number: string }>(`select number from o_plan_form where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, form])) : [];
-  if (closed) input = { ...input, subject: `Open restricted plan form ${closed.number}`, description: null };
-  else if (input.words && input.episode_id) { const quiet = await quietCase(ctx.agency.id, input.episode_id); if (quiet) input = { ...input, subject: `Do what is due on ${quiet}`, description: [input.subject, input.description].filter(Boolean).join('\n\n') }; }
+  if (closed) input = { ...input, subject: `Open restricted plan form ${closed.number}`, description: null, lines: undefined };
+  else if (input.words && input.episode_id) { const quiet = await quietCase(ctx.agency.id, input.episode_id); if (quiet) input = { ...input, subject: `Complete a task on ${quiet}`, description: [input.subject, input.description].filter(Boolean).join('\n\n'), lines: input.lines && [input.subject, ...input.lines] }; }
   return createRecord(ctx, 'task', {
     subject: usDays(input.subject).slice(0, 250), priority: input.priority, due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
-    member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ? usDays(input.description) : null,
+    member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', ...(input.lines ? { description_rich: taskLines(input.lines, usDays) } : { description: input.description ? usDays(input.description) : null }),
     source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links, ...(input.deadline ? { deadline_label: input.deadline.label, deadline_source: input.deadline.source } : {}),
   }, { system: true });
 }

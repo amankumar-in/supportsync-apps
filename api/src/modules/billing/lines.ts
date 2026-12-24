@@ -1,7 +1,9 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
-import { hasAgreed } from '../casework/engagement.js';
+import { holdersOf } from '../../platform/by-role.js';
+import { taskLines } from '../../platform/task-lines.js';
+import { hasAgreed, notTakingPart } from '../casework/engagement.js';
 import { syncUnitEntries } from '../casework/auth-history.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
@@ -469,7 +471,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   // The later of two identical charges is the one held; the first stays as it is.
   const duplicates = sameDay.filter(sameCode).filter((o) => o.claim_id || new Date(o.created_at) < new Date(line.created_at as string) || (String(o.created_at) === String(line.created_at) && String(o.number) < String(line.number))).map((o) => String(o.number));
   // A claim the agency already sent from its old system counts as well.
-  duplicates.push(...(await priorClaims(ctx.agency.id, { member_id: String(line.member_id), service_date: String(isoDate(date)), service_code: String(keyCode ?? ''), modifiers, rendering_user_id: (line.rendering_user_id as string) ?? null })).map((c) => `${c.number} (prior system${c.payer_claim_number ? `, payer claim ${c.payer_claim_number}` : ''})`));
+  duplicates.push(...(await priorClaims(ctx.agency.id, { member_id: String(line.member_id), service_date: String(isoDate(date)), service_code: String(keyCode ?? ''), modifiers, rendering_user_id: (line.rendering_user_id as string) ?? null })).filter((c) => !line.prior_payer_claim_number || c.payer_claim_number !== line.prior_payer_claim_number).map((c) => `${c.number} (prior system${c.payer_claim_number ? `, payer claim ${c.payer_claim_number}` : ''})`));
   const overlaps = sameDay.flatMap((o) => { const kind = overlapKind((line.start_time as string) ?? null, (line.end_time as string) ?? null, o.start_time ?? null, o.end_time ?? null); return kind ? [{ id: String(o.id), number: String(o.number), kind, otherProgram: Boolean(o.program_id && line.program_id && o.program_id !== line.program_id), waiting: !o.claim_id && ['ready', 'encounter_only'].includes(String(o.status)) }] : []; });
   const otherUnitsSameDay = sameDay.filter(sameCode).reduce((sum, o) => sum + n(o.units), 0);
   const monthRows = rate?.max_units_per_month != null ? await query<{ used: number }>(
@@ -566,9 +568,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     payerFound: Boolean(payer),
     contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), hold_other_coverage: Boolean(contract?.hold_other_coverage), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && (REPORTED_ONLY.includes(rate.payment_basis) || (rate.amount !== null && rate.amount > 0))), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
-    // The contract's rule gives the units once its terms are confirmed. Without a rule, or with other units typed by hand, billing confirms them (on the note's coding page or here).
+    // The contract's rule gives the units once its terms are confirmed. Without a rule, or with other units typed by hand, billing confirms them (on the note's coding page or here, or by correcting a prior system claim, which has no minutes).
     units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, countedIn, ruleKnown: Boolean(rule) || (overrides.includes('manual_units') && !typedUnits(line)) || (Boolean(note?.units_confirmed_at) && units > 0 && !typedUnits(line)),
-      changed: rule && typedUnits(line) ? unitsDiffer(rule, line.minutes === null || line.minutes === undefined ? null : Number(line.minutes), units, daysOf(line)) : null, toConfirm: settings.confirmNoteUnits && Boolean(note) && !note?.units_confirmed_at },
+      changed: rule && typedUnits(line) && !line.prior_claim_id ? unitsDiffer(rule, line.minutes === null || line.minutes === undefined ? null : Number(line.minutes), units, daysOf(line)) : null, toConfirm: settings.confirmNoteUnits && Boolean(note) && !note?.units_confirmed_at },
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), otherFirst, detail: coverageDetail, doubt: coverageDoubt },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, limits, provider: chosen ? await providerMismatch(ctx, chosen, line) : null, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null,
       toLink: Boolean(waitingFlag),
@@ -620,7 +622,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 /** The person who owns a hold's fix, from the owner named on the finding (BILL-089). */
 async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined): Promise<string | null> {
   const episode = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
-  const byRole = async (role: string) => (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = $2 and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id, role]))[0]?.user_id ?? null;
+  const byRole = async (role: string) => (await holdersOf(ctx.agency.id, role))[0]?.user_id ?? null;
   const o = String(owner ?? '').toLowerCase();
   if (o.includes('wrote the note') || o.includes('staff member who')) return (line.rendering_user_id as string) ?? null;
   if (o.includes('care manager')) return (episode?.care_manager_id as string) ?? await byRole('care_manager');
@@ -675,9 +677,9 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
   if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
   const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
-  const description = `${fixes.slice(0, 25).map((f) => `${f.line_number}: ${f.message}`).join('\n')}${fixes.length > 25 ? `\n…and ${fixes.length - 25} more.` : ''} Open your list: /billing/fixes. Each charge is rechecked when you save the fix.`;
-  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description }, 'Billing fixes changed');
-  else await create(ctx, 'task', { subject, description, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
+  const details = taskLines([...fixes.slice(0, 25).map((f): [string, string] => [String(f.line_number), f.message]), fixes.length > 25 ? `…and ${fixes.length - 25} more.` : null, 'Each charge is checked again when you save the fix.', { open: 'Open billing fixes', to: '/billing/fixes' }]);
+  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description_rich: details }, 'Billing fixes changed');
+  else await create(ctx, 'task', { subject, description_rich: details, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
 }
 
 /** Once: per-hold to-dos from before the fixes list are closed (the list replaces them). */
@@ -723,7 +725,8 @@ const splitModifiers = (value: unknown): string[] => (typeof value === 'string' 
 export function agreedBy(episode: Row, date: string): boolean {
   if (episode.enrolled_on && String(episode.enrolled_on).slice(0, 10) <= date) return true;
   if (hasAgreed(episode) && (!episode.engagement_status_date || String(episode.engagement_status_date).slice(0, 10) <= date)) return true;
-  return !['referral', 'outreach'].includes(String(episode.stage ?? ''));
+  // A case that closed because the member declined or was excluded never was a case of care.
+  return !notTakingPart(episode) && !['referral', 'outreach'].includes(String(episode.stage ?? ''));
 }
 
 /** Creates the charge for a signed, billable note. Safe to call again: a note gets one charge. */
@@ -1119,7 +1122,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
     case 'episode':
       // When the member's agreement or enrollment date is recorded after a note was billed as outreach, that note's
       // charge (still unbilled) is coded again as a service from that date on.
-      if (changes.enrolled_on || changes.engagement_status || changes.engagement_status_date || changes.stage) {
+      if (changes.enrolled_on || changes.engagement_status || changes.engagement_status_date || changes.not_enrolled_reason || changes.stage) {
         const settings = billingSettings(ctx);
         const open = await rows(ctx, 'service_line', `t.episode_id = $2 and t.is_outreach and t.note_id is not null and t.claim_id is null and t.status in ('ready', 'held', 'encounter_only')`, [record.id]);
         for (const l of open) {

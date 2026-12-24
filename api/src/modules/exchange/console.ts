@@ -1,4 +1,5 @@
 // The console's side of plan file layouts: load DHCS's next edition of a file, read what it changes, put it in use, and keep the value lists.
+import { assertClean } from '../documents/storage.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { dayIn } from '../../lib/agency-date.js';
@@ -19,7 +20,7 @@ export async function planFileLayoutRoutes(app: FastifyInstance) {
   });
   app.post('/api/console/plan-file-layouts', async (request, reply) => {
     const o = await requireOperator(request, may); const part = await request.file(); if (!part) throw badRequest('Choose the workbook.');
-    const data = await part.toBuffer(); if (part.file.truncated) throw badRequest('The file is too large.'); let raw: unknown; try { raw = JSON.parse((part.fields.meta as { value?: string } | undefined)?.value ?? '{}'); } catch { throw badRequest('The details could not be read.'); }
+    const data = await part.toBuffer(); if (part.file.truncated) throw badRequest('The file is too large.'); await assertClean(data); let raw: unknown; try { raw = JSON.parse((part.fields.meta as { value?: string } | undefined)?.value ?? '{}'); } catch { throw badRequest('The details could not be read.'); }
     const meta = Meta.parse(raw); const made = await stageEdition(meta, data, part.filename, o.user.name);
     await consoleAudit(o, { action: 'plan_file_layout.add', area: 'forms', summary: `Added the edition ${meta.edition} of the ${FILE_NAMES[meta.kind].name}: ${editionSummary(made.changes)}` }); return reply.code(201).send(made);
   });

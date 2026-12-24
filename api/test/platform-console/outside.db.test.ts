@@ -7,15 +7,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name).replaceAll('\\', '/')] : []));
 describe('the doors to the outside', () => {
   // A new file that opens a connection fails here until it asks, or is listed with the reason why it does not have to.
-  const ASKS = ['modules/developer/webhooks.ts', 'modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts', 'modules/edi/https-upload.ts', 'modules/billing/status-inquiry.ts', 'modules/visits/phone-line.ts'];
+  const ASKS = ['modules/developer/webhooks.ts', 'modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts', 'modules/edi/https-upload.ts', 'modules/billing/status-inquiry.ts', 'modules/visits/phone-line.ts', 'modules/documents/sign-identity.ts', 'modules/documents/sealer.ts'];
   const REASON: Record<string, string> = {
+    'auth/sso-protocols.ts': 'the agency’s own identity provider, asked who a staff member is: no member, plan or partner is reached',
     'modules/exchange/ftps.ts': 'only exchange/sftp.ts calls it, which asks',
     'modules/messaging/adapters.ts': 'only messaging/sender.ts calls it, which asks', 'modules/billing/transports.ts': 'only billing/claims.ts calls it, which asks', 'modules/eligibility/transports.ts': 'only eligibility/service.ts calls it, which asks',
     'modules/assistant/provider.ts': 'the AI provider: no person or plan is reached; fictional records only without an agreement', 'modules/visits/speech.ts': 'our own speech server', 'modules/planforms/library/watch.ts': 'looks whether a plan’s public form changed, sends nothing about anybody', 'modules/planforms/blanks.ts': 'fetches a plan’s public blank form, sends nothing',
+    'modules/documents/clamav.ts': 'the virus check on our own server',
     'modules/scheduling/sync/google.ts': 'a staff member’s own calendar, connected by themselves', 'modules/scheduling/sync/microsoft.ts': 'as above', 'modules/scheduling/sync/caldav.ts': 'as above', 'modules/scheduling/sync/adapter.ts': 'as above',
+    'modules/messaging/mail-providers.ts': 'a staff member’s own mailbox, connected by themselves, only read',
   };
   it('are all known, and each asks right before it opens', () => {
-    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|new Client\(|https?\.request\(|createTransport\(|new WebSocket\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
+    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|new Client\(|https?\.request\(|createTransport\(|new WebSocket\(|createConnection\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
     expect(open.filter((f) => !ASKS.includes(f) && !REASON[f])).toEqual([]); for (const f of ASKS) expect(readFileSync(join('src', f), 'utf8'), f).toMatch(/beforeLeaving\(|reachesOutside\(/);
   });
 });

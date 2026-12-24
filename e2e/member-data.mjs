@@ -38,7 +38,7 @@ await staff.call('PATCH', `/api/o/member/${id}`, { email, phone: member.phone ??
 
 const overview = await staff.call('GET', `/api/members/${id}/portal`);
 if (overview.account?.status === 'active') await staff.call('POST', `/api/members/${id}/portal/revoke`, { reason: 'Fictional walk-through: start again' });
-const invite = await staff.call('POST', `/api/members/${id}/portal/invites`, { kind: 'link', email });
+const invite = await staff.call('POST', `/api/members/${id}/portal/invites`, { kind: 'link', email, identity_method: 'photo_id' });
 const token = invite.path.split('/').pop().split('?')[0];
 const them = await person();
 await them.call('POST', `/api/portal/invite/${token}`, { password, date_of_birth: member.date_of_birth, accept_terms: true, code: invite.code });

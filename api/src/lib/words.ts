@@ -33,3 +33,10 @@ const SPELLED: Record<string, string> = { CENCAL: 'CenCal', 'MEDI-CAL': 'Medi-Ca
 /** A name that arrives in capitals only, as payers send it ("CENCAL HEALTH"), the way people write it. A name with small letters stays as it is. */
 export const nameWords = (name: string): string => (/[a-z]/.test(name) || !/[A-Z]{3}/.test(name) ? name
   : name.replace(/[A-Z][A-Z'’-]*/g, (w, at: number) => (KEPT.has(w) ? w : SPELLED[w] && !(at === 0 && /^[a-z]/.test(SPELLED[w]!)) ? SPELLED[w]! : w.toLowerCase().replace(/(^|[-'’])([a-z])(?=[a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()))));
+/** A noun with its article: an("incoming referral") is "an incoming referral", an("unit") is "a unit", an("ECM case") is "an ECM case". */
+export const an = (noun: string): string => `${(/^[A-Z]{2,}\b/.test(noun) ? /^[AEFHILMNORSX]/ : /^(?!uni|use|usu|eu|one\b)[aeiou]/i).test(noun) ? 'an' : 'a'} ${noun}`;
+export const An = (noun: string): string => `A${an(noun).slice(1)}`;
+
+/** The names a setting has in code, as words for a history line: `['idleMinutes', 'require_mfa']` reads “idle minutes, require MFA”. */
+export const settingWords = (keys: string[]): string => keys.map((k) => k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()
+  .replace(/\b(ai|mfa|sms|phi|pdf|ehr|id|url|otp|pin)\b/g, (w) => w.toUpperCase())).join(', ');

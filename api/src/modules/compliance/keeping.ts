@@ -9,6 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { count, longDay } from '../../lib/words.js';
 import { aboutRow, covers, heldIds, sayHeld, type HoldName } from '../../platform/holds.js';
+import { splitMoment, toIsoDay } from '../imports/detect.js';
 import { getObject } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 
@@ -42,7 +43,7 @@ export async function ensureRetention(agencyId?: string): Promise<void> {
   }
 }
 
-const CLASSES: Record<string, RecordClass> = { disclosure: 'audit_disclosure', disclosure_refusal: 'audit_disclosure', grievance: 'member_service', ...Object.fromEntries(['policy', 'incident_report', 'privacy_incident', 'records_request', 'access_review', 'corrective_action', 'corrective_plan', 'chart_audit', 'chart_checklist', 'compliance_duty', 'legal_hold', 'retention_rule', 'plan_requirement'].map((k) => [k, 'compliance'])) } as Record<string, RecordClass>;
+const CLASSES: Record<string, RecordClass> = { disclosure: 'audit_disclosure', disclosure_refusal: 'audit_disclosure', grievance: 'member_service', legacy_claim: 'billing', legacy_open_item: 'billing', ...Object.fromEntries(['policy', 'incident_report', 'privacy_incident', 'records_request', 'access_review', 'corrective_action', 'corrective_plan', 'chart_audit', 'chart_checklist', 'compliance_duty', 'legal_hold', 'retention_rule', 'plan_requirement'].map((k) => [k, 'compliance'])) } as Record<string, RecordClass>;
 /** The line of the schedule a type of record falls under. The agency's own files and setup fall under none. */
 export function classOf(object: string): RecordClass | null {
   const def = getObject(object); if (!def) return null;
@@ -97,15 +98,18 @@ async function keptBy(ctx: Ctx, object: string, id: string): Promise<Keeping> {
   const payers = members.length ? (await query<{ id: string }>(`select distinct payer_id::text as id from o_coverage where agency_id = $1 and member_id::text = any($2) and payer_id is not null`, [ctx.agency.id, members])).map((p) => p.id) : [];
   const [longest] = await periodsOf(ctx.agency.id, rule, payers); const facts = { name: longest!.name, period: periodText(longest!.keep_for, longest!.keep_unit), source: longest!.source };
   if (longest!.keep_unit === 'permanent' || !longest!.keep_for) return { ...free, kept: true, why: 'permanent', rule: facts, say: 'This record is kept permanently.' };
-  const today = agencyToday(ctx); const starts = [...row.days, row.created];
+  // A record that came from a prior system is as old as it was there: the day of the import starts nothing, unless no older day is known.
+  const [moved] = await query<{ made: string | null }>(`select source_dates->>'created' as made from mig_record where agency_id = $1 and record_id = $2 and object = $3 and action = 'created' limit 1`, [ctx.agency.id, id, object]); const before = moved?.made ? toIsoDay(splitMoment(moved.made).day, null, Number(agencyToday(ctx).slice(0, 4))) : null;
+  const today = agencyToday(ctx); const starts = moved ? [...row.days.slice(1), ...(before ? [before] : [])] : [...row.days, row.created];
   if (kind !== 'member_service' && kind !== 'billing') starts.push(row.changed);
   else {
     if (rule.audit_open === true) return { ...free, kept: true, why: 'audit', rule: facts, say: 'This record is kept while an audit is in progress.' };
     const contracts = await query<{ payer: string; ends: string | null }>(`select p.name as payer, c.effective_to::text as ends from o_payer_contract c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.deleted_at is null and c.payer_id = any($2::uuid[])`, [ctx.agency.id, payers]);
     const open = contracts.find((c) => !c.ends || c.ends >= today); if (open) return { ...free, kept: true, why: 'contract', rule: facts, say: `This record is kept while the contract with ${open.payer} is in effect, and ${facts.period} after it ends.` };
     starts.push(...contracts.map((c) => c.ends!)); if (rule.audit_completed_on) starts.push(String(rule.audit_completed_on));
-    if (object === 'member' || !has(def.dateField ?? '')) for (const m of members) { const [n] = await query<{ last: string | null }>(`select max(service_date)::text as last from o_note where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, m]); if (n?.last) starts.push(n.last); }
+    if (object === 'member' || !has(def.dateField ?? '')) for (const m of members) { const [n] = await query<{ last: string | null }>(`select greatest((select max(service_date) from o_note where agency_id = $1 and member_id = $2 and deleted_at is null), (select max(service_date) from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null), (select max(service_date) from o_legacy_record where agency_id = $1 and member_id = $2 and deleted_at is null), (select max(service_date) from o_legacy_claim where agency_id = $1 and member_id = $2 and deleted_at is null))::text as last`, [ctx.agency.id, m]); if (n?.last) starts.push(n.last); }
   }
+  if (!starts.length) starts.push(row.created);
   const start = starts.map((d) => d.slice(0, 10)).sort().at(-1)!; let until = addPeriod(start, longest!.keep_for, longest!.keep_unit);
   if (rule.minor_age && members.length) for (const m of await query<{ born: string }>(`select date_of_birth::text as born from o_member where agency_id = $1 and id::text = any($2) and date_of_birth is not null`, [ctx.agency.id, members])) if (addPeriod(m.born, 18, 'years') > start) { const grown = addPeriod(m.born, Number(rule.minor_age), 'years'); if (grown > until) until = grown; }
   return until > today ? { ...free, kept: true, why: 'period', until, rule: facts, say: `This record is kept until ${longDay(until)}.` } : { ...free, until, rule: facts };

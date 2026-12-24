@@ -2,7 +2,7 @@
    place on every screen (styles/tokens.css, "The page frame"). A tablet held upright gets a rail of icons, a phone a bar at the
    bottom with everything else under More. The agency app and the console both use it. */
 import { Drawer, Dropdown } from 'antd';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType } from 'react-router';
 import { nameOf } from '../lib/title';
@@ -27,6 +27,17 @@ export interface Menu {
 /** Where the way back is drawn. A page outside the app's frame that has one gives its own place. */
 export const BarSlot = createContext<HTMLElement | null>(null);
 /** The area and the page of the menu that hold the page on screen: the first steps of the way to it. */
+const KeptSlot = createContext<HTMLElement | null>(null);
+/** Who or what the page is about, in one line under the top bar, once the head of the page has scrolled away. It stands in the head and watches its own place. */
+export function Kept({ children }: { children: ReactNode }) {
+  const slot = useContext(KeptSlot); const place = useRef<HTMLSpanElement>(null); const [gone, setGone] = useState(false);
+  useEffect(() => {
+    const head = place.current?.closest('header') ?? place.current; if (!head) return undefined;
+    const watch = new IntersectionObserver(([e]) => { if (e) setGone(!e.isIntersecting && e.boundingClientRect.bottom < window.innerHeight / 2); }, { rootMargin: '-60px 0px 0px 0px' });
+    watch.observe(head); return () => watch.disconnect();
+  }, []);
+  return <><span ref={place} hidden />{gone && slot && createPortal(<div className="fr-kept"><div className="fr-kept-line">{children}</div></div>, slot)}</>;
+}
 const Above = createContext<Array<{ to: string; label: string }>>([]);
 /** The way back from a record, shown in the top bar so that the title keeps its place. It leads to the page the person came from; `to` is for a page that was opened directly. */
 export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
@@ -36,8 +47,10 @@ export function Back({ to, label, onBack }: { to?: string; label: string; onBack
   const inside = <><Icon name="back" /><span>{shown.label}</span></>;
   const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={onBack}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
   // The parents of the page, from its area down. The way back stands first and may lead somewhere else: to where the person came from.
-  const steps = above.filter((s) => s.to !== shown.to && s.label !== shown.label && s.to !== pathname);
-  return createPortal(<>{back}{steps.length > 0 && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.to}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
+  const steps = above.filter((s) => s.to !== pathname); const home = steps.some((s) => s.to === shown.to || s.label === shown.label);
+  // Where the person came from is one of the parents: the arrow alone goes back, and the parents stand in their order.
+  const arrow = home && steps.length > 1; const go = arrow && shown.to ? <Link to={shown.to} className="fr-back is-bare" onClick={onBack} aria-label={`Back to ${shown.label}`} title={`Back to ${shown.label}`}>{inside}</Link> : back;
+  return createPortal(<>{go}{steps.length > (home ? 1 : 0) && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.to}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
 }
 
 const shown = (area: MenuArea) => area.pages.filter((p) => !p.own);
@@ -97,7 +110,7 @@ function Whereabouts({ menu }: { menu: Menu }) {
   if (area.pages.length < 2) return <span className="fr-where">{name}</span>;
   return (
     <Dropdown trigger={['click']} menu={{ selectedKeys: menu.page ? [menu.page] : [], items: area.pages.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}>
-      <button type="button" className="fr-where" aria-label={`${area.label}, other pages`}>{name}<Icon name="down" size={12} /></button>
+      <button type="button" className="fr-where" aria-label={`${page && !page.own ? page.label : area.label}, other pages`}>{name}<Icon name="down" size={12} /></button>
     </Dropdown>
   );
 }
@@ -116,7 +129,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
   const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
   useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []); useScrollPlace();
   const above = menu.back ? [{ to: menu.areas[0]?.path ?? menu.back.to, label: menu.label }] : at ? [{ to: at.path, label: at.label }, ...at.pages.filter((p) => p.key === menu.page && !p.own).map((p) => ({ to: p.path, label: p.label }))] : [];
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null); const [keptSlot, setKeptSlot] = useState<HTMLElement | null>(null);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [more, setMore] = useState(false); const [looking, setLooking] = useState(false);
   useEffect(() => { setMore(false); setLooking(false); }, [pathname]);
@@ -139,13 +152,14 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
           <Whereabouts menu={menu} />
           {search && <div className="fr-search">{search}</div>}
           <span className="fr-gap" />
-          {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => setLooking(!looking)}><Icon name={looking ? 'close' : 'search'} size={20} /></button>}
+          {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => { setLooking(!looking); if (!looking) window.setTimeout(() => document.querySelector<HTMLInputElement>('.fr-search input')?.focus(), 0); }}><Icon name={looking ? 'close' : 'search'} size={20} /></button>}
           <div className="fr-tools">{tools}</div>
           {create && <div className="fr-create">{create}</div>}
         </header>
         <Notices />
+        <div ref={setKeptSlot} className="fr-kept-place" />
         {going}
-        <main id={mainId} className="ss-content" tabIndex={-1}><Above value={above}><BarSlot value={slot}>{children}</BarSlot></Above></main>
+        <main id={mainId} className="ss-content" tabIndex={-1}><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}>{children}</KeptSlot></BarSlot></Above></main>
       </div>
       {beside}
       <nav className="fr-bottom" aria-label="Main">

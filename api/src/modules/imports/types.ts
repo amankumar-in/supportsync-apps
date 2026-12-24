@@ -12,6 +12,8 @@ import type { FieldDef } from '../../platform/types.js';
 export interface ImportOptions {
   /** Fields the file has no column for, with the one value every row gets. */
   same?: Record<string, unknown>;
+  /** A mass update: the new value of each field, for every record of the list. Null empties the field. */
+  set?: Record<string, unknown>;
   /** Tasks, workflows and automation rules react to the imported records, as if a person had entered them. */
   automations: boolean;
   /** Appointments only: tell members and guests about future ones. */
@@ -35,18 +37,24 @@ export interface ImportType {
 }
 
 /** Lists that people never fill from a spreadsheet: the software writes them, or they need a file or a signature. */
-const NOT_IMPORTED = new Set(['document', 'document_send', 'signature_request', 'signature_event', 'claim', 'claim_submission', 'claim_batch', 'remittance', 'remittance_line', 'eligibility_check', 'exchange_file', 'exchange_row', 'note', 'consent', 'plan_form', 'outside_record', 'conversation', 'message', 'staff_profile', 'staff_account', 'time_entry', 'time_card', 'staff_time', 'time_correction', 'legal_hold', 'disclosure', 'form_response', 'ledger_entry', 'medication_dose', 'review_item', 'appointment_feedback', 'charge_batch', 'receipt', 'statement']);
+const NOT_IMPORTED = new Set(['document', 'document_send', 'signature_request', 'signature_event', 'claim', 'claim_submission', 'claim_batch', 'remittance', 'remittance_line', 'eligibility_check', 'exchange_file', 'exchange_row', 'note', 'consent', 'plan_form', 'outside_record', 'conversation', 'message', 'staff_profile', 'staff_account', 'time_entry', 'time_card', 'staff_time', 'time_correction', 'legal_hold', 'disclosure', 'form_response', 'ledger_entry', 'medication_dose', 'review_item', 'appointment_feedback', 'charge_batch', 'receipt', 'statement',
+  // Money moves, their proof and what a second person approves: each has its own steps, and a row of a file would skip them.
+  'billing_transaction', 'billing_batch', 'billing_period', 'billing_change', 'edi_file', 'claim_status_inquiry', 'authorization_request', 'overpayment_case', 'work_item', 'bank_deposit', 'member_receipt', 'member_refund', 'member_statement', 'till_count', 'processor_transaction', 'payment_method', 'payment_batch', 'payment_batch_item', 'eligibility_batch', 'coverage_change', 'auth_flag', 'abn_notice', 'funding_flag', 'foster_statement',
+  // Versions, answers and orders that somebody signs or the software writes.
+  'form_version', 'form_assignment', 'note_version', 'report_release', 'access_review', 'visit_feedback', 'med_dose', 'med_movement', 'med_count', 'prescription', 'rx_request']);
+/** What a file can do with a record type: nothing, only add, or add and change. Only types with the ordinary save can be changed from a list. */
+export const importsOf = (o: { key: string; kept?: boolean; addOnly?: boolean }): 'no' | 'add' | 'change' => (NOT_IMPORTED.has(o.key) || o.kept ? 'no' : o.addOnly || ['service_line', 'calendar_event', 'resource'].includes(o.key) ? 'add' : 'change');
 const PLAIN = new Set(['text', 'textarea', 'richtext', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'boolean', 'picklist', 'multipicklist', 'tags', 'lookup', 'user', 'email', 'phone', 'url']);
 const f = (key: string, label: string, type: FieldDef['type'], extra: Partial<FieldDef> = {}): FieldDef => ({ key, label, type, ...extra });
 export const OWNER: FieldDef = f('owner_id', 'Owner', 'user');
 
 const appointments: Pick<ImportType, 'fields' | 'check' | 'save'> = {
   fields: [f('member_id', 'Member', 'lookup', { ref: 'member', required: true }), f('start_at', 'Start date and time', 'datetime', { required: true }), f('end_at', 'End date and time', 'datetime'), f('duration', 'Duration (minutes)', 'number', { min: 1, max: 1440 }), f('appointment_type_id', 'Appointment type', 'lookup', { ref: 'appointment_type' }), f('staff_id', 'Staff', 'user'), f('status', 'Status', 'picklist', { picklist: 'appointment_status' }), f('title', 'Title', 'text', { maxLength: 300 }), f('location_type', 'Location', 'picklist', { picklist: 'event_location_type' }), f('site_id', 'Site', 'lookup', { ref: 'site' }), f('program_id', 'Program', 'lookup', { ref: 'program' }), f('payer_id', 'Payer', 'lookup', { ref: 'payer' }), f('description', 'Description', 'textarea')],
-  check: async (ctx, id, data, _o, reason) => { const d = visit(data); if (id) return checkRecord(ctx, 'calendar_event', id, d, { reason }); const [cal] = await query<{ id: string }>(`select id from o_calendar where agency_id = $1 and deleted_at is null order by (staff_id = $2) desc nulls last limit 1`, [ctx.agency.id, d.staff_id ?? ctx.user.id]);
+  check: async (ctx, id, data, _o, reason) => { const d = visit(data, id); if (id) return checkRecord(ctx, 'calendar_event', id, d, { reason }); const [cal] = await query<{ id: string }>(`select id from o_calendar where agency_id = $1 and deleted_at is null order by (staff_id = $2) desc nulls last limit 1`, [ctx.agency.id, d.staff_id ?? ctx.user.id]);
     // The person's calendar is made with the first appointment when they have none, so any calendar will do for the check.
     return checkRecord(ctx, 'calendar_event', null, { title: 'Appointment', ...d, end_at: d.end_at ?? new Date(new Date(String(d.start_at)).getTime() + 3_600_000).toISOString(), kind: 'appointment', ...(cal ? { calendar_id: cal.id } : {}) }, { reason }).catch((e: Error) => { if (!cal && /^Calendar is required/.test(e.message)) return {}; throw e; }); },
   save: async (ctx, id, data, options, reason) => {
-    const d = visit(data); if (id) return updateRecord(ctx, 'calendar_event', id, d, { reason, quiet: !options.automations });
+    const d = visit(data, id); if (id) return updateRecord(ctx, 'calendar_event', id, d, { reason, quiet: !options.automations });
     const past = new Date(String(d.start_at)) < now();
     // A visit that already took place is history: it is stored as it was, and nobody is told about it.
     const { createEvent } = await import('../scheduling/actions.js');
@@ -54,7 +62,7 @@ const appointments: Pick<ImportType, 'fields' | 'check' | 'save'> = {
     return { id: String(made.event!.id) };
   },
 };
-function visit(data: Data): Data { const { duration, ...d } = data; if (typeof d.start_at !== 'string') throw badRequest('Start date and time is required.'); if (!d.end_at && duration) d.end_at = new Date(new Date(d.start_at).getTime() + Number(duration) * 60_000).toISOString(); return d; }
+function visit(data: Data, id: string | null): Data { const { duration, ...d } = data; if (typeof d.start_at !== 'string') { if (!id) throw badRequest('Start date and time is required.'); if (duration) throw badRequest('Duration needs the start date and time.'); return d; } if (!d.end_at && duration) d.end_at = new Date(new Date(d.start_at).getTime() + Number(duration) * 60_000).toISOString(); return d; }
 
 const CHARGE = ['member_id', 'service_date', 'service_code', 'revenue_code', 'units', 'minutes', 'payer_id', 'program_id', 'episode_id', 'place_of_service', 'rendering_user_id', 'charge', 'start_time', 'end_time'];
 const charges = (all: FieldDef[]): Pick<ImportType, 'fields' | 'check' | 'save'> => ({
@@ -68,6 +76,7 @@ async function checkCharge(ctx: Ctx, c: ReturnType<typeof charge>): Promise<void
   if (!c.member_id || !c.service_date || !code) throw badRequest(`${!c.member_id ? 'Member' : !c.service_date ? 'Date of service' : 'Procedure code'} is required.`);
   if (c.service_date > agencyToday(ctx)) throw badRequest('Date of service cannot be in the future.');
   const status = codeStatus(await loadCodes(ctx), code, mods); if (status === 'unknown_code') throw badRequest(`Procedure code ${code} is not in the code library.`); if (status === 'unlisted_modifiers') throw badRequest(`${code} with ${mods.length ? `modifiers ${mods.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
+  const { refuseOutside } = await import('../billing/code-dates.js'); await refuseOutside(ctx, c.service_date, { code, modifiers: mods, place: ((c as Data).place_of_service as string | undefined) ?? null, diagnoses: c.diagnoses });
 }
 function charge(d: Data) { const list = (p: string) => [1, 2, 3, 4].map((n) => d[`${p}_${n}`]).filter((v): v is string => typeof v === 'string' && v !== ''); const { member_id, service_date } = d as { member_id: string; service_date: string }; return { ...Object.fromEntries(CHARGE.filter((k) => d[k] !== undefined).map((k) => [k, d[k]])), member_id, service_date, modifiers: list('modifier'), diagnoses: list('diagnosis') }; }
 

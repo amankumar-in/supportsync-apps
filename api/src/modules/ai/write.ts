@@ -9,22 +9,25 @@ import { getRecord } from '../../platform/engine.js';
 import { ownWords } from './own-words.js';
 import { aiSettings } from './settings.js';
 import { closedToAi, generate, readerOf, type Material } from './generate.js';
+import { readAbout } from './gate.js';
+import { aiMayRead, type ForRecord } from './opened.js';
+import { aiText } from './texts.js';
 
 type Row = Record<string, any>;
 export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'template' | 'task' | 'billing' | 'month';
 export { ownWords };
 
-export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
+export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; readAbout(id); const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
 /** Signed notes of a member, newest first, as far as this person may read them. */
 export async function notesOf(ctx: Ctx, memberId: string, o: { since?: string | null; limit?: number } = {}): Promise<Row[]> {
-  const { listRecords } = await import('../../platform/engine.js'); const rows = (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended'] }, ...(o.since ? [{ field: 'service_date', op: 'gte' as const, value: o.since }] : [])], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: o.limit ?? 8 })).records;
+  readAbout(memberId); const { listRecords } = await import('../../platform/engine.js'); const rows = (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended'] }, ...(o.since ? [{ field: 'service_date', op: 'gte' as const, value: o.since }] : [])], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: o.limit ?? 8 })).records;
   return rows.map((n) => ({ id: n.id, number: n.number, service_date: String(n.service_date).slice(0, 10), signed_at: n.signed_at, type: (n._labels as Row)?.type ?? n.type, narrative: n.narrative, member_response: n.member_response, plan: n.plan, template_answers: n.content, amendments: ((n.amendments ?? []) as Row[]).map((a) => a.text) }));
 }
 
 export interface TickedGoal { goal_id: string; progress_note?: string | null; status?: string | null; progress_pct?: number | null }
 /** The member's care plan in effect as the AI reads it: open goals, their objectives and open actions, and which of them this note is about. What the member said in their own words stays out: it is quoted by people only. */
 export async function planOf(ctx: Ctx, memberId: unknown, ticked: TickedGoal[] = []): Promise<Row[]> {
-  if (!memberId || !ctx.can('care_plan.view')) return [];
+  if (!memberId || !ctx.can('care_plan.view')) return []; readAbout(memberId);
   const goals = await query<Row>(`select g.id::text, g.goal, g.domain, g.status, g.progress_pct, g.objectives, to_char(g.target_date, 'YYYY-MM-DD') as target_date from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where g.agency_id = $1 and g.member_id = $2 and g.deleted_at is null and p.deleted_at is null and ((p.status = 'active' and coalesce(g.status, 'not_started') not in ('met', 'not_met', 'discontinued')) or g.id::text = any($3::text[])) order by g.position nulls last, g.created_at limit 15`, [ctx.agency.id, memberId, ticked.map((t) => t.goal_id)]);
   const actions = goals.length ? await query<Row>(`select goal_id::text, description, status, to_char(due_date, 'YYYY-MM-DD') as due from o_care_plan_intervention where agency_id = $1 and goal_id::text = any($2::text[]) and deleted_at is null and coalesce(status, 'planned') in ('planned', 'in_progress') order by due_date nulls last limit 40`, [ctx.agency.id, goals.map((g) => g.id)]) : [];
   return goals.map((g) => { const t = ticked.find((x) => x.goal_id === g.id); return { goal: g.goal, area: g.domain, status: g.status, progress_percent: g.progress_pct, target_date: g.target_date, objectives: Array.isArray(g.objectives) ? (g.objectives as unknown[]).map((o) => (typeof o === 'string' ? o : (o as Row)?.text ?? (o as Row)?.label ?? o)) : [], open_actions: actions.filter((a) => a.goal_id === g.id).map(({ goal_id: _g, ...a }) => a), ...(t ? { ticked_on_this_note: true, progress_written_on_this_note: t.progress_note ?? null } : {}) }; });
@@ -74,7 +77,7 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
     return { m: { pronouns, data: { member: { first_name: member?.first_name, pronouns: member?.pronouns }, referral: i.around, words_of_the_staff_member: i.words, care_plan: goals, signed_notes: notes.map(({ id: _i, ...n }) => n) } }, ask: 'Write the reason for this referral, two to four sentences for the organization that receives it. Share only what they need to give this service: the need and what was tried. Leave out diagnoses, medicines, substance use, mental health, immigration and family details unless the staff member’s words name them.' };
   }
   if (i.place === 'message') {
-    need('conversation.edit'); const thread = i.record_id ? await (await import('../messaging/service.js')).threadFor(ctx, i.record_id, 'edit') : null; if (thread?.sensitive) throw forbidden('Restricted conversations are never sent to the AI.');
+    need('conversation.edit'); const thread = i.record_id ? await (await import('../messaging/service.js')).threadFor(ctx, i.record_id, 'edit') : null; if (thread?.sensitive && !aiMayRead(thread)) throw forbidden(aiText('restricted_conversation'));
     // The conversation says who it is about; a member named beside it must be the same one.
     if (thread && i.member_id && thread.member_id !== i.member_id) throw badRequest('This conversation is about another member.'); const { member, pronouns } = await memberFor(ctx, thread ? thread.member_id : i.member_id);
     const last = i.record_id ? await query(`select direction, channel, body, created_at from msg_message where agency_id = $1 and thread_id = $2 and direction in ('in', 'out') order by created_at desc limit 8`, [ctx.agency.id, i.record_id]) : []; if (!i.words && !last.length) throw fieldError('words', 'Write or say a few words first.');
@@ -92,6 +95,7 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
 export function newNumbers(text: string, given: unknown): string[] { const nums = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, '')); const known = new Set(nums(JSON.stringify(given))); for (const x of [...known]) if (Number(x) >= 13 && Number(x) <= 23) known.add(String(Number(x) - 12)); return [...new Set(nums(text).filter((x) => !known.has(x)))]; }
 
 const LONG = 8000;
+const recordOf = (i: { place: string; record_id?: string | null }): ForRecord | null => (i.record_id && i.place === 'note' ? { object: 'note', id: i.record_id } : i.record_id && i.place === 'message' ? { object: 'conversation', id: i.record_id } : null);
 defineAction({
   name: 'write_with_ai', title: 'Write with AI', effect: 'read', permission: [], description: 'Writes one long text field from the person’s own words and what the record holds. Nothing is saved.',
   input: z.object({
@@ -100,13 +104,13 @@ defineAction({
     how: z.enum(['write', 'shorter', 'again']).describe('Write it, write it shorter, or write it another way.'), before: z.string().max(LONG).nullish().describe('The text it wrote before.'),
   }),
   run: async (ctx, i) => closedToAi(async () => {
-    if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned “Write with AI” off.'); if (ownWords(i.field, i.label)) throw forbidden('Only a person writes what the member said.'); if (i.place === 'note' && !i.record_id) throw badRequest('Save the note first.');
+    if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off')); if (ownWords(i.field, i.label)) throw forbidden(aiText('own_words')); if (i.place === 'note' && !i.record_id) throw badRequest('Save the note first.');
     const reader = readerOf(ctx); const around = Object.fromEntries(Object.entries(i.around ?? {}).filter(([, v]) => v.trim()).slice(0, 25)); if (i.place === 'note' && !i.words.trim() && !Object.keys(around).length) throw fieldError('words', 'Write or say a few words first.');
     const { m, ask } = await material(reader, { ...i, words: i.words.trim(), around }); const data = i.how === 'write' || !i.before ? m.data : { ...m.data, text_written_before: i.before };
     const how = i.how === 'shorter' ? ' Make the text written before about half as long and keep the facts that matter most.' : i.how === 'again' ? ' Write it in another way than the text written before.' : '';
-    const r = await generate(reader, { kind: `write_${i.place}`, task: ask + how, form: '{"text": "the text for the field"}', material: { ...m, data }, schema: z.object({ text: z.string().max(LONG) }), check: (v) => { const bad = newNumbers(v.text, data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
+    const r = await generate(reader, { kind: `write_${i.place}`, about: recordOf(i), task: ask + how, form: '{"text": "the text for the field"}', material: { ...m, data }, schema: z.object({ text: z.string().max(LONG) }), check: (v) => { const bad = newNumbers(v.text, data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
     if (!r.text.trim()) throw fieldError('words', 'There is not enough to write this from. Write or say a few words first.'); return { text: r.text.trim() };
-  }),
+  }, recordOf(i)),
 });
 
 const Steps = z.object({ steps: z.array(z.object({ text: z.string().trim().min(3).max(240), source: z.string().max(200), quote: z.string().max(300).nullish() })).max(6) });
@@ -115,16 +119,16 @@ defineAction({
   name: 'suggest_next_steps', title: 'Suggest next steps', effect: 'read', permission: ['note.edit'], description: 'Proposes next steps for a note from what the note says and the member’s care plan, each with its source. Nothing is saved: the person keeps or removes each one.',
   input: z.object({ record_id: z.uuid().describe('The note.'), field: z.string().max(120).describe('Key of the field the steps go to.'), label: z.string().max(200).describe('Name of the field on the screen.'), words: z.string().max(LONG).nullish().describe('What the field holds now.'), goals: z.array(z.object({ goal_id: z.uuid(), progress_note: z.string().max(4000).nullish(), status: z.string().max(60).nullish(), progress_pct: z.number().nullish() })).max(30).nullish().describe('Care plan goals ticked on the note.'), around: z.record(z.string().max(120), z.string().max(LONG)).nullish().describe('Other sections of the note as they stand.') }),
   run: async (ctx, i) => closedToAi(async () => {
-    if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned AI in the screens off.'); const reader = readerOf(ctx); const around = Object.fromEntries(Object.entries(i.around ?? {}).filter(([, v]) => v.trim()).slice(0, 25));
+    if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off')); const reader = readerOf(ctx); const around = Object.fromEntries(Object.entries(i.around ?? {}).filter(([, v]) => v.trim()).slice(0, 25));
     const n = await getRecord(reader, 'note', i.record_id); if (n.status !== 'draft') throw badRequest('This note is signed. Correct it instead.'); const plan = await planOf(reader, n.member_id, i.goals ?? ((n.goal_links ?? []) as TickedGoal[])); const { member, pronouns } = await memberFor(reader, n.member_id);
     const sections = Object.entries(around).map(([name, text], k) => ({ source: `S${k + 1}`, section: name, text })); const goals = plan.map((g, k) => ({ source: `G${k + 1}`, ...g })); if (!sections.length && !goals.some((g) => (g as Row).ticked_on_this_note)) throw fieldError('words', 'Write what happened, or tick a care plan goal, first.');
     const data = { member, service_date: n.service_date, sections_of_this_note: sections, care_plan: goals, already_written: i.words?.trim() || null };
     const r = await generate(reader, {
-      kind: 'suggest_steps', material: { data, pronouns }, schema: Steps,
+      kind: 'suggest_steps', about: { object: 'note', id: i.record_id }, material: { data, pronouns }, schema: Steps,
       task: 'Propose the next steps that follow from this note, and from the ticked goals and their open actions. One step is one short line that starts with a verb and says who does what and, only if the data says so, by when. Leave out what is already written or already done. Suggest no treatment, diagnosis or change of medicine. Name the source of each step. An empty list is a good answer.',
       form: '{"steps": [{"text": "the step", "source": "S1 or G1", "quote": "for S: the words of that section it comes from, copied exactly, at most 20 words; for G: empty"}]}',
       check: (v) => v.steps.flatMap((s, k) => { const at = `Step ${k + 1}`; const bad = newNumbers(s.text, data); const out = bad.length ? [`${at}: these numbers are not in the data: ${bad.join(', ')}.`] : []; const sec = sections.find((x) => x.source === s.source); if (sec ? !s.quote?.trim() || !plainText(sec.text).includes(plainText(s.quote).replace(/[.…]+$/, '')) : !goals.some((g) => g.source === s.source)) out.push(sec ? `${at}: copy the words from ${s.source} exactly.` : `${at}: there is no source ${s.source}.`); return out; }),
     });
     return { steps: r.steps.map((s) => { const sec = sections.find((x) => x.source === s.source); const g = goals.find((x) => x.source === s.source) as Row | undefined; return { text: s.text, from: sec ? 'note' as const : 'goal' as const, source: sec ? s.quote!.trim() : String(g!.goal) }; }) };
-  }),
+  }, { object: 'note', id: i.record_id }),
 });

@@ -1,6 +1,7 @@
 // The medication administration record: one line per order, a column per day, and what happened at each time. The paper copy is
 // the same grid, or a blank one for a caregiver's log at home. Reports are counted from the same entries.
 // Precedents: Epic MAR and the monthly MAR of PointClickCare; the caregiver log follows FFA Interim Licensing Standards 88487.
+import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -42,8 +43,8 @@ export const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).ma
 interface Pen { page: PDFPage; font: PDFFont; bold: PDFFont; safe: (s: string) => string }
 const put = (p: Pen, s: string, x: number, y: number, size = 7, bold = false) => p.page.drawText(p.safe(s), { x, y, size, font: bold ? p.bold : p.font, color: INK });
 export async function pens() {
-  const doc = await PDFDocument.create(); const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold); const known = new Set(font.getCharacterSet()); doc.setProducer('SupportSync');
-  return { doc, font, bold, safe: (s: string) => [...s].map((ch) => (known.has(ch.codePointAt(0)!) ? ch : '?')).join('') };
+  const doc = await PDFDocument.create(); const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold); const known = new Set(font.getCharacterSet()); doc.setProducer('SupportSync'); const tags = tagged(doc);
+  return { doc, tags, font, bold, safe: (s: string) => [...s].map((ch) => (known.has(ch.codePointAt(0)!) ? ch : '?')).join('') };
 }
 export function fold(text: string, font: PDFFont, size: number, width: number, safe: (s: string) => string): string[] {
   const out: string[] = []; let line = '';
@@ -55,7 +56,7 @@ const shortTime = (at: string | Date, tz: string) => new Intl.DateTimeFormat('en
 
 /** The month as a printable grid. A blank one carries the orders and no initials: initials are never filled in ahead. */
 export async function marPdf(ctx: Ctx, memberId: string, month: string, blank: boolean): Promise<Buffer> {
-  const m = await marMonth(ctx, memberId, month); const { doc, font, bold, safe } = await pens(); const tz = ctx.agency.timezone; const routes = await picklistOptions(ctx.agency.id, 'med_route');
+  const m = await marMonth(ctx, memberId, month); const { doc, tags, font, bold, safe } = await pens(); const tz = ctx.agency.timezone; const routes = await picklistOptions(ctx.agency.id, 'med_route');
   const W = 792; const H = 612; const X = 28; const left = 190; const days = Number(m.to.slice(8)); const cell = (W - X * 2 - left - 44) / days; const ROW = 15; const title = `${blank ? 'Medication log' : 'Medication administration record'}, ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${m.from}T00:00:00Z`))}`; doc.setTitle(title);
   let pen!: Pen; let y = 0; const allergies = await query<{ allergen: string; no: boolean | null }>(`select allergen, no_known_allergies as no from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active'`, [ctx.agency.id, memberId]);
   const sheet = () => {
@@ -87,9 +88,9 @@ export async function marPdf(ctx: Ctx, memberId: string, month: string, blank: b
   const text = (line: string, size = 7, b = false) => { for (const l of fold(line, b ? bold : font, size, W - X * 2, safe)) { if (y < 40) sheet(); y -= size + 3.5; put(pen, l, X, y, size, b); } };
   y -= 6; if (blank) { text('Initial each dose when the child takes it, never ahead. For a refusal write R, then the date, time, reason, who was told and what was observed on the lines below.', 7.5, true); for (let i = 0; i < 8; i++) { if (y < 50) sheet(); y -= 17; pen.page.drawLine({ start: { x: X, y }, end: { x: W - X, y }, thickness: 0.4, color: LINE }); } text('Caregiver name and signature: ______________________________________     Initials: ________     Date: ______________', 8); }
   else { text('R refused   H held   A member away   N not available   M missed   O other', 7); if (people.size) text(`Initials: ${[...people].map(([i, n]) => `${i} ${n}`).join('   ')}`, 7); if (notes.length) { y -= 4; text('Notes', 8, true); notes.sort().forEach((n) => text(n)); } if (m.corrected) text(`${m.corrected} corrected ${m.corrected === 1 ? 'entry is' : 'entries are'} kept in the record and not shown here.`, 7); }
-  doc.getPages().forEach((p, i, all) => p.drawText(safe(`${m.member.number ?? ''}   Printed ${usDay(agencyToday(ctx))}   Page ${i + 1} of ${all.length}`), { x: X, y: 20, size: 7, font, color: INK }));
+  doc.getPages().forEach((p, i, all) => tags.quiet(() => p.drawText(safe(`${m.member.number ?? ''}   Printed ${usDay(agencyToday(ctx))}   Page ${i + 1} of ${all.length}`), { x: X, y: 20, size: 7, font, color: INK })));
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: memberId, recordLabel: String(m.member.name ?? ''), summary: `${title} printed`, ip: ctx.ip, userAgent: ctx.userAgent });
-  return Buffer.from(await doc.save());
+  return Buffer.from(await saveTagged(doc));
 }
 
 // ----- Stored medications and reports -----

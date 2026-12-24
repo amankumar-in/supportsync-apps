@@ -67,6 +67,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'eligibility_overdue') return '/eligibility?tab=batches';
   if (kind === 'eligibility_connection') return `/o/payer/${id}`;
   if (kind === 'resource') return id === 'verify' ? '/directory?tab=review' : `/directory/${id}`;
+  if (kind === 'offline') return '/offline';
   if (kind === 'form_entry') return `/forms?tab=received&entry=${id}`;
   if (kind === 'offline') return '/offline';
   if (kind === 'safety_hold') return '/compliance?tab=safety';

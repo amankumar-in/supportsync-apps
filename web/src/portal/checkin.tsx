@@ -1,4 +1,5 @@
 // Checking in before a visit, one card for each thing to look over (PORT-142). Precedent: MyChart's eCheck-In.
+import { useTyped } from '../lib/typed';
 import { CheckCircleFilled } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton } from 'antd';
@@ -15,7 +16,7 @@ interface CheckIn { start: string; time_zone: string; done: boolean; bill: boole
 
 function One({ id, step, onDone }: { id: string; step: Step; onDone: () => void }) {
   const { t } = usePortal(); const { message } = App.useApp();
-  const [changed, setChanged] = useState(false); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const [changed, setChanged] = useState(false); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); useTyped('check', note, setNote);
   const send = async (ok: boolean) => { setBusy(true); try { await papi(`/api/portal/appointments/${encodeURIComponent(id)}/check-in`, { json: { step: step.key, ok, note: ok ? null : note } }); setChanged(false); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
   const lines = (label: string, values: string[]) => <p><strong>{label}:</strong> {values.length ? values.join(', ') : t.checkNone}</p>;
   return (
@@ -44,7 +45,7 @@ export function CheckInPage() {
     <>
       {back}
       <h1 className="pt-hello">{t.checkIn}</h1>
-      <p>{longDate(q.data.start.slice(0, 10), lang)}</p>
+      <p>{longDate(q.data.start, lang, q.data.time_zone)}</p>
       {q.data.done && <Card><p className="pt-ok" role="status"><CheckCircleFilled /> {t.checkDone}</p></Card>}
       {q.data.steps.map((s) => <One key={s.key} id={id} step={s} onDone={() => void client.invalidateQueries({ queryKey: ['portal-checkin', id] })} />)}
       {q.data.bill && <Card><Link to="/my/bills"><Button size="large" block>{t.checkBill}</Button></Link></Card>}

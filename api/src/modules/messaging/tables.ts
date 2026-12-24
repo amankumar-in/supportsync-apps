@@ -35,6 +35,8 @@ registerDdl(
   `alter table msg_message add column if not exists staff_opened_at timestamptz`,
   // Copies: [{name, address, object?, id?, userId?}]. `doc` and `quoted` hold formatted words as known parts (rich-text.ts), never HTML.
   ...[`cc jsonb not null default '[]'`, `bcc jsonb not null default '[]'`, 'doc jsonb', 'quoted jsonb'].map((column) => `alter table msg_message add column if not exists ${column}`),
+  // Mail to a person's own address: only they read it, and whoever got approved access (COMM-276).
+  `alter table o_conversation add column if not exists private_to text`,
   `create index if not exists msg_message_thread_idx on msg_message (thread_id, created_at)`,
   `create index if not exists msg_message_search_idx on msg_message using gin (to_tsvector('simple', coalesce(subject, '') || ' ' || body))`,
   `create index if not exists msg_message_outbox_idx on msg_message (outbox_id) where outbox_id is not null`,

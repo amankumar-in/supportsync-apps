@@ -20,7 +20,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
 import { carryCriteria, consentFromSignedRequest, consentInForce, revokeConsent } from '../clinical/consents.js';
-import { addMonths, ageOn, ascmiAnswers, consentExpiry, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
+import { ASCMI_DEFAULT_FROM, addMonths, ageOn, ascmiAnswers, consentExpiry, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
 import { createRequest, needsBoth, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
 import { buildMergeData, fieldNames } from '../documents/merge.js';
 import { renderTemplate } from '../documents/template.js';
@@ -73,7 +73,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
     allForms(ctx.agency.id), suggestSigners(ctx, memberId), agreementOf(ctx.agency, memberId),
     query<{ id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: Date | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean; own_part2: boolean; payload: { release?: { recipient_name?: string | null } | null } | null }>(
       `select r.id, r.number, r.title, r.document_id, r.keys->>'form_key' as form_key, coalesce((r.keys->>'own_part2')::boolean, false) as own_part2, r.status, r.sent_at, s.id as signer_id, s.name as signer_name, s.wants_paper_at is not null as wants_paper, s.staff_explain_needed, r.payload
-         from o_signature_request r join lateral (select * from sig_signer x where x.request_id = r.id and x.status not in ('signed','declined') order by x.position, x.created_at limit 1) s on true
+         from o_signature_request r join lateral (select * from sig_signer x where x.request_id = r.id and x.status not in ('signed','declined','skipped') order by x.position, x.created_at limit 1) s on true
         where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ${OPEN} and r.keys->>'kind' = 'consent_form' order by r.sent_at, (r.keys->>'packet_position')::int`, [ctx.agency.id, memberId]),
     query<{ id: string; number: string; a: boolean | null; b: boolean | null; j: boolean | null }>(`select id, number, ab133_managed_care as a, ab133_bh_services as b, ab133_ji_prerelease as j from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' order by created_at desc`, [ctx.agency.id, memberId]),
   ]);
@@ -83,7 +83,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
     const types = [...new Set([...form.questions.flatMap((q) => (q.consent_type ? [q.consent_type] : [])), ...(form.questions.some((q) => q.consent_type) ? [] : [form.consent_type])])];
     const held = await Promise.all(types.map((t) => consentInForce(ctx.agency.id, memberId, t, today)));
     out.push({
-      key: form.key, name: form.name, number: form.number, consent_type: form.consent_type, types, state: form.state, on_file: held.every(Boolean), expected: types.some((t) => list.includes(t)), waiting: waiting.find((w) => !w.own_part2 && w.form_key === form.key) ?? null,
+      key: form.key, name: form.name, number: form.number, consent_type: form.consent_type, types, state: form.state, on_file: held.every(Boolean), expected: types.some((t) => list.includes(t)) || (form.state && today >= ASCMI_DEFAULT_FROM), /** What is offered when somebody asks for a release. */ default_release: form.state && today >= ASCMI_DEFAULT_FROM, waiting: waiting.find((w) => !w.own_part2 && w.form_key === form.key) ?? null,
       languages: Object.fromEntries((['english', 'spanish'] as const).map((l) => [l, { problem: wordingProblem(form, l, draftOk), approved: form.wording[l].status === 'approved', /** The blanks of the wording nobody has filled in, as words. */ blanks: blanksIn(form.wording[l].texts).map((b) => b.slice(1, -1).toLowerCase()) }])),
     });
   }
@@ -324,7 +324,7 @@ onRequestDeclined(recordDeclined);
 
 /** Opens a waiting consent for the person beside staff. */
 export async function signInPerson(ctx: Ctx, requestId: string) {
-  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status not in ('signed','declined') order by position, created_at limit 1`, [ctx.agency.id, requestId]);
+  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status not in ('signed','declined','skipped') order by position, created_at limit 1`, [ctx.agency.id, requestId]);
   if (!signer) throw notFound('Signer');
   await query(`update sig_signer set wants_paper_at = null where id = $1`, [signer.id]);
   return { sign_path: (await startInPerson(ctx, requestId, signer.id)).url };

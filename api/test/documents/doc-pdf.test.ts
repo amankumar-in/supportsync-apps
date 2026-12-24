@@ -18,5 +18,8 @@ describe('the PDF of a document', () => {
     const { text } = await words({ facts: [['To', 'ZZTEST Ana\n5 Sample Road\nSanta Maria, CA']], blocks: [{ kind: 'table', head: ['Service'], share: [1], rows: [['H0004\nCounseling']] }] });
     for (const x of ['ZZTEST Ana', '5 Sample Road', 'Santa Maria, CA', 'H0004', 'Counseling']) expect(text).toMatch(new RegExp(`^${x}$`, 'm')); expect(text).not.toContain('?');
   });
-  it('holds a word longer than the page, and letters of another script are written and not replaced', async () => { const { text } = await words({ blocks: [{ kind: 'words', blocks: plainBlocks(`${'x'.repeat(400)}\n中`) }] }); expect((text.match(/x/g) ?? []).length).toBeGreaterThanOrEqual(400); expect(text).not.toContain('?'); });
+  it('holds a word longer than the page, and writes other scripts instead of question marks', async () => {
+    const long = await words({ blocks: [{ kind: 'words', blocks: plainBlocks('x'.repeat(400)) }] }); expect((long.text.match(/x/g) ?? []).length).toBeGreaterThanOrEqual(400);
+    const other = await words({ blocks: [{ kind: 'words', blocks: plainBlocks('ZZTEST 中文') }] }); expect(other.text).not.toContain('?');
+  });
 });

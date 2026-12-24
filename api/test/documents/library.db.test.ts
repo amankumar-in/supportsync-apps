@@ -89,7 +89,7 @@ describe.skipIf(!url)('document library', () => {
     const { saveLibrarySettings } = await import('../../src/modules/documents/library-settings.js');
     await saveLibrarySettings(admin, { public_links: true });
     const { ctxForUser } = await import('../../src/modules/reports/store.js'); const anaNow = (await ctxForUser(agencyId, ana.user.id))!;
-    await expect(sharing.createPublicLink(anaNow, { kind: 'view', target: { type: 'file', id: mine.id }, days: 7 })).rejects.toThrow(/can’t be shared by public link/);
+    await expect(sharing.createPublicLink(anaNow, { kind: 'view', target: { type: 'file', id: mine.id }, days: 7 })).rejects.toThrow(/can’t be shared by link/);
     const link = await sharing.createPublicLink(anaNow, { kind: 'view', target: { type: 'file', id: plain.id }, days: 7, password: 'correct horse' });
     const pub = await import('../../src/modules/documents/public-files.js');
     const opened = await pub.openLink(link.path.split('/').pop()!, 'view');

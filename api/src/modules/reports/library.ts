@@ -16,7 +16,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 17;
+export const LIBRARY_VERSION = 18;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -235,6 +235,13 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'opportunity', filters: [f('result', 'in', ['open'])], calcs: [{ id: 'weighted', label: 'Weighted amount', formula: '[amount] * COALESCE([probability], 0) / 100', format: 'currency' }], rows: [g('stage')],
     measures: [count('Opportunities'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Value' }, { id: 'forecast', fn: 'sum', field: 'calc:weighted', label: 'Weighted forecast', format: 'currency', decimals: 0 }, { id: 'members', fn: 'sum', field: 'expected_members', label: 'Expected members' }],
     chart: chart('funnel', 'amount'), columns: cols('name', 'organization_id', 'stage', 'amount', 'probability', 'close_date', 'next_step'), showDetails: true, dashboardFields: { date: 'close_date' },
+  }),
+  report('crm_stage_duration', 'Time in each opportunity stage', 'Relationships', 'How many days opportunities stood in each stage before they moved on.', {
+    object: 'stage_time', rows: [g('stage')], measures: [{ id: 'avg', fn: 'avg', field: 'days', label: 'Average days', decimals: 1 }, { id: 'median', fn: 'median', field: 'days', label: 'Median days', decimals: 1 }, count('Moves')], chart: chart('bar', 'avg'),
+    columns: cols('opportunity_id', 'stage', 'days', 'left_on'), showDetails: true, dashboardFields: { date: 'left_on' },
+  }),
+  report('crm_activity_by_user', 'Calls, meetings and emails by person', 'Relationships', 'What each person did with leads, contacts, organizations and opportunities.', {
+    object: 'crm_activity', filters: [f('done_on', 'relative', 'last_90_days')], rows: [g('user_id')], cols: [g('kind')], measures: [count('Activities')], chart: chart('stacked_bar'), dashboardFields: { date: 'done_on', careManager: 'user_id' },
   }),
   report('partner_leaderboard', 'Partner organization leaderboard', 'Relationships', 'Organizations that send the most referrals, and how many are accepted.', {
     object: 'referral', filters: [RECEIVED, f('source_organization_id', 'is_not_empty')], rows: [g('source_organization_id')],

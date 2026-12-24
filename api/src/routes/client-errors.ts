@@ -13,6 +13,7 @@ import { registerDdl } from '../platform/ddl.js';
 registerDdl(`create table if not exists client_error (
   id bigserial primary key, at timestamptz not null, agency_id uuid, user_id text,
   kind text not null, message text not null, stack text, path text, release text, user_agent text)`);
+registerDdl(`alter table client_error add column if not exists reference text`);
 registerDdl(`create index if not exists client_error_at on client_error (at desc)`);
 
 const KEEP_DAYS = 30;
@@ -22,6 +23,8 @@ const body = z.object({
   stack: z.string().max(6000).optional(),
   path: z.string().max(300).optional(),
   release: z.string().max(60).optional(),
+  /** The number the person was shown. */
+  reference: z.string().regex(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).optional(),
 });
 
 const hits = new Map<string, number[]>();
@@ -39,8 +42,8 @@ const pathOnly = (value: string | undefined): string | null => (value ? value.sp
 
 export async function saveClientError(input: z.infer<typeof body>, who: { agencyId: string | null; userId: string | null }, userAgent: string | null): Promise<void> {
   await query(
-    `insert into client_error (at, agency_id, user_id, kind, message, stack, path, release, user_agent) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [now(), who.agencyId, who.userId, input.kind, input.message, input.stack ?? null, pathOnly(input.path), input.release ?? null, userAgent?.slice(0, 300) ?? null],
+    `insert into client_error (at, agency_id, user_id, kind, message, stack, path, release, user_agent, reference) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [now(), who.agencyId, who.userId, input.kind, input.message, input.stack ?? null, pathOnly(input.path), input.release ?? null, userAgent?.slice(0, 300) ?? null, input.reference ?? null],
   );
   await query(`delete from client_error where at < $1::timestamptz - make_interval(days => $2)`, [now(), KEEP_DAYS]);
 }

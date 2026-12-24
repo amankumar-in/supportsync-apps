@@ -59,6 +59,15 @@ async function ring(agencyId: string, callId: string, from: string, staff: strin
   return data.sid ?? '';
 }
 
+/** Rings one person and says a few words. Whoever calls this has decided that the number may be called; the words name nobody. */
+export async function sayByPhone(agencyId: string, from: string, to: string, words: string, voice: 'en-US' | 'es-MX'): Promise<void> {
+  await beforeLeaving(agencyId, 'call', { service: 'texting', provider: 'twilio' });
+  const { sid, token } = keys();
+  const form = new URLSearchParams({ To: to, From: from, Twiml: twiml(`<Pause length="1"/><Say language="${voice}">${xml(words)}</Say>`) });
+  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid!)}/Calls.json`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString(), signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if (!response?.ok) throw conflict('The phone service did not place the call. Try again.');
+}
+
 export async function placeCall(ctx: Ctx, id: string, input: { my_phone: string; ask_consent?: boolean }) {
   const { visit, slot } = await hostVisit(ctx, id);
   if (visit.place !== 'phone') throw badRequest('Calls through the agency line are for phone visits.');

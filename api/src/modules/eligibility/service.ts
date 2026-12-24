@@ -1,8 +1,9 @@
 // Eligibility checks from end to end: find the member's coverage, build the 270, send it by the
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
-import { intervalFor, readRules, ruleDue, type RecheckRule } from './schedules.js';
+import { holdersOf } from '../../platform/by-role.js';
 import { reachOf } from '../../platform/staff-roles.js';
+import { intervalFor, readRules, ruleDue, type RecheckRule } from './schedules.js';
 import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { jobMayRun, moduleOn } from '../platform-console/holdings.js';
@@ -29,6 +30,7 @@ import { eligibilityAsker } from '../billing/claim-identity.js';
 import { comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
+import { every, once, type Job } from '../../lib/jobs.js';
 
 type Row = Record<string, unknown>;
 const str = (value: unknown) => (value == null ? '' : String(value).trim());
@@ -235,12 +237,13 @@ export async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   );
   const provider = providers[0];
   const providerNpi = str(payer.eligibility_provider_npi) || str(provider?.npi) || str(ctx.agency.npi);
+  const asker = await eligibilityAsker(ctx, payerId, member.care_manager_id, serviceDate);
+  const askingNpi = asker?.npi || providerNpi;
   // A Medicare check goes out only for an NPI registered for it on the approved route (ELIG-139).
   if (medicare && transport !== 'manual' && transport !== 'simulator') {
     const { approvedRoute, registeredNpis } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
-    if (!route || !registeredNpis(route).includes(providerNpi)) throw badRequest(`NPI ${providerNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
+    if (!route || !registeredNpis(route).includes(askingNpi)) throw badRequest(`NPI ${askingNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
   }
-  const asker = await eligibilityAsker(ctx, payerId, member.care_manager_id, serviceDate);
   const providerName = str(provider?.legal_name) || str(ctx.agency.legal_name) || ctx.agency.name;
 
   const sex = str(member.sex_at_birth).toLowerCase();
@@ -530,13 +533,13 @@ export async function runQueuedChecks(deps: ServiceDeps = {}, options: { agencyI
 
 /** Failures in a row, whoever asked: from the payer's own limit on an administrator hears of it (ELIG-033). */
 async function countFailures(ctx: Ctx, payer: Row, payerName: string): Promise<void> {
-  const limit = Number(payer.eligibility_alert_after) || 5; const rows = await query<{ status: string }>(`select status from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and method not like 'manual%' and status not in ('pending', 'queued') order by run_at desc nulls last limit $3`, [ctx.agency.id, payer.id, limit - 1]);
+  const limit = alertAfter(payer); const rows = await query<{ status: string }>(`select status from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and method not like 'manual%' and status not in ('pending', 'queued') order by run_at desc nulls last limit $3`, [ctx.agency.id, payer.id, limit - 1]);
   if (rows.length === limit - 1 && rows.every((r) => ['payer_unavailable', 'error'].includes(r.status))) await connectionProblem(ctx, String(payer.id), payerName, `${count(limit, 'check')} consecutive checks got no response.`);
 }
 /** The connection is broken, not the member's coverage: an administrator hears of it once, until a payer answers again. */
 async function connectionProblem(ctx: Ctx, payerId: string, payerName: string, why: string): Promise<void> {
   try {
-    const { createTask } = await import('../clinical/common.js'); const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
+    const { createTask } = await import('../clinical/common.js'); const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
     if (admin) await createTask(ctx, { subject: `Fix the eligibility connection to ${payerName}`, description: why, assignee_id: admin.user_id, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: `eligibility_connection:${payerId}` });
   } catch (error) { console.error('Couldn’t send the alert about the connection problem', (error as Error).message); }
 }
@@ -689,7 +692,7 @@ async function uncovered(ctx: Ctx, ids: string[]): Promise<Array<{ id: string; n
 /** A run nobody started by hand tells the administrators and billing when members are left without an answer. */
 async function tellAboutRun(ctx: Ctx, batch: Row, items: BatchItem[]): Promise<void> {
   const open = items.filter((i) => i.state === 'failed').length; if (!open || !(batch.criteria as Row | null)?.automatic) return;
-  const { notifyUsers } = await import('../scheduling/notify.js'); const who = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('agency_admin', 'billing_specialist', 'billing_manager')`, [ctx.agency.id]);
+  const { notifyUsers } = await import('../scheduling/notify.js'); const who = await holdersOf(ctx.agency.id, ['agency_admin', 'billing_specialist', 'billing_manager']);
   await notifyUsers(ctx.agency.id, who.map((x) => x.user_id), { kind: 'eligibility', event: 'eligibility.change', title: `Eligibility run ${str(batch.number)}: ${count(open, 'member')} without an answer`, body: 'Open it to retry.', link: `/eligibility?tab=batches&batch=${str(batch.id)}` });
 }
 /** Whether a payer may be asked at this hour. */
@@ -820,7 +823,7 @@ export async function systemContext(agencyId: string, preferredUserId?: string |
     `select m.id as m_id, m.user_id, m.role_id, m.team_id, u.name, u.email, r.key as r_key, r.name as r_name, row_to_json(a) as agency
        from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.agency_id = $1 and m.status = 'active' and a.status <> 'suspended'
-      order by (m.user_id = $2) desc, (r.key = 'agency_admin') desc, m.created_at asc limit 1`,
+      order by (m.user_id = $2) desc, (coalesce(r.based_on, r.key) = 'agency_admin') desc, m.created_at asc limit 1`,
     [agencyId, preferredUserId ?? ''],
   );
   const row = rows[0];
@@ -889,7 +892,7 @@ export async function askForStaleRechecks(at: Date = now(), options: { agencyIds
           where c.agency_id = $1 and c.last_verified_on < $2::date and ${coverageInUseSql('c', '$3::date')} order by c.member_id, coalesce(c.rank, 1) limit 1000`, [agency.id, addCalendarDays(today, -shortest), today]);
       const { createTask } = await import('../clinical/common.js');
       // The intake coordinator asks; without one, the care manager.
-      const [intake] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [agency.id]);
+      const [intake] = await holdersOf(agency.id, 'intake_coordinator');
       for (const row of stale) {
         const interval = intervalFor(settings.rules, row.payer_id, row.programs) ?? row.payer_days ?? settings.recheckDays;
         const assignee = intake?.user_id ?? row.care_manager_id;
@@ -983,7 +986,7 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
   return started;
 }
 
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 /** Batch files of every agency: unsent ones are tried again, and ones with no answer are told about. */
 export async function runFileWork(deps: ServiceDeps = {}, options: { agencyIds?: string[] } = {}): Promise<{ sent: number; overdue: number }> {
   const out = { sent: 0, overdue: 0 };
@@ -1009,8 +1012,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));
-  setTimeout(tick, 30_000).unref();
-  timer = setInterval(tick, 60 * 60 * 1000);
-  timer.unref();
+  once(tick, 30_000);
+  timer = every(tick, 60 * 60 * 1000);
 }
-export function stopEligibilityJobs(): void { if (timer) clearInterval(timer); timer = null; }
+export function stopEligibilityJobs(): void { if (timer) timer.stop(); timer = null; }

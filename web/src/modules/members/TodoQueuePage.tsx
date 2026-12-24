@@ -35,7 +35,7 @@ export function TodoQueuePage() {
   };
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Member to-dos</Typography.Title></header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Member to-dos</Typography.Title></header>
       {q.error && <Alert type="error" showIcon title="Could not load member to-dos" description={(q.error as Error).message} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />}
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'verify' ? {} : { tab: key }, { replace: true })} destroyOnHidden
         items={TABS.map(([key, label]) => { const n = (q.data?.items ?? []).filter((i) => i.bucket === key).length; return { key, label: n ? `${label} (${n})` : label, children: table(key) }; })} />

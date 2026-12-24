@@ -15,7 +15,9 @@ export const SECTION_LABELS: Record<SectionKey, string> = {
 
 /** A reference to something that exists separately in every agency. It is carried by code and name, never by ID. */
 export interface PackRef { kind: 'program' | 'payer'; name: string; code?: string | null; type?: string | null }
-export interface PackItem { key: string; label: string; data: Record<string, unknown>; refs?: Record<string, PackRef> }
+/** Where the content of an item comes from: whose rule it is, the document and its edition, and whether somebody checked it against that document. */
+export interface ItemSource { kind: 'law' | 'plan' | 'standard' | 'supportsync'; document: string; edition: string; confirmed: boolean; /** What is still open, in words. */ open?: string }
+export interface PackItem { key: string; label: string; data: Record<string, unknown>; refs?: Record<string, PackRef>; source?: ItemSource }
 export interface LeftOut { section: SectionKey; label: string; reason: string }
 export interface PackContent {
   format: 'supportsync.configuration-pack'; formatVersion: 1; name: string; description?: string | null;
@@ -119,13 +121,13 @@ export function scanPack(raw: unknown): ScanFinding[] {
     items.forEach((item, index) => {
       const at = `sections.${section}[${index}]`;
       if (!item || typeof item !== 'object' || typeof (item as PackItem).key !== 'string' || typeof (item as PackItem).label !== 'string' || !(item as PackItem).data || typeof (item as PackItem).data !== 'object') { findings.push({ path: at, reason: 'an item with no key, name or content' }); return; }
-      for (const key of Object.keys(item as object)) if (!['key', 'label', 'data', 'refs'].includes(key)) findings.push({ path: `${at}.${key}`, reason: 'a part this version of SupportSync doesn’t support' });
+      for (const key of Object.keys(item as object)) if (!['key', 'label', 'data', 'refs', 'source'].includes(key)) findings.push({ path: `${at}.${key}`, reason: 'a part this version of SupportSync doesn’t support' });
       const data = (item as PackItem).data;
       // Rows of a member record type hidden inside a section.
       const object = typeof data.object === 'string' ? data.object : null;
       if (Array.isArray(data.records) || Array.isArray(data.rows) || Array.isArray(data.members) || Array.isArray(data.users)) findings.push({ path: `${at}.data`, reason: object && MEMBER_RECORD_TYPES.test(object) ? 'member records' : 'rows of records, which a pack must never carry' });
       scanValue(data, `${at}.data`, findings);
-      scanValue((item as PackItem).refs ?? {}, `${at}.refs`, findings);
+      scanValue((item as PackItem).refs ?? {}, `${at}.refs`, findings); scanValue((item as PackItem).source ?? {}, `${at}.source`, findings);
     });
   }
   return findings;

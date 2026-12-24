@@ -7,6 +7,7 @@ import { useMeta } from '../../lib/meta';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
 
 interface Rule { kind: 'field' | 'event'; field?: string | null; value?: string | null; event?: string | null; points: number }
@@ -16,7 +17,7 @@ interface Answer extends Rules { fields: Record<'partner' | 'member', Array<{ ke
 
 export function ScoringPage() {
   const { can } = useMeta(); const q = useQuery({ queryKey: ['lead-scoring'], queryFn: () => act<Answer>('get_scoring_rules'), enabled: can('setup.customize') });
-  if (!can('setup.customize')) return <Page><Nothing title="You cannot open lead scoring">An agency administrator can change it.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Nothing title="You cannot open lead scoring"><AskAdmin /></Nothing></Page>;
   if (q.isLoading) return <Page><Skeleton active /></Page>;
   if (!q.data) return <Page><Nothing title="Lead scoring could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   return <Editor start={q.data} />;

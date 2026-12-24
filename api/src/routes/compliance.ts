@@ -35,11 +35,12 @@ import { LAW, UNCONFIRMED, type ComplianceSettings } from '../modules/compliance
 import { saveSettings, settingsFor, unconfirmed } from '../modules/compliance/settings.js';
 import * as work from '../modules/compliance/work.js';
 import '../modules/compliance/store.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidentSteps, privacy_incident: privacy.privacySteps, records_request: requests.requestSteps, corrective_action: program.actionSteps, corrective_plan: planSteps, chart_audit: auditSteps, legal_hold: program.holdSteps, retention_rule: program.retentionSteps };
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const words = (n = 4000) => z.string().trim().min(1).max(n);
 const register = z.enum(['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action', 'corrective_plan', 'chart_audit', 'legal_hold', 'retention_rule']);
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 /** People who only reported the incident see their report, not who is affected or what was preserved. */
 async function privacyExtras(ctx: Ctx, r: RecordRow) {
@@ -71,7 +72,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   work.installCompliance();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = setInterval(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000); timer.unref();
+    timer = every(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000);
   });
 
   app.get('/api/compliance/items', async (request) => { const ctx = await requireMember(request); return { items: await work.openItems(ctx, z.object({ mine: z.enum(['true', 'false']).default('false') }).parse(request.query).mine === 'true'), manages: manages(ctx) }; });
@@ -114,7 +115,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   app.post('/api/compliance/policies/:id/acknowledge', async (request) => program.acknowledgePolicy(await requireMember(request), id(request)));
   app.post('/api/compliance/policies/:id/publish', async (request) => program.publishPolicy(await requireMember(request), id(request), z.object({ effective_on: day, reack: z.boolean().default(true) }).parse(request.body)));
   app.post('/api/compliance/policies/:id/retire', async (request) => program.retirePolicy(await requireMember(request), id(request)));
-  app.post('/api/compliance/holds', async (request, reply) => { reply.code(201); return program.placeHold(await requireMember(request), z.object({ matter: words(200), matter_reference: z.string().max(200).nullish(), ordered_by: words(200), reason: words(), scope: z.enum(['member', 'episode', 'agency']), member_id: uuid.nullish(), episode_id: uuid.nullish(), from_on: day.nullish(), to_on: day.nullish() }).parse(request.body)); });
+  app.post('/api/compliance/holds', async (request, reply) => { reply.code(201); return program.placeHold(await requireMember(request), z.object({ matter: words(200), matter_reference: z.string().max(200).nullish(), ordered_by: words(200), reason: words(), scope: z.enum(['member', 'episode', 'folder', 'agency']), member_id: uuid.nullish(), episode_id: uuid.nullish(), folder_id: uuid.nullish(), from_on: day.nullish(), to_on: day.nullish() }).parse(request.body)); });
   /** The holds over one member, for the people who may know of them. */
   app.get('/api/compliance/holds/of/:id', async (request) => { const ctx = await requireMember(request); if (!manages(ctx) && !ctx.can('compliance.legal_hold')) throw forbidden(); return { holds: await heldAbout(ctx.agency.id, { memberId: id(request) }) }; });
   app.post('/api/compliance/access-reviews', async (request, reply) => { reply.code(201); return program.startAccessReview(await requireMember(request)); });
@@ -145,7 +146,7 @@ export async function complianceRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); if (!manages(ctx)) throw forbidden('Your role cannot change compliance settings.');
     const n = z.number().int().min(1).max(1000); const opt = n.nullable();
     const body = z.object({ incident_contacts: z.array(z.object({ role: words(80), name: words(120), phone: words(30), email: z.email().max(200).nullish().or(z.literal('')) })).max(20).optional(), privacy_officer_id: z.string().max(80).nullable(), backup_officer_id: z.string().max(80).nullable(), ack_days: opt, resolution_days: opt, expedited_hours: opt, inspect_business_days: n, copies_days: n, accounting_business_days: n, accounting_leaves_out_tpo: z.boolean(), amendment_days: n, breach_days: n,
-      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), downtime_steps: z.string().max(6000).nullable(), safety_review_days: n, access_review_months: n.optional(), signal_times: n.optional(), signal_opens: n.optional(), signal_rows: z.number().int().min(1).max(100_000).optional(), signal_matches: z.number().int().min(1).max(100_000).optional(), vendor_notice_business_days: n, licensed_facility: z.boolean(), info_blocking_applies: z.boolean(), part2_mode: z.boolean(), tells_data_owner: z.boolean(), secure_methods: z.array(z.enum(['plan_portal', 'secure_email', 'fax', 'mail', 'in_person', 'phone'])), confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
+      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), safety_review_days: n, access_review_months: n.optional(), downtime_steps: z.string().max(20_000).nullish(), signal_times: n.optional(), signal_opens: n.optional(), signal_rows: z.number().int().min(1).max(100_000).optional(), signal_matches: z.number().int().min(1).max(100_000).optional(), vendor_notice_business_days: n, licensed_facility: z.boolean(), info_blocking_applies: z.boolean(), part2_mode: z.boolean(), tells_data_owner: z.boolean(), secure_methods: z.array(z.enum(['plan_portal', 'secure_email', 'fax', 'mail', 'in_person', 'phone'])), confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
     return { settings: await saveSettings(ctx, body as Partial<ComplianceSettings>) };
   });
 }

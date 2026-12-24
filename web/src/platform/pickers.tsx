@@ -37,7 +37,7 @@ function usePhoneCalendar(first = false) {
     const later = window.setTimeout(() => document.addEventListener('pointerdown', away, true), 0); return () => { window.clearTimeout(later); document.removeEventListener('pointerdown', away, true); };
   }, [shown]);
   const button = <button type="button" className="ss-date-open" aria-label="Open calendar" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); setShown(true); }}><Icon name="calendar" size={20} /></button>;
-  return { phone, close: () => setShown(false), props: phone ? { open: shown, suffixIcon: button, allowClear: false as const, classNames: { popup: { root: 'ss-date-sheet' } } } : {} };
+  return { phone, close: () => setShown(false), props: phone ? { open: shown, suffix: button, allowClear: false as const, classNames: { popup: { root: 'ss-date-sheet' } } } : {} };
 }
 /** The agency's clock, as the pickers hold a time: what the wall shows, without a zone. */
 const wallNow = (showTime?: unknown) => () => { const at = dayjs(zoned().format('YYYY-MM-DDTHH:mm')); return showTime ? at : at.startOf('day'); };

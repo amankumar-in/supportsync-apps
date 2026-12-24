@@ -4,7 +4,7 @@
 // reads with the wording in force then. The lists built into the product are the starting edition. A code set that
 // needs a license (CPT) is loaded only after the license is recorded.
 import { DEFAULT_ZONE, agencyToday, dayIn } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { an, count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -147,7 +147,7 @@ export function parseCodeTable(setKey: string, text: string): { rows: ParsedRow[
     const cells = split(line); const n = index + 1;
     const code = (cells[0] ?? '').toUpperCase();
     if (index === 0 && /^(code|codes?|id)\b/i.test(cells[0] ?? '')) return;
-    if (!set.pattern.test(code)) { problems.push(`Line ${n}: “${cells[0] ?? ''}” is not a ${set.label.replace(/ \(.*$/, '').toLowerCase().replace(/s$/, '')}.`); return; }
+    if (!set.pattern.test(code)) { problems.push(`Line ${n}: “${cells[0] ?? ''}” is not ${an(set.label.replace(/ \(.*$/, '').toLowerCase().replace(/s$/, ''))}.`); return; }
     if (!cells[1]) { problems.push(`Line ${n}: ${code} has no description.`); return; }
     if (seen.has(code)) { problems.push(`Line ${n}: ${code} is in the table twice.`); return; }
     seen.add(code);

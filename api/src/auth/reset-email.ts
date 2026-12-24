@@ -3,7 +3,7 @@
 import { query, queryAs } from '../db/client.js';
 import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
-import { memberPath } from '../modules/portal/links.js';
+import { memberPath, neutralLinks } from '../modules/portal/links.js';
 import { part2ModeSql } from '../modules/security/part2-mode.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 
@@ -23,7 +23,7 @@ export async function sendResetEmail(user: Person, url: string, token: string): 
   if ((recent?.n ?? 0) >= 3) { await drop('='); return; }
   await drop('<>');
   // Asked on the member website, or by somebody who only has an account there: the link leads there. Everybody else is staff.
-  const link = new URL(url); const back = new URL(link.searchParams.get('callbackURL') || '/', publicBaseUrl()); const asked = back.pathname.startsWith('/my/');
+  const link = new URL(url); const back = new URL(neutralLinks(link.searchParams.get('callbackURL') || '/'), publicBaseUrl()); /* asked at an agency's own address: the link leads through ours, which always works */ const asked = back.pathname.startsWith('/my/');
   const staff = await staffAgency(user.id); const member = asked || !staff ? await memberAgency(user.id, back.searchParams.get('agency')) : null; const agency = member ?? staff; if (!agency) return;
   link.searchParams.set('callbackURL', member ? `${back.origin}${memberPath(agency, '/new-password')}` : `${back.origin}/reset-password`);
   // Safe contact: nothing goes to an address the member was found not safe to reach at. The page answers the same, and the agency is the way in.

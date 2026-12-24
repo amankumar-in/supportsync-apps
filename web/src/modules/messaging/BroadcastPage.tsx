@@ -33,7 +33,7 @@ export function BroadcastPage() {
         <DataTable<Recipient> opens={{ to: (r) => `/o/${r.person_object}/${r.person_id}` }} rowKey="id" loading={isPlaceholderData} dataSource={data.recipients} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Result', 'Message or reason']} locale={{ emptyText: 'No recipients' }} columns={[
           { title: 'Recipient', dataIndex: 'name', render: (v: string | null, r) => <><strong>{v ?? 'No name'}</strong>{r.address && <div className="msg-quiet">{b.channel === 'sms' ? formatPhone(r.address) : r.address}</div>}</> },
           { title: 'Result', dataIndex: 'status', render: (v: string, r) => <><Status tone={RESULT[v]?.tone ?? 'none'}>{RESULT[v]?.label ?? 'Unknown'}</Status>{(r.sent_at ?? r.send_at) && <div className="msg-quiet">{r.sent_at ? formatDateTime(r.sent_at) : `Sends ${formatDateTime(r.send_at!)}`}</div>}</> },
-          { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{['skipped', 'failed'].includes(r.status) ? r.reasons.join(' ') : words(r.body)}</div> },
+          { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{['skipped', 'failed'].includes(r.status) ? r.reasons[0] : words(r.body)}</div> },
         ]} />
         {data.hidden > 0 && <p className="msg-quiet">{people(data.hidden)} outside your access, not shown.</p>}
       </Columns>

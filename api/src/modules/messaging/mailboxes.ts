@@ -1,6 +1,7 @@
 // The agency's mailboxes, in one list for the whole product (COMM-014): the intake mailbox, team mailboxes and a person's own. Precedent:
 // Front's channels. Reading a mailbox at Google, Microsoft or over IMAP needs the agency's consent at that provider, so every one shows
 // "Not connected". An email saved as a file goes exactly the way a connected mailbox's mail will: to intake, or into the Inbox.
+import { assertClean } from '../documents/storage.js';
 import PostalMime from 'postal-mime';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -11,7 +12,9 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { receiveEmail as intakeEmail } from '../intake/mailbox.js';
+import './mail-log.js';
 import { keepFile } from './files.js';
+import { keepReceived } from './calls.js';
 import { createThread, receiveInbound, sendMessage } from './service.js';
 
 registerDdl(`create table if not exists msg_mailbox (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, provider text not null,
@@ -20,9 +23,10 @@ registerDdl(`create table if not exists msg_mailbox (id uuid primary key default
 export const PROVIDERS = ['google', 'microsoft', 'imap', 'fax', 'phone'] as const;
 const isNumber = (provider: string) => provider === 'fax' || provider === 'phone';
 export const PURPOSES = ['intake', 'team', 'personal'] as const;
-interface Mailbox { id: string; provider: string; address: string; purpose: (typeof PURPOSES)[number]; queue_id: string | null; user_id: string | null; queue_name: string | null; user_name: string | null }
+interface Mailbox { id: string; provider: string; address: string; purpose: (typeof PURPOSES)[number]; queue_id: string | null; user_id: string | null; queue_name: string | null; user_name: string | null; logging: boolean }
 
-const LIST = `select b.id, b.provider, b.address, b.purpose, b.queue_id, b.user_id, q.name as queue_name, u.name as user_name from msg_mailbox b
+const LIST = `select b.id, b.provider, b.address, b.purpose, b.queue_id, b.user_id, q.name as queue_name, u.name as user_name,
+  (b.purpose = 'personal' and exists (select 1 from mail_connection c where c.agency_id = b.agency_id and c.user_id = b.user_id and c.address = b.address and not c.needs_sign_in)) as logging from msg_mailbox b
   left join o_message_queue q on q.id = b.queue_id left join "user" u on u.id = b.user_id where b.agency_id = $1`;
 
 /** Setup people see all of them; everybody else their own. */
@@ -91,7 +95,7 @@ defineAction({
     const mail = await PostalMime.parse(i.email);
     if (!mail.from?.address) throw badRequest('That file is not an email. Save the message from the mail program as an .eml file.');
     const text = (mail.text || (mail.html ?? '').replace(/<style[\s\S]*?<\/style>|<[^>]+>/gi, ' ').replace(/[ \t]+/g, ' ')).trim();
-    const got = await receiveInbound(ctx.agency.id, { channel: 'email', from: mail.from.address, senderName: mail.from.name || null, to: box.address, subject: mail.subject ?? null, body: (text || '(The email had no text.)').slice(0, 100_000), providerId: mail.messageId ?? `${mail.from.address}|${mail.date}|${mail.subject}`, queueId: box.queue_id });
+    const got = await receiveInbound(ctx.agency.id, { channel: 'email', from: mail.from.address, senderName: mail.from.name || null, to: box.address, subject: mail.subject ?? null, body: (text || '(The email had no text.)').slice(0, 100_000), providerId: mail.messageId ?? `${mail.from.address}|${mail.date}|${mail.subject}`, queueId: box.queue_id, privateTo: box.user_id });
     // Mail to a person's own address is theirs to answer.
     if (box.user_id && got.threadId) await query(`update o_conversation set assignee_id = $2, owner_id = $2 where id = $1 and agency_id = $3 and assignee_id is null`, [got.threadId, box.user_id, ctx.agency.id]);
     return { place: 'inbox', added: got.handled !== 'duplicate', threadId: got.threadId };
@@ -112,9 +116,9 @@ defineAction({
     const data = Buffer.from(i.data, 'base64'); const fax = box.provider === 'fax';
     const audio = /\.(mp3|m4a|wav|ogg)$/i.exec(i.file_name)?.[1]?.toLowerCase();
     if (fax ? data.subarray(0, 5).toString() !== '%PDF-' : !audio) throw fieldError('data', fax ? 'A fax must be a PDF file.' : 'A voicemail must be an MP3, M4A, WAV, or OGG file.');
-    const thread = await createThread(ctx, { subject: `${fax ? 'Fax' : 'Voicemail'} from ${i.from}`, queueId: box.queue_id });
+    await assertClean(data); const thread = await createThread(ctx, { subject: `${fax ? 'Fax' : 'Voicemail'} from ${i.from}`, queueId: box.queue_id });
     const file = await keepFile(ctx.agency.id, { name: i.file_name, mime: fax ? 'application/pdf' : audio === 'mp3' ? 'audio/mpeg' : audio === 'm4a' ? 'audio/mp4' : `audio/${audio}`, data, object: 'conversation', recordId: thread.id, uploadedBy: ctx.user.id });
-    await sendMessage(ctx, thread.id, { channel: 'note', body: fax ? `Fax received on ${box.address} from ${i.from}.` : `Voicemail received on ${box.address} from ${i.from}. No transcript: no transcription service is connected.`, attachments: [file], checked: true } as never);
+    await keepReceived(ctx.agency.id, thread.id, { channel: fax ? 'fax' : 'voicemail', from: i.from, to: box.address, file, body: fax ? `Fax received on ${box.address} from ${i.from}.` : `Voicemail received on ${box.address} from ${i.from}. No transcript: no transcription service is connected.` });
     return { threadId: thread.id };
   },
 });

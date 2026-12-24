@@ -29,6 +29,7 @@ import { PreviewPanel } from './PreviewPanel';
 import { LogicPanel, ScoringPanel } from './RulesPanels';
 import { TranslationsPanel } from './TranslationsPanel';
 import { SettingsPanel, VersionsPanel } from './SettingsVersions';
+import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/clinical.css';
 
 type SaveState = 'saved' | 'waiting' | 'saving' | 'blocked' | 'error';
@@ -260,7 +261,7 @@ export function FormBuilderPage() {
   const { id } = useParams();
   const { can } = useMeta();
   const query = useClinical<FormDetail>(['form', id], id ? `/forms/${id}` : null);
-  if (!can('form_definition.view')) return <Page><Nothing title="Access denied">Ask your agency administrator for access to forms.</Nothing></Page>;
+  if (!can('form_definition.view')) return <Page><Nothing title="Access denied">Your role does not open forms. <AskAdmin /></Nothing></Page>;
   if (query.isLoading) return <Page><Skeleton active paragraph={{ rows: 12 }} /></Page>;
   if (query.error || !query.data) return <Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page>;
   if (!query.data.form.draft) return <Page><Nothing title="This form has no content" /></Page>;

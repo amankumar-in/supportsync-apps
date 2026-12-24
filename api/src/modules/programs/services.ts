@@ -42,8 +42,6 @@ export async function serviceAnswer(q: Q, agencyId: string, ask: ServiceAsk): Pr
 /** The same question for a case: its program, plan, service, site and the member's county. */
 export async function serviceOfCase(q: Q, agencyId: string, episode: Record<string, unknown>, on: string): Promise<ServiceAnswer> {
   const [p] = episode.program_id ? await q<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [episode.program_id, agencyId]) : [];
-  // What the member or a grant pays for needs no contract with a plan.
-  if (episode.payer_id && (await q(`select 1 from o_payer where id = $1 and agency_id = $2 and type in ('self_pay', 'grant')`, [episode.payer_id, agencyId])).length) return { ok: true, line: null, why: null };
   const [m] = episode.member_id ? await q<{ county: string | null }>(`select coalesce(m.county, (select c.county from o_coverage c where c.member_id = m.id and c.deleted_at is null and c.county is not null order by c.rank nulls last limit 1)) as county from o_member m where m.id = $1 and m.agency_id = $2`, [episode.member_id, agencyId]) : [];
   return serviceAnswer(q, agencyId, { service: (episode.service_key as string | null) ?? null, programType: p?.type ?? null, payer_id: (episode.payer_id as string | null) ?? null, county: m?.county ?? null, site_id: (episode.site_id as string | null) ?? null, on });
 }

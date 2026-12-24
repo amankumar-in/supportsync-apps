@@ -17,3 +17,12 @@
 .sec-facts dt { color: var(--ant-color-text-secondary); }
 .sec-facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 767px) { .sec-hours-row { grid-template-columns: 1fr; gap: 4px; } .sec-hours-times { grid-template-columns: 1fr auto 1fr; } .sec-facts { grid-template-columns: 1fr; } .sec-facts dd { margin-bottom: 6px; } }
+
+/* Single sign-on */
+.sec-copy { overflow-wrap: anywhere; }
+.sec-domain { padding: var(--ant-padding-sm) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.sec-domain-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ant-margin-xs); }
+.sec-domain-actions { display: flex; gap: var(--ant-margin-xxs); margin-inline-start: auto; }
+.sec-add { display: flex; align-items: flex-start; gap: var(--ant-margin-xs); margin-top: var(--ant-margin); }
+.sec-add .ant-form-item { flex: 1; margin: 0; }
+.sec-add > .ant-btn { margin-top: calc(var(--ant-control-height) - 2px); }

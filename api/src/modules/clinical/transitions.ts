@@ -4,6 +4,7 @@
 // the backup and the supervisors when it is not, a prompt to review the care plan, and, where the change may end ECM
 // with this agency, the rule shown as information and a person's decision. A recorded death stops every message to
 // the member at once. Nothing here creates an authorization, switches a payer or tells a plan anything.
+import { holdersOf } from '../../platform/by-role.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { isEcmType } from '../casework/program-rules.js';
 import { count } from '../../lib/words.js';
@@ -139,7 +140,7 @@ export async function escalateUnacknowledged(): Promise<number> {
   const late = await query<{ id: string; agency_id: string; number: string; owner_user_id: string | null; backup_user_id: string | null }>(
     `select id, agency_id, number, owner_user_id, backup_user_id from o_transition_event where deleted_at is null and acknowledged_at is null and escalated_at is null and ack_due_at is not null and ack_due_at < $1`, [now()]);
   for (const t of late) await inAgency(t.agency_id, async () => {
-    const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [t.agency_id]);
+    const supervisors = await holdersOf(t.agency_id, 'supervisor');
     const people = new Set([t.backup_user_id, ...supervisors.map((s) => s.user_id)].filter((id): id is string => Boolean(id) && id !== t.owner_user_id));
     for (const userId of people) await notify(t.agency_id, userId, { title: `Transition ${t.number} was not acknowledged in time`, body: 'The owner hasn’t acknowledged it. Open it and take it over, or check with the owner.', link: `/clinical/hospital-follow-ups/${t.id}`, kind: 'action' });
     await query(`update o_transition_event set escalated_at = $2 where id = $1`, [t.id, now()]);

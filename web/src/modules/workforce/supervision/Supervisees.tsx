@@ -13,6 +13,7 @@ import { RecordsCard } from '../../billing/RecordsCard';
 import { useActions, usePick, useRefreshOnSave } from '../people/helpers';
 import { PersonCell, count, useWorkforceRefresh } from '../people/shared';
 import type { Card, Overview } from './shared';
+import { Hire, PlacementEnd } from './Placement';
 import { TraineeAccess } from './TraineeAccess';
 
 export function Supervisees({ overview, onHours }: { overview: Overview; onHours: (userId: string) => void }) {
@@ -20,6 +21,7 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
   const { can, meta } = useMeta();
   const [access, setAccess] = useState<Card | null>(null); const supervises = (c: Card) => c.trainee && c.supervisors.some((s) => s.user_id === meta.user.id);
   const [changing, setChanging] = useState<Card | null>(null);
+  const [ending, setEnding] = useState<Card | null>(null); const [hiring, setHiring] = useState<Card | null>(null);
   useRefreshOnSave('supervision_assignment');
   const change = can('supervision_assignment.edit') && can('supervision_assignment.create');
   const over = overview.supervisors.filter((s) => s.over_limit);
@@ -37,7 +39,7 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
           { title: 'Open cases', key: 'cl', align: 'right', render: (_, c) => c.members_assigned },
           ...(overview.cards.some((c) => c.grants > 0) ? [{ title: 'Restricted access', key: 'g', align: 'right' as const, render: (_: unknown, c: Card) => c.grants || '' }] : []),
           { title: 'Placement ends', key: 'e', render: (_, c) => formatDate(c.placement_end) },
-          { title: '', key: 'a', align: 'right', render: (_, c) => <MoreActions items={[{ key: 'hours', label: 'Hours', onClick: () => onHours(c.user_id) }, { key: 'staff', label: <Link to={`/workforce/staff/${c.user_id}?tab=supervision`}>Staff profile</Link> }, ...(supervises(c) ? [{ key: 'access', label: 'Access to restricted records', onClick: () => setAccess(c) }] : []), ...(change ? [{ key: 'change', label: 'Change supervisor', onClick: () => setChanging(c) }] : [])]} /> },
+          { title: '', key: 'a', align: 'right', render: (_, c) => <MoreActions items={[{ key: 'hours', label: 'Hours', onClick: () => onHours(c.user_id) }, { key: 'staff', label: <Link to={`/workforce/staff/${c.user_id}?tab=supervision`}>Staff profile</Link> }, ...(supervises(c) ? [{ key: 'access', label: 'Access to restricted records', onClick: () => setAccess(c) }] : []), ...(change ? [{ key: 'change', label: 'Change supervisor', onClick: () => setChanging(c) }] : []), ...(c.trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setEnding(c) }] : []), ...(c.trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setHiring(c) }] : [])]} /> },
         ]} />
       {overview.canManage && (
         <Section title="Supervisors" extra={overview.setting === null ? <Link to="/workforce/settings">Setting status unknown</Link> : undefined}>
@@ -51,6 +53,8 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
         </Section>
       )}
       {access && <TraineeAccess card={access} onClose={() => setAccess(null)} />}
+      {ending && <PlacementEnd who={ending} onClose={() => setEnding(null)} />}
+      {hiring && <Hire who={hiring} onClose={() => setHiring(null)} />}
       {changing && <ChangeSupervisor card={changing} supervisors={overview.supervisors} onClose={() => setChanging(null)} />}
     </div>
   );

@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { featureProblem } from './features.js';
 import { readAddress, writeAddress } from './addresses.js';
 import { mayOpenTags } from './sensitive.js';
 import { htmlWords, safeHtml } from '../lib/safe-html.js';
@@ -11,7 +12,9 @@ import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { auditorClause } from './auditor-scope.js';
+import { recordLimitSql } from './record-limits.js';
 import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
+import { myQueuesSql } from './queue-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -453,7 +456,10 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 /** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
 export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
-  const reach = reachSql(ctx, sql, def, alias, asIf); if (!ctx.ownMembers?.length || !def) return reach;
+  let reach = reachSql(ctx, sql, def, alias, asIf);
+  // An administrator's limit on whose leads and referrals a person sees holds whatever the role reaches.
+  if (!asIf && !ctx.support && !ctx.auditor && (def?.key === 'lead' || def?.key === 'referral')) { const limit = recordLimitSql(def.key, alias, sql.p(ctx.user.id)); reach = reach ? `(${reach} and ${limit})` : limit; }
+  if (!ctx.ownMembers?.length || !def) return reach;
   // Nobody opens their own record, or that of a person they act for, with their staff sign-in, whatever their role.
   const f = def.key === 'member' ? 'id' : def.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; if (!f) return reach;
   const others = `(${alias}.${f} is null or ${alias}.${f} <> all(${sql.p(ctx.ownMembers)}::uuid[]))`; return reach ? `(${reach} and ${others})` : others;
@@ -481,7 +487,9 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
     ? `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})`
     : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
-  const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  // A CRM record that waits in a queue of mine is mine to see and accept.
+  const queue = def && !asIf && def.key !== 'task' && def.fields.some((f) => f.key === 'queue_id' && f.type === 'lookup' && f.ref === 'task_queue') ? `${alias}.queue_id in ${myQueuesSql(agency || sql.p(ctx.agency.id), me)}` : null;
+  const reach = `(${own}${care ? ` or ${care}` : ''}${queue ? ` or (${alias}.owner_id is null and ${queue})` : ''}${emergency ? ` or ${emergency}` : ''})`;
   // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
   if (asIf) return reach;
   const held = isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, agency || sql.p(ctx.agency.id), me, sql.p(agencyToday(ctx))) : null;
@@ -523,6 +531,8 @@ function setSql(object: ResolvedObject, set: Pick<ListOptions, 'filters' | 'matc
 /** Every filter of a list, also those in brackets. */
 export const allFilters = (set: Pick<ListOptions, 'filters' | 'within'>): NonNullable<ListOptions['filters']> => [...(set.filters ?? []), ...(set.within ?? []).flatMap(allFilters)];
 
+/** A name of several parts (Maria Elena, Lopez-Ruiz) is known by each of them. */
+const partsOf = (col: string) => `string_to_array(translate(${col}, '-', ' '), ' ')`;
 const BORN = /^(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(\d{4})-(\d{2})-(\d{2}))$/;
 /** Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
  *  Words in quotes stand together. A phone number is found however it is written, and a date of birth as it is written on a card (03/14/1961). */
@@ -544,8 +554,8 @@ function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<Lis
     if (options.how && /^[\p{L}'’-]{3,}$/u.test(word)) {
       const low = word.toLowerCase(); const called = nicknames(low);
       if (people.length) {
-        if (called.length) { const c = sql.p(called); any.push(...people.filter((f) => f.first).map((f) => `split_part(${f.col}, ' ', 1) = any(${c}::text[])`)); }
-        const one = sql.p(low); any.push(...people.map((f) => `(${f.col} <> '' and dmetaphone(${f.col}) = dmetaphone(${one}::text))`));
+        if (called.length) { const c = sql.p(called); any.push(...people.filter((f) => f.first).map((f) => `${partsOf(f.col)} && ${c}::text[]`)); }
+        const one = sql.p(low); any.push(...people.map((f) => `exists (select 1 from unnest(${partsOf(f.col)}) w where w <> '' and dmetaphone(w) = dmetaphone(${one}::text))`));
         if (options.how === 'near') any.push(...people.map((f) => `similarity(${f.col}, ${one}::text) > 0.35`));
       } else if (options.how === 'near') any.push(`word_similarity(${sql.p(low)}::text, lower(${nameExpr(object.base)})) > 0.45`);
     }
@@ -717,10 +727,10 @@ export async function listChanged(ctx: Ctx, key: string, options: Pick<ListOptio
 /** The most records that can be chosen at once. */
 export const MOST_CHOSEN = 5000;
 /** Every record a list holds, for work on all of them: their ids in the order of the list, how many, and the first names to show before anything runs. */
-export async function listIds(ctx: Ctx, key: string, options: ListOptions = {}): Promise<{ ids: string[]; total: number; names: string[] }> {
+export async function listIds(ctx: Ctx, key: string, options: ListOptions = {}, most = MOST_CHOSEN): Promise<{ ids: string[]; total: number; names: string[] }> {
   const whole = await resolveObject(ctx.agency.id, key); const object = fieldsFor(ctx, whole); assertObjectPermission(ctx, object, 'view');
   const asked = await withGroups(ctx, askedOf(ctx, whole, { ...options, deleted: false, system: false }), false, key); const sql = new Sql(); const where = whereSql(ctx, object, asked, sql); const table = tableOf(object.base);
-  const [count] = await query<{ n: number }>(`select count(*)::int as n from ${table} t where ${where}`, sql.params); const total = count?.n ?? 0; if (total > MOST_CHOSEN) return { ids: [], total, names: [] };
+  const [count] = await query<{ n: number }>(`select count(*)::int as n from ${table} t where ${where}`, sql.params); const total = count?.n ?? 0; if (total > most) return { ids: [], total, names: [] };
   const rows = await query<{ id: string; name: string | null }>(`select t.id, ${nameExpr(object.base)} as name from ${table} t where ${where} order by ${orderSql(ctx, object, asked.sort, await listOrder(ctx, object, asked.sort))}`, sql.params);
   return { ids: rows.map((r) => r.id), total, names: rows.slice(0, 5).map((r) => r.name || 'Untitled') };
 }
@@ -1019,6 +1029,8 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
     }
     case 'user': {
       const id = raw === 'me' ? ctx.user.id : String(raw);
+      // The product itself is nobody: work it does at night leaves "assigned by" and the like empty.
+      if (id === ctx.user.id && personId(ctx) === null && !field.required) return null;
       const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
       if (!found.length) return fail('choose a staff member.');
       return id;
@@ -1030,7 +1042,11 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
   }
 }
 
-const nextNumber = (q: typeof query, agencyId: string, def: ObjectDef) => nextOf(q, agencyId, def.key, `${def.numberPrefix}-`, 6);
+/** The agency's own form of a record number (Admin, Defaults): letters in front and how many digits. Records on file keep theirs. */
+const nextNumber = async (q: typeof query, agencyId: string, def: ObjectDef) => {
+  const [own] = await q<{ n: { prefix?: string; digits?: number } | null }>(`select settings #> array['numbering', $2] as n from agency where id = $1`, [agencyId, def.key]);
+  return nextOf(q, agencyId, def.key, `${own?.n?.prefix ?? def.numberPrefix}-`, own?.n?.digits ?? 6);
+};
 async function nextOf(q: typeof query, agencyId: string, counter: string, prefix: string, digits: number): Promise<string> {
   const rows = await q<{ value: number }>(
     `insert into counter (agency_id, key, value) values ($1, $2, 1) on conflict (agency_id, key) do update set value = counter.value + 1 returning value`,
@@ -1274,6 +1290,12 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     } else if (!existing) columns.owner_id = personId(ctx);
 
     await sameMember(object, columns, custom, existing, issues, q);
+    // A feature that the agency turned off, everywhere or in this program or site. Only work of a person asks: nothing a member does, and no import, is stopped by it (CUST-015, CUST-215).
+    if (ctx.role.key !== 'system' && !options.incomplete && featureProblem(ctx.agency, def.key, columns, existing, () => '')) {
+      // Named only when this person chose it just now: the program of a record on file may be one they may not read.
+      const names = new Map((await q<{ id: string; name: string }>(`select id::text, name from o_program where agency_id = $1 union all select id::text, name from o_site where agency_id = $1`, [ctx.agency.id])).map((r) => [r.id, r.name]));
+      const no = featureProblem(ctx.agency, def.key, columns, existing, (kind, id) => (Object.values(columns).includes(id) ? names.get(id) : null) ?? `this ${kind}`)!; issues.push({ path: no.field, message: no.message });
+    }
     // A site that is out of use stays on what already names it and is chosen for nothing new (CUST-013).
     if (!options.system && !options.incomplete) for (const f of object.fields.filter((x) => x.ref === 'site' || x.listOf === 'site')) {
       const set = f.custom ? custom[f.key] : columns[f.key]; const had = currentValue(f); const fresh = (Array.isArray(set) ? set : set ? [set] : []).filter((v) => isUuid(v) && v !== had && !(Array.isArray(had) && had.includes(v)));

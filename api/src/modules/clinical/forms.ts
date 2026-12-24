@@ -474,7 +474,7 @@ const flagged = (severity: string, notifySupervisor?: boolean) => Boolean(notify
 async function inRole(ctx: Ctx, roleKey: string, episodeId: string | null): Promise<string | null> {
   const [row] = await query<{ user_id: string }>(
     `select m.user_id from staff_account m join role r on r.id = m.role_id left join o_episode e on e.id = $3 and e.agency_id = m.agency_id
-      where m.agency_id = $1 and m.status = 'active' and r.key = $2
+      where m.agency_id = $1 and m.status = 'active' and $2 = any(held_role_keys(m.agency_id, m.user_id))
       order by (m.user_id = e.care_manager_id or m.user_id = e.supervisor_id) desc nulls last, m.created_at limit 1`, [ctx.agency.id, roleKey, episodeId]);
   return row?.user_id ?? null;
 }
@@ -794,7 +794,7 @@ export async function printResponse(ctx: Ctx, id: string) {
       { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: dayWords(member.date_of_birth, lang) }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
       { label: 'Date given', value: dayWords(response.administered_on, lang) }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
     ],
-    signatures: response.signed_at ? [{ role: 'Signed by', name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
+    signatures: response.signed_at ? [{ role: `Signed${response.signed_as ? ` as ${String(response.signed_as)}` : ''} by`, name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
     amendments: ((response.amendments ?? []) as Amendment[]).map((a) => ({ at: a.at, by: a.by_name, reason: a.reason, text: a.text })),
   });
 }

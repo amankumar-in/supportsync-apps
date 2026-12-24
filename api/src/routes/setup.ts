@@ -1,5 +1,9 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { hasRole } from '../platform/by-role.js';
+import { assertClean } from '../modules/documents/storage.js';
+import { typedKey } from '../lib/typed-key.js';
+import { settingWords } from '../lib/words.js';
 import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import { handOverLink } from '../auth/held-link.js';
@@ -13,9 +17,10 @@ import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancel
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
-import { devicesOf, removeDevice, factOf, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
+import { boundKey, devicesOf, removeDevice, factOf, mayChangeWays, onlyFor, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
+import { askAgain } from '../auth/sso.js';
 import { countryOf } from '../auth/events.js';
-import { policyOf, sessionLimitsFor } from '../auth/policy.js';
+import { idleOn, policyOf, sessionLimitsFor } from '../auth/policy.js';
 import { endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
 import { prove, proofWays } from '../modules/portal/step-up.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
@@ -27,6 +32,7 @@ import { auth } from '../auth/auth.js';
 import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires } from '../auth/passwords.js';
 import { dayIn } from '../lib/agency-date.js';
 import '../modules/security/emergency-access.js';
+import '../modules/security/single-sign-on.js';
 import '../modules/security/match-access.js';
 import '../modules/security/sensitive-records.js';
 import '../modules/security/signals.js';
@@ -43,7 +49,19 @@ import { tableOf } from '../platform/ddl.js';
 import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, slug } from '../platform/registry.js';
+import '../modules/setup/applied.js';
 import '../modules/setup/history.js';
+import { guarded } from '../platform/guardrails.js';
+import '../modules/setup/settings-history.js';
+import '../modules/setup/defaults.js';
+import '../modules/setup/formats.js';
+import '../modules/setup/features.js';
+import '../modules/setup/hours.js';
+import '../modules/setup/items.js';
+import '../modules/setup/guardrails.js';
+import '../modules/setup/starters.js';
+import { setupHomeRoutes } from '../modules/setup/home.js';
+import '../modules/platform-console/setup-requests.js';
 import { accessDiff, accessNow, applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
@@ -74,7 +92,7 @@ export async function setupRoutes(app: FastifyInstance) {
   });
   app.post('/api/setup/agency/logo', async (request) => {
     const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const file = await request.file({ limits: { fileSize: 5 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
-    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); const use = z.enum(['logo', 'icon', 'sign_in']).default('logo').parse((request.query as { use?: string }).use); return keepLogo(ctx.agency.id, data, use);
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); await assertClean(data); const use = z.enum(['logo', 'icon', 'sign_in']).default('logo').parse((request.query as { use?: string }).use); return keepLogo(ctx.agency.id, data, use);
   });
   // A logo stands on sign-in pages and in emails, so anybody may load it. Its address is made from the picture itself and never changes.
   app.get<{ Params: { file: string } }>('/api/public/brand/:file', async (request, reply) => {
@@ -90,11 +108,17 @@ export async function setupRoutes(app: FastifyInstance) {
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
-    const { idleMinutes, maxHours, staff } = await sessionLimitsFor(user.id); return { ok: true, user_id: user.id, idle_minutes: idleMinutes, max_hours: maxHours, locks: staff };
+    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, locks: staff, typed_key: typedKey(user.id) };
   });
   // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
   app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
-  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); return { name: user.name, passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id) }; });
+  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); return { name: user.name, passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id), sso: await askAgain(request.staff!.sessionId) }; });
+  /** After a sign-in through an identity provider that asked for no second factor: the person's own passkey is one. */
+  app.get('/api/session/confirm', async (request) => { const user = await requireUser(request); const fact = await factOf(request.staff!.sessionId); return { name: user.name, needed: onlyFor(fact) !== null, passkey: (await proofWays(request)).passkey, may_add: (await mayChangeWays({ id: request.staff!.sessionId, userId: user.id })) === null }; });
+  app.post('/api/session/confirm', async (request) => {
+    await requireUser(request); const b = z.object({ passkey: z.looseObject({ id: z.string() }) }).parse(request.body); await prove(request, { passkey: b.passkey });
+    await queryAs('sign-in', `update session_fact set second = 'passkey', key_bound = $2, fresh = true where session_id = $1 and method = 'sso'`, [request.staff!.sessionId, await boundKey(b.passkey.id)]); return { ok: true };
+  });
   app.post('/api/session/unlock', async (request) => {
     const user = await requireUserLocked(request); const b = z.object({ password: z.string().min(1, 'Password is required.').max(200).optional(), passkey: z.record(z.string(), z.unknown()).optional() }).refine((v) => v.password || v.passkey, 'Password is required.').parse(request.body);
     if (!b.passkey && !(await passwordUnlocks(user.id))) throw badRequest('Unlock with your passkey.');
@@ -102,7 +126,7 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   /** Where this account may go: the staff app, the member website, the Operator console. Asked after signing in. */
-  app.get('/api/session/places', async (request) => ({ places: await placesOf((await requireUser(request)).id) }));
+  app.get('/api/session/places', async (request) => { const user = await requireUser(request); return { places: onlyFor(await factOf(request.staff!.sessionId)) ? ['staff'] : await placesOf(user.id) }; });
 
   // ----- People -----
   app.get('/api/setup/users', async (request) => {
@@ -187,12 +211,13 @@ export async function setupRoutes(app: FastifyInstance) {
       [target.id, body.roleId ?? target.role_id, body.teamId === undefined ? target.team_id : body.teamId, body.status ?? target.status, now()]);
     // The main role is not also an additional one. Somebody who is let in again starts without the old last day.
     if (body.roleId) await query(`delete from staff_role where agency_id = $1 and user_id = $2 and role_id = $3`, [ctx.agency.id, target.user_id, body.roleId]);
-    if (body.status === 'active' && target.status !== 'active') await query(`update membership set access_ends_on = null where id = $1 and access_ends_on < agency_day(agency_id, $2)`, [target.id, now()]);
+    if (body.status === 'active' && target.status !== 'active') { await query(`update membership set access_ends_on = null where id = $1 and access_ends_on < agency_day(agency_id, $2)`, [target.id, now()]); await query(`update o_staff_profile set status = 'active', end_date = case when end_date < agency_day($1, $3) then null else end_date end, updated_at = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, target.user_id, now()]); }
     // Everything else about the person is on their staff profile.
     await saveStaffFacts(ctx, target.user_id, { supervisor_id: body.supervisorUserId, job_title: body.title, credential_suffix: body.credentials, npi: body.npi, work_phone: body.phone, languages: body.languages, staff_classification: body.staffClassification });
     if (body.status === 'deactivated') {
       await (await import('../modules/workforce/leaving.js')).endAccess(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
     }
+    if (body.roleId || (body.status === 'active' && target.status !== 'active')) await (await import('../modules/workforce/duties.js')).settleDuties(ctx, String(target.user_id));
     // Charges held only because this person's staff type was missing are checked again now that it is known.
     if (body.staffClassification !== undefined || (body.npi !== undefined && body.npi !== target.npi)) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
     const changes = accessDiff(was, await accessNow(ctx, target.user_id));
@@ -318,6 +343,7 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   await auditLogRoutes(app);
+  await app.register(setupHomeRoutes);
 
   // ----- Notifications -----
   app.get('/api/notifications', async (request) => {
@@ -348,8 +374,8 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
     const { twoStepAlways, DEFAULT_POLICY } = await import('../auth/policy.js');
-    const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
-      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
+    const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sso: boolean; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
+      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, exists (select 1 from sso_link l join sso_provider sp on sp.id = l.provider_id where l.user_id = u.id and l.agency_id = $1 and sp.status = 'on') as sso, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
          from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
     // Only people with failures today can be locked, so nobody else is looked up.
@@ -361,7 +387,12 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const { policySchema, forgetSessionLimits, twoStepAlways } = await import('../auth/policy.js');
-    const patch = policySchema.parse(request.body ?? {});
+    const asked = (request.body ?? {}) as { idleMinutes?: unknown; maxHours?: unknown; requireTwoStep?: unknown };
+    if (Number(asked.idleMinutes) > 15) throw guarded('session_limits', 'The screen locks after 15 minutes at the latest.', 'idleMinutes');
+    if (Number(asked.maxHours) > 12) throw guarded('session_limits', 'A sign-in ends after 12 hours at the latest.', 'maxHours');
+    if (asked.requireTwoStep !== undefined && asked.requireTwoStep !== 'everyone' && twoStepAlways(ctx.agency)) throw guarded('two_steps', 'Two-step sign-in cannot be turned off at an agency with real records.', 'requireTwoStep');
+    // Single sign-on has its own checks (modules/security/single-sign-on.ts).
+    const { ssoRequired: _required, ssoLocalAdmins: _admins, ...patch } = policySchema.parse(asked);
     const before = policyOf(ctx.agency as unknown as { settings: Record<string, unknown> });
     delete patch.passwordExpirySince;
     const next = { ...before, ...patch };
@@ -374,7 +405,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (next.accessHours && !next.accessHours.days.some(Boolean)) throw badRequest('Choose the hours for at least one day.');
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     forgetSessionLimits(); forgetPasswordExpiry(); invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).join(', ') || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${settingWords(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before]))) || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
     return { policy: next };
   });
   app.get<{ Querystring: { outcome?: string; userId?: string; before?: string } }>('/api/admin/sign-ins', async (request) => {
@@ -386,9 +417,9 @@ export async function setupRoutes(app: FastifyInstance) {
     if (request.query.userId) { params.push(request.query.userId); where += ` and e.user_id = $${params.length}`; }
     if (request.query.before) { params.push(request.query.before); where += ` and e.at < $${params.length}::timestamptz`; }
     const rows = await queryAs('sign-in', 
-      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent, e.place
-         from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
-        where true ${where} order by e.at desc limit 200`, params);
+      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent, e.place, e.detail
+         from auth_event e left join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
+        where (m.user_id is not null or e.through_agency = $1) and (e.through_agency is null or e.through_agency = $1) ${where} order by e.at desc limit 200`, params);
     return { events: rows };
   });
   app.get('/api/me/access-hours', async (request) => {
@@ -478,7 +509,7 @@ export async function setupRoutes(app: FastifyInstance) {
   /** Supervisor dashboard: counts only (CM-S19). */
   app.get<{ Querystring: { scope?: string; program?: string; site?: string } }>('/api/home/supervisor', async (request) => {
     const ctx = await requireMember(request);
-    if (!(ctx.role.key === 'supervisor' || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
+    if (!(hasRole(ctx, 'supervisor') || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
     return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team', request.query.program ? z.string().uuid().parse(request.query.program) : null, request.query.site ? z.string().uuid().parse(request.query.site) : null);
   });
 

@@ -10,7 +10,7 @@ import { buildApp } from '../src/app.js';
 
 const read2 = (f: string) => readFileSync(join(import.meta.dirname, f), 'utf8');
 describe('what reloads the page', () => {
-  let changes = 0; beforeAll(async () => { await buildApp({ logger: false }); /* Loads every action. */ vi.stubGlobal('window', { dispatchEvent: () => { changes += 1; return true; } }); }, 60_000);
+  let changes = 0; beforeAll(async () => { await buildApp({ logger: false }); /* Loads every action. */ vi.stubGlobal('window', { dispatchEvent: (e: Event) => { if (e.type === 'supportsync:changed') changes += 1; return true; } }); }, 60_000);
   const reloads = (path: string, method = 'POST') => { changes = 0; announceChange(path, method); return changes > 0; };
   it('the server says of every reading action, and of what a page asks by itself, that nothing changed', () => {
     const all = allActions(); expect(all.filter((a) => a.effect === 'read').length).toBeGreaterThan(50); expect(all.filter((a) => onlyAsks(a.name) !== (a.effect === 'read' || ['hold_pen', 'release_pen', 'remember_record', 'remember_search'].includes(a.name))).map((a) => a.name)).toEqual([]);
@@ -31,7 +31,7 @@ describe('what reloads the page', () => {
   });
   it('a question that fills a panel never reloads the page, also when it is sent as a POST; a save does', async () => {
     for (const store of ['localStorage', 'sessionStorage']) vi.stubGlobal(store, { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }); vi.stubGlobal('fetch', async () => new Response('{}', { status: 200 }));
-    let listener = () => {}; let heard = 0; vi.stubGlobal('window', { dispatchEvent: () => { heard += 1; listener(); return true; }, addEventListener: (_: string, run: () => void) => { listener = run; }, setTimeout, clearTimeout });
+    let listener = () => {}; let heard = 0; vi.stubGlobal('window', { dispatchEvent: (e: Event) => { if (e.type === 'supportsync:changed') { heard += 1; listener(); } return true; }, addEventListener: (_: string, run: () => void) => { listener = run; }, setTimeout, clearTimeout });
     const { QueryClient, QueryObserver } = await import('../../web/node_modules/@tanstack/react-query/build/modern/index.js'); const { api } = await import('../../web/src/lib/api.js'); const { refreshOnChange } = await import('../../web/src/lib/refresh.js');
     const client = new QueryClient(); refreshOnChange(client); let asked = 0;
     const panel = new QueryObserver(client, { queryKey: ['a panel'], queryFn: () => { asked += 1; return api('/api/some/question', { json: {} }); } }); const stop = panel.subscribe(() => undefined);

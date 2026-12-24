@@ -54,3 +54,6 @@ card('GET /api/documents/:id/view', 'open_document', 'Show a document', 'Opens a
 card('GET /api/documents/cover-sheet', 'download_cover_sheet', 'Download a cover sheet', 'A cover sheet with a code, so that a scan or fax files itself. member and category of the pages behind it.', { does: 'file', button: 'Download' });
 actionCard('create_document_link', { does: 'link', button: 'Make link', asks: [{ key: 'password', label: 'Password to open it, 8 characters or more', kind: 'secret', optional: true }], show: [{ key: ['url', 'path'], label: 'Link', kind: 'link' }], tell: ['id'] });
 actionCard('create_upload_link', { does: 'link', button: 'Make link', show: [{ key: ['url', 'path'], label: 'Upload link', kind: 'link' }], tell: ['id'] });
+actionCard('request_member_document', { does: 'link', button: 'Send request', show: [{ key: ['path'], label: 'Upload link to give the member', kind: 'link' }], tell: ['todo_id', 'sent', 'problem'] });
+actionCard('make_intake_key', { does: 'link', button: 'Connect', show: [{ key: ['key'], label: 'Key. It is not shown again.', kind: 'text' }], tell: ['id'] });
+actionCard('invite_to_document', { does: 'link', button: 'Send invitation', show: [{ key: ['path'], label: 'Link', kind: 'link' }], tell: ['id'] });

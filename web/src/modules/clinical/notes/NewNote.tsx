@@ -16,6 +16,7 @@ import { cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, 
 import { memberPath } from '../shared';
 import { TraineeWords } from '../supervision/TraineeAccess';
 import type { NoteRow } from './data';
+import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/notes.css';
 
 interface Last { type?: string; contact_method?: string; place_of_service?: string; templates?: Record<string, string> }
@@ -97,7 +98,7 @@ export function NewNote() {
 
   const from = params.get('member'); const back = { to: from ? memberPath(from) : '/notes', label: from ? 'Member' : 'Notes' };
   const title = attempt ? 'Log outreach attempt' : quick ? 'Quick note' : 'New note';
-  if (!can('note.create')) return <Page><Head title={title} back={back} /><Nothing title="Access denied">Your role does not write notes. An administrator can give access.</Nothing></Page>;
+  if (!can('note.create')) return <Page><Head title={title} back={back} /><Nothing title="Access denied">Your role does not write notes. <AskAdmin /></Nothing></Page>;
   if (skip && !problem) return <Page><Head title={title} back={back} /><Skeleton active /></Page>;
   const episodeLabel = (e: NonNullable<typeof episodes.data>[number]) => `${e._labels?.program_id ?? 'Program'} · ${e._name ?? 'Episode'} · ${option('episode_stage', e.stage)?.label ?? ''}${e.closed_on ? ' (closed)' : ''}`;
   const offered = templates.data?.forms ?? [];

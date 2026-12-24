@@ -36,6 +36,8 @@ export interface Entry {
   at?: Date | string | null; by?: string | null; /** Correcting an earlier entry. */ correctsId?: string; correction?: string; voided?: boolean;
 }
 
+/** The state an organization on file is in. Null when it is not known. */
+export const stateOf = async (ctx: Ctx, organizationId: string | null | undefined): Promise<string | null> => (organizationId ? (await query<{ state: string | null }>(`select state from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, organizationId]))[0]?.state?.trim().toUpperCase() || null : null);
 const placeOf = async (ctx: Ctx, e: Entry): Promise<{ state: string | null; address: string | null }> => {
   const [o] = e.recipientOrganizationId ? await query<{ street: string | null; unit: string | null; city: string | null; state: string | null; zip: string | null }>(`select street, unit, city, state, zip from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, e.recipientOrganizationId]) : [];
   const address = o?.street ? [o.street, o.unit, o.city, [o.state, o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
@@ -192,7 +194,7 @@ defineAction({
   run: async (ctx, { id, ...c }) => { const made = await correctDisclosure(ctx, id, c); return { id: made.id, number: made.number }; },
 });
 defineAction({
-  name: 'suspend_disclosure_accounting', title: 'Temporarily exclude a disclosure from the member’s accounting', effect: 'final', duty: true, permission: ['compliance.manage'],
+  name: 'suspend_disclosure_accounting', title: 'Exclude a disclosure from the member’s accounting for a time', effect: 'final', duty: true, permission: ['compliance.manage'],
   description: 'For a disclosure to an oversight or law enforcement agency that states that telling the member would impede its work. A spoken request holds for 30 days at most.',
   input: z.object({ id: entryId, asked_by: z.string().trim().min(2, 'Agency and official is required.').max(250).describe('The agency and the official who asked.'), form: z.enum(['written', 'oral'], 'Request is required.').describe('In writing or spoken.'), stated_on: z.iso.date('Request date is required.').describe('The day of the request.'), until: z.iso.date('End date is required.').describe('The last day to leave it out.') }),
   run: async (ctx, { id, ...i }) => { const saved = await suspendAccounting(ctx, id, i); return { id: saved.id, until: i.until }; },

@@ -9,6 +9,8 @@ import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
+import { MailLoggingRules } from '../messaging/MailLogging';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
 
 /** Kept by SupportSync in the server; no setting reaches them (SCRM-187). */
@@ -25,7 +27,7 @@ interface Share { user_id: string; name: string; given: number; open: number }
 
 export function CrmSettingsPage() {
   const { can } = useMeta(); const { data, isLoading, refetch } = useQuery({ queryKey: ['crm-settings'], queryFn: () => api<Settings>('/api/actions/get_crm_settings', { json: {} }) });
-  if (!can('setup.customize')) return <Page><Nothing title="You cannot open CRM settings">An agency administrator can change them.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Nothing title="You cannot open CRM settings"><AskAdmin /></Nothing></Page>;
   if (isLoading) return <Page><Skeleton active /></Page>;
   if (!data) return <Page><Nothing title="CRM settings could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /></Page>;
   return <SettingsForm start={data} />;
@@ -76,6 +78,7 @@ function SettingsForm({ start }: { start: Settings }) {
         <Section title="Leads by email">
           <Form.Item label="Intake email address" htmlFor="intake"><Input id="intake" className="crm-short" type="email" maxLength={120} placeholder="None" value={s.intake_email ?? ''} onChange={(e) => set({ intake_email: e.target.value.trim() || null })} /></Form.Item>
         </Section>
+        <MailLoggingRules />
         <Section title="Partner agreements">
           <Form.Item label="Create a renewal task this long before a BAA or MOU ends" htmlFor="days"><InputNumber id="days" min={1} max={365} value={s.agreement_reminder_days} suffix="days" onChange={(v) => set({ agreement_reminder_days: v ?? 60 })} /></Form.Item>
         </Section>

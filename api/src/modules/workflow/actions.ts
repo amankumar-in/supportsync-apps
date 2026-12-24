@@ -2,6 +2,7 @@
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
 import { publicHttps, resolvesPublicly } from '../../lib/public-address.js';
+import { an } from '../../lib/words.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -93,7 +94,7 @@ const how = (env: ActionEnv) => (env.access === 'person' ? {} : { system: true }
 const norm = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
 export function poolMembers(people: Person[], pool: Pool): Person[] {
-  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_key === pool.roleKey) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
+  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_keys.includes(pool.roleKey)) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
 }
 
 const poolKey = (pool: Pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}${pool.queueId ? `:${pool.queueId}` : ''}`;
@@ -327,9 +328,9 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'create_record': {
       if (!getObject(action.object)) return { ...base, status: 'failed', detail: 'The record type this makes no longer exists. Choose it again.', error: 'unknown_object' };
       const values = renderValues(action.values, scope, options); const no = await refused(actionEnv, 'create', action.object, null, values); if (no) return fail(no, 'locked_field');
-      if (dryRun) return done(`Would create a ${getObject(action.object)!.label.toLowerCase()}.`, { values });
+      if (dryRun) return done(`Would create ${an(getObject(action.object)!.label.toLowerCase())}.`, { values });
       const created = await createRecord(ctx, action.object, values, how(actionEnv));
-      return done(`Created a ${getObject(action.object)!.label.toLowerCase()}.`, { id: created.id });
+      return done(`Created ${an(getObject(action.object)!.label.toLowerCase())}.`, { id: created.id });
     }
     case 'start_workflow': {
       const name = await workflowName(agencyId, action.definitionKey);

@@ -258,9 +258,9 @@ export function noteContentHash(note: Record<string, unknown>): string {
 
 export interface CosignDecision { required: boolean; reason: string | null }
 /** Whether a note must wait for a supervisor's co-signature. */
-export function cosignRequirement(input: { roleKey: string; noteType: string | null; personFlag?: boolean; requested?: boolean }, settings: Pick<ClinicalSettings, 'cosignRoles' | 'cosignNoteTypes'>): CosignDecision {
+export function cosignRequirement(input: { roleKey: string; /** The standard role it was made from. */ roleKind?: string | null; noteType: string | null; personFlag?: boolean; requested?: boolean }, settings: Pick<ClinicalSettings, 'cosignRoles' | 'cosignNoteTypes'>): CosignDecision {
   // A trainee's note always waits, whatever the agency set for other roles.
-  if (input.roleKey === 'trainee' || settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
+  if (input.roleKey === 'trainee' || input.roleKind === 'trainee' || settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
   if (input.personFlag) return { required: true, reason: 'This person’s notes need a supervisor’s co-signature.' };
   if (input.noteType && settings.cosignNoteTypes.includes(input.noteType)) return { required: true, reason: 'This type of note needs a co-signature.' };
   if (input.requested) return { required: true, reason: 'The author asked for a co-signature.' };
@@ -343,6 +343,8 @@ export const ascmiForms = {
   ascmi_non_ab133: { number: 'DHCS 0309', edition: 'New 08/2025, Version 2.0', permissions: ['SUD_PART2', 'HOUSING', 'MENTAL_HEALTH', 'IDD', 'HIV', 'GENETIC'] },
 } as const;
 export const ascmiRevocationForm = { number: 'DHCS 0310', edition: 'New 08/2025' } as const;
+/** From this day the state's form is the release that is offered first (DHCS). */
+export const ASCMI_DEFAULT_FROM = '2027-01-01';
 export type AscmiType = keyof typeof ascmiForms;
 export const isAscmi = (type: unknown): type is AscmiType => type === 'ascmi_ab133' || type === 'ascmi_non_ab133';
 

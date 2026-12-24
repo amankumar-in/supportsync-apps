@@ -159,8 +159,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(isAppointment && !notYet && event.staff_id === me && ['site', 'member_home', 'community', 'address'].includes(event.location_type ?? '') && !event.status?.startsWith('cancelled') && can('feature.expenses') ? [{ key: 'mileage', icon: <CarOutlined />, label: 'Add mileage' }] : []),
     ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
     ...(offline.mayKeep && isAppointment && event.member_id && !closed && nowMs < new Date(event.end_at).getTime() + 86_400_000 && new Date(event.start_at).getTime() < nowMs + 86_400_000 ? [keptHere ? { key: 'offline-drop', icon: <CloudDownloadOutlined />, label: 'Remove from this device' } : { key: 'offline', icon: <CloudDownloadOutlined />, label: 'Make available offline' }] : []),
-    { key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' },
-    { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
+    ...(can('feature.print') ? [{ key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' }] : []),
+    ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
     ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }] : []),
     ...sensitive.items.map(({ key, label }) => ({ key, icon: <LockOutlined />, label })),
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
@@ -283,7 +283,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
-      {isAppointment && event.can_edit && event.id && <SafetyCheckIn eventId={event.id} />}
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
       {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
@@ -447,7 +446,7 @@ function InviteGuests({ event }: { event: CalEvent }) {
       <Modal open={open} title="Invite guests" okText="Invite" okButtonProps={{ disabled: !staff.length && !emails.length, loading: busy }} onCancel={() => setOpen(false)} onOk={() => void invite()} width={440} zIndex={2200} destroyOnHidden>
         <Form layout="vertical">
           <Form.Item required={!emails.length} label="Staff" htmlFor="inv-staff"><StaffSelect id="inv-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} exclude={(event.attendees ?? []).map((a) => a.user_id!).filter(Boolean)} /></Form.Item>
-          <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Email addresses" /></Form.Item>
+          <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffix={null} placeholder="Email addresses" /></Form.Item>
         </Form>
       </Modal>
     </>

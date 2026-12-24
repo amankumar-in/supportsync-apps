@@ -6,10 +6,12 @@ import { useState } from 'react';
 import { searchBox } from '../../ui/Choose';
 import { act } from '../cards/data';
 import { ColumnTable } from './ColumnTable';
+import { useMeta } from '../../lib/meta';
+import { NewField, type NewFor } from './NewField';
 import { useStep, type ColumnMap, type Mode, type View } from './data';
 
 export function ColumnsStep({ view }: { view: View }) {
-  const { batch: b, type, columns, options, problems } = view; const { step, busy, problem } = useStep(b.id); const [naming, setNaming] = useState<string | null>(null);
+  const { batch: b, type, columns, options, problems } = view; const { step, busy, problem } = useStep(b.id); const { can } = useMeta(); const [adding, setAdding] = useState<NewFor | null>(null); const [naming, setNaming] = useState<string | null>(null);
   const saved = useQuery({ queryKey: ['import-mappings', b.object], queryFn: () => act<{ mappings: Array<{ id: string; name: string }> }>('list_import_mappings', { object: b.object }) });
   const set = (input: Record<string, unknown>) => step('set_import_columns', input);
   const change = (column: string, patch: Partial<ColumnMap>) => void set({ mapping: b.mapping.map((m) => (m.column === column ? (patch.field !== undefined && patch.field !== m.field ? { column, field: patch.field } : { ...m, ...patch }) : m)) });
@@ -26,7 +28,8 @@ export function ColumnsStep({ view }: { view: View }) {
         <Button onClick={() => setNaming('')}>Save mapping</Button>
       </div>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
-      <ColumnTable rows={b.row_count} busy={busy === 'set_import_columns'} options={options} fields={fields} onChange={change} columns={columns.map((c) => ({ column: c.column, ...c.profile, map: c.map[0] ?? null, words: c.words, ask_date_order: c.ask_date_order || (c.mixed_dates && !c.map[0]?.date_order) }))} />
+      <ColumnTable rows={b.row_count} busy={busy === 'set_import_columns'} options={options} fields={fields} onChange={change} onNew={can('setup.customize') ? setAdding : undefined} columns={columns.map((c) => ({ column: c.column, ...c.profile, map: c.map[0] ?? null, words: c.words, ask_date_order: c.ask_date_order || (c.mixed_dates && !c.map[0]?.date_order) }))} />
+      {adding && <NewField object={b.object} from={adding} onClose={() => setAdding(null)} onAdded={(key) => set({ mapping: b.mapping.map((m) => (m.column === adding.column ? { column: m.column, field: key } : m)) })} />}
       {same.length > 0 && <div className="im-same">{same.map((f) => <label key={f.key} className="im-inline">{f.label} of every row <Select className="im-match" aria-label={`${f.label} of every row`} placeholder="Select" allowClear value={b.options.same?.[f.key]} showSearch={searchBox(options[f.key]!.length)} options={options[f.key]} onChange={(v?: string) => { const next = { ...b.options.same }; if (v) next[f.key] = v; else delete next[f.key]; void set({ same: next }); }} /></label>)}</div>}
       <div className="im-options">
         <Checkbox checked={b.options.automations} onChange={(e) => void set({ automations: e.target.checked })}>Run workflows and automation rules</Checkbox>
