@@ -98,6 +98,9 @@ export interface OneRec { visit_id: string; member: { id: string; name: string }
 export const getRecordings = (id: string) => api<Recs>(`/api/visits/${id}/recordings`);
 export const sendRecording = (id: string, capture: string, seconds: number, sound: Blob, mime: string) => api<unknown>(`/api/visits/${id}/recordings?seconds=${seconds}&capture=${encodeURIComponent(capture)}`, { method: 'POST', body: sound, headers: { 'Content-Type': mime } });
 
+/** Where the link beside a stop leads, in words. */
+export const stopLink = (to: string): string => (to.startsWith('/admin') ? 'Open settings' : to.includes('tab=consents') ? 'Open consents' : 'Open member');
+
 // ----- Note drafts -----
 
 export interface Look { length: 'brief' | 'detailed'; style: 'bullets' | 'narrative'; person: 'first' | 'third' }

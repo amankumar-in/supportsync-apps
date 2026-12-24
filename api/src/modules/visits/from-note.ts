@@ -25,7 +25,8 @@ export async function sessionFromNote(ctx: Ctx, noteId: string): Promise<{ visit
   if (note.visit_id) return { visit_id: String(note.visit_id) };
   const mine = `e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and coalesce(e.status, 'scheduled') not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'no_show')`;
   const [linked] = await query<{ id: string }>(`select e.id::text from o_calendar_event e where ${mine} and (e.note_id = $2 or e.id::text = $3) order by e.start_at desc limit 1`, [ctx.agency.id, noteId, note.appointment_id ?? null]);
-  if (linked) return { visit_id: (await openForEvent(ctx, linked.id)).id };
+  const open = async (event: string) => { const { id } = await openForEvent(ctx, event); await query(`update video_visit set note_id = $2 where id = $1 and agency_id = $3 and note_id is null`, [id, noteId, ctx.agency.id]); return { visit_id: id }; };
+  if (linked) return open(linked.id);
   if (toDay(note.service_date) !== agencyToday(ctx)) throw badRequest('The date of service is not today. A session is recorded while it takes place.');
   // An appointment with this member that is due about now is the one the note is about, unless another note was started from it.
   const [due] = await query<{ id: string }>(
@@ -35,13 +36,13 @@ export async function sessionFromNote(ctx: Ctx, noteId: string): Promise<{ visit
     const start = new Date(Math.floor(now().getTime() / 60_000) * 60_000); const place = PLACE[String(note.contact_method ?? '')] ?? inPerson(note);
     if (dayIn(ctx.agency.timezone, start) !== agencyToday(ctx)) throw badRequest('Try again in a minute.');
     const made = await createEvent(ctx, { kind: 'appointment', member_id: note.member_id, staff_id: ctx.user.id, start_at: start.toISOString(), end_at: new Date(start.getTime() + 30 * 60_000).toISOString(), location_type: place, ...(place === 'site' ? { site_id: note.site_id } : {}), ...(note.episode_id ? { episode_id: note.episode_id } : {}), ...(note.program_id ? { program_id: note.program_id } : {}) },
-      { override_reason: 'The contact takes place now. Started from its note.', notify: false });
+      { override_reason: 'The contact takes place now. Started from its note.', under_way: true, notify: false });
     event = String(made.event?.id ?? ''); if (!event) throw conflict('The session could not be opened. Start it from the calendar.');
   }
   // The note's own link comes first: what is drafted from the session finds its way into this note by it.
   await updateRecord(ctx, 'calendar_event', event, { note_id: noteId }, { system: true, reason: 'Started from the note' });
   await updateRecord(ctx, 'note', noteId, { appointment_id: event }, { system: true, reason: 'Session started from the note' });
-  return { visit_id: (await openForEvent(ctx, event)).id };
+  return open(event);
 }
 
 defineAction({

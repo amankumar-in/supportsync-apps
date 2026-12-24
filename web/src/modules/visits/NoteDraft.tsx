@@ -15,7 +15,7 @@ import { Columns, Lead, MoreActions, Nothing, Section, Side, Stages, Status } fr
 import { act } from '../cards/data';
 import { Ask, errorText, needed, neededText } from './Ask';
 import { count } from '../../lib/format';
-import { clock, type DraftContent, type DraftPassage, type DraftSection, type HeardDetail, type HeardStep, type Look, type NoteDraft as Draft, type Stop, type Wishes } from './api';
+import { clock, stopLink, type DraftContent, type DraftPassage, type DraftSection, type HeardDetail, type HeardStep, type Look, type NoteDraft as Draft, type Stop, type Wishes } from './api';
 import { Evidence, usePlayback, type Playback } from './playback';
 import { Why } from '../../platform/Why';
 
@@ -126,7 +126,7 @@ export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, m
     return (
       <Section title="Note draft" extra={wishes && <Button size="small" type="text" onClick={() => setAsk('wishes')}>My draft preferences</Button>}>
         {draft && <p>{draft.status === 'expired' ? 'The draft expired and was deleted.' : `The draft was discarded${draft.decided_at ? ` ${formatDateTime(draft.decided_at)}` : ''}.`}</p>}{draft?.status === 'rejected' && <RateDraft draft={draft} reasons={reasons} onDone={refresh} />}
-        {stops.length > 0 ? <div className="vv-stack">{stops.map((s) => <p key={s.key}>{s.text}{s.to && <> <Link to={s.to}>See</Link></>}<Why rule={`visit.${s.key}`} /></p>)}<p>Write the note yourself.</p></div> : <p>AI drafts the note from the transcript. You review it before it is added.</p>}
+        {stops.length > 0 ? <div className="vv-stack">{stops.map((s) => <p key={s.key}>{s.text}{s.to && <> <Link to={s.to}>{stopLink(s.to)}</Link></>}<Why rule={`visit.${s.key}`} /></p>)}<p>Write the note yourself.</p></div> : <p>AI drafts the note from the transcript. You review it before it is added.</p>}
         <div className="vv-row">{canMake && !stops.length && <Button icon={<Icon name="ai" />} loading={busy} onClick={first}>Draft with AI</Button>}{byHand}</div>{dialogs}
       </Section>
     );

@@ -14,7 +14,7 @@ import { act } from '../cards/data';
 import { CallNumber } from './CallNumber';
 import { LineCall, LineCalls } from './LineCall';
 import { Ask, needed, neededText } from './Ask';
-import { clock, isConsentStop, type Here, type Person, type Recs, type VisitView } from './api';
+import { clock, isConsentStop, stopLink, type Here, type Person, type Recs, type VisitView } from './api';
 import { canRecord, openMicrophone, sayAloud, useSound } from './sound';
 import type { Tools } from './tools';
 import { Why } from '../../platform/Why';
@@ -97,7 +97,7 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
       {checks}
       <Section title="Recording" extra={here && v.can.host ? <Button type="text" size="small" onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : undefined}>
         {!here && (stops.length > 0 || (recs && !recs.enabled) ? (
-          <div className="vv-stack"><p>{byHand(recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text ?? '')}<Why rule={`visit.${stops[0]?.key ?? 'off'}`} /></p>{stops[0]?.to && <Link to={stops[0].to}>View requirements</Link>}</div>
+          <div className="vv-stack"><p>{byHand(recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text ?? '')}<Why rule={`visit.${stops[0]?.key ?? 'off'}`} /></p>{stops[0]?.to && <Link to={stops[0].to}>{stopLink(stops[0].to)}</Link>}</div>
         ) : !canRecord() ? <p>This browser can’t record audio. Use a current version of Chrome, Edge, Firefox, or Safari.</p> : v.can.host && <div className="vv-stack"><p>This device records audio after everyone present consents.</p><div><Button icon={<Icon name="record" />} onClick={() => void listen().then((ok) => { if (ok) setAsk('record'); })}>Record session</Button></div></div>)}
         {here && (
           <div className="vv-recording" role="status">
@@ -114,6 +114,7 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
             <p className="vv-quiet">Keep this page open: a locked phone stops the microphone.</p>
           </div>
         )}
+        {!here && !sound.saving && Boolean(recs?.recordings.length) && <p className="vv-quiet">Recorded: {recs!.recordings.map((r) => `${formatClock(r.started_at ?? r.created_at)}, ${clock(r.seconds ?? 0)}`).join('; ')}</p>}
         {sound.saving && <p role="status">Saving the recording…</p>}{sound.problem && <p className="vv-late">{sound.problem} <Button size="small" onClick={sound.retry}>Try again</Button></p>}
       </Section>
       <Section title="Participants" extra={v.can.host && <Button size="small" type="text" onClick={() => setAsk('people')}>Change</Button>}><Facts items={people.map((p): [string, string] => [p.role, p.name])} /></Section>
