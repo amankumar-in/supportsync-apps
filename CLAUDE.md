@@ -538,5 +538,6 @@ Someone who booked online and is no member is emailed when staff move or cancel 
 - `npm run typecheck` and `npm test` in `api`; `npm run typecheck` and `npm run lint` in `web` (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).
 - Reuse the running local servers. Look at each new screen at 1440 and 390 pixels, light and dark.
 - While you work, run the tests of what you touched. The full run happens once, on the joined version, before the daily release (`api/scripts/test-parts.mjs`). Only the main builder merges to `main` and releases.
-- `python3 server/release.py release` is the only way to the live site (`server/README.md`): it wants the checks of that commit on GitHub, makes and tests a backup, sends the host its settings, starts server and pages, and looks from outside. `… back` is the way back. Then open the live screens.
+- **A push to main is live a few minutes later**: GitHub tells the host (Coolify), which builds and switches both parts by itself. Before every push to main, `npm run typecheck` has to pass in `api` and in `web`.
+- With a tested backup first, `python3 server/release.py release` releases (`server/README.md`): it wants the checks of that commit on GitHub, makes and tests a backup, sends the host its settings, starts server and pages, and looks from outside. `… back` is the way back. Then open the live screens.
 - Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.
