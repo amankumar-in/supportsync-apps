@@ -12,6 +12,7 @@ import { Count, Head, MoreActions, Nothing, Page, Section, Status } from '../../
 import { useReportsHome, type DashboardSummary, type ReportSummary } from './api';
 import { FoldersDialog, LibraryDialog, NewBoardDialog, OutsideDialog, SettingsDialog, UsualDialog } from './HomeDialogs';
 import { pathOf, useShelf, type ShelfItem } from './shelf';
+import { AskAdmin } from '../../platform/denied';
 
 type Item = ShelfItem & { description: string | null; object: string | null; folder: string | null; mine: boolean; opened: string | null; used: string | null; usual: number | null; owner: string | null; outside: boolean; roles: string[]; /** The report it is a view of. */ viewOf: string | null; also: string | null };
 const fromReport = (r: ReportSummary, me: string, build: boolean): Item => ({ kind: r.kind, id: r.id, name: r.view_of ? r.full_name : r.name, viewOf: r.view_of, also: r.also, filtersOnly: r.filters_only, description: r.description, object: r.object, folder: r.folder_id, mine: r.owner_id === me, favorite: r.favorite, opened: r.opened_at, used: r.last_used_at, usual: r.usual, owner: r.owner_name, outside: r.outside_sharing, library: Boolean(r.library_key), archived: Boolean(r.archived_at), official: Boolean(r.official_at), shared: r.visibility === 'shared', canChange: (build || r.filters_only) && (r.owner_id === me || (build && r.visibility === 'shared')), roles: [] });
@@ -38,7 +39,7 @@ export function ReportsHomePage() {
   const favorites = live.filter((i) => i.favorite); const recent = live.filter((i) => i.opened && !i.favorite).sort((a, b) => b.opened!.localeCompare(a.opened!)).slice(0, 5); const usual = live.filter((i) => i.usual !== null).sort((a, b) => a.usual! - b.usual!);
   const tab = params.get('tab') && groups[params.get('tab')!] ? params.get('tab')! : params.get('folder') ? 'reports' : 'you'; const folder = params.get('folder'); const mine = params.get('by') === 'me';
   const set = (patch: Record<string, string | null>) => { const next = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) if (v) next.set(k, v); else next.delete(k); setParams(next, { replace: true }); };
-  if (!can('reports.view')) return <Page><Head title="Reports" /><Nothing title="Your role cannot open reports">An administrator can change this under Roles.</Nothing></Page>;
+  if (!can('reports.view')) return <Page><Head title="Reports" /><Nothing title="Your role cannot open reports"><AskAdmin /></Nothing></Page>;
   if (!data) return <Page><Head title="Reports" />{home.error ? <Nothing title="Could not load the reports" action={<Button onClick={() => void home.refetch()}>Try again</Button>}>{(home.error as Error).message}</Nothing> : <Skeleton active paragraph={{ rows: 10 }} />}</Page>;
 
   const folders = data.folders.map((f) => ({ value: f.id, label: `${f.name} (${groups.reports!.filter((i) => i.folder === f.id).length})`, name: f.name })); const unfiled = groups.reports!.filter((i) => !i.folder).length;

@@ -13,6 +13,7 @@ import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { PolicyTab, useSecurity } from './SecurityPolicy';
 import { DataTable } from '../../platform/DataTable';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/security.css';
 
 interface SignIn { id: string; at: string; email: string | null; user_id: string | null; user_name: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string; ip: string | null; user_agent: string | null }
@@ -26,7 +27,7 @@ const device = (ua: string | null) => {
 
 export function AdminSecurityPage() {
   const { can } = useMeta();
-  if (!can('setup.customize') && !can('setup.users')) return <div className="ss-page"><Result status="403" title="Access denied" /></div>;
+  if (!can('setup.customize') && !can('setup.users')) return <div className="ss-page"><Result status="403" title="Access denied" subTitle={<AskAdmin />} /></div>;
   return (
     <div className="ss-page">
       <header className="ss-page-head">

@@ -187,6 +187,13 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     expect((await cells.listCells(agencyId))).toHaveLength(1);
     const renewal = await one<{ stage: string; close_date: string; pipeline: string }>(`select r.* from o_opportunity r join o_opportunity o on o.organization_id = r.organization_id where o.id = $1 and r.id <> o.id`, [opportunityId]);
     expect(renewal).toMatchObject({ stage: 'change_open', close_date: '2028-01-31', pipeline: 'existing_agency' });
+    // The daily run opens a missing renewal once the term ends within the days the sales team set, and only once (SCRM-239).
+    const { runRenewals } = await import('../../src/modules/platform-console/sales/company.js');
+    const renewals = async () => (await db.query(`select 1 from o_opportunity where agency_id = $1 and pipeline = 'existing_agency' and close_date = '2028-01-31' and deleted_at is null`, [companyId])).length;
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{crm}', coalesce(settings->'crm', '{}'::jsonb) || '{"renewal_days": 60}') where id = $1`, [companyId]);
+    await db.query(`update o_opportunity set deleted_at = now() where agency_id = $1 and pipeline = 'existing_agency' and close_date = '2028-01-31'`, [companyId]);
+    await runRenewals(new Date('2027-10-01T12:00:00Z')); expect(await renewals()).toBe(0);
+    await runRenewals(new Date('2027-12-15T12:00:00Z')); await runRenewals(new Date('2027-12-16T12:00:00Z')); expect(await renewals()).toBe(1);
     await expect(provision.provisionAgency({ name: 'ZZTEST Other', slug: `zztest-live-${tag}`, kind: 'demo', endsOn: '2027-03-01', packageKey: 'full' }, operator)).rejects.toThrow();
   }, 60_000);
 

@@ -16,6 +16,7 @@ import type { DataRow, FileRow, FileView, Options } from './types';
 import { BillingCompare } from './BillingCompare';
 import { DataTable } from '../../platform/DataTable';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import { AskAdmin } from '../../platform/denied';
 
 type Go = (params: Record<string, string | null>) => void;
 const STEP_OF: Record<string, number> = { draft: 1, awaiting_approval: 2, approved: 3, generated: 4, sent: 5, acknowledged: 5, accepted: 5, rejected: 5, replaced: 5, cancelled: 1 };
@@ -40,7 +41,7 @@ function StartForm({ options, go, initial }: { options: Options; go: Go; initial
       go({ file: view.file.id, kind: null, payer: null, from: null, to: null });
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
-  if (!options.can.receive) return <Alert type="info" showIcon title="Read-only access" description="Ask an administrator for permission to prepare plan data files." />;
+  if (!options.can.receive) return <Alert type="info" showIcon title="Read-only access" description={<>Your role does not prepare plan data files. <AskAdmin /></>} />;
   return (
     <div className="exch-panel">
       <Typography.Title level={5} className="exch-panel-title">Prepare file</Typography.Title>

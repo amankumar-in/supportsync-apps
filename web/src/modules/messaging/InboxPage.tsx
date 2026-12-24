@@ -23,6 +23,7 @@ import { setPageTitle } from '../../lib/title';
 import { Icon } from '../../ui/Icon';
 import { Count, Head } from '../../ui/Page';
 import { useSize } from '../../ui/size';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/messaging.css';
 
 /** The views of the day, and those behind "More". Drafts are not conversations and have a list of their own. */
@@ -186,7 +187,7 @@ export function InboxPage() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (!allowed) return <Result status="403" title="You don’t have access to the inbox" subTitle="Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (!allowed) return <Result status="403" title="You don’t have access to the inbox" subTitle={<AskAdmin />} extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
   if (bootError) return <Result status="warning" title="Could not load the inbox" subTitle={errorText(bootError)} extra={<Button onClick={() => void refresh()}>Retry</Button>} />;
 
   const counts = boot?.counts; const countOf = (v: Shown) => (!COUNTED.includes(v) ? 0 : v === 'drafts' ? drafts.data?.drafts.length ?? 0 : counts?.[v] ?? 0);

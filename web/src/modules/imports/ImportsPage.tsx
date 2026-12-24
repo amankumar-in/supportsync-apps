@@ -14,13 +14,14 @@ import '../../styles/imports.css';
 import { Head, Page, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { toneOf } from '../../ui/tone';
+import { AskAdmin } from '../../platform/denied';
 
 type Listed = Batch & { plural: string };
 interface List { imports: Listed[]; total: number; types: Array<{ key: string; plural: string }>; undo_days: number }
 export function ImportsPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const object = params.get('type'); const [page, setPage] = useState(1); const [starting, setStarting] = useState(false); const [settings, setSettings] = useState(false); const allowed = can('data.import');
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['imports', object, page], enabled: allowed, queryFn: () => act<List>('list_imports', { object, page }), refetchInterval: (q) => (q.state.data?.imports.some((b) => ['checking', 'running', 'undoing'].includes(b.status)) ? 3000 : false) });
-  if (!allowed) return <Page><Result status="403" title="Access denied" /></Page>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
+  if (!allowed) return <Page><Result status="403" title="Access denied" subTitle={<AskAdmin />} /></Page>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   return (
     <Page>
       <Head title="Imports" actions={<>{can('setup.customize') && <Button icon={<Icon name="settings" />} aria-label="Import settings" onClick={() => setSettings(true)} />}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New import</Button></>} />

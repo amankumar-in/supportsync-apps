@@ -22,6 +22,7 @@ import { RecordFiles } from './RecordFiles';
 import { RequestDialog } from './Share';
 import { Unfiled } from './Unfiled';
 import { UploadProvider } from './uploads';
+import { AskAdmin } from '../../../platform/denied';
 
 type Place = Scope['view'] | 'members' | 'unfiled';
 const PLACES: Array<{ key: Place; label: string; icon: IconName }> = [
@@ -66,7 +67,7 @@ export function DocumentsPage() {
     onDrop: (e: React.DragEvent) => { const data = e.dataTransfer.getData(DRAG_TYPE); if (data) { e.preventDefault(); void bulkDocuments({ ids: JSON.parse(data) as string[], action: 'move', folder_id: id }).then(refresh); } },
   });
 
-  if (!can('document.view')) return <Page><Head title="Documents" /><Nothing title="Your role can’t open Documents">An administrator can give you access.</Nothing></Page>;
+  if (!can('document.view')) return <Page><Head title="Documents" /><Nothing title="Your role can’t open Documents"><AskAdmin /></Nothing></Page>;
   return (
     <UploadProvider>
       <Page className="dx-page">

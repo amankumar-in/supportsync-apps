@@ -13,6 +13,7 @@ import type { Rule, RuleRun } from '../types';
 import { ACTION_STATUS, CATEGORIES, RECIPES, RUN_STATUS, SERVER_STARTERS, triggerSentence, useMessages, useRefreshAutomation, useRules, useRuns, type Recipe } from './data';
 import { RuleEditor, type RuleDraft } from './RuleEditor';
 import { DataTable } from '../../../platform/DataTable';
+import { AskAdmin } from '../../../platform/denied';
 
 const TABS = [{ key: 'rules', label: 'Rules' }, { key: 'runs', label: 'Run history' }, { key: 'messages', label: 'Messages' }, { key: 'starters', label: 'Starter rules' }];
 
@@ -253,7 +254,7 @@ export function AutomationSetup() {
   const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useState<RuleDraft | undefined>();
   const [creating, setCreating] = useState(false);
-  if (!can('setup.customize')) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (!can('setup.customize')) return <Result status="403" title="Access denied" subTitle={<AskAdmin />} extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
 
   const segment = location.pathname.replace(/^\/setup\/automation\/?/, '').split('/')[0] || 'rules';
   const tab = TABS.some((t) => t.key === segment) ? segment : 'rules';

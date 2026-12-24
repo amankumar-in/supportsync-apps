@@ -11,6 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { searchBox } from '../../ui/Choose';
 import { DataTable } from '../../platform/DataTable';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/tasks.css';
 
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
@@ -25,7 +26,7 @@ export function TodoSetupPage() {
   const { can } = useMeta();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'statuses';
-  if (!can('setup.customize')) return <div className="ss-page"><Result status="403" title="Access denied" /></div>;
+  if (!can('setup.customize')) return <div className="ss-page"><Result status="403" title="Access denied" subTitle={<AskAdmin />} /></div>;
   return (
     <div className="ss-page">
       <header className="ss-page-head">

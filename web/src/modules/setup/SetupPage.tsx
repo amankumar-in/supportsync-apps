@@ -9,10 +9,11 @@ import { NamesSetup } from './NamesSetup';
 import { ObjectSetup, ObjectsSetup } from './ObjectsSetup';
 import { RolesSetup } from './RolesSetup';
 import { TeamsSetup } from './TeamsSetup';
+import { AskAdmin } from '../../platform/denied';
 
 function Guard({ permission, children }: { permission: string; children: React.ReactNode }) {
   const { can } = useMeta();
-  if (!can(permission)) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (!can(permission)) return <Result status="403" title="Access denied" subTitle={<AskAdmin />} extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
   return <>{children}</>;
 }
 

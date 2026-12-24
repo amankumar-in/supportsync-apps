@@ -52,6 +52,16 @@ describe.skipIf(!url)('note rules', () => {
     await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member' } })); expect((await sign('ana', note.id)).s).toBe(200);
   });
 
+  it('asks for an appointment first where the agency requires one, and not for work that has none', async () => {
+    await ok(request('admin', 'PUT', '/api/calendar/settings/agency', { note_without_appointment: false }));
+    const about = { member_id: member.id, episode_id: episode.id, service_date: day, narrative: 'ZZTEST talked about housing', billable: false };
+    const refused = await request('ana', 'POST', '/api/clinical/notes', { ...about, type: 'care_coordination' });
+    expect(refused.s).toBe(400); expect(refused.b).toMatchObject({ code: 'needs_appointment', message: expect.stringMatching(/Book the visit/) });
+    expect((await request('ana', 'POST', '/api/clinical/notes', { ...about, type: 'outreach' })).s).toBe(201);
+    await ok(request('admin', 'PUT', '/api/calendar/settings/agency', { note_without_appointment: true }));
+    expect((await request('ana', 'POST', '/api/clinical/notes', { ...about, type: 'care_coordination' })).s).toBe(201);
+  });
+
   it('refuses a note on no episode while the member has one open', async () => {
     await make('episode', { member_id: member.id, program_id: (await make('program', { name: 'ZZTEST CHW', type: 'chw', status: 'active' })).id, stage: 'enrolled', enrolled_on: '2026-10-01' });
     const r = await request('ana', 'POST', '/api/clinical/notes', { member_id: member.id, type: 'care_coordination', service_date: day });

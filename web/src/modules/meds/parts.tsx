@@ -13,6 +13,7 @@ import { useSize } from '../../ui/size';
 import type { StepLine } from '../compliance/types';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { MemberFacts } from '../members/Head';
+import { AskAdmin } from '../../platform/denied';
 
 /** The colors of the drop-down lists, said as the tones of a status. */
 const TONES: Record<string, Tone> = { red: 'bad', gold: 'warn', orange: 'warn', green: 'good', blue: 'info', geekblue: 'info', purple: 'info' };
@@ -52,7 +53,7 @@ export function Unread({ what, back, error, retry }: { what: string; back: { to:
   return (
     <Page>
       <Head title={what} back={back} />
-      {status === 403 ? <Nothing title={`Your role can’t open this ${what.toLowerCase()}`}>{problem(error)} An administrator can change what your role allows.</Nothing>
+      {status === 403 ? <Nothing title={`Your role can’t open this ${what.toLowerCase()}`}>{problem(error)} <AskAdmin /></Nothing>
         : status === 404 ? <Nothing title={`${what} not found`} action={<Link to={back.to}>Go to {back.label}</Link>} />
           : <Nothing title={`${what} could not be loaded`} action={<Button onClick={retry}>Try again</Button>}>{problem(error, 'Check the connection and try again.')}</Nothing>}
     </Page>

@@ -10,6 +10,7 @@ import { step, uploadFile, useExchangeRefresh, useFile, useRows } from './data';
 import { bytes, errorText, NotConfirmed, plural, ProblemList, Sha, StatusTag } from './shared';
 import type { DataRow, FileView, Options } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { AskAdmin } from '../../platform/denied';
 
 type Go = (params: Record<string, string | null>) => void;
 const MATCH: Record<string, { label: string; color: string }> = {
@@ -121,7 +122,7 @@ function UploadStep({ options, go, initialKind, initialPayer }: { options: Optio
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
 
-  if (!options.can.receive) return <Alert type="info" showIcon title="Read-only access" description="Ask an administrator for permission to receive plan data files." />;
+  if (!options.can.receive) return <Alert type="info" showIcon title="Read-only access" description={<>Your role does not receive plan data files. <AskAdmin /></>} />;
   return (
     <div className="exch-panel">
       <Typography.Title level={5} className="exch-panel-title">Receive file</Typography.Title>

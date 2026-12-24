@@ -11,6 +11,7 @@ import { LookupInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
 import { fetchBytes, formatBytes, saveBytes } from '../documents/api';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/export.css';
 
 type State = 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired';
@@ -21,7 +22,7 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 export function DataExportPage() {
   const { can } = useMeta(); const allowed = can('compliance.manage') || (can('setup.agency') && can('data.export')); const [asking, setAsking] = useState(false); const [open, setOpen] = useState<string | null>(null);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['data-exports'], enabled: allowed, queryFn: () => act<{ can_ask: boolean; parts: Array<{ value: string; label: string }>; exports: Row[] }>('list_data_exports', {}), refetchInterval: (q) => (q.state.data?.exports.some((x) => ['queued', 'running'].includes(x.state)) ? 5000 : false) });
-  if (!allowed) return <div className="ss-page"><Result status="403" title="Access denied" /></div>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
+  if (!allowed) return <div className="ss-page"><Result status="403" title="Access denied" subTitle={<AskAdmin />} /></div>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   const label = (r: Row) => (r.kind === 'bulk' ? `Bulk health records, ${r.app_name ?? 'connected system'}` : r.parts.map((p) => data?.parts.find((x) => x.value === p)?.label ?? p).join(', ')); const row = data?.exports.find((x) => x.id === open);
   return (
     <div className="ss-page">

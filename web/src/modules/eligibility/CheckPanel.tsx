@@ -19,6 +19,7 @@ import { ResultCard } from './ResultCard';
 import { coverageIsCurrent, errorText, rankLabel } from './shared';
 import type { CheckResult } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { AskAdmin } from '../../platform/denied';
 
 export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?: string | null; onOpenCheck: (id: string) => void }) {
   const { can } = useMeta(); const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const options = useEligibilityOptions();
@@ -51,7 +52,7 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
   return (
     <Columns side={memberId && can('eligibility_check.view') ? <><Side title="Covered on a day"><CoveredOn key={memberId} memberId={memberId} onOpen={onOpenCheck} /></Side>{earlier > 0 && <Side title="Earlier checks"><MemberTimeline memberId={memberId} without={shown?.check.id} onOpen={onOpenCheck} limit={8} />{earlier > 8 && <Link to={`/eligibility?tab=history&member=${memberId}`}>All checks of this member</Link>}</Side>}</> : null}>
       <Notice of={[
-        !canRun && { tone: 'info', title: 'Your role cannot run eligibility checks', why: 'An administrator can add it to your role.' },
+        !canRun && { tone: 'info', title: 'Your role cannot run eligibility checks', why: <AskAdmin /> },
         problem && { tone: 'bad', title: problem },
         history.error && { tone: 'warn', title: 'Coverage could not be loaded', why: errorText(history.error, '') },
         none && { tone: 'warn', title: 'This member has no coverage on file', why: 'Add it, or choose a payer to ask with the Medi-Cal ID.', action: can('coverage.create') ? <Button size="small" onClick={() => setAddCoverage(true)}>Add coverage</Button> : undefined },

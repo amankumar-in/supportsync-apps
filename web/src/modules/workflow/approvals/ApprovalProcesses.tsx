@@ -16,6 +16,7 @@ import { useBuilderOptions } from '../shared/options';
 import type { Action, ApprovalProcess, Approver, ConditionGroup, ProcessBody } from '../types';
 import { SIGNATURE_NOTE } from './common';
 import { DataTable } from '../../../platform/DataTable';
+import { AskAdmin } from '../../../platform/denied';
 
 type StepDraft = ProcessBody['steps'][number];
 interface Draft { id?: string; name: string; description: string; object: string; enabled: boolean; entry?: ConditionGroup; steps: StepDraft[]; lockAll: boolean; lockFields: string[]; gateField?: string; gateValues: string[]; noSelfApproval: boolean; onSubmit: Action[]; onApprove: Action[]; onReject: Action[] }
@@ -170,7 +171,7 @@ export function ApprovalProcesses() {
   const roles = { data: options.data?.roles };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  if (!allowed) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (!allowed) return <Result status="403" title="Access denied" subTitle={<AskAdmin />} extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
   const reload = () => client.invalidateQueries({ queryKey: ['approvals'] });
   const roleName = (key: string) => roles.data?.find((r) => r.key === key)?.name ?? key.replace(/_/g, ' ');
   const toggle = async (p: ApprovalProcess, enabled: boolean) => {

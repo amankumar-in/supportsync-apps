@@ -10,6 +10,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { Release } from './api';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import { AskAdmin } from '../../platform/denied';
 
 const STATUS: Record<string, { color: string; label: string }> = { requested: { color: 'gold', label: 'Pending approval' }, approved: { color: 'green', label: 'Approved' }, declined: { color: 'red', label: 'Denied' }, withdrawn: { color: 'default', label: 'Withdrawn' }, expired: { color: 'default', label: 'Expired' } };
 
@@ -26,7 +27,7 @@ export function ReportReleases() {
   const [deciding, setDeciding] = useState<{ release: Release; approve: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
-  if (!can('reports.view')) return <div className="ss-page"><Result status="403" title="Access denied" /></div>;
+  if (!can('reports.view')) return <div className="ss-page"><Result status="403" title="Access denied" subTitle={<AskAdmin />} /></div>;
   const decide = async (values: { note?: string; expiresOn?: { format: (f: string) => string } | null }) => {
     if (!deciding) return;
     setSaving(true);
