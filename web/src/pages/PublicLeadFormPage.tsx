@@ -1,5 +1,6 @@
 // The public form an agency links from its website, shows inside it or opens over it. No sign-in; nothing about the agency's records is exposed,
 // and nothing of another company is loaded.
+import { Calls } from '../ui/Calls';
 import { cameFrom } from '../lib/came-from';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, ConfigProvider, Form, Input, Skeleton } from 'antd';
@@ -62,7 +63,7 @@ export function PublicLeadFormPage() {
             <h1>{data.heading && !(data.kind === 'referral' && lang === 'es') ? data.heading : data.kind === 'referral' ? t.referralHeading : 'Contact us'}</h1>
             {data.intro && <p className="crm-public-intro">{data.intro}</p>}
             {data.kind === 'referral' && <p>{t.next}{data.phone ? ` ${t.help(data.phone)}` : ''}</p>}
-            <p>{data.kind === 'referral' ? t.emergency : data.kind === 'partner' ? 'Do not include details about a client or patient.' : 'Do not include medical details. In an emergency, call 911.'}</p>
+            <p><Calls>{data.kind === 'referral' ? t.emergency : data.kind === 'partner' ? 'Do not include details about a client or patient.' : 'Do not include medical details. In an emergency, call 911.'}</Calls></p>
             {data.kind === 'referral' && lang === 'es' && <p>{t.unreviewed}</p>}
             <Form form={form} layout="vertical" onFinish={(v: Record<string, unknown>) => void submit(v)} requiredMark="optional" scrollToFirstError>
               <LeadFormFields questions={questions} words={data.kind !== 'referral' ? { lang: 'en', first: t.first, required: t.required } : lang === 'es'

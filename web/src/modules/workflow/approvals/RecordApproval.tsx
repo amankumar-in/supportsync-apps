@@ -23,7 +23,8 @@ export function SubmitForApprovalButton({ object, record }: { object: string; re
   const locks = (p: ApprovalProcess) => { const f = p.locks ?? []; return !f.length ? null : f.includes('*') ? 'The record cannot be changed until it is decided.' : `Until it is decided, these cannot be changed: ${f.map((k) => field(object, k)?.label ?? 'a removed field').join(', ')}.`; };
   return (
     <>
-      {open.length === 1 ? <Button onClick={() => setChosen(open[0]!)}>Submit for approval</Button> : <Dropdown trigger={['click']} menu={{ items: open.map((p) => ({ key: p.id, label: p.name, onClick: () => setChosen(p) })) }}><Button>Submit for approval <Icon name="down" size={12} /></Button></Dropdown>}
+      {/* With one approval the button says what is asked for: "Submit for approval" on a new case did not say that it meant its closure. */}
+      {open.length === 1 ? <Button onClick={() => setChosen(open[0]!)}>Ask for approval: {open[0]!.name}</Button> : <Dropdown trigger={['click']} menu={{ items: open.map((p) => ({ key: p.id, label: p.name, onClick: () => setChosen(p) })) }}><Button>Submit for approval <Icon name="down" size={12} /></Button></Dropdown>}
       {chosen && <Ask title="Submit for approval" ok="Submit" done="Submitted for approval" onClose={() => setChosen(null)} run={(v) => api('/api/approvals/requests', { json: { process: chosen.id, recordId: record.id, comment: typeof v.comment === 'string' ? v.comment.trim() || null : null } })}>
         <p className="wfb-say"><b>{chosen.name}</b>{locks(chosen) && <><br />{locks(chosen)}</>}</p>
         <Form.Item name="comment" label="Comment for the approver"><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} /></Form.Item>

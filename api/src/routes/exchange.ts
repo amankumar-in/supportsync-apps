@@ -17,7 +17,7 @@ import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
 import type { RecordRow } from '../platform/types.js';
 import { addDays, cadenceText, expectedDates } from '../modules/exchange/calendar.js';
 import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../modules/exchange/generic.js';
-import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
+import { applyInbound, cancelInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
 import '../modules/exchange/proposals.js';
 import { followUpSentFiles } from '../modules/exchange/delivery.js';
 import { SENT, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, decideProtectedContact, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
@@ -490,6 +490,12 @@ export async function exchangeRoutes(app: FastifyInstance) {
   step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), at: z.string().max(40).nullable().optional(), document_ids: z.array(z.uuid()).max(10).nullable().optional(), note: z.string().trim().min(10, 'Enter which template you filled in and who received it.').max(1000) }).parse(body)));
   step('acknowledge', (ctx, id, body) => acknowledgeOutbound(ctx, id, z.object({ reference: z.string().trim().min(1, 'Enter the plan’s confirmation.').max(250), receivedOn: isoDate.nullable().optional(), note: z.string().max(500).nullable().optional() }).parse(body)));
   step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Cancellation reason is required.').max(500) }).parse(body).reason));
+  // A received file that was never applied (a practice upload, the wrong file) is set aside by whoever works on received files.
+  app.post<{ Params: { id: string } }>('/api/exchange/files/:id/cancel-received', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'exchange_file.edit');
+    await cancelInbound(ctx, request.params.id, z.object({ reason: z.string().trim().min(1, 'Cancellation reason is required.').max(500) }).parse(request.body ?? {}).reason);
+    return fileView(ctx, request.params.id);
+  });
   app.patch<{ Params: { id: string } }>('/api/exchange/rows/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'plan_files.send');

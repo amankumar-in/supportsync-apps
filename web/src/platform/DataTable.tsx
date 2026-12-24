@@ -96,13 +96,18 @@ function fitted<T>(columns: Columns<T>): Columns<T> {
 /** For a phone: every cell carries the name of its column (styles/app.css, `.ss-stack`). */
 /** Column titles in the agency's own words, after the layout has found its columns by their standard titles. */
 const named = <T,>(columns: Columns<T> | undefined) => columns?.map((c) => (typeof c.title === 'string' && w(c.title) !== c.title ? { ...c, title: w(c.title) } : c));
+/** What a cell shows, asked the way the table asks it. */
+const shown = <T,>(column: Columns<T>[number], record: T, index?: number): unknown => { const key = (column as { dataIndex?: string | string[] }).dataIndex; const value = key === undefined ? undefined : [key].flat().reduce<unknown>((v, k) => (v as Record<string, unknown> | null | undefined)?.[k], record); return column.render ? column.render(value, record, index ?? 0) : value; };
+/** A fact that is not there. On a phone its line is left out: "Not set" ten times is no information. */
+const NOTHING = /^(|not set|none|not recorded|-|–|—)$/i;
+const blank = (node: unknown): boolean => node === null || node === undefined || node === false || (typeof node === 'string' ? NOTHING.test(node.trim()) : isValidElement(node) && typeof (node.props as { children?: unknown }).children === 'string' && NOTHING.test(((node.props as { children: string }).children).trim()));
 const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; return (head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : []).map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
-  return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : name ? 'value' : 'act' }) } as Columns<T>[number];
+  return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : name ? 'value' : 'act', 'data-empty': i > 0 && name && blank(shown(column, record, index)) ? true : undefined }) } as Columns<T>[number];
 }); };
 
 /** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
-const STAYS = /status|stage|name|member$|amount|balance|charge$|paid|payment|total/i;
+const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total/i;
 /** Put away last: what is due, by when, and figures. */
 const LATE = /approv|date of birth|due|deadline/i;
 /** 0 stays, 1 goes last, 2 goes first. */

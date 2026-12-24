@@ -1,7 +1,7 @@
 // My tasks, team queues and Task settings (docs/requirements/tasks-rebuild-precedents.md).
 //
 // My tasks follows Asana's My Tasks: only the signed-in person's tasks, in four built-in sections (Recently
-// assigned, Today, Upcoming, Later) plus sections the person adds. A new assignment lands in Recently assigned.
+// assigned, Do today, Do next week, Do later) plus sections the person adds. A new assignment lands in Recently assigned.
 // Tasks move up by date: to Upcoming 7 days before the due (or start) date and to Today 1 day before; a task with
 // no date stays where it was put. Custom sections are the person's own and are never rearranged by date.
 //
@@ -31,8 +31,10 @@ registerDdl(
 );
 
 export const BUILTIN = [
-  { key: 'recent', name: 'Recently assigned' }, { key: 'today', name: 'Today' }, { key: 'upcoming', name: 'Upcoming' }, { key: 'later', name: 'Later' },
+  { key: 'recent', name: 'Recently assigned' }, { key: 'today', name: 'Do today' }, { key: 'upcoming', name: 'Do next week' }, { key: 'later', name: 'Do later' },
 ] as const;
+/** The names these sections had first. "Today" read as the due date, and a task due tomorrow can stand there: a section says when the person means to do it. */
+const EARLIER: Record<string, string> = { today: 'Today', upcoming: 'Upcoming', later: 'Later' };
 type Builtin = typeof BUILTIN[number]['key'];
 export interface Section { id: string; name: string; builtin: Builtin | null; position: number }
 
@@ -41,6 +43,7 @@ const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`)
 /** The person's sections, creating the four built-in ones the first time. */
 export async function sectionsOf(ctx: Ctx): Promise<Section[]> {
   const existing = await query<Section>(`select id, name, builtin, position from task_section where agency_id = $1 and user_id = $2 order by position, created_at`, [ctx.agency.id, ctx.user.id]);
+  for (const s of existing) { const b = BUILTIN.find((x) => x.key === s.builtin); if (b && s.name === EARLIER[b.key]) { await query(`update task_section set name = $2 where id = $1 and agency_id = $3`, [s.id, b.name, ctx.agency.id]); s.name = b.name; } }
   const missing = BUILTIN.filter((b) => !existing.some((s) => s.builtin === b.key));
   if (!missing.length) return existing;
   for (const [i, b] of BUILTIN.entries()) {
@@ -117,7 +120,7 @@ export async function changeSection(ctx: Ctx, id: string, input: { name?: string
 export async function deleteSection(ctx: Ctx, id: string): Promise<void> {
   const [row] = await query<Section>(`select id, builtin from task_section where id = $1 and agency_id = $2 and user_id = $3`, [id, ctx.agency.id, ctx.user.id]);
   if (!row) throw notFound('Section');
-  if (row.builtin) throw badRequest('Recently assigned, Today, Upcoming and Later are always there. You can rename them.');
+  if (row.builtin) throw badRequest('Recently assigned, Do today, Do next week and Do later are always there. You can rename them.');
   await query(`delete from task_placement where agency_id = $1 and user_id = $2 and section_id = $3`, [ctx.agency.id, ctx.user.id, id]);
   await query(`delete from task_section where id = $1`, [id]);
 }

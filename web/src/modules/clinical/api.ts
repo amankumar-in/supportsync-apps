@@ -1,6 +1,7 @@
 // Calls to the clinical documentation server routes (contract: docs/api/clinical.md) and the shapes they return.
 import { languageName } from './forms-eval';
 import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
@@ -105,6 +106,11 @@ export function useMemberEpisodes(memberId: string | undefined) {
     queryKey: ['records', 'episode', 'for-member', memberId], enabled: Boolean(memberId),
     queryFn: () => api<{ records: RecordRow[] }>(`/api/o/episode/query`, { json: { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 } }).then((r) => r.records),
   });
+}
+/** With one open case, the form's case is filled in: "With one possible answer, it is filled in." A case somebody chose is left alone. */
+export function useOnlyCase(episodes: RecordRow[] | undefined, form: { getFieldValue: (name: string) => unknown; setFieldValue: (name: string, value: unknown) => void }, name = 'episodeId'): void {
+  const open = (episodes ?? []).filter((e) => !e.closed_on); const only = open.length === 1 ? String(open[0]!.id) : null;
+  useEffect(() => { if (only && !form.getFieldValue(name)) form.setFieldValue(name, only); }, [only, form, name]);
 }
 /** The languages a form exists in, in words. */
 export const languagesOf = (f: { languages: string[] | null }) => (f.languages ?? ['en']).map(languageName).join(', ');

@@ -816,6 +816,8 @@ export async function billingRoutes(app: FastifyInstance) {
       payerId: id, paymentDate: date, paymentReference: z.string().max(80).nullable().optional(), paymentMethod: z.string().max(40).nullable().optional(), totalPaid: z.number(), notes: z.string().max(2000).nullable().optional(), post: z.boolean().optional(), batchItemId: id.optional(),
       lines: z.array(z.object({ claimId: id, serviceLineId: id.nullable().optional(), paid: z.number(), allowed: z.number().nullable().optional(), adjustments: z.array(adjustment).max(20).optional(), remarkCodes: z.array(z.string().max(6)).max(10).optional(), payerClaimNumber: z.string().max(50).nullable().optional(), denied: z.boolean().optional(), reversal: z.boolean().optional(), difference: z.enum(['pending', 'underpayment', 'posting_error']).nullable().optional(), comment: z.string().trim().max(500).nullable().optional() })).min(1).max(500),
     }).parse(request.body);
+    // A payer's check is found again by its number, at the bank and in the deposit: a check without one is not entered.
+    if (body.paymentMethod === 'check' && !body.batchItemId && !body.paymentReference?.trim()) throw fieldError('reference', 'Check number is required.');
     reply.code(201);
     // A check in a payment batch: its claims are saved now and posted with the batch.
     if (!body.batchItemId) return posting.createManualRemittance(ctx, body);

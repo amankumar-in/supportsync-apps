@@ -64,7 +64,7 @@ export function PaymentFields({ locked, noTotal }: { locked?: boolean; noTotal?:
       <Form.Item name="paymentDate" label="Payment date" rules={[required('Payment date')]}><DateInput what="Payment date" max="today" /></Form.Item>
       {!noTotal && <Form.Item name="total" label="Total paid" rules={[{ required: true, message: 'Total paid is required.' }]}><InputNumber className="ss-full" precision={2} prefix="$" /></Form.Item>}
       <Form.Item name="method" label="Payment method"><PicklistInput picklist="payment_method" /></Form.Item>
-      <Form.Item name="reference" label="Check or EFT number"><Input maxLength={80} /></Form.Item>
+      <Form.Item noStyle dependencies={['method']}>{(f) => { const check = f.getFieldValue('method') === 'check'; return <Form.Item name="reference" label={check ? 'Check number' : 'Check or EFT number'} rules={check ? [{ required: true, whitespace: true, message: 'Check number is required.' }] : []}><Input maxLength={80} spellCheck={false} /></Form.Item>; }}</Form.Item>
       <Form.Item name="notes" label="Notes"><Input maxLength={2000} /></Form.Item>
     </div>
   );
@@ -74,7 +74,7 @@ export function PaymentFields({ locked, noTotal }: { locked?: boolean; noTotal?:
 export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved: SavedRemittance) => void; onCancel: () => void; batchItem?: PaymentHeader & { id: string } }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const [form] = Form.useForm<PaymentHeader>(); const payerId = Form.useWatch('payerId', form) ?? batchItem?.payerId; const typed = Form.useWatch('total', form); const total = batchItem?.total ?? typed; const box = useRef<HTMLDivElement>(null);
   const [claims, setClaims] = useState<ClaimDraft[]>([]); const [adding, setAdding] = useState(false); const [busy, setBusy] = useState<'save' | 'post' | null>(null); const [error, setError] = useState<string | null>(null);
-  const setClaim = (id: string, change: (c: ClaimDraft) => ClaimDraft) => setClaims((all) => all.map((c) => (c.claimId === id ? change(c) : c))); const setLine = (claimId: string, lineId: string, changes: Partial<LineDraft>) => setClaim(claimId, (c) => ({ ...c, lines: c.lines.map((l) => (l.id === lineId ? { ...l, error: undefined, ...changes } : l)) }));
+  const setClaim = (id: string, change: (c: ClaimDraft) => ClaimDraft) => setClaims((all) => all.map((c) => (c.claimId === id ? change(c) : c))); const setLine = (claimId: string, lineId: string, changes: Partial<LineDraft>) => setClaim(claimId, (c) => ({ ...c, lines: c.lines.map((l) => (l.id === lineId ? { ...l, error: undefined, ...changes } : l)) })); const changeLine = (claimId: string, lineId: string, changes: Partial<LineDraft>) => { setError(null); setLine(claimId, lineId, changes); };
 
   const addClaim = async (id: string) => {
     if (claims.some((c) => c.claimId === id)) { message.info('This claim is already added'); return; } setAdding(true); setError(null);
@@ -91,8 +91,8 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
   const press = (e: KeyboardEvent, claim: ClaimDraft, l: LineDraft) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return; const key = e.key.toLowerCase();
     if (key === 'enter') { e.preventDefault(); const all = [...(box.current?.querySelectorAll<HTMLInputElement>('[data-paid] input') ?? [])]; all[all.indexOf(e.target as HTMLInputElement) + 1]?.focus(); return; }
-    if (key === 'x') { e.preventDefault(); setLine(claim.claimId, l.id, { denied: true, paid: 0 }); return; }
-    const step = KEYS[key]; if (!step) return; e.preventDefault(); const paid = l.paid ?? 0; const left = rest({ ...l, paid, denied: false }, claim.reversal); if (left > 0) setLine(claim.claimId, l.id, { paid, denied: false, adjustments: [...l.adjustments, { key: newKey(), group: step.group, reason: step.reason, amount: left }] });
+    if (key === 'x') { e.preventDefault(); changeLine(claim.claimId, l.id, { denied: true, paid: 0 }); return; }
+    const step = KEYS[key]; if (!step) return; e.preventDefault(); const paid = l.paid ?? 0; const left = rest({ ...l, paid, denied: false }, claim.reversal); if (left > 0) changeLine(claim.claimId, l.id, { paid, denied: false, adjustments: [...l.adjustments, { key: newKey(), group: step.group, reason: step.reason, amount: left }] });
   };
 
   const lines = claims.flatMap((c) => c.lines.map((l) => ({ c, l }))); const used = lines.filter((x) => touched(x.l)); const entered = sum(lines.map((x) => x.l.paid)); const left = sum([Number(total ?? 0), -entered]);
@@ -134,7 +134,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
             </header>
             {c.reversal && <p className="bl-rem-back">The payer takes money back. Enter each amount as a negative number, as the payer prints it.</p>}
             {c.lines.map((l) => {
-              const left = rest(l, c.reversal); const put = (changes: Partial<LineDraft>) => setLine(c.claimId, l.id, changes);
+              const left = rest(l, c.reversal); const put = (changes: Partial<LineDraft>) => changeLine(c.claimId, l.id, changes);
               return (
                 <div className="bl-rem-entry" key={l.id}>
                   <div><b>{formatDate(l.date)}</b><span className="bl-under"><Service row={l.row} short inline /></span><span className="bl-under">{l.number}, {money(l.billed)}{l.open !== null && l.open !== l.billed ? `, ${money(l.open)} still open` : ''}</span></div>

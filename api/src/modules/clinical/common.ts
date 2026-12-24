@@ -110,6 +110,11 @@ export async function namedReviewer(ctx: Ctx, input: Pick<ReviewInput, 'type' | 
   }
   return null;
 }
+/** What kind of work waits, in a notice that names no member. */
+const REVIEW_WORDS: Record<string, string> = { cosign: 'A note is waiting for your co-signature', care_plan: 'A care plan is waiting for your approval', closure_request: 'A case closure is waiting for your approval', assessment: 'An assessment is waiting for your review', reauthorization: 'An authorization request is waiting for your review', screening_override: 'A screening result is waiting for your review' };
+/** Tells a reviewer what waits and who sent it, with the link that opens that item. */
+export const tellReviewer = (ctx: Ctx, who: string | null, item: RecordRow): Promise<unknown> => notify(ctx, who, REVIEW_WORDS[String(item.type)] ?? 'Work is waiting for your review', `${ctx.user.name} sent ${String(item.number ?? 'it')}.`, `/supervision?item=${String(item.id)}`);
+
 /** Puts something in a supervisor's queue. A returned item that is sent again reopens the same item with a new round. */
 export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRow> {
   // The queue is read by others too: a restricted case is named by its number alone, and the item still points to it.
@@ -141,7 +146,7 @@ export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRo
     }));
   }
   const told = role ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and role_id = $2 and status = 'active'`, [ctx.agency.id, role])).map((p) => p.user_id) : [reviewer];
-  for (const who of told) await notify(ctx, who, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
+  for (const who of told) await tellReviewer(ctx, who, item);
   await closeTask(ctx, `review_return:${input.object}:${input.record_id}`);
   return item;
 }

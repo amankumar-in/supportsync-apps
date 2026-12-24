@@ -6,8 +6,8 @@ import { useTyped } from '../lib/typed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Radio, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { papi, portalDownload, PortalError, uploadPieces, type Me } from './api';
+import { useNavigate, useSearchParams } from 'react-router';
+import { papi, PortalError, uploadPieces, type Me } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { Loading, Trouble } from './pages';
 import { BackLink, Card } from './parts';
@@ -90,7 +90,7 @@ function CallInstead({ threadId }: { threadId?: string }) {
 
 function Conversation({ data, thread, title, emergency, onSent, onBack }: { data: Data; thread: Thread; title: string; emergency: React.ReactNode; onSent: () => void; onBack: () => void }) {
   const { t, lang } = usePortal();
-  const { message } = App.useApp();
+  const navigate = useNavigate();
   const end = useRef<HTMLDivElement | null>(null);
   const mine = data.messages.filter((m) => m.thread_id === thread.id);
   // Sending closes the field for a moment, so the focus would fall out of the page: it goes to the end of the conversation, right after the new message.
@@ -105,7 +105,7 @@ function Conversation({ data, thread, title, emergency, onSent, onBack }: { data
         <ol className="pt-thread" aria-live="polite">
           {mine.map((m) => (
             <li key={m.id} className={m.from_team ? 'is-team' : 'is-me'}>
-              <div className="pt-bubble">{m.body}{m.files.map((f) => <Button key={f.id} type="link" className="pt-link" onClick={() => void portalDownload(`/api/portal/messages/files/${f.id}`).catch((e: unknown) => void message.error(say(e, t)))}>{t.openFile(f.name)}</Button>)}</div>
+              <div className="pt-bubble">{m.body}{m.files.map((f) => <Button key={f.id} type="link" className="pt-link" onClick={() => void navigate(`/my/file/message/${f.id}`, { state: { title: f.name } })}>{t.openFile(f.name)}</Button>)}</div>
               <span className="pt-meta">{m.from_team ? [m.name, m.role].filter(Boolean).join(', ') || t.team : t.you} · {longDate(m.at, lang)}, {clockTime(m.at, lang)}</span>
             </li>
           ))}

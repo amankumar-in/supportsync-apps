@@ -85,8 +85,6 @@ export interface PortalSettings {
   privacy_notice_es?: string;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */
   response_time_text: string;
-  /** Where the quick-exit button goes. A neutral, everyday site. */
-  quick_exit_url: string;
   /** Parts of the app the agency does not show (settings.ts names the ones it may hide). */
   hidden: string[];
   /** Members may ask for a medication refill. */
@@ -110,7 +108,7 @@ export interface PortalSettings {
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, show_notes: true, notes_off_types: [], notes_off_programs: [], note_delay_programs: {}, invite_tries: 5, invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
+export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, show_notes: true, notes_off_types: [], notes_off_programs: [], note_delay_programs: {}, invite_tries: 5, invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', terms_version: 'draft-1', todo_templates_only: false };
 /** The agency's Spanish words as one string, so that an approval stands only for what was read. */
 export const spanishWords = (s: Pick<PortalSettings, 'labels' | 'welcome_text_es' | 'response_time_text_es' | 'score_forms'>) => JSON.stringify([(s.score_forms ?? []).map((f) => [f.form_id, f.explain_es?.trim() ?? '']).filter(([, v]) => v), Object.entries(s.labels ?? {}).map(([part, l]) => [part, l.es?.trim() ?? '']).filter(([, v]) => v).sort(), s.welcome_text_es?.trim() ?? '', s.response_time_text_es?.trim() ?? '']);
 export const spanishApproved = (s: PortalSettings) => s.spanish_approved?.words === spanishWords(s);
@@ -388,7 +386,7 @@ export async function describeMe(request: FastifyRequest) {
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     labels: Object.fromEntries(Object.entries(view.settings.labels ?? {}).map(([part, l]) => [part, (view.lang === 'es' ? (spanishApproved(view.settings) ? l.es : null) : l.en)?.trim() || null]).filter(([, v]) => v)),
-    quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
+    privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     // A newer version of the terms than the one this person accepted is shown again (PORT-022).
     terms_due: Boolean(account.terms_version) && account.terms_version !== view.settings.terms_version,
     // Spanish readers see the Spanish words or nothing: no English is put in front of them as the agency’s welcome.
@@ -975,7 +973,7 @@ export async function faceOf(slug: string | null) {
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
 /** Before sign-in the pages name nobody unless the agency chooses to (PORT-040), and give the help line the agency set (PORT-237). */
-const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url }) };
+const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null }) };
 
 /** The free language help an agency offers, on a page before the sign-in: without its name where it keeps that back. */
 function noticeBefore(agency: AgencyRow): string | null { const text = messagingSettings(agency).languageNotice; return text && (portalSettings(agency).name_before_sign_in === true || !text.toLowerCase().includes(agency.name.toLowerCase())) ? text : null; }

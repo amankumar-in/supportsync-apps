@@ -16,11 +16,29 @@ import { visibleIds } from '../../platform/engine.js';
 import { restrictedReferrals } from '../intake/restricted.js';
 import { attemptsByMethodSql, overdueDaysSql } from './caseload-fields.js';
 import { todoSettingsOf } from '../tasks/my.js';
+import { expandRows, loadRows } from '../scheduling/events.js';
+import { rowOpened } from '../../platform/sensitive.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
 
 /** Lead times (TASK-230): consents and authorizations are the agency's own (Task settings), 30 days until it says otherwise; clocks 3 days. */
 const CLOCK_DAYS = 3;
+
+/** The week's visits, read the way the day's schedule reads them (`myDay`): each date of a repeating appointment, and the ones this person only attends.
+ *  Reading the table by itself showed the first date of a series only, so a day with two visits could be missing. */
+async function weekOf(ctx: Ctx, weekStart: string): Promise<Array<Record<string, unknown>>> {
+  if (!ctx.can('calendar_event.view')) return [];
+  const tz = ctx.agency.timezone || 'America/Los_Angeles'; const me = ctx.user.id; const end = addDays(weekStart, 7);
+  const from = new Date(Date.parse(`${weekStart}T00:00:00Z`) - 14 * 3600_000); const to = new Date(Date.parse(`${end}T00:00:00Z`) + 14 * 3600_000);
+  const rows = (await loadRows(ctx.agency.id, from, to, { staffIds: [me], tagged: true })).filter((r) => !/^cancel|^rescheduled$/.test(String(r.status ?? '')) && (r.staff_id === me || r.organizer_id === me || (r.attendees ?? []).some((a) => (a as { user_id?: string }).user_id === me)));
+  const { instances } = await expandRows(ctx.agency.id, rows, from, to, tz);
+  const mine = instances.filter((i) => { const day = dayIn(tz, i.start); return day >= weekStart && day < end; }).sort((a, b) => a.start.getTime() - b.start.getTime());
+  const memberIds = [...new Set(mine.filter((i) => rowOpened(i.row)).map((i) => i.row.member_id).filter(Boolean))] as string[];
+  const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
+  const names = seen.size ? await query<{ id: string; first_name: string; last_name: string }>(`select id, coalesce(preferred_name, first_name) as first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
+  return mine.map((i) => { const open = rowOpened(i.row); const who = open && i.row.member_id && seen.has(i.row.member_id) ? names.find((n) => n.id === i.row.member_id) : undefined;
+    return { id: i.row.id, title: open ? i.row.title : i.row.kind === 'appointment' ? 'Restricted appointment' : 'Restricted entry', start_at: i.start, end_at: i.end, member_id: who ? i.row.member_id : null, kind: i.row.kind, status: i.row.status, first_name: who?.first_name ?? null, last_name: who?.last_name ?? null }; });
+}
 
 export async function myWork(ctx: Ctx) {
   const today = dayIn(ctx.agency.timezone, now());
@@ -83,12 +101,7 @@ export async function myWork(ctx: Ctx) {
          from o_authorization a join o_member m on m.id = a.member_id
         where a.agency_id = $1 and ${authEndingSql('a', '$3::date', '$4::date')} and exists (select 1 from o_episode e where ${caseOfAuthSql('a', 'e')} and e.id in (${caseload}))
         order by a.end_date limit 50`, [A, me, today, addDays(today, authDays)]),
-    query<Record<string, unknown>>(
-      `select ev.id, ev.title, ev.start_at, ev.end_at, ev.member_id, ev.kind, ev.status, m.first_name, m.last_name
-         from o_calendar_event ev left join o_member m on m.id = ev.member_id
-        where ev.agency_id = $1 and ev.deleted_at is null and coalesce(ev.status, '') not in ('cancelled','canceled')
-          and (ev.staff_id = $2 or ev.organizer_id = $2) and ev.start_at >= ($3::date)::timestamp at time zone $5 and ev.start_at < ($4::date)::timestamp at time zone $5
-        order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
+    weekOf(ctx, weekStart),
     caseCounts(A, [me]),
     // Missed appointments of the last 30 days, the same window the head of the member page uses (MEMB-220).
     query<Record<string, unknown>>(
@@ -127,6 +140,6 @@ export async function myWork(ctx: Ctx) {
       noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
       missed: await openOnly('calendar_event', missed), proxies: await openOnly('member', proxies, 'member_id'),
     },
-    week: await openOnly('calendar_event', week),
+    week,
   };
 }

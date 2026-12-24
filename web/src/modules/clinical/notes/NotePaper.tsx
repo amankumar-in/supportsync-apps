@@ -1,5 +1,6 @@
 // The head and the foot of the paper of a note. The facts of the contact are changed where they stand; a missing one says so. Signatures are what the
 // record proves: who and when. No drawn handwriting stands in for one.
+import { METHOD_OF_TYPE } from './NewNote';
 import { afterOutage } from '../../../platform/AfterOutage';
 import { SignatureLines, type useMemberSignature } from '../MemberSignature';
 import { Button, Checkbox, Input, InputNumber, Select, Switch } from 'antd';
@@ -42,7 +43,7 @@ export function NotePaperHead({ view, note, edit, set, needed }: { view: NoteVie
   return (
     <header className="pl-letter">
       <p className="pl-letterhead"><b>{h.agency}</b><span>{h.program}</span></p>
-      <div className="pl-title nt-title"><Chip id="nt-type" label="Note type" on={edit} menu={list('note_type', (v) => set({ type: v }))}>{label('note_type', note.type) || 'Note'}</Chip></div>
+      <div className="pl-title nt-title"><Chip id="nt-type" label="Note type" on={edit} menu={list('note_type', (v) => { const m = METHOD_OF_TYPE[v]; set({ type: v, ...(m && !note.contact_method ? { contact_method: m.method } : {}), ...(m?.place && !note.place_of_service ? { place_of_service: m.place } : {}) }); })}>{label('note_type', note.type) || 'Note'}</Chip></div>
       <dl>{facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {outage && <p className="nt-late"><Status tone="info">Entered after outage</Status>Outage {formatDateTime(outage.from)} to {formatDateTime(outage.to)}. Entered {formatDateTime(note.entered_at)}</p>}
       {note.late_entry && <p className="nt-late"><Status tone="warn">Late entry</Status>Entered {formatDateTime(note.entered_at)}{note.late_entry_reason ? `. Reason: ${note.late_entry_reason}` : ''}</p>}

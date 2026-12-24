@@ -7,7 +7,6 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { API_URL } from '../../config';
 import { ApiError } from '../../lib/api';
-import { leaveQuickly } from '../../portal/api';
 import { buildTheme } from '../../theme';
 import '../../styles/visits.css';
 import { Choose } from '../../ui/Choose';
@@ -19,7 +18,7 @@ import { Precall, Video } from './parts';
 import { RoomView } from './RoomView';
 import { formatPhone, setDisplayTimeZone } from '../../lib/format';
 import { firstLang, visitStrings, type Lang, type VisitStrings } from './strings';
-import { LEAVE_NOW, useRoom, type Closing } from './useRoom';
+import { useRoom, type Closing } from './useRoom';
 import { useSpanish } from '../../lib/spanish';
 
 const seatKey = (room: string) => `supportsync.visit.seat:${room}`;
@@ -29,13 +28,12 @@ const say = (x: TwoLang | string | null | undefined, lang: Lang): string => (!x 
 const whenWords = (at: string, lang: Lang, timeZone?: string) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone }).format(new Date(at));
 
 /** The same way out as on the member website: gone from this page at once. */
-function Quickly({ t }: { t: VisitStrings }) { return <Button danger type="primary" onClick={() => { window.dispatchEvent(new Event(LEAVE_NOW)); leaveQuickly(); }}>{t.quickly}</Button>; }
 interface ShellProps { info?: PublicInfo | null; t: VisitStrings; lang: Lang; setLang: (l: Lang) => void; wide?: boolean; children: ReactNode }
 function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
   const other = lang === 'es' ? 'en' : 'es';
   return (
     <div className={`vv-public${wide ? ' is-wide' : ''}`} lang={lang}>
-      <header><OwnFace logo={info?.logoUrl} name={info?.agency ?? t.title} named={info?.logoNamed} /><div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button><Quickly t={t} /></div></header><main>{children}</main>
+      <header><OwnFace logo={info?.logoUrl} name={info?.agency ?? t.title} named={info?.logoNamed} /><div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button></div></header><main>{children}</main>
     </div>
   );
 }
@@ -99,7 +97,7 @@ function JoinRoom({ seat, media, t, info, lang, onRejoin, onGone }: { seat: Seat
       </section>
     );
   }
-  if (room.status === 'in') return <div className="vv-public-room"><RoomView backgrounds={info.backgrounds} room={room} media={media} t={t} lang={lang} quickly={<Quickly t={t} />} ticket={seat.ticket} features={info.features ?? { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, recording: false, captions: false, files: false, snapshots: false }} onLeave={() => media.stop()} /></div>;
+  if (room.status === 'in') return <div className="vv-public-room"><RoomView backgrounds={info.backgrounds} room={room} media={media} t={t} lang={lang} ticket={seat.ticket} features={info.features ?? { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, recording: false, captions: false, files: false, snapshots: false }} onLeave={() => media.stop()} /></div>;
   const [title, words]: [string, string] = room.status === 'removed' ? [t.removed, t.removedHelp] : room.status === 'left' ? [t.left, ''] : room.status === 'invalid' ? [t.invalid, ''] : [t.ended, say(info.closingMessage, lang)];
   return <Card icon={room.status === 'removed' || room.status === 'invalid' ? 'info' : 'ok'} title={title} actions={room.status === 'left' ? <Button type="primary" size="large" onClick={onRejoin}>{t.rejoin}</Button> : undefined}>{words && <p>{words}</p>}{room.closing && <After closing={room.closing} t={t} lang={lang} />}<p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p></Card>;
 }

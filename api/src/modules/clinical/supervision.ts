@@ -13,7 +13,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { getRecord, openSql } from '../../platform/engine.js';
 import { approveCarePlan, returnCarePlan } from './careplans.js';
-import { assertChecked, settingsOf, closeReview, createTask, notify, sysUpdate, todayOf } from './common.js';
+import { assertChecked, settingsOf, closeReview, createTask, notify, sysUpdate, tellReviewer, todayOf } from './common.js';
 import { consentUpkeep } from './consents.js';
 import { reviewResponse } from './forms.js';
 import { cosignNote, returnNote } from './notes.js';
@@ -81,7 +81,7 @@ export async function reassignReview(ctx: Ctx, itemId: string, reviewerId: strin
   const saved = await sysUpdate(ctx, 'review_item', itemId, { reviewer_id: reviewerId, reviewer_role_id: null, history, owner_id: reviewerId });
   if (item.object === 'note' && item.type === 'cosign') await sysUpdate(ctx, 'note', String(item.record_id), { cosigner_id: reviewerId });
   if (item.object === 'care_plan') await sysUpdate(ctx, 'care_plan', String(item.record_id), { reviewer_id: reviewerId });
-  await notify(ctx, reviewerId, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
+  await tellReviewer(ctx, reviewerId, saved);
   return { item: saved };
 }
 

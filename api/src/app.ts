@@ -138,7 +138,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // The same change sent twice is made once. A kept answer is read again only by a sign-in that is still open.
   registerRequestKeys(app, async (request) => {
     const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); if (!found) { if (openWay(request.url)) return; throw new HttpError(401, 'unauthenticated', 'Sign in to continue.'); }
-    const v = await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, request.headers['x-activity-at'])); if (!v.ok) throw new HttpError(v.code === 'session_locked' ? 423 : 401, v.code, v.message);
+    const v = await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, request.headers['x-activity-at'])); // A page without a sign-in (a booking page, a form) is not behind the staff member's locked screen in the same browser.
+    if (!v.ok) { if (openWay(request.url)) return; throw new HttpError(v.code === 'session_locked' ? 423 : 401, v.code, v.message); }
     enterWay('sign-in');
   });
 

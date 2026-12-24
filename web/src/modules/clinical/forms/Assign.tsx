@@ -8,7 +8,7 @@ import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { RecordSelect } from '../../calendar/shared';
-import { errorText, useClinical, useMemberEpisodes, useRefreshClinical, type FormRow } from '../api';
+import { errorText, useClinical, useMemberEpisodes, useOnlyCase, useRefreshClinical, type FormRow } from '../api';
 import { LinkBox, withQr, type Made } from './ResponseParts';
 
 export interface Packet { id: string; name: string; description: string | null; status: string; names: string[]; items: Array<{ kind: 'form' | 'consent'; form_id?: string; consent_key?: string; required: boolean }>; program_id: string | null; triggers: { case_opened?: boolean; every_days?: number | null } | null; due_days: number | null; reminder_days: number | null; schedule: { points?: Array<{ label: string; months: number }> } | null }
@@ -34,7 +34,7 @@ function AssignForm({ title, memberId, onClose }: { title: string; memberId?: st
   const packets = usePackets(can('form_packet.view'));
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], '/forms?status=published');
   const chosen = Form.useWatch('memberId', form) ?? memberId;
-  const episodes = useMemberEpisodes(chosen);
+  const episodes = useMemberEpisodes(chosen); useOnlyCase(episodes.data, form);
   // A packet kept for one program is offered to the members of that program.
   const fits = (p: Packet) => !p.program_id || !chosen || !episodes.data || episodes.data.some((e) => e.program_id === p.program_id);
   const options = [

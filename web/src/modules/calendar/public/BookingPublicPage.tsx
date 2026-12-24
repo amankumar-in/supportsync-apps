@@ -243,7 +243,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
             {x.description && <span className="calp-type-desc">{tr?.type_descriptions?.[x.id] || x.description}</span>}
           </button>
         ))}
-        {types.length === 0 && <Typography.Text type="secondary">{t.nothing}{data.agency.phone ? <> {t.callUs} <a href={`tel:${data.agency.phone}`}>{formatPhone(data.agency.phone)}</a>.</> : null}</Typography.Text>}
+        {types.length === 0 && <Typography.Text type="secondary">{t.nothing}{org.phone ? <> {t.callUs} <a href={`tel:${org.phone}`}>{formatPhone(org.phone)}</a>.</> : null}</Typography.Text>}
       </div>
     );
   } else if (!slot || step === 'time') {

@@ -38,7 +38,7 @@ export function PolicyTab() {
       <Card className="sec-policy" title="Sign-in and passwords">
         <Form layout="vertical" disabled={!data.canEdit} initialValues={{ ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 }}
           onFinish={({ expires, passwordExpiryDays, ...v }) => void save('sign-in', { ...v, passwordExpiryDays: expires ? passwordExpiryDays : null })}>
-          <Form.Item name="requireTwoStep" label="Require a passkey or two-step verification" extra={`${data.always ? 'Always on at agencies with real records. ' : ''}${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} one. Users without one can only open the setup screen.`}>
+          <Form.Item name="requireTwoStep" label="Require a passkey or two-step verification" extra={`${data.always ? 'Always on at agencies with real records. ' : ''}${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} one.${data.always || data.policy.requireTwoStep !== 'off' ? ' Users without one can only open the setup screen.' : ''}`}>
             <Radio.Group disabled={data.always || !data.canEdit} optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
           </Form.Item>
           {data.always && <Form.Item name="passwordSignIn" valuePropName="checked" extra="For staff whose device cannot use a passkey. The passkey stays the first choice on the sign-in page."><Checkbox>Allow a password with an authenticator app</Checkbox></Form.Item>}

@@ -49,7 +49,7 @@ const MOST_CHOSEN = 5000;
 /** Built-in views every list has, before any saved ones. */
 function standardViews(def: ObjectDef, team: boolean): Array<{ id: string; name: string; config: ViewConfig }> {
   const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: def.outOfUse ? `Current ${itemsOf(def)}` : `All ${itemsOf(def)}`, config: {} }];
-  views.push({ id: 'mine', name: `My ${itemsOf(def)}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
+  views.push({ id: 'mine', name: `My ${itemsOf(def)}`, config: { filters: [{ field: ['member', 'episode'].includes(def.key) ? 'cared_by' : 'owner_id', op: 'in', value: ['me'] }] } });
   if (team) views.push({ id: 'team', name: 'My team', config: { filters: [{ field: 'owner_id', op: 'in', value: ['my_team'] }] } });
   views.push({ id: 'recent', name: 'Added this week', config: { filters: [{ field: 'created_at', op: 'relative', value: 'last_7_days' }] } });
   views.push(...listViewsFor(def.key));

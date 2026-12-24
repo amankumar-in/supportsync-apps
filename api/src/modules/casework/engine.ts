@@ -72,8 +72,9 @@ async function episodeFor(ctx: Ctx, record: RecordRow): Promise<RecordRow | null
 
 /** Outreach is a stage of a case with a lead and a coverage answer. Until both are there the case stays in Referral and somebody is asked; the work done meanwhile counts. */
 async function leaveReferral(ctx: Ctx, episode: RecordRow): Promise<{ stage?: string }> {
-  const { askForCoverage, coverageAnswered, outreachGaps } = await import('./care-rules.js'); const gaps = await outreachGaps(query, ctx.agency.id, episode); if (!gaps.length) { await coverageAnswered(ctx, String(episode.id)); return { stage: 'outreach' }; }
-  if (episode.care_manager_id) await askForCoverage(ctx, episode); return {};
+  const { askForCoverage, coverageAnswered, outreachGaps } = await import('./care-rules.js'); const gaps = await outreachGaps(query, ctx.agency.id, episode); // The coverage task is about coverage alone: it closes with the answer, whatever else the case still waits for, and is not asked for another gap.
+  const noAnswer = gaps.includes('check the member’s coverage'); if (!noAnswer) await coverageAnswered(ctx, String(episode.id)); if (!gaps.length) return { stage: 'outreach' };
+  if (episode.care_manager_id && noAnswer) await askForCoverage(ctx, episode); return {};
 }
 
 async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, unknown>, reason: string) {
@@ -319,7 +320,7 @@ async function planAfterRenewal(ctx: Ctx, episode: RecordRow, auth: RecordRow): 
 
 export async function onEligibility(ctx: Ctx, check: RecordRow) {
   // Any answer about coverage lets a case with a lead go on to outreach.
-  if (typeof check.active === 'boolean' && typeof check.member_id === 'string') for (const { id } of await openEpisodes(ctx, check.member_id)) { const e = await getRecord(ctx, 'episode', id, SYS); if (String(e.stage ?? 'referral') === 'referral') await patchEpisode(ctx, e, await leaveReferral(ctx, e), 'Coverage was checked'); }
+  if (typeof check.active === 'boolean' && typeof check.member_id === 'string') for (const { id } of await openEpisodes(ctx, check.member_id)) { const e = await getRecord(ctx, 'episode', id, SYS); await (await import('./care-rules.js')).coverageAnswered(ctx, id); if (String(e.stage ?? 'referral') === 'referral') await patchEpisode(ctx, e, await leaveReferral(ctx, e), 'Coverage was checked'); }
   if (check.active !== true || typeof check.member_id !== 'string') return;
   if (typeof check.coverage_id === 'string') {
     const coverage = await getRecord(ctx, 'coverage', check.coverage_id, SYS).catch(ifMissing(null));

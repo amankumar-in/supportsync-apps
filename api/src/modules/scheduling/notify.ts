@@ -160,14 +160,14 @@ export const callUsWords = (agencyName: string, lang: 'en' | 'es', channel: 'sms
   ? { subject: null, body: sensitiveSms(agencyName, lang) }
   : { subject: lang === 'es' ? 'Nueva notificación' : 'New notification', body: lang === 'es' ? `Por favor llame a ${agencyName}.` : `Please call ${agencyName}.` });
 
-type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete' | 'text_details' | 'safe_contact' | 'staff_assisted' | 'own_choice';
-export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: NotSent };
+type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete' | 'text_details' | 'safe_contact' | 'staff_assisted' | 'own_choice' | /** A sending rule of messaging stops it; `why` is its sentence. */ 'sending_rules';
+export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: NotSent; why?: string };
 export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled' | 'feedback' | RequestOutcome;
 export interface MemberMessageOptions {
   channel?: 'sms' | 'email'; /** Only these channels may be used; the member's preferred one comes first. */ channels?: Array<'sms' | 'email'>;
   start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string;
 }
-export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null; /** An email in its parts. */ mail?: Mail; /** Only "Please call us". */ call_us?: true } | { ok: false; reason: NotSent };
+export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null; /** An email in its parts. */ mail?: Mail; /** Only "Please call us". */ call_us?: true } | { ok: false; reason: NotSent; why?: string };
 
 /**
  * Writes one message to a member about an appointment, if they allow it. Nothing is sent.
@@ -251,6 +251,17 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return channel === 'sms' && canEmail && !options.channel && !options.channels?.length ? composeMemberMessage(agency, row, memberId, purpose, { ...options, channel: 'email' }) : { ok: false, reason: 'call_only' };
   return { ok: true, channel, to, language: chosen.lang, send_after: sendAfter, ...(quiet ?? words) };
 }
+/** The first sentence of messaging's own rules that stops this message, or null. Asked with the same facts as the last door (`sender.ts`); nothing is recorded.
+ *  For a list that staff look at before they send (a reminder run, a class reminder): what the door would stop is shown there with its reason and not offered.
+ *  A message that the product queues by itself still goes to the door, which makes the task to call. */
+export async function sendingStop(agency: AgencyRow, memberId: string, channel: 'sms' | 'email', purpose: MemberMessagePurpose, body: string, subject: string | null, callUs: boolean, at: Date): Promise<string | null> {
+  // "Please call us" to a safe number is weighed by the door alone: it goes to another number than the one on the member's record.
+  if (callUs) return null;
+  const { decide } = await import('../messaging/service.js'); const { loadPerson } = await import('../messaging/people.js');
+  const person = await loadPerson(agency.id, 'member', memberId); if (!person) return null;
+  const built = await decide(agency, { person, channel, purpose: callUs ? 'sensitive' : 'operational', body, subject, fromApprovedTemplate: true, typed: false, at, use: 'appointment', ...(ANSWERS.includes(purpose) ? { answer: true } : {}) });
+  return built.decision.outcome === 'block' ? built.decision.reasons[0] ?? 'A sending rule stops this message.' : null;
+}
 const TITLES: Record<MemberMessagePurpose, { en: string; es: string }> = { reminder: { en: 'Your appointment is coming up', es: 'Su cita se acerca' }, confirm: { en: 'Please confirm your appointment', es: 'Confirme su cita' }, created: { en: 'Your appointment is booked', es: 'Su cita está programada' }, changed: { en: 'Your appointment has changed', es: 'Su cita cambió' }, cancelled: { en: 'Your appointment was canceled', es: 'Su cita fue cancelada' },
   slot_offer: { en: 'An earlier time is available', es: 'Hay un horario disponible' }, slot_filled: { en: 'That time has been taken', es: 'Ese horario ya fue tomado' }, request_accepted: { en: 'Your appointment is booked', es: 'Su cita está programada' }, request_proposed: { en: 'Does this time work for you?', es: '¿Le funciona esta hora?' }, request_declined: { en: 'About your appointment request', es: 'Sobre su solicitud de cita' }, feedback: { en: 'How was your visit?', es: '¿Cómo estuvo su visita?' } };
 /** The email to a member: the words of the template, with the day and time drawn above the first button when the words tell them (`tells`), and a way to put it into the member's calendar. */
@@ -278,7 +289,7 @@ export async function messageMember(agency: AgencyRow, row: EventRow, memberId: 
   if (!made.ok) {
     // Staff tell a staff-assisted member themselves. A survey is not worth a call.
     if (made.reason === 'staff_assisted' && purpose !== 'feedback') { const start = options.start ?? row.start_at; await tellInstead(agency.id, memberId, { what: TELL[purpose], key: `${row.id}:${start.toISOString()}:${purpose === 'confirm' ? 'reminder' : purpose}`, detail: `Appointment: ${formatWhen(start, agency.timezone, row.all_day === true).text}`, episodeId: (row.episode_id as string | null) ?? null, fallback: row.staff_id ?? row.organizer_id ?? null, before: purpose === 'reminder' || purpose === 'confirm' ? dayIn(agency.timezone, start) : null }); }
-    return { queued: false, reason: made.reason };
+    return { queued: false, reason: made.reason, ...(made.why ? { why: made.why } : {}) };
   }
   await queueOutbox({ agencyId: agency.id, channel: made.channel, to: made.to, subject: made.subject, body: made.mail ?? made.body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter: made.send_after, at: now(),
     // Every sending rule of messaging is checked when it leaves; what may not go becomes a task to call.

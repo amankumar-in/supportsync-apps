@@ -59,7 +59,7 @@ The owner approved the look on 2026-12-23. It is built once and shared: `web/src
 - **Spaces.** 4, 8, 12, 16, 24, 32, 48.
 - **Late work** has a clock or warning icon. A ticked box means done, never something still to do.
 - **Upright tablet and phone:** the right column goes under the main one, in documents too; only the next step stays above, as one line.
-- **Never folded or hidden:** allergies, risk alerts, errors, deadlines, and Quick exit on the member website, at every width.
+- **Never folded or hidden:** allergies, risk alerts, errors, deadlines, and Sign out on the member website, at every width.
 - **A fact stands once** on a screen: not in a tab and again in the right column, not in the lead and again in a setting.
 - `npm run lint` counts hand-typed sizes, colors and widths per file (`scripts/check-style.mjs`). A count may only go down; a new file starts at zero.
   After moving a screen run `npm run style:lower`.

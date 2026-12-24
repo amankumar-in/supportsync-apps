@@ -36,7 +36,7 @@ export function GroupsPage() {
       {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups" action={create} /> : (
         <DataTable<Group> rowKey="id" dataSource={data} opens={{ to: (g) => `/member-groups/${g.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} columns={[
           { title: 'Name', key: 'name', render: (_, g) => <b>{g.name}</b> }, ...(many ? [{ title: 'Record type', key: 'of', render: (_: unknown, g: Group) => object(g.of)?.plural, filters: GROUPED.filter((o) => data.some((g) => g.of === o)).map((o) => ({ text: object(o)?.plural ?? o, value: o })), onFilter: (v: unknown, g: Group) => g.of === v }] : []),
-          { title: 'Size', key: 'members', align: 'right', render: (_, g) => formatNumber(g.members) }, { title: 'Type', key: 'kind', render: (_, g) => option('member_group_kind', g.kind)?.label },
+          { title: 'Size', key: 'members', align: 'right', render: (_, g) => formatNumber(g.members) }, { title: 'Records are added', key: 'kind', render: (_, g) => option('member_group_kind', g.kind)?.label },
           { title: 'Shared', key: 'shared', render: (_, g) => (g.shared ? 'All staff' : 'Only you') }, { title: 'Owner', key: 'owner', render: (_, g) => (g.mine ? 'You' : g.owner) }, { title: 'Last changed', key: 'updated_at', render: (_, g) => formatDate(g.updated_at) },
         ]} />
       )}
@@ -60,8 +60,8 @@ export function GroupDialog({ group, of: given, memberIds, onClose, onSaved }: {
       <Notice of={[error && { tone: 'bad', title: error }]} />
       <Form form={form} layout="vertical" initialValues={{ name: group?.name, description: group?.description, of: start, kind, shared: group?.shared === true }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item>
-        {!group && !given && mine.length > 1 && <Form.Item name="of" label="Group type" required><Select options={mine.map((o) => ({ value: o, label: object(o)?.plural }))} onChange={() => setFilters([])} /></Form.Item>}
-        {!group && !memberIds && <Form.Item name="kind" label="Type" required><Choose options={[{ value: 'picked', label: 'Selected manually' }, { value: 'rules', label: 'Rules' }]} /></Form.Item>}
+        {!group && !given && mine.length > 1 && <Form.Item name="of" label="Group of" required><Select options={mine.map((o) => ({ value: o, label: object(o)?.plural }))} onChange={() => setFilters([])} /></Form.Item>}
+        {!group && !memberIds && <Form.Item name="kind" label="Records are added" required><Choose options={[{ value: 'picked', label: 'By hand' }, { value: 'rules', label: 'By rules' }]} /></Form.Item>}
         {kind === 'rules' && <Form.Item label="Rules" required><div className="ss-filters-inline"><FilterBuilder key={of} object={of} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} /></div></Form.Item>}
         <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
         <Form.Item name="shared" label="Shared with all staff" valuePropName="checked"><Switch /></Form.Item>

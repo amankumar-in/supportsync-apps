@@ -51,6 +51,7 @@ async function formChanges(ctx: Ctx, item: RecordRow, since: string): Promise<Ch
 }
 /** Everything else keeps its changes in its own history: the first value and the last one since that day. */
 async function recordChanges(ctx: Ctx, item: RecordRow, since: string): Promise<ChangeLine[]> {
+  if (item.object === 'case_closing') return []; // kept in its own table, with no history of fields: the facts show how it stands now
   const rows = await withWords(ctx.agency.id, await query<{ changes: Record<string, { from: unknown; to: unknown }> }>(`select coalesce(sealed_changes, changes) as changes from audit_log where agency_id = $1 and object = $2 and record_id = $3 and at > $4 and changes is not null order by at`, [ctx.agency.id, item.object, item.record_id, since]));
   const folded: Record<string, { from: unknown; to: unknown }> = {};
   for (const r of rows) for (const [k, c] of Object.entries(r.changes ?? {})) if (!k.startsWith('_') && c && typeof c === 'object' && 'to' in c) folded[k] = { from: k in folded ? folded[k]!.from : c.from, to: c.to };
@@ -68,6 +69,8 @@ export async function changesSince(ctx: Ctx, item: RecordRow): Promise<ReviewCha
 /** The facts of a record without a preview of its own, in the words of its own type. */
 async function factsOf(ctx: Ctx, item: RecordRow): Promise<ChangeLine[]> {
   const object = String(item.object); if (['note', 'care_plan', 'form_response'].includes(object)) return [];
+  // A closing is no record type: its own module says what the reviewer reads.
+  if (object === 'case_closing') return (await import('../casework/closing.js')).reviewFacts(ctx, String(item.record_id));
   const type = await resolveObject(ctx.agency.id, object); const record = await getRecord(ctx, object, String(item.record_id)).catch(ifMissing(null)); if (!record) return [];
   const keys = [...new Set([...type.listColumns, ...type.fields.filter((f) => f.type === 'textarea' && !f.ownScreen).map((f) => f.key)])].filter((k) => !['number', 'member_id'].includes(k)).slice(0, 16);
   const [lines] = await changeLines(ctx, [{ object, record_id: record.id, changes: Object.fromEntries(keys.map((k) => [k, { from: null, to: record[k] ?? null }])) }]); return lines!.filter((l) => l.to);

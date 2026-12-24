@@ -80,6 +80,6 @@ export function GroupAttendance({ v, refresh, onClose }: Pick<Tools, 'v' | 'refr
 /** For an emergency: where each member in the visit is, and the number to call. */
 export function GroupSafety({ v }: Pick<Tools, 'v'>) {
   const there = v.group!.members.filter((m) => m.inside || m.came);
-  return <div className="vv-stack"><div className="vv-emergency"><b>Emergency: call 911</b><span>Give the location of the member who needs help.</span><span>Mental health crisis: call or text 988</span></div>
+  return <div className="vv-stack"><div className="vv-emergency"><b>Emergency: call <a href="tel:911">911</a></b><span>Give the location of the member who needs help.</span><span>Mental health crisis: call or text <a href="tel:988">988</a></span></div>
     {there.length ? <ul className="vv-group">{there.map((m) => <li key={m.id}><div className="vv-group-who"><b>{m.name}</b>{m.safetyHold && <Status tone="warn">Safety hold</Status>}<small className={m.location ? undefined : 'vv-late'}>{m.location ? `${m.location.description}, ${m.location.state}` : 'Location not confirmed'}</small><small><CallNumber call={m.call} /></small></div></li>)}</ul> : <p className="vv-quiet">No confirmed members in the visit</p>}</div>;
 }

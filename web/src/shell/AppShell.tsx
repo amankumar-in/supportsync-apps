@@ -152,6 +152,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     label: 'Settings', back: home, area: location.pathname.split('/')[2] ?? 'profile',
     areas: SETTINGS_SECTIONS.map((x) => ({ key: x.key, label: x.label, icon: x.icon, path: `/settings/${x.key}`, pages: [] })),
   } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas, kept: (onGo) => <FavoriteLinks onGo={onGo} /> };
+  // The pages the search finds by their name and by the words people use for them (keywords in nav.tsx): the menu, and Admin for who has it.
+  const findable = useMemo(() => [...areas.flatMap((a) => a.pages.map((p) => ({ label: p.label, under: a.label, path: p.path, words: p.keywords ?? '' }))), ...adminGroups.flatMap((g) => g.pages.map((p) => ({ label: p.label, under: `Admin, ${g.label}`, path: p.path, words: p.keywords ?? '' }))), ...SETTINGS_SECTIONS.map((x) => ({ label: x.label, under: 'Settings', path: `/settings/${x.key}`, words: '' }))], [areas, adminGroups]);
   // A star stands beside the title of every page that can be a favorite.
   const starred = useMemo(() => new Set([...areas, ...adminGroups].flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!))), [areas, adminGroups]); const mark = useCallback((title: string) => <><Star title={title} pages={starred} /><Viewers /></>, [starred]); useLive(); const service = useServiceNotice();
 
@@ -209,7 +211,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
+      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}

@@ -51,7 +51,7 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-auth-lang.ant-btn { gap: var(--ss-8); padding-inline: var(--ss-8); margin-inline-end: calc(-1 * var(--ss-8)); font-size: var(--ss-text-auth-small); font-weight: 500; min-height: var(--ss-touch); }
 .ss-auth-logo { display: inline-flex; height: 30px; }
 .ss-auth-logo-img { height: 100%; }
-/* An agency's name may take two lines, so that it stays on the row of the language and Leave quickly. */
+/* An agency's name may take two lines, so that it stays on the row of the language and Sign out. */
 .ss-auth-face { flex: 1 1 0; min-width: 0; min-height: 40px; display: flex; align-items: center; font-size: var(--ss-text-section); line-height: 1.25; color: var(--ss-ink); }
 .ss-auth-face .ss-own-face > strong { white-space: normal; overflow-wrap: anywhere; }
 .ss-auth-face .ss-own-logo img { width: auto; height: 32px; object-fit: contain; }
@@ -130,7 +130,7 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
   .ss-auth-main { padding-top: var(--ss-16); }
   .ss-auth-ways { margin-top: var(--ss-12); }
 }
-/* A narrow phone in the member website: the language is the globe alone, so that the agency's name and Leave quickly have room. */
+/* A narrow phone in the member website: the language is the globe alone, so that the agency's name and Sign out have room. */
 @media (max-width: 420px) { .ss-auth-face ~ .ss-auth-tools .ss-auth-lang span { display: none; } }
 
 /* Logo that follows light and dark mode */
@@ -641,6 +641,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack .ss-card-title { display: block; margin-bottom: 2px; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-text); }
 /* The card already carries the member's name as its title. */
 .ss-stack .ss-card-repeat { display: none; }
+.ss-list .ss-stack tbody > tr > td[data-empty] { display: none; }
 .ss-stack .ss-has-card-title .ss-row-link { font-weight: 500; font-size: var(--ss-text-small); }
 /* A row of a record list shows the name and the first facts; the full record is one tap away. */
 .ss-list .ss-stack tbody > tr > td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] { display: none; }
@@ -836,3 +837,6 @@ main:focus { outline: none; }
 /* Shown on a phone only. */
 .ss-only-narrow { display: none; }
 @media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }
+
+/* The question "is it you" takes the place of the dialog that asked for a signature instead of lying on top of it. */
+body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }

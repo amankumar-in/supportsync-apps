@@ -13,7 +13,8 @@ export function Waiting({ only = false, not = [] }: { only?: boolean; not?: stri
   if (q.isPending) return only ? null : <Skeleton active paragraph={{ rows: 6 }} />;
   if (q.error || !q.data) return <Nothing title="Couldn’t load your pending items" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   // A role without any of these lists has its schedule and its tasks above.
-  const lines = q.data.lines.filter((l) => !not.includes(l.key) && (!only || l.count > 0)); if (!lines.length) return null;
+  // An empty queue is left out: a row that says 0 is nothing to do, and six of them hid the two that had work.
+  const lines = q.data.lines.filter((l) => !not.includes(l.key) && l.count > 0); if (!lines.length) return only ? null : <Section title="Waiting for you" className="hm-below"><p className="dy-none">Nothing is waiting for you</p></Section>;
   return (
     <Section title="Waiting for you" className="hm-below">
       <ul className="hm-counts">{lines.map((l) => <li key={l.key}><Link to={l.to} className={l.late ? 'is-late' : l.count ? undefined : 'is-none'}><span>{l.label}{l.late > 0 && <small>{l.late} late</small>}</span><b>{l.count}</b></Link></li>)}</ul>

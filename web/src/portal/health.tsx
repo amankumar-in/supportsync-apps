@@ -5,7 +5,8 @@ import { ExperimentOutlined, FileTextOutlined, MedicineBoxOutlined } from '@ant-
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton, Tag } from 'antd';
 import { useEffect, useState } from 'react';
-import { acting, papi, portalDownload, type Health, type HealthMed, type HealthScore, type Me, type Prefs } from './api';
+import { useNavigate } from 'react-router';
+import { acting, papi, type Health, type HealthMed, type HealthScore, type Me, type Prefs } from './api';
 import { longDate, usePortal } from './context';
 import { canKeep, forgetPlan, isKept, keepPlan } from './offline';
 import { Card, Typed } from './parts';
@@ -15,7 +16,7 @@ import { SharingCards } from './sharing';
 
 /** Signed notes the care team wrote after a visit. A held one is named only to the member, who can ask for it to be reviewed. */
 function Notes() {
-  const { t, lang } = usePortal(); const { message } = App.useApp();
+  const { t, lang } = usePortal(); const { message } = App.useApp(); const navigate = useNavigate();
   const q = useQuery({ queryKey: ['portal-notes'], queryFn: () => papi<{ notes: Array<{ id: string; date: string; kind: string | null; by: string | null }>; held: Array<{ id: string; date: string }> }>('/api/portal/notes') });
   const [asked, setAsked] = useState<string[]>([]);
   if (!q.data || (!q.data.notes.length && !q.data.held.length)) return null;
@@ -25,7 +26,7 @@ function Notes() {
       <ul className="pt-list">
         {q.data.notes.map((n) => <li key={n.id}>
           <span className="pt-list-main"><strong>{longDate(n.date, lang)}</strong><span className="pt-meta">{[n.kind, n.by ? t.with(n.by) : null].filter(Boolean).join(' · ')}</span></span>
-          <Button size="large" onClick={() => void portalDownload(`/api/portal/notes/${n.id}/file`).catch(fail)}>{t.noteRead}</Button>
+          <Button size="large" onClick={() => void navigate(`/my/file/note/${n.id}`, { state: { title: [n.kind, longDate(n.date, lang)].filter(Boolean).join(', ') } })}>{t.noteRead}</Button>
         </li>)}
         {q.data.held.map((n) => <li key={n.id}>
           <span className="pt-list-main"><strong>{longDate(n.date, lang)}</strong><span className="pt-meta">{t.noteHeld}</span></span>

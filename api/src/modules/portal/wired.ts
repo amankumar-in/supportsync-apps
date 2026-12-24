@@ -397,7 +397,8 @@ export async function listDocuments(view: View) {
   await assertAllowed(view, { scope: 'documents' }, 'documents');
   return safely('documents', { available: false, documents: [] as Array<Record<string, unknown>> }, async () => ({
     available: true,
-    documents: (await documentRows(view)).map((d) => ({ id: d.id, name: d.name, signed: d.kind === 'signed', date: d.document_date ?? dayIn(view.agency.timezone, d.created_at), size: d.size, is_new: Boolean(d.shared_at) && !d.viewed_at, only_you: d.sensitive === true })),
+    // Newest first, by the day the document carries: the list had no order, and an old paper stood above this week's.
+    documents: (await documentRows(view)).map((d) => ({ id: d.id, name: d.name, signed: d.kind === 'signed', date: String(d.document_date ?? dayIn(view.agency.timezone, d.created_at)).slice(0, 10), size: d.size, is_new: Boolean(d.shared_at) && !d.viewed_at, only_you: d.sensitive === true })).sort((a, b) => b.date.localeCompare(a.date)),
   }));
 }
 

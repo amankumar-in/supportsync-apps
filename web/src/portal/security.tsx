@@ -26,7 +26,6 @@ export function SecurityCard() {
       </ul>
       {!all && q.data.sessions.length > 3 && <Button type="link" size="large" onClick={() => setAll(true)}>{t.showAllSignIns(q.data.sessions.length)}</Button>}
       <Button size="large" onClick={out}>{t.signOutAll}</Button>
-      <p className="pt-quiet">{t.quickExitNote}</p>
     </Card>
   );
 }

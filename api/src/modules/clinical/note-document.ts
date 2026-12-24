@@ -62,8 +62,8 @@ export const changesBilling = (patch: Row): boolean => PRICED.some((k) => patch[
 /** The code and units this draft would be billed with, by the same choice as its charge, or what would hold it. No amounts: they stay with billing. */
 export async function billingOutlook(ctx: Ctx, note: RecordRow): Promise<{ code: string | null; modifiers: string[]; units: number | null; missing: string | null } | null> {
   if (note.status !== 'draft' || note.billable !== true || !note.member_id || !note.service_date || String(note.encounter_status ?? 'completed') !== 'completed') return null;
-  const { projectVisit } = await import('../billing/lines.js');
-  const r = await projectVisit(ctx, { member_id: String(note.member_id), staff_id: note.author_id as string | null, program_id: note.program_id as string | null, episode_id: note.episode_id as string | null, payer_id: null, date: toDay(note.service_date)!, minutes: Number(note.duration_minutes ?? 0), telehealth: ['02', '10'].includes(String(note.place_of_service ?? '')) || note.contact_method === 'video', service_code: (note.service_code as string | null) ?? null, self_pay: false }, new Map());
+  const { projectVisit } = await import('../billing/lines.js'); const { billingSettings } = await import('../billing/store.js');
+  const r = await projectVisit(ctx, { member_id: String(note.member_id), staff_id: note.author_id as string | null, program_id: note.program_id as string | null, episode_id: note.episode_id as string | null, payer_id: null, date: toDay(note.service_date)!, minutes: Number(note.duration_minutes ?? 0), telehealth: ['02', '10'].includes(String(note.place_of_service ?? '')) || billingSettings(ctx).telehealthMethods.includes(String(note.contact_method ?? '')), contact_method: (note.contact_method as string | null) ?? null, service_code: (note.service_code as string | null) ?? null, self_pay: false }, new Map());
   return { code: r.code, modifiers: r.modifiers, units: r.units, missing: r.missing };
 }
 

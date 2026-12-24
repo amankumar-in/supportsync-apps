@@ -43,18 +43,22 @@ export async function myDay(ctx: Ctx, date?: string | null) {
     }
     appointments.sort((a, b) => new Date(String(a.start)).getTime() - new Date(String(b.start)).getTime());
   }
-  let tasks: Array<Record<string, unknown>> = [];
+  let tasks: Array<Record<string, unknown>> = []; const counted = { due: 0, late: 0 };
   if (ctx.can('task.view')) {
     const params: unknown[] = [ctx.agency.id, me, day]; const seenTasks = taskSeenSql(ctx, 't', (value) => `$${params.push(value)}`);
     const rows = await query<Record<string, unknown>>(
       `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
          from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open', 'in_progress', 'waiting') and t.due_date is not null and t.due_date <= $3 and (t.snoozed_until is null or t.snoozed_until <= $3) and ${seenTasks}
         order by t.due_date asc, t.due_time asc nulls last, t.created_at asc limit 200`, params);
+    // The numbers are counted, not taken from the 200 lines that are shown: somebody with 1,207 late tasks reads 1,207.
+    { const p: unknown[] = [ctx.agency.id, me, day]; const seenAll = taskSeenSql(ctx, 't', (value) => `$${p.push(value)}`);
+      const [n] = await query<{ due: number; late: number }>(`select (count(*) filter (where t.due_date = $3))::int as due, (count(*) filter (where t.due_date < $3))::int as late from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open', 'in_progress', 'waiting') and t.due_date is not null and t.due_date <= $3 and (t.snoozed_until is null or t.snoozed_until <= $3) and ${seenAll}`, p);
+      counted.due = n?.due ?? 0; counted.late = n?.late ?? 0; }
     const memberIds = [...new Set(rows.map((r) => r.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
     const names = seen.size ? await query<{ id: string; name: string }>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
     tasks = rows.map((r) => ({ kind: 'task', id: r.id, subject: r.subject, due_date: r.due_date, due_time: r.due_time ?? null, priority: r.priority, status: r.status, overdue: String(r.due_date) < day,
       member: r.member_id && seen.has(String(r.member_id)) ? { id: r.member_id, name: names.find((n) => n.id === r.member_id)?.name ?? '' } : null }));
   }
-  return { date: day, time_zone: tz, appointments, tasks, counts: { appointments: appointments.length, video_visits: appointments.filter((a) => a.kind === 'video_visit').length, tasks_due: tasks.filter((t) => !t.overdue).length, tasks_overdue: tasks.filter((t) => t.overdue).length } };
+  return { date: day, time_zone: tz, appointments, tasks, counts: { appointments: appointments.length, video_visits: appointments.filter((a) => a.kind === 'video_visit').length, tasks_due: counted.due, tasks_overdue: counted.late } };
 }

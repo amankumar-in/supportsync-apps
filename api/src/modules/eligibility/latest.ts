@@ -9,7 +9,7 @@ import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { statusLabels } from './changes.js';
 
 /** The condition of a check that counts, for the alias of o_eligibility_check. */
-export const finishedSql = (c: string): string => `${c}.deleted_at is null and ${c}.test_check is not true and ${c}.replaced_by_id is null and ${c}.run_at is not null and coalesce(${c}.status, 'pending') not in ('pending', 'queued')`;
+export const finishedSql = (c: string): string => `${c}.deleted_at is null and ${c}.test_check is not true and ${c}.replaced_by_id is null and ${c}.run_at is not null and coalesce(${c}.status, case when ${c}.active is null then 'pending' else 'answered' end) not in ('pending', 'queued')`;
 /** Newest first. */
 export const newestSql = (c: string): string => `${c}.run_at desc, ${c}.created_at desc`;
 

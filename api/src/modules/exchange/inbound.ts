@@ -725,6 +725,19 @@ async function summarize(fileId: string) {
 
 export interface ApplyOutcome { file: RecordRow; summary: Awaited<ReturnType<typeof summarize>>; appliedNow: number; nothingToDo: boolean }
 
+/** Sets a received file aside before anything of it was applied: a practice upload, the wrong file, one the plan withdrew. It stays on record with the reason; nothing in a member's record changes. */
+export async function cancelInbound(ctx: Ctx, fileId: string, reason: string): Promise<RecordRow> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
+  if (file.direction !== 'inbound') throw badRequest('Only a file received from a plan is set aside here.');
+  if (!['received', 'checked', 'blocked'].includes(String(file.status))) throw conflict(file.status === 'cancelled' ? 'This file is already canceled.' : 'Rows of this file were applied, so it can no longer be canceled.');
+  const [used] = await query<{ n: number }>(`select count(*)::int as n from exchange_file_row where file_id = $1 and applied_at is not null`, [fileId]);
+  if (used && used.n > 0) throw conflict('Rows of this file were applied, so it can no longer be canceled.');
+  if (!reason.trim()) throw badRequest('Enter why you’re canceling this file.');
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'cancelled' }, { system: true, reason: `Received file canceled: ${reason.trim()}` });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'exchange_file', recordId: fileId, summary: `Received file ${String(file.number ?? '')} canceled before it was applied: ${reason.trim()}` });
+  return saved;
+}
+
 /** Applies every row that is matched or new and not yet applied. Running it again does nothing more. */
 export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowledgeNotConfirmed?: boolean } = {}): Promise<ApplyOutcome> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });

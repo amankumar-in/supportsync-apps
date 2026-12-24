@@ -557,6 +557,11 @@ export async function decideWriteOff(ctx: Ctx, transactionId: string, approve: b
       const line = await get(ctx, 'service_line', String(tx.service_line_id));
       if (tx.type === 'write_off' && n(line.balance) <= 0.005) for (const w of await rows(ctx, 'work_item', `t.service_line_id = $2 and t.status not in ('resolved', 'written_off')`, [line.id])) await update(ctx, 'work_item', w.id, { status: 'written_off', outcome_code: n(line.paid) > 0 ? 'partially_paid' : 'upheld_written_off', close_cause: w.close_cause ?? causeFromCategory(w.root_cause), outcome: 'Written off with approval', deadline: null, follow_up_on: null });
     }
+    // Follow-up on the claim as a whole (no charge named) ends as well once nothing on the claim is open: it stayed "open" on a claim with a balance of zero.
+    if (tx.type === 'write_off' && tx.claim_id) {
+      const whole = await get(ctx, 'claim', String(tx.claim_id));
+      if (n(whole.balance) <= 0.005) for (const w of await rows(ctx, 'work_item', `t.claim_id = $2 and t.service_line_id is null and t.status not in ('resolved', 'written_off')`, [whole.id])) await update(ctx, 'work_item', w.id, { status: 'written_off', outcome_code: n(whole.total_paid) > 0 ? 'partially_paid' : 'upheld_written_off', close_cause: w.close_cause ?? causeFromCategory(w.root_cause), outcome: 'Written off with approval', deadline: null, follow_up_on: null });
+    }
   }
   return saved;
 }

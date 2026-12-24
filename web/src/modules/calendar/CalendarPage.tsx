@@ -69,6 +69,8 @@ function Calendar() {
   const [search] = useSearchParams();
   const screens = Grid.useBreakpoint();
   const phone = !screens.md;
+  // On a tablet the week needs the whole width: calendars and filters open over it, as on a phone.
+  const railOver = !screens.lg;
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
   const settings = boot!.settings;
   const filters = settings.saved_filters ?? {};
@@ -348,7 +350,7 @@ function Calendar() {
   useEffect(() => { const up = () => { setOnline(true); refresh(); }; const down = () => setOnline(false); window.addEventListener('online', up); window.addEventListener('offline', down); return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); }; }, [refresh]);
 
   const changeZoom = (delta: number) => void saveFilters({ zoom: Math.min(ZOOMS.length - 1, Math.max(0, zoom + delta)) });
-  const toggleRail = () => { if (phone) { setRailDrawer(true); return; } setRailOpen(!railOpen); void saveFilters({ rail_open: !railOpen }); };
+  const toggleRail = () => { if (railOver) { setRailDrawer(true); return; } setRailOpen(!railOpen); void saveFilters({ rail_open: !railOpen }); };
 
   const viewMenu = VIEW_KEYS.filter((v) => !phone || ['day', 'custom', 'week', 'month', 'schedule'].includes(v.view)).filter((v) => (v.view === 'rooms' ? (boot!.resources ?? []).length > 0 : true)).map((v) => ({
     key: v.view, label: <span className="cal-view-item"><span>{v.view === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[v.view]}</span>{v.key && !phone && <kbd className="ss-kbd">{v.key}</kbd>}</span>,
@@ -414,9 +416,9 @@ function Calendar() {
   const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : view, d); setRailDrawer(false); }} onCreate={(k) => { setRailDrawer(false); createAt(k); }} onFindTime={() => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); }} />;
 
   return (
-    <div ref={pageRef} className={cx('cal-page', railOpen && !phone && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
+    <div ref={pageRef} className={cx('cal-page', railOpen && !railOver && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <header className="cal-toolbar">
-        <Tooltip title={phone ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !phone ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !phone ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>
+        <Tooltip title={railOver ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !railOver ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !railOver ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>
         {phone ? <h1 className="ss-sr-only">Calendar</h1> : <Typography.Title level={1} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
         <Tooltip title={longDate(today)}><Button onClick={() => go(view, today)} className="cal-today">Today</Button></Tooltip>
         <Space.Compact className="cal-step">
@@ -514,7 +516,7 @@ function Calendar() {
       )}
 
       <div className="cal-main">
-        {!phone && railOpen && rail}
+        {!railOver && railOpen && rail}
         <main className={cx('cal-view', `cal-view-${view}`, loading && 'is-loading')} aria-busy={loading} aria-label={`${VIEW_LABELS[view]} view, ${title}`}>
           <Dropdown trigger={['contextMenu']} open={menuOpen} onOpenChange={(open) => { if (!open) setMenuOpen(false); }} menu={{ items: contextItems, onClick: () => setMenuOpen(false) }}>
             <div className="cal-view-body" onContextMenuCapture={onEntryMenu}>
@@ -524,6 +526,7 @@ function Calendar() {
         </main>
       </div>
 
+      {railOver && !phone && <Drawer open={railDrawer} placement="left" onClose={() => setRailDrawer(false)} size={300} title="Calendars" className="cal-rail-drawer">{rail}</Drawer>}
       {phone && (
         <>
           <Drawer open={railDrawer} placement="left" onClose={() => setRailDrawer(false)} size={300} title="Calendars" className="cal-rail-drawer">{rail}</Drawer>

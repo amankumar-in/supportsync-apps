@@ -29,6 +29,12 @@
 .fr-area[aria-current='page'] { background: var(--ss-selected); }
 .fr-area em, .fr-bottom em { padding: 0 6px; border-radius: 4px; background: var(--ss-coral-soft); color: var(--ss-coral-text); font-size: var(--ss-text-tag); font-style: normal; font-weight: 600; line-height: 19px; }
 .fr-caret { color: var(--ant-color-text-tertiary); }
+/* An area and the arrow that opens its pages: two targets on one line. */
+.fr-row { position: relative; display: flex; align-items: center; gap: 2px; }
+.fr-row > .fr-area { flex: 1; width: auto; min-width: 0; }
+.fr-open { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--ss-24); height: var(--ss-24); padding: 0; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-tertiary); cursor: pointer; }
+.fr-open:hover { background: var(--ss-selected); color: var(--ss-ink); }
+.fr-more .fr-open { width: 44px; height: 44px; }
 .fr-return { margin-bottom: var(--ss-4); }
 .fr-nav .fr-pages { margin: 0 0 6px 17px; padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-rule); }
 .fr-pages a, .fr-pages button { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 30px; padding: var(--ss-4) var(--ss-8); border: 0; border-radius: 5px; background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); line-height: 1.35; text-align: start; cursor: pointer; }
@@ -132,6 +138,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .is-rail .fr-menu .fr-area { flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: var(--ss-4) 0; }
 .is-rail .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; white-space: normal; overflow: visible; }
 .is-rail .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
+/* On a rail the pages open beside it: the arrow sits at the edge of its area, and Frame.tsx reads --fr-fly. */
+.is-rail .fr-menu :is(.fr-open, .fr-group) { --fr-fly: 1; }
+.is-rail .fr-menu .fr-open { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; width: var(--ss-16); height: var(--ss-24); }
 @media (min-width: 601px) and (max-width: 900px) {
   .fr-fold { display: none; }
   .fr-where { display: inline-flex; }
@@ -145,6 +154,8 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-menu .fr-area { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: var(--ss-4) 0; }
   .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; white-space: normal; overflow: visible; }
   .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
+  .fr-menu :is(.fr-open, .fr-group) { --fr-fly: 1; }
+  .fr-menu .fr-open { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; width: var(--ss-16); height: var(--ss-24); }
 }
 
 /* These areas stand in the menu beside the page already: on a narrow screen the search field gets their room. */

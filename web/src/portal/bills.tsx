@@ -6,7 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Radio } from 'antd';
 import { useState } from 'react';
 import { BirthDate } from '../platform/BirthDate';
-import { papi, portalDownload } from './api';
+import { papi } from './api';
+import { useSaveCopy } from './file-view';
 import { longDate, usePortal } from './context';
 import { Card } from './parts';
 import { say } from './say';
@@ -23,8 +24,7 @@ interface PlanView {
 interface Course { total: number; payments: number; last: string; consent_text: string }
 
 export function useFile() {
-  const { t } = usePortal(); const { message } = App.useApp();
-  return (path: string) => void portalDownload(path).catch((e: unknown) => void message.error(say(e, t)));
+  return useSaveCopy();
 }
 
 export function Receipts({ receipts }: { receipts: Array<{ id: string; number: string; date: string; amount: number }> }) {

@@ -27,7 +27,7 @@ export function RegistryPage() {
   return (
     <div className="ss-page">
       <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Immunization registry</Typography.Title>
-        <div className="ss-record-actions">{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{data?.on && data.can_send && <Button type="primary" loading={busy} disabled={!data.connected || !n?.ready} onClick={send}>Send vaccines that are ready</Button>}</div></header>
+        <div className="ss-record-actions">{data?.can_set && data.on && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{data?.on && data.can_send && <Button type="primary" loading={busy} disabled={!data.connected || !n?.ready} onClick={send}>Send vaccines that are ready</Button>}</div></header>
       {data && !data.on && <Alert type="info" showIcon className="ss-gap-bottom" title="Reporting is off" description="Turn it on in Settings after the state registry (CAIR2) confirms your enrollment." action={data.can_set ? <Button size="small" onClick={() => setSettings(true)}>Settings</Button> : undefined} />}
       {data?.on && !data.connected && <Alert type="warning" showIcon className="ss-gap-bottom" title="Not connected" description="Vaccines wait here until the registry’s web address and sign-in are set." />}
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={ORDER.map((k) => ({ key: k, label: `${STATE[k][0]}${n?.[k] ? ` (${n[k]})` : ''}` }))} />

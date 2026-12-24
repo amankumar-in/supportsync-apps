@@ -23,6 +23,8 @@ export function ruleFindings(form: FormDef, values: { text: Record<string, strin
   if (r.ends) { const why = Object.entries(r.ends.sudden).find(([b]) => chosen(values.checks, b))?.[1]; const fact = why && ENDED_FACTS[why]; const text = values.text[r.ends.box]; const day = usDay(text); if (text && !day) out.push({ box: r.ends.box, level: 'hold', message: 'Write the date services end as MM/DD/YYYY.' }); else if (day && day <= today && fact) out.push({ box: r.ends.box, level: 'notice', message: `Services have already ended. Record on the closing of the case: ${fact.known ? `${fact.known.map(lower).join(', ')}, or, if none is known, ${lower(fact.none!)}` : lower(fact.ask)}.` }); else if (day && day <= today) out.push({ box: r.ends.box, level: 'hold', message: 'The service end date is today or past. The plan needs the request before services end, unless a reason checked on page 1 explains it (deceased, incarcerated, moved, lost Medi-Cal, switched plans).' }); else if (day && day < addDays(today, r.ends.notice)) out.push({ box: r.ends.box, level: 'notice', message: `Less than ${r.ends.notice} days’ notice.` }); }
   return out;
 }
+/** The box of a discontinuation form that holds the day services end. No such request is complete without it, whatever the blank marks as required. */
+export const endsBox = (form: FormDef): string | null => ruleOfForm(form)?.ends?.box ?? null;
 export const shortNoticeDays = (form: FormDef) => ruleOfForm(form)?.ends?.notice ?? null;
 /** The rule of a discontinuation form that has none of its own here: its box for the last day of services, found by its printed words, and the days its plan's rule gives. */
 function ruleOfForm(form: FormDef): Rule | undefined {

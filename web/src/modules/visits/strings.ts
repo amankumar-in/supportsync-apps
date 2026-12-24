@@ -47,7 +47,7 @@ const en = {
   signAsk: (name: string) => `${name} asks you to sign`, formAsk: (name: string) => `${name} asks you to fill in a form`, payAsk: (name: string) => `${name} asks for a payment`, openTask: 'Open', backToVisit: 'Back to visit', laterTask: 'Later',
   pageBefore: 'Previous people', pageAfter: 'More people', pageOf: (n: number, all: number) => `${n} of ${all}`,
   captions: 'Captions', capOff: 'Off', capSpoken: 'As spoken', capEn: 'In English', capEs: 'In Spanish', translated: 'Machine-translated', privateOn: 'Private visit: only the two of you can see and hear it. Captions and recording are off, and no one else is included.', privateMark: 'Private',
-  sendFile: 'Send a file', fileBad: 'The file could not be sent.', fileOpenBad: 'The file could not be opened.', chatSaved: 'Messages are seen by everyone here and kept in your record.', layout: 'Layout', effects: 'Camera and sound', quickly: 'Leave quickly', nextVisit: 'Your next appointment', tellUs: 'Tell us how it went', toDos: 'See what is next for you', noneOpen: 'No visit is open right now. Keep this page open, or come back at the time of your appointment.',
+  sendFile: 'Send a file', fileBad: 'The file could not be sent.', fileOpenBad: 'The file could not be opened.', chatSaved: 'Messages are seen by everyone here and kept in your record.', layout: 'Layout', effects: 'Camera and sound', nextVisit: 'Your next appointment', tellUs: 'Tell us how it went', toDos: 'See what is next for you', noneOpen: 'No visit is open right now. Keep this page open, or come back at the time of your appointment.',
 };
 export type VisitStrings = typeof en;
 
@@ -96,7 +96,7 @@ const es: VisitStrings = {
   signAsk: (name) => `${name} le pide su firma`, formAsk: (name) => `${name} le pide que llene un formulario`, payAsk: (name) => `${name} le pide un pago`, openTask: 'Abrir', backToVisit: 'Volver a la visita', laterTask: 'Más tarde',
   pageBefore: 'Personas anteriores', pageAfter: 'Más personas', pageOf: (n: number, all: number) => `${n} de ${all}`,
   captions: 'Subtítulos', capOff: 'Apagados', capSpoken: 'En el idioma original', capEn: 'En inglés', capEs: 'En español', translated: 'Traducido por computadora', privateOn: 'Visita privada: solo ustedes dos pueden verla y oírla. No hay subtítulos, grabación ni otras personas.', privateMark: 'Privada',
-  sendFile: 'Enviar un archivo', fileBad: 'No se pudo enviar el archivo.', fileOpenBad: 'No se pudo abrir el archivo.', chatSaved: 'Todos aquí ven los mensajes, y se guardan en su expediente.', layout: 'Vista', effects: 'Cámara y sonido', quickly: 'Salir rápido', nextVisit: 'Su próxima cita', tellUs: 'Díganos cómo le fue', toDos: 'Vea qué sigue para usted', noneOpen: 'No hay ninguna visita abierta ahora. Deje esta página abierta o vuelva a la hora de su cita.',
+  sendFile: 'Enviar un archivo', fileBad: 'No se pudo enviar el archivo.', fileOpenBad: 'No se pudo abrir el archivo.', chatSaved: 'Todos aquí ven los mensajes, y se guardan en su expediente.', layout: 'Vista', effects: 'Cámara y sonido', nextVisit: 'Su próxima cita', tellUs: 'Díganos cómo le fue', toDos: 'Vea qué sigue para usted', noneOpen: 'No hay ninguna visita abierta ahora. Deje esta página abierta o vuelva a la hora de su cita.',
 };
 
 export const visitStrings = (lang: Lang): VisitStrings => (lang === 'es' ? es : en);
