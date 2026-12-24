@@ -9,6 +9,7 @@ export async function consoleRoutes(app: FastifyInstance) {
   await app.register((await import('../modules/platform-console/registry-added.js')).addedRegistryRoutes);
   await app.register((await import('../modules/platform-console/tenants/http.js')).tenantRoutes);
   await app.register((await import('../modules/platform-console/packs/http.js')).packsRoutes);
+  await app.register((await import('../modules/platform-console/setup-requests.js')).setupRequestRoutes);
   await app.register((await import('../modules/platform-console/imports/http.js')).importsRoutes);
   await app.register((await import('../modules/platform-console/controls-http.js')).controlRoutes);
   await app.register((await import('../modules/platform-console/usage-http.js')).usageRoutes);

@@ -9,7 +9,7 @@ import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
 import { devicesOf, removeDevice, factOf, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
 import { countryOf } from '../auth/events.js';
-import { policyOf, sessionLimitsFor } from '../auth/policy.js';
+import { idleOn, policyOf, sessionLimitsFor } from '../auth/policy.js';
 import { endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
 import { prove, proofWays } from '../modules/portal/step-up.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
@@ -38,6 +38,16 @@ import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/eng
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
+import '../modules/setup/settings-history.js';
+import '../modules/setup/defaults.js';
+import '../modules/setup/formats.js';
+import '../modules/setup/features.js';
+import '../modules/setup/hours.js';
+import '../modules/setup/items.js';
+import '../modules/setup/guardrails.js';
+import '../modules/setup/starters.js';
+import { setupHomeRoutes } from '../modules/setup/home.js';
+import '../modules/platform-console/setup-requests.js';
 import { accessDiff, accessNow, applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
@@ -83,7 +93,7 @@ export async function setupRoutes(app: FastifyInstance) {
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
-    const { idleMinutes, maxHours, staff } = await sessionLimitsFor(user.id); return { ok: true, user_id: user.id, idle_minutes: idleMinutes, max_hours: maxHours, locks: staff };
+    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, locks: staff };
   });
   // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
   app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
@@ -306,6 +316,7 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   await auditLogRoutes(app);
+  await app.register(setupHomeRoutes);
 
   // ----- Notifications -----
   app.get('/api/notifications', async (request) => {

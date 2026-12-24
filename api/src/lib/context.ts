@@ -17,6 +17,7 @@ import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.
 import { heldPermissions, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
 import { assertNotOff, switchedOff } from '../modules/platform-console/switches.js';
 import { SEAT_OUT } from '../modules/platform-console/usage.js';
+import { withoutOff } from '../platform/features.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
@@ -41,7 +42,7 @@ export interface Ctx {
   ip: string;
   userAgent: string;
   /** SupportSync staff who look into a ticket with the agency's approval (platform-console/support-access.ts): they only read. `members`: only these, or null for all. */
-  support?: { id: string; name: string; members: string[] | null; tags: SensitiveTag[]; ends: Date };
+  support?: { id: string; name: string; /** True: they work in Admin and see no member. */ setup?: boolean; members: string[] | null; tags: SensitiveTag[]; ends: Date };
   /** The sign-in this request belongs to, when it came from a signed-in person. */
   sessionId?: string;
   /** Names the open browser window the request came from (clinical/pen.ts). */
@@ -64,7 +65,7 @@ async function signedIn(request: FastifyRequest, locked = false): Promise<Sessio
   if (cameFromElsewhere(request)) throw otherSite();
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
-  const verdict = await checkSession(result.session, request.headers['x-activity-at']);
+  const verdict = await checkSession(result.session, request.headers['x-activity-at'], request.headers['user-agent']);
   if (!verdict.ok && !(locked && verdict.code === 'session_locked')) throw new HttpError(verdict.code === 'session_locked' ? 423 : 401, verdict.code, verdict.message);
   request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id), sessionId: result.session.id };
   return result.user;
@@ -108,6 +109,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   if (row.access_ends_on && String(row.access_ends_on) < dayIn(agency.timezone, now())) throw new HttpError(403, 'access_ended', 'Your access to this agency has ended. Your administrator can extend it.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
   const { permissions, withheld } = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  withoutOff(agency, permissions, withheld);
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
   // A passkey or two-step verification, as the agency requires it: until it is set up, only the screens needed to set it up work.

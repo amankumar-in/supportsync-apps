@@ -9,7 +9,7 @@ import { createRecord } from '../../platform/engine.js';
 import { systemCtx } from '../workflow/store.js';
 
 const SYSTEM = Symbol.for('supportsync.system_write');
-const STARTER: Array<Record<string, unknown>> = [
+export const STARTER_TYPES: Array<Record<string, unknown>> = [
   { name: 'Home visit', default_duration: 60, modalities: ['home_visit'], default_location_type: 'member_home', place_of_service: '12', note_type: 'home_visit', ride_task: false, interpreter_task: true },
   { name: 'Office visit', default_duration: 45, modalities: ['in_person'], default_location_type: 'site', place_of_service: '11', interpreter_task: true, ride_task: true },
   { name: 'Community visit', default_duration: 45, modalities: ['community'], default_location_type: 'community', interpreter_task: true },
@@ -25,7 +25,7 @@ export async function ensureStarterAppointmentTypes(): Promise<number> {
   const agencies = await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const ctx = await systemCtx(agency.id);
-    for (const [position, type] of STARTER.entries()) await createRecord(ctx, 'appointment_type', { ...type, status: 'active', position, [SYSTEM]: true }, { system: true });
+    for (const [position, type] of STARTER_TYPES.entries()) await createRecord(ctx, 'appointment_type', { ...type, status: 'active', position, [SYSTEM]: true }, { system: true });
   });
   return agencies.length;
 }
