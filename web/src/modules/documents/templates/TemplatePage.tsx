@@ -122,7 +122,7 @@ export function TemplatePage() {
 
   return (
     <Page>
-      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{approval && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${t.placed_fields.length} fields placed` : ''}`}
+      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{approval && ' '}{approval && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${t.placed_fields.length} fields placed` : ''}`}
         actions={editable ? (
           <>
             <Dropdown trigger={['click']} menu={{ items: [

@@ -8,7 +8,7 @@ const ONE = [
   'billing/month-end.ts', 'exchange/outbound.ts', 'export/bulk-fhir.ts', 'forms/pdf.ts', 'health-exchange/member.ts', 'meds/record.ts', 'messaging/email-actions.ts', 'messaging/forward.ts', 'planforms/copy-sheet.ts', 'planforms/forms.ts',
   'reports/release.ts', 'setup/history.ts', 'time/reports.ts', 'routes/rx.ts',
 ];
-const ONE_LINE = ["object: 'claim', recordId", "object: 'claim_submission'", 'Exported the day sheet', 'PDF made: ', 'Exported the member’s health information'];
+const ONE_LINE = ["object: 'authorization', recordId", 'Asked for an extract through the API', "object: 'claim', recordId", "object: 'claim_submission'", 'Exported the day sheet', 'PDF made: ', 'Exported the member’s health information'];
 
 describe('exports in the audit trail', () => {
   it('say how many records left', () => {
