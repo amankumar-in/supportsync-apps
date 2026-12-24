@@ -161,7 +161,7 @@ export async function record(agencyId: string, requestId: string, signerId: stri
 export const OTHER_WAYS = 'They can sign on the member website, in person or on paper.';
 type Delivery = { sent: true } | { sent: false; reasons: string[] };
 /** A message to a signer. Members and their helpers go through the one send function, which checks every sending rule; staff and outside parties are queued as they are. */
-export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, use: 'signature_request' | 'signed_copy', requestId: string, urgent?: string): Promise<Delivery> {
+export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, use: 'signature_request' | 'signed_copy' | 'sign_in_code', requestId: string, urgent?: string): Promise<Delivery> {
   const about = { object: 'signature_request', id: requestId };
   if (signer.kind === 'member' || signer.kind === 'helper') {
     const to = signer.kind === 'member' && signer.member_id ? { memberId: signer.member_id } : signer.contact_id ? { helperId: signer.contact_id } : null;
@@ -174,7 +174,7 @@ export async function queueMessage(agencyId: string, signer: SignerRow, subject:
   } else {
     const to = signer.email ?? signer.phone;
     if (!to) return { sent: false, reasons: [`${signer.name} has no email address or phone number.`] };
-    const id = await queueOutbox({ agencyId, channel: signer.email ? 'email' : 'sms', to, subject, body, memberId: null, userId: null, kind: use, at: now() });
+    const id = await queueOutbox({ agencyId, channel: signer.email ? 'email' : 'sms', to, subject, body, memberId: null, userId: null, kind: use, at: now(), ...(use === 'sign_in_code' ? { meta: { secret: true } } : {}) });
     await query(`update outbox_message set related_object = 'signature_request', related_id = $2 where id = $1`, [id, requestId]);
   }
   await query(`update sig_signer set last_notified_at = $2, not_sent = null where id = $1`, [signer.id, now()]);
@@ -586,7 +586,7 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   // The message names no document and no health detail: only who is asking and where to go. Short, so that it also fits in a text.
   const body = spanish
     ? `${wordingOf(ctx.agency, true, 'ask')} Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
-    : `${wordingOf(ctx.agency, false, 'ask')} Open: ${url} The link is only for you. It expires ${until}.`;
+    : `${wordingOf(ctx.agency, false, 'ask')} Open: ${url}\nThe link is only for you. It expires ${until}.`;
   const answer = await queueMessage(ctx.agency.id, signer, `${reminder ? (spanish ? 'Recordatorio: ' : 'Reminder: ') : ''}${wordingOf(ctx.agency, spanish, 'ask_subject')}`, body, 'signature_request', request.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
@@ -1024,7 +1024,7 @@ export async function publicSendCode(token: string, ip: string) {
     // Outside production nobody is really rung: the page says the code itself, so the step can be tried.
     return { sent_to: called.to, ...(called.simulated ? { simulated_code: code } : {}) };
   }
-  const answer = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'signature_request', request.id, 'The signer asked for a code on the signing page');
+  const answer = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'sign_in_code', request.id, 'The signer asked for a code on the signing page');
   if (!answer.sent) throw badRequest(spanish ? 'No podemos enviarle un código. Llame a la persona que le envió este enlace.' : 'We may not send you a code. Call the person who sent you this link.');
   await record(agency.id, request.id, signer.id, 'code_sent', { to: maskContact(signer), ip });
   return { sent_to: maskContact(signer) };

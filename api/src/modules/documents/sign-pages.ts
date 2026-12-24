@@ -1,5 +1,6 @@
 // Page work for signing: several files become one, a signer who may see only some of them gets only those pages, and fields can be
 // placed where the PDF already has words or boxes. pdf.ts draws; this file only joins, cuts and looks.
+import { keepTags, saveTagged } from '../../lib/tagged-pdf.js';
 import { PDFCheckBox, PDFDocument, PDFDropdown, PDFRadioGroup, PDFSignature, PDFTextField } from '@cantoo/pdf-lib';
 import { getDocumentProxy } from 'unpdf';
 import { badRequest } from '../../lib/errors.js';
@@ -12,12 +13,12 @@ const load = (bytes: Uint8Array | Buffer) => PDFDocument.load(bytes).catch(() =>
 export async function joinPdfs(files: Array<{ bytes: Uint8Array | Buffer; id: string; name: string }>): Promise<{ bytes: Uint8Array; parts: Part[] }> {
   const out = await PDFDocument.create(); const parts: Part[] = [];
   for (const file of files) {
-    const source = await load(file.bytes); const pages = await out.copyPages(source, source.getPageIndices());
+    const source = await load(file.bytes); keepTags(source); const pages = await out.copyPages(source, source.getPageIndices());
     parts.push({ document_id: file.id, name: file.name, from: out.getPageCount() + 1, to: out.getPageCount() + pages.length });
     for (const page of pages) out.addPage(page);
   }
   out.setProducer('SupportSync');
-  return { bytes: await out.save(), parts };
+  return { bytes: await saveTagged(out), parts };
 }
 
 /** The page numbers (from 1) a signer may see: all of them, or those of their documents. `total` includes pages added later (the certificate). */
@@ -30,9 +31,9 @@ export function pagesSeen(parts: Part[] | null, sees: number[] | null, total: nu
 export async function onlyPages(bytes: Uint8Array | Buffer, pages: number[]): Promise<Buffer> {
   const source = await load(bytes);
   if (pages.length === source.getPageCount()) return Buffer.from(bytes);
-  const out = await PDFDocument.create();
+  keepTags(source); const out = await PDFDocument.create();
   for (const page of await out.copyPages(source, pages.map((n) => n - 1))) out.addPage(page);
-  return Buffer.from(await out.save());
+  return Buffer.from(await saveTagged(out));
 }
 
 /** Where a word or phrase stands on the pages ("anchor text"). The box starts just after the words, on the same line. */

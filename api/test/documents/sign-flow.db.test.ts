@@ -210,7 +210,7 @@ describe.skipIf(!url)('the way of a signature request', () => {
       await expect(esign.publicSign(token, { method: 'type', typed: '' } as any, '', 'test')).rejects.toThrow(); await expect(esign.publicSign(token, { method: 'draw' } as any, '', 'test')).rejects.toThrow(); expect((await row(r.id, 'Pat First')).signature_image).toBeNull();
     });
     it('has one place that writes a signature, and it reads only what the signer sent', async () => {
-      const { readdir, readFile } = await import('node:fs/promises'); const files = (await readdir('src', { recursive: true })).filter((f) => f.endsWith('.ts')); const writers: string[] = [];
+      const { readdir, readFile } = await import('node:fs/promises'); const files = (await readdir('src', { recursive: true })).filter((f) => f.endsWith('.ts')).map((f) => f.replaceAll('\\', '/')); const writers: string[] = [];
       for (const f of files) { const text = await readFile(`src/${f}`, 'utf8'); for (const m of text.matchAll(/(update|insert into) sig_signer[^`]*signature_(image|text) *=/g)) writers.push(`${f}: ${m[2]}`); if (/insert into sig_signer[^`)]*signature_/.test(text)) writers.push(`${f}: insert`); }
       expect(writers).toEqual(['modules/documents/esign.ts: text']);
     });

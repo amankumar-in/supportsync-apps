@@ -21,6 +21,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   sig_staff_signature: ['ways', 'Drawn signature of a person'],
 
   coding_edit_pair: ['everyone', 'National coding edits'],
+  wording_review: ['everyone', 'Who read the Spanish of the member website'],
   growth_reference: ['everyone', 'National growth charts'],
   coding_unit_limit: ['everyone', 'National unit limits'],
   ref_icd10_all: ['everyone', 'Diagnosis codes of an edition'],
@@ -53,6 +54,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_incident: ['ways', 'Incidents of the service'],
   pc_incident_update: ['ways', 'Incidents of the service'],
   pc_release_note: ['ways', 'Release notes'],
+  pc_barrier: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
+  pc_barrier_event: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
   pc_seat_type: ['everyone', 'Kinds of seats'],
   pc_package: ['everyone', 'What a package holds'],
   pc_pack: ['ways', 'Setup packs'],

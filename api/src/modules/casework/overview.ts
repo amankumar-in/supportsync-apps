@@ -82,8 +82,8 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   if (approvalEnds && ['approved', 'partial'].includes(String(service!.status)) && approvalEnds >= today && approvalEnds <= addDays(today, lead)) alerts.push({ text: 'Approval ends', on: approvalEnds, path: `/o/authorization/${String(service!.id)}` });
   const outreach = current((a) => String(a.type) === 'outreach');
 
-  const coverage = await safe(async () => (await query<{ active: boolean | null; run_at: string; payer: string | null }>(
-    `select c.active, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.run_at desc limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
+  const coverage = await safe(async () => (await query<{ active: boolean | null; payer_id: string | null; run_at: string; payer: string | null }>(
+    `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.run_at desc limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
 
   // Last contacts: outreach attempts and signed notes together, newest first.
   const attempts = await safe(async () => (await listRecords(ctx, 'outreach_attempt', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
@@ -96,12 +96,17 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const team = await safe(async () => (await listRecords(ctx, 'care_team_member', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 20 })).records, [] as RecordRow[]);
 
   // Holds: anything stopping care or payment, each with its reason and where it is fixed.
-  const holds: Array<{ kind: string; reason: string; link: string | null }> = [];
-  if (coverage && coverage.active === false) holds.push({ kind: 'Coverage', reason: `The latest eligibility check (${coverage.run_at}) says coverage is not active.`, link: `/eligibility?member=${memberId}` });
+  const holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null }> = [];
+  // A coverage hold names who settles it (ELIG-090): the person with the coverage task, or else whoever leads the case.
+  const [settles] = episode ? await query<{ name: string }>(`select u.name from "user" u where u.id = coalesce((select t.assignee_id from o_task t where t.agency_id = $1 and t.source_key = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') limit 1), $3)`, [ctx.agency.id, `episode:${String(episode.id)}:coverage`, episode.care_manager_id ?? null]) : [];
+  const covered = (reason: string) => holds.push({ kind: 'Coverage', reason, link: `/eligibility?member=${memberId}`, owner: settles?.name ?? null });
+  if (coverage && coverage.active === false) covered(`The latest eligibility check (${coverage.run_at}) says coverage is not active.`);
+  else if (coverage && coverage.active === null) covered(`The latest eligibility check (${coverage.run_at}) gave no clear answer.`);
+  else if (coverage && episode && stage !== 'closed' && episode.payer_id && coverage.payer_id && coverage.payer_id !== episode.payer_id) covered('Plan not verified: the latest eligibility check was with another payer than the case’s health plan.');
   // What the plan is billed on must be known: who it is and how old the member is (PROG-050). Care goes on; the task names who settles it.
   if (episode && stage !== 'closed') for (const gap of await unknownFacts(query, ctx.agency.id, episode)) holds.push({ kind: gap.kind, reason: gap.reason, link: gap.key === 'plan' ? `/o/episode/${String(episode.id)}?edit=1` : `/o/member/${memberId}?edit=1` });
   // Only a case that an insurer pays for waits for a coverage answer.
-  if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) holds.push({ kind: 'Coverage', reason: 'Plan not verified: coverage has not been checked.', link: `/eligibility?member=${memberId}` });
+  if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) covered('Plan not verified: coverage has not been checked.');
   if (episode && ['outreach', 'enrolled'].includes(String(stage)) && !episode.backup_care_manager_id && careManaged(await rulesFor(query, ctx.agency.id, episode.program_id))) holds.push({ kind: 'Care team', reason: 'No backup care manager.', link: `/o/episode/${String(episode.id)}?edit=1` });
   if (stage === 'enrolled' && (await rulesFor(query, ctx.agency.id, episode!.program_id)).ecm) { const [rec] = await query(`select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and service_key = 'recuperative_care' and coalesce(stage, '') not in ('closed') limit 1`, [ctx.agency.id, memberId]); if (rec) holds.push({ kind: 'Duplicate care', reason: 'The member also has recuperative care. Check that the two don’t cover the same work.', link: `/tasks?member=${memberId}` }); }
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);

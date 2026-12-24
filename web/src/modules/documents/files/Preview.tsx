@@ -2,6 +2,7 @@
 // the top bar has the name, download, print and details, arrows step through the other files in
 // the list, and Escape closes it. PDFs show every page with zoom; images zoom and rotate; text,
 // audio and video play in place. Each open is recorded by the server.
+import { useMeta } from '../../../lib/meta';
 import { App, Button, Spin, Tooltip } from 'antd';
 import { useEffect, useMemo, useState, type ClipboardEvent, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,6 +19,7 @@ export const KEPT = { onCopy: (e: ClipboardEvent) => e.preventDefault(), onConte
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: DocumentRow[]; index: number; onIndex: (i: number) => void; onClose: () => void; onDetails?: (doc: DocumentRow) => void }) {
+  const { can } = useMeta();
   const doc = docs[index]!;
   const { message } = App.useApp();
   const [ask, reasonDialog] = useReasonPrompt();
@@ -97,14 +99,14 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
           <FileIcon doc={doc} size="large" />
           <h2>No preview for this file type</h2>
           <p>{fileTypeLabel(doc)} · {formatBytes(doc.size)}</p>
-          <Button type="primary" icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>
+          {can('feature.print') && <Button type="primary" icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
         </div>
       );
     }
     if (kind === 'office') return html === null ? <div className="dx-preview-loading"><Spin size="large" /></div> : <div className="dx-preview-office" dangerouslySetInnerHTML={{ __html: html }} />;
     if (!file) return <div className="dx-preview-loading"><Spin size="large" /></div>;
     // A scan holds no words of its own: a search looks through what was read from it.
-    if (kind === 'pdf') return <PdfPages data={file.data} zoom={zoom} recognized={() => api<{ text: string }>(`/api/documents/${doc.id}/text${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`).then((r) => r.text)} className={`dx-preview-pdf dx-rotate-pages-${rotate}`} />;
+    if (kind === 'pdf') return <PdfPages data={file.data} zoom={zoom} onZoom={setZoom} recognized={() => api<{ text: string }>(`/api/documents/${doc.id}/text${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`).then((r) => r.text)} className={`dx-preview-pdf dx-rotate-pages-${rotate}`} />;
     if (kind === 'image') return <div className="dx-preview-image"><img src={file.url} alt={doc.name} className={`dx-zoom-${Math.round(zoom * 100)} dx-rotate-${rotate}`} /></div>;
     if (kind === 'text') return <pre className="dx-preview-text">{file.text}</pre>;
     if (kind === 'audio') return <div className="dx-preview-media"><audio controls src={file.url} aria-label={doc.name} /></div>;
@@ -136,8 +138,8 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
             </>
           )}
           <Button type="text" className="dx-preview-btn dx-preview-full" onClick={full}>Full screen</Button>
-          {!file?.previewOnly && (kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
-          {!file?.previewOnly && tool('Download', 'download', () => void download())}
+          {can('feature.print') && !file?.previewOnly && (kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
+          {can('feature.print') && !file?.previewOnly && tool('Download', 'download', () => void download())}
           {onDetails && tool('Details', 'info', () => onDetails(doc))}
         </span>
       </header>

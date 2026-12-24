@@ -69,6 +69,7 @@ import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../
 import { billingSettings, find, get, ofCategory, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
 import { computeUnits, priceLine, unitRules } from '../modules/billing/units.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const id = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -99,14 +100,13 @@ const paper = async (reply: FastifyReply, ctx: Ctx, made: papers.Paper, object: 
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object, recordId, summary: `PDF made: ${made.name}` });
   return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `inline; filename="${made.name}"`).send(made.bytes);
 };
-let planTimer: NodeJS.Timeout | null = null;
+let planTimer: Job | null = null;
 
 export async function billingRoutes(app: FastifyInstance) {
   // Every hour: automatic payments that are due, agency by agency.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || planTimer) return;
-    planTimer = setInterval(() => { pay.runAllDuePlans().catch((e: Error) => app.log.error({ error: e.message }, 'Automatic payments failed')); }, 60 * 60 * 1000);
-    planTimer.unref();
+    planTimer = every(() => { pay.runAllDuePlans().catch((e: Error) => app.log.error({ error: e.message }, 'Automatic payments failed')); }, 60 * 60 * 1000);
   });
   // ----- Settings and reference data -----
   /** The signed-in person's billing fixes (research BL-S03): held charges whose hold they own, with each fix in words. */
@@ -297,7 +297,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/routes', async (request) => listRoutes(await requireMember(request)));
   app.get('/api/billing/readiness', async (request) => billingReadiness(await requireMember(request)));
   app.post('/api/billing/routes', async (request, reply) => {
-    const body = z.object({ payer_id: z.string().uuid(), transaction: z.enum(TRANSACTIONS as [string, ...string[]]), route_type: z.enum(['portal', 'paper', 'fax', 'secure_email', 'phone', 'invoice', 'direct_edi', 'clearinghouse']) }).parse(request.body);
+    const body = z.object({ payer_id: z.string().uuid(), transaction: z.enum(TRANSACTIONS as [string, ...string[]]), route_type: z.enum(['portal', 'paper', 'fax', 'secure_email', 'phone', 'invoice', 'direct_edi', 'clearinghouse', 'payer_api']) }).parse(request.body);
     reply.code(201); return addRoute(await requireMember(request), body as Parameters<typeof addRoute>[1]);
   });
   app.patch<{ Params: { id: string } }>('/api/billing/routes/:id', async (request) => saveRoute(await requireMember(request), z.string().uuid().parse(request.params.id), z.record(z.string(), z.unknown()).parse(request.body)));
@@ -758,7 +758,7 @@ export async function billingRoutes(app: FastifyInstance) {
   /** Any file sent to or received from a payer, exactly as it was. */
   app.get<{ Params: { source: string; id: string } }>('/api/billing/payer-files/:source/:id', async (request, reply) => {
     const ctx = await member(request, 'claim.view');
-    const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in']).parse(request.params.source), id.parse(request.params.id));
+    const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in', 'eligibility_file']).parse(request.params.source), id.parse(request.params.id));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: (f.text.match(/NM1\*(IL|QC)\*/g) ?? []).length, object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.-]/g, '_')}"`).header('X-File-SHA256', String(f.sha256 ?? '')).send(f.text);
   });
@@ -858,7 +858,7 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- Write-offs -----
   app.post('/api/billing/write-offs', async (request, reply) => {
     const ctx = await member(request, 'billing.request_write_off');
-    const body = z.object({ claimId: id.optional(), serviceLineId: id.optional(), amount: z.number().positive().optional(), reason: z.string().min(2).max(120), notes: z.string().max(1000).nullable().optional() }).refine((b) => b.claimId || b.serviceLineId, 'Choose a claim or a charge.').parse(request.body);
+    const body = z.object({ claimId: id.optional(), serviceLineId: id.optional(), openingId: id.optional(), amount: z.number().positive().optional(), reason: z.string().min(2).max(120), notes: z.string().max(1000).nullable().optional() }).refine((b) => b.claimId || b.serviceLineId || b.openingId, 'Choose a claim or a charge.').parse(request.body);
     reply.code(201);
     return { requests: await posting.requestWriteOff(ctx, body), message: 'Sent for approval. The balance changes when someone with write-off rights approves it.' };
   });

@@ -14,6 +14,7 @@ import { newVersion, updateGoalProgress } from '../clinical/careplans.js';
 import { createTask, sysUpdate } from '../clinical/common.js';
 import { toDay } from '../clinical/rules.js';
 import { messagingSettings } from '../messaging/settings.js';
+import { goalFacts, noteFacts, taskFacts } from './facts.js';
 import { draftFor, draftKind, settle, type Found } from './drafts.js';
 import { generate } from './generate.js';
 import { memberFor, newNumbers, notesOf, planOf } from './write.js';
@@ -58,7 +59,7 @@ draftKind('care_plan', {
     });
     if (!r.changes.length) return null; const label = (l: Array<{ value: string; label: string }>, x: unknown) => l.find((o) => o.value === x)?.label ?? null;
     const order = [...r.changes].sort((a, b) => Number(a.type === 'check') - Number(b.type === 'check')); const changes = order.map((c, i) => { const g = goalKey.get(c.goal_id ?? ''); return { key: `c${i + 1}`, type: c.type, title: c.title, detail: c.detail || null, goal_id: g?.id ?? null, goal: g?.goal ?? null, was: c.type === 'progress' ? label(states, g?.status) : null, status: c.type === 'progress' ? c.status : null, status_label: c.type === 'progress' ? label(states, c.status) : null, domain: c.type === 'new_goal' ? c.domain : null, action: c.type === 'new_goal' ? c.action || null : null, sources: c.sources.map((s) => { const n = byKey.get(s.note)!; return { note_id: n.id, date: n.service_date, quote: s.quote.trim().replace(/^["“”']+|["“”']+$/g, '') }; }) }; });
-    return { title: 'Care plan update', made_from: `${count(notes.length, 'note')} signed since ${dayWords(since)}`, content: { changes } };
+    return { title: 'Care plan update', made_from: `${count(notes.length, 'note')} signed since ${dayWords(since)}`, content: { changes, facts: [...goalFacts(goals, f.record_id), ...noteFacts(notes)] } };
   },
 });
 
@@ -100,7 +101,7 @@ draftKind('visit', {
     const data = { member: { first_name: member?.first_name, pronouns: member?.pronouns }, appointment: { title: v.title, starts: v.start_at }, care_plan: await planOf(reader, f.member_id), last_notes_newest_first: notes.map(({ id: _i, ...n }) => n), open_tasks: tasks };
     const r = await generate(reader, { kind: 'draft_visit', material: { data, pronouns }, schema: Visit, task: 'Prepare a staff member for this appointment, to be read in half a minute. Say what happened at the last contacts and what is still open, then what to ask today because of it and because of the open actions in the care plan.', form: '{"summary": ["one short sentence each, at most four"], "ask": ["one short question or thing to check each, at most four"]}', check: (x) => { const bad = newNumbers([...x.summary, ...x.ask].join(' '), data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
     const at = new Date(String(v.start_at)).toLocaleTimeString('en-US', { timeZone: reader.agency.timezone, hour: 'numeric', minute: '2-digit' }).replace(/ (AM|PM)$/, '');
-    return { title: `Summary for the ${at} visit`, made_from: `Last ${count(notes.length, 'note')}${tasks.length ? `, ${count(tasks.length, 'open task')}` : ''}`, content: { ...r, starts_at: v.start_at, notes: notes.map((n) => ({ id: n.id, date: n.service_date })), tasks } };
+    return { title: `Summary for the ${at} visit`, made_from: `Last ${count(notes.length, 'note')}${tasks.length ? `, ${count(tasks.length, 'open task')}` : ''}`, content: { ...r, starts_at: v.start_at, notes: notes.map((n) => ({ id: n.id, date: n.service_date })), tasks, facts: [...goalFacts(data.care_plan), ...noteFacts(notes), ...taskFacts(tasks)] } };
   },
 });
 
@@ -121,7 +122,7 @@ draftKind('reply', {
     const next = await query<Row>(`select title, start_at from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null and start_at > $3 and coalesce(status, 'scheduled') in ('scheduled', 'confirmed') order by start_at limit 2`, [reader.agency.id, f.member_id, now()]);
     const data = { member, agency: reader.agency.name, staff_first_name: reader.user.name.split(' ')[0], conversation_oldest_first: last.map(({ id: _i, ...m }) => ({ ...m, direction: m.direction === 'in' ? 'from the member' : 'from the agency' })), next_appointments: next };
     const r = await generate(reader, { kind: 'draft_reply', material: { data, pronouns }, schema: Reply, task: 'Write a reply to the member’s last message for the staff member to start from. Plain and warm, at most five short sentences, in the language of the member’s last message. Repeat no health detail that the member did not write. Promise nothing and confirm nothing that the data does not show. When an answer needs a fact that is not here, leave a gap in square brackets. If the message suggests danger to someone, write only a short reply that asks them to call 911 or 988 now and says that staff will call.', form: '{"text": "the reply"}', check: (x) => { const bad = newNumbers(x.text, data).filter((k) => !['911', '988'].includes(k)); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
-    const at = new Date(theirs.created_at as string).toLocaleString('en-US', { timeZone: reader.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); return { title: 'Reply to a message', made_from: `Message received ${at}`, content: { text: r.text, message: theirs.body } };
+    const at = new Date(theirs.created_at as string).toLocaleString('en-US', { timeZone: reader.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); return { title: 'Reply to a message', made_from: `Message received ${at}`, content: { text: r.text, message: theirs.body, facts: [{ label: `The member’s message, ${at}`, path: null, known: 'member_reported' as const }, ...(next.length ? [{ label: count(next.length, 'next appointment'), path: null, known: 'staff_entered' as const }] : [])] } };
   },
 });
 defineAction({ name: 'use_ai_draft', title: 'Use an AI draft', effect: 'change', permission: [], description: 'Marks a prepared reply or summary as used. The person sends or files the text themselves.', input: z.object({ id: z.uuid().describe('The draft.') }), run: async (ctx: Ctx, i) => {

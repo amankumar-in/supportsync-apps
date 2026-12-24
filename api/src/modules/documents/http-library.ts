@@ -22,7 +22,7 @@ import { countIntake, openIntakeKey } from './intake-keys.js';
 import { checkGuest, checkGuestCode, checkPassword, openLink, sendGuestCode, recordOpen, sharedDocument, watermarked } from './public-files.js';
 import { moveFolderLimits } from './sharing.js';
 import { librarySettings } from './library-settings.js';
-import { cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, type Received } from './storage.js';
+import { assertClean, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, type Received } from './storage.js';
 import { addPart, assertAllowedType, cancelUpload, finishUpload, PART_BYTES, startUpload, uploadState } from './uploads.js';
 
 const id = z.object({ id: z.string().uuid() });
@@ -32,7 +32,7 @@ async function pictures(request: FastifyRequest): Promise<{ fields: Record<strin
   if (!request.isMultipart()) throw badRequest('Choose a file to upload.');
   const fields: Record<string, string> = {}; const files = new Map<string, Buffer>(); let total = 0;
   for await (const part of request.parts({ limits: { files: 80, fileSize: MAX_FILE_BYTES } })) {
-    if (part.type === 'file') { const data = await part.toBuffer(); total += data.length; if (total > MAX_FILE_BYTES * 3) throw badRequest('These pictures are too large together. Save fewer pages at a time.'); files.set(part.fieldname, data); }
+    if (part.type === 'file') { const data = await part.toBuffer(); total += data.length; if (total > MAX_FILE_BYTES * 3) throw badRequest('These pictures are too large together. Save fewer pages at a time.'); await assertClean(data); files.set(part.fieldname, data); }
     else if (typeof part.value === 'string') fields[part.fieldname] = part.value;
   }
   return { fields, files };
@@ -88,7 +88,7 @@ export async function libraryRoutes(app: FastifyInstance) {
   app.get('/api/documents/:id/thumbnail', async (request, reply) => {
     const ctx = await requireMember(request);
     const { image, wanted } = await thumbnailOf(ctx, id.parse(request.params).id);
-    if (!image) return reply.code(204).header('x-thumbnail-wanted', wanted ? '1' : '0').header('access-control-expose-headers', 'x-thumbnail-wanted').send();
+    if (!image) return reply.code(204).header('x-thumbnail-wanted', wanted ? '1' : '0').send();
     return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=3600').send(image);
   });
   app.put('/api/documents/:id/thumbnail', async (request, reply) => {

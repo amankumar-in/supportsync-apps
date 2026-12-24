@@ -2,6 +2,7 @@
 import { Alert, Button, Checkbox, Form, Input, InputNumber } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
+import { formatPhone } from '../../../lib/format';
 import { ApiError } from '../../../lib/api';
 import { PicklistInput } from '../../../platform/FieldInput';
 import { TimePicker } from '../../../platform/pickers';
@@ -18,7 +19,7 @@ const Time = ({ label, ...rest }: { label: string; value?: Dayjs | null; onChang
 const namesService = (name: unknown) => /recovery|mental|behavio|housing|homeless|substance|addiction|rehab|counsel|psych|detox|sober|hiv|shelter/i.test(String(name ?? ''));
 export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSaved: () => Promise<unknown>; said: (text: string) => void }) {
   const [form] = Form.useForm<Values>(); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const s = data.settings;
-  const start = { ...s, quietStart: time(s.quietStart), quietEnd: time(s.quietEnd) }; const unsure = !s.capsConfirmed && <Status tone="warn">Not confirmed</Status>;
+  const start = { ...s, quietStart: time(s.quietStart), quietEnd: time(s.quietEnd), helpPhone: s.helpPhone ? formatPhone(s.helpPhone) : s.helpPhone }; const unsure = !s.capsConfirmed && <Status tone="warn">Not confirmed</Status>;
   const save = async (v: Values) => {
     setBusy(true); setProblem(null); const empty = (x: string | null | undefined) => x?.trim() || null;
     const next: Partial<Settings> = { ...v, quietStart: v.quietStart?.format('HH:mm') ?? null, quietEnd: v.quietEnd?.format('HH:mm') ?? null, helpPhone: empty(v.helpPhone), discreetName: empty(v.discreetName), secureLink: empty(v.secureLink), inboundEmail: empty(v.inboundEmail), emailNotice: empty(v.emailNotice), languageNotice: empty(v.languageNotice) };

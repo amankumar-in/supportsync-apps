@@ -46,7 +46,7 @@ export function RecipientDrawer({ value, detail, identity, ordered, asks, onClos
         {person && role !== 'in_person' && role !== 'copy' && check === 'access_code' && <Form.Item label="Access code" name="access_code" extra="Tell them this code yourself. It is not sent with the link and can’t be shown again." rules={[{ required: !value.has_access_code, message: 'Access code is required.' }, { pattern: /^[A-Za-z0-9 -]{6,24}$/, message: 'Use 6 to 20 letters or numbers.' }]}><Input autoComplete="off" maxLength={24} placeholder={value.has_access_code ? 'Saved. Type a new one to change it.' : undefined} /></Form.Item>}
         {role !== 'copy' && <Form.Item label="Message" name="message" extra="Shown on their signing page. No health information."><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
         {parts.length > 1 && <Form.Item label="Documents they see" name="sees" rules={[{ validator: (_, v: number[]) => (v?.length ? Promise.resolve() : Promise.reject(new Error('Choose at least one document.'))) }]}><Checkbox.Group className="sg-stack" options={parts.map((p, i) => ({ value: i, label: p.name }))} /></Form.Item>}
-        {person && role !== 'copy' && <Form.Item label="Required attachments" name="wanted" extra="Type a name and press Enter."><Select mode="tags" open={false} suffixIcon={null} maxCount={5} /></Form.Item>}
+        {person && role !== 'copy' && <Form.Item label="Required attachments" name="wanted" extra="Type a name and press Enter."><Select mode="tags" open={false} suffix={null} maxCount={5} /></Form.Item>}
       </Form>
     </Drawer>
   );

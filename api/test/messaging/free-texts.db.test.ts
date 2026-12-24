@@ -14,8 +14,10 @@ describe.skipIf(!url)('texts that could cost the person', () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     await import('../../src/app.js'); db = await import('../../src/db/client.js');
     agencyId = (await (await import('../../src/lib/agencies.js')).createAgency({ name: 'ZZTEST Free Agency', slug: `zztest-free-${Date.now()}`, timezone: 'America/Los_Angeles' })).id;
+    await db.query(`update agency set phone = '+18055550100' where id = $1`, [agencyId]); // a text without a written agreement names a number to call
+    /* Noon in California, so that quiet hours do not decide. */ (await import('../../src/lib/clock.js')).setClockOffset(new Date('2026-12-23T20:00:00Z').getTime() - Date.now());
   }, 120_000);
-  afterAll(async () => { await db?.pool.end().catch(() => undefined); });
+  afterAll(async () => { (await import('../../src/lib/clock.js')).setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
   it('keeps a text off until the number’s contract says it is free, and lets an agreement in writing stand instead', async () => {
     const engine = await import('../../src/platform/engine.js'); const send = await import('../../src/modules/messaging/send.js'); const agreements = await import('../../src/modules/messaging/agreements.js');

@@ -69,6 +69,19 @@ describe.skipIf(!url)('support access', () => {
     expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2`, [agencyId, `support_access:${again.b.id}:review`])).toHaveLength(1); expect((await olga.send('POST', `/api/console/support-access/${again.b.id}/renew`, {})).s).toBe(409);
   });
 
+  it('sets up for an agency that asked for it: setup only, no member, no user, no sign-in rule, and the agency reads each change', async () => {
+    const asked = await olga.send('POST', `/api/console/agencies/${agencyId}/support-access`, { purpose: 'setup', scope: 'agency', reason: 'The agency asked us to set up its programs.', reference: 'T-2', minutes: 60 }); expect(asked.s, asked.text).toBe(201); const id = asked.b.id as string;
+    expect((await olga.open(id, key)).s).toBe(409); expect((await step(ada, 'decide_support_access', { access_id: id, approve: true })).s).toBe(200); expect((await olga.open(id, key)).s).toBe(200);
+    const meta = (await olga.send('GET', '/api/meta')).b; expect(meta.support.setup).toBe(true); expect(meta.permissions.filter((p: string) => /^(member|episode|note|claim|charge|document|consent)\.|users|roles|audit|phi/.test(p))).toEqual([]);
+    const site = await olga.send('POST', '/api/o/site', { name: 'ZZTEST site by support' }); expect(site.s, site.text).toBeLessThan(300); const def = await olga.act('save_agency_default', { key: 'class_capacity', value: 9 }); expect(def.s, def.text).toBe(200);
+    for (const [m, p, b] of [['GET', `/api/o/member/${members[0]!.id}`], ['POST', '/api/o/member/query', {}], ['POST', '/api/o/member', { first_name: 'A', last_name: 'ZZTEST' }], ['PATCH', `/api/o/member/${members[0]!.id}`, { first_name: 'Other' }], ['GET', '/api/setup/users'], ['PUT', '/api/admin/security', { minPasswordLength: 12 }], ['POST', '/api/o/site/export', {}], ['POST', '/api/assistant/chats', {}],
+      ['POST', '/api/actions/decide_support_access', { access_id: id, approve: true }], ['POST', '/api/actions/ask_setup_change', { title: 'ZZTEST', text: 'ZZTEST' }], ['POST', '/api/actions/show_applied_setup', { object: 'member', id: members[0]!.id }]] as const) { const r = await olga.send(m, p, b as object); expect([403, 404], `${m} ${p} ${r.text}`).toContain(r.s); }
+    // Every page that can be read without an ID, asked once: none of them says who is a member here.
+    const { readFileSync, readdirSync } = await import('node:fs'); const dir = new URL('../../src/routes/', import.meta.url); const paths = new Set(readdirSync(dir).flatMap((f) => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/app\.get(?:<[^(]*>)?\(\s*'(\/api\/[^':*]+)'/g)].map((m) => m[1]!))); expect(paths.size).toBeGreaterThan(100);
+    for (const p of paths) { if (/auth|stream|events|console/.test(p)) continue; const r = await olga.send('GET', p); for (const m of members) { expect(r.text.includes(m.number), `${p} shows a member number`).toBe(false); expect(r.text, p).not.toMatch(/ZZTESTONE|ZZTESTTWO/); } }
+    expect(await db.query(`select 1 from audit_log where agency_id = $1 and user_id = $2 and user_name like '%SupportSync, SA-%' and object = 'site'`, [agencyId, ids.olga])).not.toHaveLength(0); expect((await step(ada, 'end_support_access', { access_id: id })).s).toBe(200); expect((await olga.send('GET', '/api/meta')).s).toBe(403);
+  });
+
   it('answers with no file and no change on any route of the product', async () => {
     const { supportMay } = await import('../../src/modules/platform-console/support-access.js'); const { allActions } = await import('../../src/platform/actions.js');
     for (const m of ['PUT', 'PATCH', 'DELETE']) expect(supportMay(m, '/api/o/:object/:id', {}, [])).toBe(false); for (const a of allActions()) if (a.effect !== 'read') expect(supportMay('POST', '/api/actions/:name', { name: a.name }, []), a.name).toBe(false);

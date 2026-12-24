@@ -10,7 +10,7 @@ import { searchBox } from '../../../ui/Choose';
 import { Facts, Fold, Nothing, Section, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { Ask } from '../../programs/Ask';
-import { errorText, useEditor, useRefreshWorkflows, type Check, type Detail, type PartChange } from './model';
+import { errorText, sameStart, useDefinitions, useEditor, useRefreshWorkflows, type Check, type Detail, type PartChange } from './model';
 
 interface TestedStep { key: string; title: string; phase: string; round: number; owner: string | null; responsible: string | null; nobody: boolean; due: string | null; dueConfirmed: boolean; outcome: string | null; waited: string | null; actions: string[] }
 interface DraftTest { cases: Array<{ name: string; steps: TestedStep[]; end: string }>; problems: string[]; notes: string[]; steps: number; reached: number; passed: boolean; current: boolean; at: string; by: string }
@@ -44,16 +44,16 @@ export function useReview(detail: Detail | undefined, enabled: boolean, onPublis
 export type ReviewState = ReturnType<typeof useReview>;
 
 export function ReviewDialogs({ review, running }: { review: ReviewState; running: number }) {
-  const { id, asking, close, query, onPublished } = review; const c = query.data; if (!asking || !c) return null;
-  const effect = `New cases use it right away.${running ? ` ${count(running, 'active case')} ${running === 1 ? 'keeps its' : 'keep their'} version until you move ${running === 1 ? 'it' : 'them'}.` : ''}`; const people = c.approvers.map((a) => ({ value: a.id, label: `${a.name}, ${a.role}` }));
+  const { id, asking, close, query, onPublished } = review; const { definition } = useEditor(); const all = useDefinitions().data?.definitions ?? []; const twice = definition.auto_start ? sameStart(all, definition) : null; const c = query.data; if (!asking || !c) return null;
+  const effect = `New cases start with it at once.${running ? ` ${count(running, 'active case')} ${running === 1 ? 'keeps its' : 'keep their'} version until you move ${running === 1 ? 'it' : 'them'}.` : ''}`; const people = c.approvers.map((a) => ({ value: a.id, label: `${a.name}, ${a.role}` }));
   const decide = async (approve: boolean, comment: unknown) => { const r = await act<{ published: Published | null }>('decide_workflow_draft', { definition_id: id, approve, comment: comment || null }); if (r.published) onPublished(r.published); };
   if (asking === 'ask') return <Ask title="Ask for approval" ok="Ask for approval" done="Approval requested" onClose={close} initial={{ approver_id: people.length === 1 ? people[0]!.value : undefined }} run={(v) => act('ask_workflow_approval', { definition_id: id, approver_id: v.approver_id, note: v.note || null })}>
     <Form.Item name="approver_id" label="Approver" rules={[{ required: true, message: 'Approver is required.' }]}><Select placeholder="Person" options={people} showSearch={searchBox(people.length)} /></Form.Item>
     <Form.Item name="note" label="What changed and why"><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
   </Ask>;
-  if (asking === 'return') return <Ask title="Send back" ok="Send back" done="Sent back" onClose={close} run={(v) => decide(false, v.comment)}><Form.Item name="comment" label="Requested changes" rules={[{ required: true, whitespace: true, message: 'Describe what needs to change.' }]}><Input.TextArea autoFocus autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item></Ask>;
-  if (asking === 'approve') return <Ask title={`Approve version ${c.draft?.version ?? ''}`} ok="Approve" done="Approved and in use" onClose={close} run={(v) => decide(true, v.comment)}><p className="wfb-say">{effect}</p><Form.Item name="comment" label="Comment"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
-  return <Ask title={`Publish version ${c.draft?.version ?? ''}`} ok="Publish" done="Published" onClose={close} run={async (v) => onPublished(await api<Published>(`/api/workflow/definitions/${id}/publish`, { json: { notes: v.notes || null } }))}><p className="wfb-say">{effect}</p><Form.Item name="notes" label="What changed and why"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
+  if (asking === 'return') return <Ask title="Send back" ok="Send back" done="Sent back" onClose={close} run={(v) => decide(false, v.comment)}><Form.Item name="comment" label="What has to change" rules={[{ required: true, whitespace: true, message: 'What has to change is required.' }]}><Input.TextArea autoFocus autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item></Ask>;
+  if (asking === 'approve') return <Ask title={`Approve version ${c.draft?.version ?? ''}`} ok="Approve" done="Approved and in use" onClose={close} run={(v) => decide(true, v.comment)}><p className="wfb-say">{effect}</p>{twice && <p className="wfb-say">{twice}</p>}<Form.Item name="comment" label="Comment"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
+  return <Ask title={`Publish version ${c.draft?.version ?? ''}`} ok="Publish" done="Published" onClose={close} run={async (v) => onPublished(await api<Published>(`/api/workflow/definitions/${id}/publish`, { json: { notes: v.notes || null } }))}><p className="wfb-say">{effect}</p>{twice && <p className="wfb-say">{twice}</p>}<Form.Item name="notes" label="What changed and why"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
 }
 
 function TestedCases({ test }: { test: DraftTest }) {
@@ -74,10 +74,12 @@ export function Review({ review, problems, soft, onTab }: { review: ReviewState;
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (query.error || !c) return <Nothing title="The review could not be loaded" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{errorText(query.error)}</Nothing>;
   const test = c.test; const a = c.approval; const shown = all ? soft : soft.slice(0, 5);
+  // The sentence names its step first, so it is also the way to that step.
+  const fix = (list: string[]) => <ul className="wfb-todo">{list.map((p) => { const step = editor.body.steps.find((s) => p.startsWith(`“${s.title}”`)); return <li key={p}>{step ? <button type="button" className="wf-link-button" onClick={() => editor.openStep(step.key)}>{p}</button> : p}</li>; })}</ul>;
   const said = a && { waiting: <Status tone="info">Waiting</Status>, approved: <Status tone="good">Approved</Status>, returned: <Status tone="bad">Sent back</Status>, withdrawn: <Status tone="none">Withdrawn</Status> }[a.status];
   return (
     <>
-      {problems.length > 0 && <Section title="To fix first" count={problems.length}><ul className="wfb-todo">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Section>}
+      {problems.length > 0 && <Section title="To fix first" count={problems.length}>{fix(problems)}</Section>}
       <Section title="Approval">
         {a ? <Facts items={[['Status', said], ['Requested by', `${a.askedBy}, ${formatDateTime(a.askedAt)}`], ['Approver', a.approver.name], a.note && ['What changed and why', a.note], a.decidedAt && ['Answered', formatDateTime(a.decidedAt)], a.comment && ['Comment', a.comment]]} />
           : <p className="wfb-say">{problems.length ? 'You can request approval once everything is fixed and tested.' : !review.tested ? 'You can request approval after the test.' : c.approvers.length ? 'Not requested.' : 'No one else in the agency may approve workflows, so you can publish this one yourself.'}</p>}
@@ -85,7 +87,7 @@ export function Review({ review, problems, soft, onTab }: { review: ReviewState;
       <Section title="Test on made-up cases" extra={test && !problems.length && (review.tested || review.waiting) && <Button loading={review.busy} onClick={review.test}>Test again</Button>}>
         {!test ? <p className="wfb-say">Not tested.</p> : <>
           <Facts items={[['Result', !test.current ? <Status tone="warn">The draft changed since this test</Status> : test.passed ? <Status tone="good">Passed</Status> : <Status tone="bad">Something to fix</Status>], ['Tested by', `${test.by}, ${formatDateTime(test.at)}`], ['Steps reached', `${test.reached} of ${test.steps}`]]} />
-          {test.problems.length > 0 && <ul className="wfb-todo">{test.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+          {test.problems.length > 0 && fix(test.problems)}
           {test.notes.length > 0 && <ul className="wfb-links">{test.notes.map((p) => <li key={p}>{p}</li>)}</ul>}
           <TestedCases test={test} />
         </>}

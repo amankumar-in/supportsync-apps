@@ -8,12 +8,14 @@ import { forgetPasswordExpiry, lockedUntil, lockMessage, passwordProblem, rememb
 import { twoFactor } from 'better-auth/plugins';
 import { passkeyPlugin, passkeyBefore, passkeyAfter } from './passkeys.js';
 import { countryOf, placeOf, recordSignIn } from './events.js';
+import { opened as ssoOpened, localAdminUsed, ssoPlugin } from './sso.js';
 import { abroad, afterWrongTry, boundKey, closedByTries, DEVICE_COOKIE, factOf, sessionOpened, switchedOffByTries, tellStaff, worksHere, type Method } from './devices.js';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { createOTP } from '@better-auth/utils/otp';
 import { symmetricDecrypt } from 'better-auth/crypto';
 import { db, query, queryAs } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
+import { askedAt } from '../lib/own-addresses.js';
 import { env } from '../env.js';
 
 const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null, country: countryOf(request?.headers.get('cf-ipcountry')), place: placeOf(request?.headers) });
@@ -21,7 +23,7 @@ const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('c
 // Whose second step a request is about. After a wrong code the answer no longer says it, so it is looked up before.
 const secondStepOf = new WeakMap<Request, string>();
 const SECOND_STEP: Record<string, Method> = { '/two-factor/verify-totp': 'authenticator', '/two-factor/verify-backup-code': 'backup_code', '/two-factor/verify-otp': 'text_code' };
-const SIGN_IN: Record<string, Method> = { '/sign-in/email': 'password', '/passkey/verify-authentication': 'passkey', ...SECOND_STEP };
+const SIGN_IN: Record<string, Method> = { '/sign-in/email': 'password', '/passkey/verify-authentication': 'passkey', '/sso/finish': 'sso', ...SECOND_STEP };
 
 // The proof a reset was let through with, until the answer says whether the password was changed.
 const recoveries = new Map<string, { userId: string; id: string; channel: string }>();
@@ -66,7 +68,8 @@ export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   basePath: '/api/auth',
   secret: env.BETTER_AUTH_SECRET,
-  trustedOrigins: env.WEB_ORIGINS,
+  // A page at an agency's own address is trusted for requests to that address only.
+  trustedOrigins: async (request) => { const at = request && askedAt({ host: request.headers.get('host') ?? undefined }); return at ? [...env.WEB_ORIGINS, `https://${at.host}`] : env.WEB_ORIGINS; },
   database: drizzleAdapter(db, { provider: 'pg', schema }),
   emailAndPassword: {
     enabled: true,
@@ -84,7 +87,7 @@ export const auth = betterAuth({
     enabled: true,
     window: 60,
     max: 100,
-    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 }, '/passkey/verify-authentication': { window: 60, max: 10 }, '/two-factor/send-otp': { window: 3600, max: 6 }, '/two-factor/verify-otp': { window: 300, max: 10 }, '/two-factor/verify-totp': { window: 300, max: 10 }, '/two-factor/verify-backup-code': { window: 300, max: 10 } },
+    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 }, '/passkey/verify-authentication': { window: 60, max: 10 }, '/sso/find': { window: 60, max: 20 }, '/sso/start': { window: 60, max: 20 }, '/sso/finish': { window: 60, max: 20 }, '/two-factor/send-otp': { window: 3600, max: 6 }, '/two-factor/verify-otp': { window: 300, max: 10 }, '/two-factor/verify-totp': { window: 300, max: 10 }, '/two-factor/verify-backup-code': { window: 300, max: 10 } },
   },
   session: {
     // Health records: every session also ends 12 hours after sign-in and after 30 minutes without the
@@ -99,7 +102,7 @@ export const auth = betterAuth({
     otpOptions: { period: 10, storeOTP: 'hashed', sendOTP: async ({ user, otp }) => { await (await import('../modules/portal/second-step.js')).sendSecondStepCode(user.id, otp); } } }),
     // After two-step verification in this list, so that its hook sees whether a code is still to come.
     { id: 'password-sign-in', hooks: { after: [{ matcher: (ctx) => ctx.path === '/sign-in/email', handler: createAuthMiddleware(async (ctx) => { await noteSignIn(ctx); }) }] } } satisfies BetterAuthPlugin,
-    passkeyPlugin()],
+    passkeyPlugin(), ssoPlugin()],
   // Every sign-in attempt, success or failure, goes to the agency's sign-in history (Admin › Security).
   hooks: {
     // Repeated failures lock a sign-in, and a new password meets the agency's rules (auth/passwords.ts).
@@ -176,7 +179,9 @@ export const auth = betterAuth({
         // A session made anew (after a new password, or when the second step is turned on) was opened the way the one before it was.
         const was = ctx.context.session?.session.id; const before = SIGN_IN[ctx.path] || !was ? null : await factOf(was); const method = SIGN_IN[ctx.path] ?? before?.method ?? 'password';
         const bound = ctx.path === '/passkey/verify-authentication' ? await boundKey((ctx.body as { response?: { id?: string } } | undefined)?.response?.id) : before?.key_bound ?? null;
-        const cookie = (await ctx.getSignedCookie(DEVICE_COOKIE, ctx.context.secret)) || null; const value = await sessionOpened({ id: opened.session.id, userId: opened.user.id }, method, visitor(ctx.request), cookie, bound);
+        const cookie = (await ctx.getSignedCookie(DEVICE_COOKIE, ctx.context.secret)) || null; const sso = ssoOpened.get(opened.session.id) ?? (before?.method === 'sso' && before.sso_provider ? { provider: before.sso_provider, second: before.second ?? null, fresh: before.fresh === true } : null); ssoOpened.delete(opened.session.id);
+        const value = await sessionOpened({ id: opened.session.id, userId: opened.user.id }, method, visitor(ctx.request), cookie, bound, sso);
+        if (SIGN_IN[ctx.path]) await localAdminUsed(opened.user.id, method, visitor(ctx.request)).catch(logFailure('A sign-in past single sign-on could not be told'));
         if (value) await ctx.setSignedCookie(DEVICE_COOKIE, value, ctx.context.secret, { path: '/', maxAge: 400 * 86_400, httpOnly: true, sameSite: 'lax', secure: env.BETTER_AUTH_URL.startsWith('https:') });
         if (method === 'backup_code' && (await worksHere(opened.user.id))) await tellStaff(opened.user.id, 'Signed in with a backup code', 'A backup code was used to sign in to your account', visitor(ctx.request));
         if (ctx.path === '/two-factor/verify-totp' && was) await tellStaff(opened.user.id, 'Set up an authenticator app', 'An authenticator app was added to your account', visitor(ctx.request));

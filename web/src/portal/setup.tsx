@@ -1,16 +1,18 @@
 import { enter as openSite } from '../lib/sign-in';
 // Getting in: setting the account up from an invitation link, and signing in afterwards.
-import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useBrand } from '../lib/brand';
 import { agencyHint, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
+import { passkeysHere } from './passkeys-here';
 import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import { say } from './say';
+import { hasTyped } from '../lib/typed';
 import { usePortal } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
 
@@ -22,12 +24,12 @@ export function Frame({ title, intro, children, agency }: { title: string; intro
   return (
     <div className="pt-gate">
       <header className="pt-head"><div className="pt-head-in"><div className="pt-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
-      <div className="pt-gate-card">
+      <main className="pt-gate-card">
         <div className="pt-gate-lang"><Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} /></div>
-        <Typography.Title level={2}>{title}</Typography.Title>
+        <h1 className="pt-hello">{title}</h1>
         {intro && <Typography.Paragraph className="pt-lead">{intro}</Typography.Paragraph>}
         {children}
-      </div>
+      </main>
       {face?.phone && <footer className="pt-foot"><a href={`tel:${face.phone}`}>{t.callUs(formatPhone(face.phone))}</a></footer>}
     </div>
   );
@@ -180,20 +182,20 @@ export function SignInPage() {
         <Button type="primary" htmlType="submit" size="large" block loading={busy} className="pt-gate-alt">{t.signIn}</Button>
       </Form>
       <Button size="large" block className="pt-gate-alt" onClick={again}>{t.textMeCode}</Button>
-      <Button size="large" block className="pt-gate-alt" loading={busy} onClick={() => void withPasskey()}>{t.usePasskeyInstead}</Button>
+      {passkeysHere() && <Button size="large" block className="pt-gate-alt" loading={busy} onClick={() => void withPasskey()}>{t.usePasskeyInstead}</Button>}
       <Link to="/my/cant-sign-in" className="pt-link pt-gate-alt">{t.cantSignIn}</Link>
     </Frame>
   );
   return (
     <Frame title={t.signIn}>
-      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}
+      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={hasTyped() ? `${t.signedOutIdle} ${t.typedKept}` : t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
         <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
         <Button type="primary" htmlType="submit" block loading={busy}>{t.signIn}</Button>
       </Form>
-      {browserSupportsWebAuthn() && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
+      {passkeysHere() && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/forgot-password">{t.forgot}</Link></Typography.Paragraph>
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></Typography.Paragraph>
     </Frame>

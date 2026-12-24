@@ -233,7 +233,7 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
   };
 }
 
-const HIDDEN_FIELDS = ['agency_id', 'custom', 'deleted_at', 'external_etag', 'series_until'];
+const HIDDEN_FIELDS = ['location_start', 'location_end', 'agency_id', 'custom', 'deleted_at', 'external_etag', 'series_until'];
 
 /** The JSON for one event as one viewer may see it. Returns null when they may not see it at all. */
 export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow, hiddenMembers?: Set<string>, supervised?: Set<string>, approved: readonly string[] = []): Record<string, unknown> | null {

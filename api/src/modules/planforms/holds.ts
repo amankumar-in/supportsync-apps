@@ -2,9 +2,11 @@
 // verified, it holds that one form: it says exactly what is waiting and what will clear it, and makes a task for a
 // named person. A hold never stops notes, tasks, outreach or any other form. Only a person clears a hold, saying how
 // the cause was resolved; no rule, schedule or automatic step can.
+import { holdersOf } from '../../platform/by-role.js';
 import { audit } from '../../platform/audit.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound, logFailure } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -44,6 +46,12 @@ export function holdReasons(subject: Subject, form: FormDef, conflicts: Array<{ 
 
 export const openHolds = (formId: string) => query<HoldRow>(`select * from form_hold where plan_form_id = $1 and cleared_at is null order by opened_at`, [formId]);
 
+/** A hold left this long goes to the backup and then the supervisor, like any late task (ELIG-091). */
+async function agingDate(ctx: Ctx): Promise<string> {
+  const [a] = await query<{ days: string | null }>(`select settings #>> '{eligibility,agingDays}' as days from agency where id = $1`, [ctx.agency.id]);
+  return addDays(agencyToday(ctx), Number(a?.days) >= 1 ? Number(a?.days) : 3);
+}
+
 /** Opens a hold, with its task, for each reason that has none yet. It never clears one: that is a person's step. */
 export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subject: Subject, reasons: HoldReason[]): Promise<HoldRow[]> {
   const open = await openHolds(String(record.id));
@@ -51,12 +59,12 @@ export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subj
     if (open.some((h) => h.code === r.code)) continue;
     const owner = String(subject.episode?.care_manager_id ?? record.created_by ?? ctx.user.id);
     const task = await createTask(ctx, {
-      subject: `Form on hold: ${form.title}`.slice(0, 200), description: `${r.reason} To clear it: ${r.clears} Only this form is on hold. Other work continues.`,
-      assignee_id: owner, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', priority: 'high', source: 'Form hold', source_key: `form_hold:${String(record.id)}:${r.code}`,
+      subject: `Form on hold: ${form.title}`.slice(0, 200), lines: [['Why it’s on hold', r.reason], ['To clear it', r.clears], 'Only this form is on hold. Other work continues.'],
+      assignee_id: owner, due_date: await agingDate(ctx), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', priority: 'high', source: 'Form hold', source_key: `form_hold:${String(record.id)}:${r.code}`,
     }).catch(logFailure('Task for a form hold'));
     if (r.code === 'unverified_plan') {
       // Billing decides about the billing line in billing; nothing is released from the hold's own task (TASK-200).
-      const [biller] = await query<{ user_id: string }>(`select s.user_id from membership s join role o on o.id = s.role_id where s.agency_id = $1 and s.status = 'active' and o.key = 'billing_specialist' order by s.user_id limit 1`, [ctx.agency.id]);
+      const [biller] = await holdersOf(ctx.agency.id, 'billing_specialist');
       if (biller) await createTask(ctx, {
         subject: `Check billing: coverage not verified for ${form.title}`.slice(0, 200), description: r.reason, assignee_id: biller.user_id, member_id: subject.member ? String(subject.member.id) : null,
         episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Form hold', source_key: `form_hold_billing:${String(record.id)}`,

@@ -1,12 +1,13 @@
 // The page every foster care item shares: back arrow, type, name, status, the next step as the one primary button, the parts of
 // the item on the left, and its dates, people and steps on the right. The same shape as a compliance case.
+import { Stopped } from '../../platform/Stopped';
 import { DownOutlined, EditOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Col, Descriptions, Dropdown, Result, Row, Skeleton, Tabs, Tag, Timeline, Typography, type MenuProps, type TabsProps } from 'antd';
+import { App, Button, Card, Col, Descriptions, Dropdown, Row, Skeleton, Tabs, Tag, Timeline, Typography, type MenuProps, type TabsProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { RecordBack } from '../../platform/RecordBack';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { setPageTitle } from '../../lib/title';
@@ -49,7 +50,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
   const d = q.data; const r = d?.record; const number = r?.number ? String(r.number) : '';
   useEffect(() => { if (def) setPageTitle([def.label, number].filter(Boolean).join(' ')); }, [def, number]);
   if (def && q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
-  if (!def || !d || !r) return <OrRestricted object={object} id={id} status={q.error}><Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title={`${def?.label ?? 'Page'} not found`} extra={<Link to={from.home}><Button type="primary">Back to {from.homeName}</Button></Link>} /></OrRestricted>;
+  if (!def || !d || !r) return <OrRestricted object={object} id={id} status={q.error}><Stopped error={q.error ?? undefined} kind={q.error ? undefined : 'missing'} onRetry={() => void q.refetch()} to={{ path: from.home, label: from.homeName }} /></OrRestricted>;
 
   const start = (step: OpenStep) => setDialog({ ...step, run: async (values) => {
     const done = await api<{ go?: string | null; detail?: D | null }>(from.step(id!, step.key), { json: values });
@@ -71,7 +72,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
         <div className="ss-record-title">
           <RecordBack object={object} record={r} to={back} label={def.plural} />
           <div>
-            <Typography.Title level={3} className="ss-page-title">{parts.title ?? number} <StatusTag list={status?.picklist ?? ''} value={r.status} /></Typography.Title>
+            <Typography.Title level={1} className="ss-page-title">{parts.title ?? number} <StatusTag list={status?.picklist ?? ''} value={r.status} /></Typography.Title>
             <Typography.Text type="secondary" className="ss-record-kind">{def.label}{parts.title ? ` ${number}` : ''}</Typography.Text>
           </div>
         </div>

@@ -25,7 +25,7 @@ export function RegistryPage() {
   const send = () => modal.confirm({ title: `Send ${n!.ready} ${n!.ready === 1 ? 'vaccine' : 'vaccines'} to the registry?`, okText: 'Send', onOk: async () => { setBusy(true); try { const r = await act<{ sent: number; rejected: number; failed: number }>('send_registry_reports', {}); if (r.failed) void message.error(`${r.failed} not sent. The registry could not be reached.`); else void message.success(`${r.sent} accepted${r.rejected ? `, ${r.rejected} rejected` : ''}`); void refresh(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } } });
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Immunization registry</Typography.Title>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Immunization registry</Typography.Title>
         <div className="ss-record-actions">{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{data?.on && data.can_send && <Button type="primary" loading={busy} disabled={!data.connected || !n?.ready} onClick={send}>Send vaccines that are ready</Button>}</div></header>
       {data && !data.on && <Alert type="info" showIcon className="ss-gap-bottom" title="Reporting is off" description="Turn it on in Settings after the state registry (CAIR2) confirms your enrollment." action={data.can_set ? <Button size="small" onClick={() => setSettings(true)}>Settings</Button> : undefined} />}
       {data?.on && !data.connected && <Alert type="warning" showIcon className="ss-gap-bottom" title="Not connected" description="Vaccines wait here until the registry’s web address and sign-in are set." />}

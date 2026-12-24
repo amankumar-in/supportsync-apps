@@ -36,11 +36,12 @@ import { LAW, UNCONFIRMED, type ComplianceSettings } from '../modules/compliance
 import { saveSettings, settingsFor, unconfirmed } from '../modules/compliance/settings.js';
 import * as work from '../modules/compliance/work.js';
 import '../modules/compliance/store.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidentSteps, privacy_incident: privacy.privacySteps, records_request: requests.requestSteps, corrective_action: program.actionSteps, corrective_plan: planSteps, chart_audit: auditSteps, legal_hold: program.holdSteps, retention_rule: program.retentionSteps };
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const words = (n = 4000) => z.string().trim().min(1).max(n);
 const register = z.enum(['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action', 'corrective_plan', 'chart_audit', 'legal_hold', 'retention_rule']);
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 /** People who only reported the incident see their report, not who is affected or what was preserved. */
 async function privacyExtras(ctx: Ctx, r: RecordRow) {
@@ -72,7 +73,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   work.installCompliance();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = setInterval(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000); timer.unref();
+    timer = every(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000);
   });
 
   app.get('/api/compliance/items', async (request) => { const ctx = await requireMember(request); return { items: await work.openItems(ctx, z.object({ mine: z.enum(['true', 'false']).default('false') }).parse(request.query).mine === 'true'), manages: manages(ctx) }; });
@@ -104,7 +105,7 @@ export async function complianceRoutes(app: FastifyInstance) {
 
   // ----- Records request items -----
   app.post<{ Params: { id: string; item: string } }>('/api/compliance/records/:id/items/:item', async (request) => ({ items: await requests.decideItem(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.item),
-    z.object({ action: z.enum(['include', 'leave_out', 'ask', 'withhold', 'keep']), reason: z.string().max(2000).nullish(), ground: z.string().max(60).nullish(), license: z.string().max(80).nullish(), exception: z.string().max(200).nullish(), reviewer: z.string().max(80).nullish() }).parse(request.body)) }));
+    z.object({ action: z.enum(['include', 'leave_out', 'ask', 'withhold', 'keep']), reason: z.string().max(2000).nullish(), ground: z.string().max(60).nullish(), exception: z.string().max(200).nullish(), reviewer: z.string().max(80).nullish() }).parse(request.body)) }));
 
   app.get('/api/compliance/reviewers', async (request) => { const ctx = await requireMember(request); return { people: await query(`select u.id, u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and 'compliance.review_withheld' = any(held_permissions(m.agency_id, m.user_id)) and m.user_id <> $2 order by u.name`, [ctx.agency.id, ctx.user.id]) }; });
 
@@ -148,7 +149,7 @@ export async function complianceRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); if (!manages(ctx)) throw forbidden('Your role cannot change compliance settings.');
     const n = z.number().int().min(1).max(1000); const opt = n.nullable();
     const body = z.object({ incident_contacts: z.array(z.object({ role: words(80), name: words(120), phone: words(30), email: z.email().max(200).nullish().or(z.literal('')) })).max(20).optional(), privacy_officer_id: z.string().max(80).nullable(), backup_officer_id: z.string().max(80).nullable(), ack_days: opt, resolution_days: opt, expedited_hours: opt, inspect_business_days: n, copies_days: n, accounting_business_days: n, accounting_leaves_out_tpo: z.boolean(), amendment_days: n, breach_days: n,
-      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), downtime_steps: z.string().max(6000).nullable(), safety_review_days: n, access_review_months: n.optional(), signal_times: n.optional(), signal_opens: n.optional(), signal_rows: z.number().int().min(1).max(100_000).optional(), signal_matches: z.number().int().min(1).max(100_000).optional(), vendor_notice_business_days: n, licensed_facility: z.boolean(), info_blocking_applies: z.boolean(), part2_mode: z.boolean(), part2_notice: z.string().trim().max(4000).nullable(), part2_notice_by: z.string().trim().max(200).nullable(), tells_data_owner: z.boolean(), secure_methods: z.array(z.enum(['plan_portal', 'secure_email', 'fax', 'mail', 'in_person', 'phone'])), confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
+      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), safety_review_days: n, access_review_months: n.optional(), downtime_steps: z.string().max(20_000).nullish(), signal_times: n.optional(), signal_opens: n.optional(), signal_rows: z.number().int().min(1).max(100_000).optional(), signal_matches: z.number().int().min(1).max(100_000).optional(), vendor_notice_business_days: n, licensed_facility: z.boolean(), info_blocking_applies: z.boolean(), part2_mode: z.boolean(), part2_notice: z.string().trim().max(4000).nullable(), part2_notice_by: z.string().trim().max(200).nullable(), tells_data_owner: z.boolean(), secure_methods: z.array(z.enum(['plan_portal', 'secure_email', 'fax', 'mail', 'in_person', 'phone'])), confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
     return { settings: await saveSettings(ctx, body as Partial<ComplianceSettings>) };
   });
 }

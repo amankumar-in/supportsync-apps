@@ -37,7 +37,7 @@ export async function saveMeds(ctx: Ctx, patch: Partial<MedSettings>): Promise<M
 /** Who looks after medications: the person named in settings, else the first person whose role can, never the person excluded. */
 export async function medManager(agencyId: string, not?: unknown): Promise<string | null> {
   const s = await medSettings(agencyId);
-  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'meds.manage' = any(held_permissions(m.agency_id, m.user_id)) order by (m.user_id = $2) desc, (r.key = 'nurse') desc, (r.key = 'supervisor') desc, m.created_at`, [agencyId, s.manager_id]);
+  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'meds.manage' = any(held_permissions(m.agency_id, m.user_id)) order by (m.user_id = $2) desc, (coalesce(r.based_on, r.key) = 'nurse') desc, (coalesce(r.based_on, r.key) = 'supervisor') desc, m.created_at`, [agencyId, s.manager_id]);
   return people.find((p) => p.user_id !== not)?.user_id ?? null;
 }
 export const mayDo = async (agencyId: string, userId: string, permission: string) => (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(held_permissions(m.agency_id, m.user_id))`, [agencyId, userId, permission])).length > 0;

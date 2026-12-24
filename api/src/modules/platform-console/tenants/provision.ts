@@ -35,7 +35,7 @@ import { closeRequest, getRequest } from './requests.js';
 import { setLimit } from '../usage.js';
 
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
-const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'setup_translation', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
+const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'setup_translation', 'setup_request', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
   'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'doc_template_version', 'doc_template_next', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
   'o_program', 'o_payer', 'o_care_plan_set', 'approval_process', 'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
 registerDdl(
@@ -130,7 +130,9 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     if (input.onboarding !== false && input.kind === 'production') {
       const token = await createLink(id, operator);
       questionnaireUrl = `${publicBaseUrl()}/questionnaire/${token}`;
-      await startProject({ agencyId: id, handover: request?.opportunity_id ? await (await import('../sales/company.js')).handoverOf(request.opportunity_id) : null, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
+      const company = request?.opportunity_id ? await (await import('../sales/company.js')).companyAgency() : null;
+      const sold = company ? await (await import('../sales/onboarding-plan.js')).salePlan(company.id, request!.opportunity_id!) : null;
+      await startProject({ agencyId: id, startOn: sold?.started_on ?? null, handover: request?.opportunity_id ? await (await import('../sales/company.js')).handoverOf(request.opportunity_id) : null, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
       onboardingUrl = (await projectView({ agencyId: id }, 'supportsync')).link;
     }
     if (request) {
@@ -190,7 +192,7 @@ async function runResetDemo(agencyId: string, confirmName: string, operator: Ope
 }
 
 const AGREEMENT_WORDS: Record<keyof Agreements, string> = { baaSignedOn: 'date of the business associate agreement', baaExhibits: 'exhibits of the business associate agreement', servicesReference: 'services agreement', servicesSignedOn: 'date of the services agreement', part2Reference: 'Part 2 clause', part2SignedOn: 'date of the Part 2 clause', textVendorSignedOn: 'date of the texting vendor agreement', textRegisteredOn: 'date the texting number was registered', textReviewedOn: 'date of the legal review of texting', emailVendorSignedOn: 'date of the email vendor agreement' };
-export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: Status; reason?: string | null; name?: string; agreements?: Partial<Agreements> }, operator: Operator): Promise<void> {
+export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; graceDays?: number | null; status?: Status; reason?: string | null; name?: string; agreements?: Partial<Agreements> }, operator: Operator): Promise<void> {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
   const reason = patch.reason?.trim() || null;
@@ -211,6 +213,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   }
   if (patch.orderReference !== undefined && (patch.orderReference?.trim() || null) !== info.orderReference) said.push(`order reference ${patch.orderReference?.trim() || 'removed'}`);
   if (patch.endsOn !== undefined && patch.endsOn !== info.trialEndsOn) said.push(patch.endsOn ? `end date set to ${patch.endsOn}` : 'end date removed');
+  if (patch.graceDays !== undefined && patch.graceDays !== info.graceDays) said.push(patch.graceDays === null ? 'ended packages stay readable' : `ended packages are hidden after ${patch.graceDays} days`);
   if (patch.status && patch.status !== agency.status) {
     if (patch.status !== 'active' && !reason) throw badRequest('Reason is required.');
     said.push(patch.status === 'active' ? 'access restored' : `status set to ${STATUSES[patch.status].toLowerCase()}`);
@@ -227,7 +230,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   if (clauseMissing(next) && !clauseMissing(agency.settings)) throw badRequest('This agency uses Part 2 mode. Record the reference and date of the service organization clause (42 CFR Part 2) first.');
   await patchPlatformInfo(agencyId, {
     ...(changed.length ? { agreements: agreed } : {}),
-    ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.orderReference !== undefined ? { orderReference: patch.orderReference?.trim() || null } : {}), ...(patch.endsOn !== undefined ? { trialEndsOn: patch.endsOn } : {}),
+    ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.orderReference !== undefined ? { orderReference: patch.orderReference?.trim() || null } : {}), ...(patch.endsOn !== undefined ? { trialEndsOn: patch.endsOn } : {}), ...(patch.graceDays !== undefined ? { graceDays: patch.graceDays } : {}),
     ...(patch.baaReference !== undefined ? { baaReference: patch.baaReference?.trim() || null, baaRecordedBy: patch.baaReference?.trim() ? operator.user.name : null, baaRecordedAt: patch.baaReference?.trim() ? now().toISOString() : null } : {}),
     ...(patch.status ? { suspendedReason: patch.status === 'active' ? null : reason } : {}),
   });
@@ -308,7 +311,7 @@ async function runTenantDetail(agencyId: string) {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
   const admins = await query(`select m.user_id, u.name, u.email, m.status, r.name as role, coalesce(u.two_factor_enabled, false) as two_factor, (select max(expires_at) from invitation i where i.agency_id = m.agency_id and i.email = u.email and i.accepted_at is null and i.revoked_at is null) as invitation_expires
-    from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
+    from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and coalesce(r.based_on, r.key) = 'agency_admin' and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
   const [counts] = await query<{ staff: number; members: number; claims: number; message_templates: number; document_templates: number }>(`select (select count(*)::int from o_message_template where agency_id = $1 and deleted_at is null) as message_templates, (select count(*)::int from o_document_template where agency_id = $1 and deleted_at is null) as document_templates, (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
   const { settings, ...rest } = agency;
   return { agency: rest, info, emailHeld: !(await reachesOutside(agencyId, 'email')), entitlements: settings.entitlements ?? null, admins, counts };

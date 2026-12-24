@@ -252,7 +252,7 @@ export function CalPage({ title, subtitle, extra, children, wide }: { title: str
     <div className={cx('ss-page cal-subpage', wide && 'cal-subpage-wide')}>
       <div className="ss-page-head cal-subpage-head">
         <div className="cal-subpage-title">
-          <Typography.Title level={3} className="ss-page-title">{title}</Typography.Title>
+          <Typography.Title level={1} className="ss-page-title">{title}</Typography.Title>
           {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
         </div>
         {extra && <Space wrap className="cal-no-print">{extra}</Space>}

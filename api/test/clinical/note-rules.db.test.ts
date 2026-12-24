@@ -49,7 +49,17 @@ describe.skipIf(!url)('note rules', () => {
     const note = await draft({ type: 'accompaniment', billable: undefined, content: { subjective: 'a', objective: 'b', assessment: 'c', plan: 'd' }, core_services: ['coordination'] });
     expect(note).toMatchObject({ template_form_id: soap.id, service_code: 'G9012', billable: false });
     const r = await sign('ana', note.id); expect(paths(r)).toEqual(['participants', 'place_of_service']);
-    await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member' } })); expect((await sign('ana', note.id)).s).toBe(200);
+    await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member', contact_method: 'in_person' } })); expect((await sign('ana', note.id)).s).toBe(200);
+  });
+
+  it('asks for an appointment first where the agency requires one, and not for work that has none', async () => {
+    await ok(request('admin', 'PUT', '/api/calendar/settings/agency', { note_without_appointment: false }));
+    const about = { member_id: member.id, episode_id: episode.id, service_date: day, narrative: 'ZZTEST talked about housing', billable: false };
+    const refused = await request('ana', 'POST', '/api/clinical/notes', { ...about, type: 'care_coordination' });
+    expect(refused.s).toBe(400); expect(refused.b).toMatchObject({ code: 'needs_appointment', message: expect.stringMatching(/Book the visit/) });
+    expect((await request('ana', 'POST', '/api/clinical/notes', { ...about, type: 'outreach' })).s).toBe(201);
+    await ok(request('admin', 'PUT', '/api/calendar/settings/agency', { note_without_appointment: true }));
+    expect((await request('ana', 'POST', '/api/clinical/notes', { ...about, type: 'care_coordination' })).s).toBe(201);
   });
 
   it('refuses a note on no episode while the member has one open', async () => {
@@ -84,6 +94,8 @@ describe.skipIf(!url)('note rules', () => {
   it('deletes a draft only for its author or a supervisor, with a reason and the password', async () => {
     const note = await draft();
     expect((await request('admin', 'DELETE', `/api/o/note/${note.id}`)).s).toBe(400);
+    // Neither a fresh sign-in nor a password from minutes ago stands behind it.
+    await db.query(`update session set created_at = now() - interval '1 hour' where user_id = $1`, [people.ana!.id]); await db.query(`delete from signing_ok where user_id = $1`, [people.ana!.id]);
     expect((await act('ana', 'delete_draft_note', { note_id: note.id, reason: 'Written twice' })).b.code).toBe('identity_needed');
     expect((await act('bo', 'delete_draft_note', { note_id: note.id, reason: 'Not mine to delete' })).s).toBe(403);
     await request('ana', 'POST', '/api/security/signing/check', { secret: PASS }); expect((await act('ana', 'delete_draft_note', { note_id: note.id, reason: '' })).s).toBe(400);

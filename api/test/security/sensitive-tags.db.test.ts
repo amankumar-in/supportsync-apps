@@ -200,6 +200,30 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     } finally { provider.setProviderFetch(null); Object.assign(env, { DEEPSEEK_API_KEY: before.key, ASSISTANT_ON: before.on }); }
   }, 180_000);
 
+  it('lets the AI read an opened record only for a tag the privacy officer allowed, only on a record with every open tag, and never in the chat (TELE-201)', async () => {
+    const provider = await import('../../src/modules/assistant/provider.js'); const { env } = await import('../../src/env.js'); const before = { key: env.DEEPSEEK_API_KEY, on: env.ASSISTANT_ON }; const sent: string[] = [];
+    Object.assign(env, { DEEPSEEK_API_KEY: 'stand-in-key', ASSISTANT_ON: true }); provider.setProviderFetch((async (_u: string, init: { body: string }) => { sent.push(init.body); return new Response(`data: ${JSON.stringify({ model: 'stand-in', choices: [{ delta: { content: '{"text":"Written."}' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`); }) as unknown as typeof fetch);
+    try {
+      const m = await make('member', { first_name: 'Zztest', last_name: 'Fourth', date_of_birth: '1980-01-01', status: 'active', care_manager_id: people.ana!.id, owner_id: people.ana!.id, pronouns: 'they_them' }); const n = { member_id: m, episode_id: null, author_id: people.ana!.id, owner_id: people.ana!.id };
+      const one = await note({ ...n, narrative: `${MARK} one` }); const both = await note({ ...n, narrative: `${MARK} both` }); const free = await note({ ...n, narrative: 'Zztest free' });
+      for (const tag of ['mental_health', 'hiv']) expect((await act('officer', 'decide_tag_approval', { tag, user_id: people.ana!.id, approved: true })).s).toBe(200);
+      for (const [id, tags] of [[one, ['mental_health']], [both, ['mental_health', 'hiv']]] as const) { const r = await act('ana', 'add_sensitive_tags', { object: 'note', record_id: id, tags }); expect(r.s, r.text.slice(0, 200)).toBe(200); }
+      const ask = async (id: string, h: Record<string, string> = {}, who = 'ana') => act(who, 'write_with_ai', { place: 'note', record_id: id, field: 'narrative', label: 'Narrative', words: 'Zztest called', around: { Plan: `${MARK} around` }, how: 'write' }, h);
+      const opening = await act('ana', 'open_restricted_records', { member_id: m, ...REASON }); expect(opening.s).toBe(200); const h = { 'x-restricted-open': opening.b.id };
+      // Off for every tag, and only the privacy officer decides, with a reason; for Part 2 also with an attorney.
+      expect((await ask(both, h)).s).toBe(403); expect((await act('ana', 'decide_ai_for_tag', { tag: 'hiv', allowed: true, reason: 'ZZTEST' })).s).toBe(403); expect((await act('officer', 'decide_ai_for_tag', { tag: 'hiv', allowed: true, reason: '' })).s).toBe(400); expect((await act('officer', 'decide_ai_for_tag', { tag: 'part2', allowed: true, reason: 'ZZTEST' })).s).toBe(400);
+      expect((await act('officer', 'decide_ai_for_tag', { tag: 'hiv', allowed: true, reason: 'ZZTEST' })).s).toBe(200); expect((await ask(both, h)).s).toBe(403); expect(sent).toEqual([]);
+      expect((await act('officer', 'decide_ai_for_tag', { tag: 'mental_health', allowed: true, reason: 'ZZTEST' })).s).toBe(200); const yes = await ask(both, h); expect(yes.s, yes.text.slice(0, 300)).toBe(200); expect(yes.b.text).toBe('Written.'); expect(sent.length).toBeGreaterThan(0);
+      expect((await db.query<any>(`select restricted from audit_log where agency_id = $1 and record_id = $2 and summary like 'AI read an opened restricted record%'`, [agencyId, both]))[0]?.restricted).toBe(true);
+      // A record without every open tag would carry the words out of their circle; without an opening nothing is read; and other places stay closed.
+      sent.length = 0; expect((await ask(one, h)).s).toBe(403); expect((await ask(free, h)).s).toBe(403); expect((await ask(both)).s).toBe(404); expect((await act('ana', 'write_with_ai', { place: 'letter', member_id: m, field: 'body', label: 'Letter', words: 'x', how: 'write' }, h)).s).toBe(403); expect((await act('ana', 'get_session_brief', { member_id: m }, h)).s).toBe(403); expect(sent).toEqual([]);
+      const { asAssistant } = await import('../../src/modules/assistant/scope.js'); const chat = await asAssistant({ runId: 'zztest' }, () => call('ana', 'GET', `/api/o/note/${both}`, undefined, h)); expect(chat.text).not.toContain(MARK);
+      // Turned off again, or the person's approval ended: closed at once.
+      expect((await act('officer', 'decide_ai_for_tag', { tag: 'hiv', allowed: false, reason: 'ZZTEST' })).s).toBe(200); expect((await ask(both, h)).s).toBe(403); await act('officer', 'decide_ai_for_tag', { tag: 'hiv', allowed: true, reason: 'ZZTEST' }); expect((await ask(both, h)).s).toBe(200);
+      sent.length = 0; await act('officer', 'decide_tag_approval', { tag: 'hiv', user_id: people.ana!.id, approved: false }); expect((await ask(both, h)).s).not.toBe(200); expect(sent.join(' ')).not.toContain(MARK);
+    } finally { provider.setProviderFetch(null); Object.assign(env, { DEEPSEEK_API_KEY: before.key, ASSISTANT_ON: before.on }); }
+  }, 60_000);
+
   it('keeps Part 2 mode while it is needed, writes neutral words, and needs the clause for real records', async () => {
     const off = await mode(false); expect(off.s, off.text.slice(0, 200)).toBe(409); const say = async (title: string) => (await db.query<any>(`insert into notification (agency_id, user_id, title, body, created_at) values ($1,$2,$3,'Zztest', now()) returning title, body`, [agencyId, people.ana!.id, title]))[0];
     expect(await say('Naloxone training is due')).toEqual({ title: 'Something needs your attention', body: 'Open it to see the details.' }); expect((await say('Visit tomorrow')).title).toBe('Visit tomorrow');

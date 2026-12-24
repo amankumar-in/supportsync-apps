@@ -18,6 +18,8 @@ describe.skipIf(!url)('the library of ready-made reports', () => {
   afterAll(async () => { await b?.end(); });
 
   it('runs every one of them, with every filter it offers', async () => {
+    // The reports about the audit trail ask everybody for a reason first.
+    await (await import('../../src/platform/actions.js')).runAction(b.ctx, 'open_audit_log', { reason: 'ZZTEST library check' });
     // The reports on the audit log open after a reason, like the log itself.
     await (await import('../../src/platform/actions.js')).runAction(b.ctx, 'open_audit_log', { reason: 'ZZTEST check of the reports' });
     const wrong: string[] = [];

@@ -20,7 +20,7 @@ export const USUAL: Record<string, string[]> = {
 
 /** A role that the agency made itself starts with the list of the standard role whose permissions are closest to it. */
 function likeRole(ctx: Ctx): string {
-  if (USUAL[ctx.role.key]) return ctx.role.key;
+  for (const key of [ctx.role.key, ctx.role.based_on]) if (key && USUAL[key]) return key;
   let best = ''; let most = 0;
   for (const t of roleTemplates) {
     if (!USUAL[t.key]) continue; const special = new Set(t.special); if (!special.size) continue;

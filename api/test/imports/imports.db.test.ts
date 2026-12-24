@@ -94,6 +94,29 @@ describe.skipIf(!url)('imports', () => {
     const [v] = await db.query<{ start_at: Date; end_at: Date; use_default_reminders: boolean }>(`select start_at, end_at, use_default_reminders from o_calendar_event where agency_id = $1 and kind = 'appointment'`, [agencyId]); expect([v!.start_at.toISOString(), v!.end_at.toISOString(), v!.use_default_reminders]).toEqual(['2024-01-15T22:30:00.000Z', '2024-01-15T23:15:00.000Z', false]);
   });
 
+  it('updates every record of a filtered list after a check, and puts them back', async () => {
+    const make = (name: string, city: string) => engine.createRecord(admin, 'organization', { name, city }); const a = await make('ZZTEST Mass A', 'Goleta'); await make('ZZTEST Mass B', 'Goleta'); await make('ZZTEST Mass C', 'Lompoc'); const other = await make('ZZTEST Mass D', 'Santa Maria');
+    const list = { filters: [{ field: 'name', op: 'contains', value: 'ZZTEST Mass' }, { field: 'city', op: 'ne', value: 'Santa Maria' }] };
+    const { import_id: id } = await act(admin, 'start_mass_update', { object: 'organization', list, set: { city: 'Lompoc' } }); await svc.drainImports(); const v = await act(admin, 'get_import', { import_id: id });
+    expect(v.batch).toMatchObject({ source: 'list', status: 'ready', counts: { update: 2, same: 1 } }); expect(v.set).toEqual([{ key: 'city', value: 'Lompoc', name: null }]); expect((await rows(admin, id)).map((r) => r.record._name).sort()).toEqual(['ZZTEST Mass A', 'ZZTEST Mass B', 'ZZTEST Mass C']); expect((await engine.getRecord(admin, 'organization', a.id)).city).toBe('Goleta');
+    expect((await run(admin, id)).counts).toEqual({ updated: 2, same: 1 }); expect((await engine.getRecord(admin, 'organization', a.id)).city).toBe('Lompoc'); expect((await engine.getRecord(admin, 'organization', other.id)).city).toBe('Santa Maria');
+    await act(admin, 'undo_import', { import_id: id }); await svc.drainImports(); expect((await engine.getRecord(admin, 'organization', a.id)).city).toBe('Goleta');
+    await expect(act(admin, 'start_mass_update', { object: 'organization', list, set: { name: null } })).rejects.toThrow('required'); await expect(act(admin, 'start_mass_update', { object: 'service_line', list: {}, set: { units: 1 } })).rejects.toThrow('cannot be changed'); await expect(act({ ...admin, can: (p: string) => p !== 'data.bulk_edit' && admin.can(p) } as Ctx, 'start_mass_update', { object: 'organization', list, set: { city: 'X' } })).rejects.toThrow('does not allow');
+  });
+
+  it('checks an imported charge like one that is typed, and makes no claim', async () => {
+    const [m] = await db.query<{ number: string }>(`select number from o_member where agency_id = $1 and cin = '91234567A'`, [agencyId]); const claims = await n('claim');
+    const id = await ready(admin, 'service_line', `Member,Date of service,Procedure code,Modifier 1,Units\n${m!.number},01/15/2026,G9012,U2,1\n${m!.number},01/15/2026,ZZ999,,1\n${m!.number},01/15/2094,G9012,U2,1\n${m!.number},01/15/2024,G9012,U2,1`); const r = await rows(admin, id);
+    expect(r.map((x) => x.state)).toEqual(['create', 'error', 'error', 'error']); expect(r[1].issues[0].message).toContain('not in the code library'); expect(r[2].issues[0].message).toContain('future'); expect(r[3].issues[0].message).toContain('after the date of service');
+    expect((await run(admin, id)).counts).toEqual({ created: 1, error: 3 }); const [line] = await db.query<{ status: string; claim_id: string | null; check_results: unknown }>(`select status, claim_id, check_results from o_service_line where agency_id = $1 and deleted_at is null`, [agencyId]);
+    expect(line!.claim_id).toBeNull(); expect(line!.check_results).toBeTruthy(); expect(['held', 'ready', 'encounter_only']).toContain(line!.status); expect(await n('claim')).toBe(claims);
+  });
+
+  it('tells the person when it is done, in the app and by email, with counts only', async () => {
+    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and event = 'import.finished' and user_id = $2 order by created_at desc limit 1`, [agencyId, admin.user.id]); expect(note!.body).toMatch(/^\d+ (added|undone)/);
+    const mails = await db.query<{ subject: string; body: string }>(`select subject, body from outbox_message where agency_id = $1 and channel = 'email' and subject like 'Import %'`, [agencyId]); expect(mails.length).toBeGreaterThan(0); expect(mails.some((x) => /\d+ (added|undone), \d+/.test(x.body))).toBe(true); expect(mails.every((x) => !/ZZTEST (Dee|Mass|Avila)/.test(`${x.subject} ${x.body}`))).toBe(true);
+  });
+
   it('answers the API with the same checks, a dry run that keeps nothing, and an entry in the history', async () => {
     const { importRowsNow } = await import('../../src/modules/imports/api.js'); const before = await n('organization'); const audits = async () => (await db.query<{ n: number }>(`select count(*)::int as n from audit_log where agency_id = $1`, [agencyId]))[0]!.n; const a = await audits();
     const dry = await importRowsNow(admin, 'organization', { dryRun: true, rows: [{ name: 'ZZTEST API One' }, { name: '' , npi: '12' }] }); expect(dry.results.map((r) => r.status)).toEqual(['ok', 'error']); expect([await n('organization'), await audits()]).toEqual([before, a]);

@@ -77,7 +77,7 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
                     <Form.Item name={[item.name, 'key']} hidden><Input /></Form.Item>
                     <Form.Item name={[item.name, 'text']} label="Question" rules={[{ required: true, whitespace: true, message: 'Question is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={1000} /></Form.Item>
                     <div className="cn-two">
-                      <Form.Item name={[item.name, 'answers']} required label="Answers" rules={[{ validator: (_, v: string[] | undefined) => ((v?.length ?? 0) >= 2 ? Promise.resolve() : Promise.reject(new Error('Enter at least two answers.'))) }]}><Select mode="tags" open={false} suffixIcon={null} placeholder="Type an answer and press Enter" /></Form.Item>
+                      <Form.Item name={[item.name, 'answers']} required label="Answers" rules={[{ validator: (_, v: string[] | undefined) => ((v?.length ?? 0) >= 2 ? Promise.resolve() : Promise.reject(new Error('Enter at least two answers.'))) }]}><Select mode="tags" open={false} suffix={null} placeholder="Type an answer and press Enter" /></Form.Item>
                       <Form.Item noStyle shouldUpdate>{() => <Form.Item name={[item.name, 'yes']} required label="Answer that means yes"><Select options={((form.getFieldValue(['questions', item.name, 'answers']) as string[] | undefined) ?? []).map((a, i) => ({ value: i, label: a }))} /></Form.Item>}</Form.Item>
                     </div>
                     <Form.Item name={[item.name, 'consent_type']} label="Records a consent of its own" tooltip="Use this when one form asks for several consents."><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={types} /></Form.Item>

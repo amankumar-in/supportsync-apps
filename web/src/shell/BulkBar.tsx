@@ -1,11 +1,12 @@
 // A change to many records that runs while the person works on: how far it is, a way to stop it, and what failed. The full list is the page Bulk changes.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Progress } from 'antd';
+import { App, Button, Progress, Spin } from 'antd';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { act } from '../lib/act';
 import { formatDateTime } from '../lib/format';
 import { useMeta } from '../lib/meta';
+import { useWaiting } from '../lib/waiting';
 import { DataTable } from '../platform/DataTable';
 import { Head, Page, Status, type Tone } from '../ui/Page';
 import { Icon } from '../ui/Icon';
@@ -29,6 +30,12 @@ export function BulkBar() {
   }, [data, client, notification]);
   const open = (data ?? []).filter((b) => b.state === 'running'); if (!open.length) return null;
   return <>{open.map((b) => <div key={b.id} className="sh-bulk" role="status"><Icon name="refresh" /><span>{what(b)}</span><Progress percent={Math.round((b.at / b.total) * 100)} size="small" showInfo={false} aria-label="Progress" /><small>{n(b.at)} of {n(b.total)}</small><Button size="small" onClick={() => void act('stop_bulk_change', { id: b.id }).then(() => client.invalidateQueries({ queryKey: key }))}>Stop</Button></div>)}</>;
+}
+
+/** A file that takes longer than a moment: that it goes on, and a way to stop it. */
+export function FileBar() {
+  const list = useWaiting(); if (!list.length) return null;
+  return <>{list.map((w) => <div key={w.id} className="sh-bulk" role="status"><Spin size="small" /><span>Preparing the file</span><Button size="small" type="text" onClick={w.stop}>Cancel</Button></div>)}</>;
 }
 
 const STATE: Record<BulkChange['state'], [Tone, string]> = { running: ['info', 'Running'], done: ['good', 'Finished'], stopped: ['none', 'Stopped'], refused: ['bad', 'Access ended'] };

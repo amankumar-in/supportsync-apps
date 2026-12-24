@@ -18,8 +18,17 @@ import '../../styles/ai.css';
 export interface Draft<C = Record<string, unknown>> { id: string; kind: string; title: string; member_id: string | null; member: string | null; record_type: string; record_id: string; made_from: string; made_at: string; content: C }
 interface Source { note_id: string; date: string; quote: string }
 interface Change { key: string; type: 'new_goal' | 'progress' | 'new_action' | 'check'; title: string; detail: string | null; goal: string | null; was: string | null; status: string | null; status_label: string | null; domain: string | null; action: string | null; sources: Source[] }
-interface Visit { summary: string[]; ask: string[]; notes: Array<{ id: string; date: string }>; tasks: Array<{ subject: string; due: string | null }> }
+interface Visit { summary: string[]; ask: string[]; notes: Array<{ id: string; date: string }>; tasks: Array<{ subject: string; due: string | null }>; facts?: Fact[] }
 const day = (d: string) => formatDate(d).replace(/, \d{4}$/, '');
+
+export interface Fact { label: string; path: string | null; known: 'verified' | 'member_reported' | 'staff_entered' }
+const KNOWN: Record<Fact['known'], { text: string; color?: string }> = { verified: { text: 'Verified', color: 'green' }, member_reported: { text: 'Member reported', color: 'gold' }, staff_entered: { text: 'Entered by staff' } };
+/** What a draft rests on, folded under it: each source with its place and how it is known (TELE-213). A draft made before the list existed has none. */
+export function Sources({ facts }: { facts: Fact[] | undefined }) {
+  return facts?.length ? <details className="ai-facts"><summary>Sources ({facts.length})</summary><ul>{facts.map((f, i) => <li key={`${f.label}${i}`}>{f.path ? <Link to={f.path}>{f.label}</Link> : <span>{f.label}</span>}<Tag variant="filled" color={KNOWN[f.known].color}>{KNOWN[f.known].text}</Tag></li>)}</ul></details> : null;
+}
+/** The mark that every AI draft carries until a person decides about it. */
+export const PROPOSED = 'AI draft, not reviewed';
 
 export function useDrafts(record?: { type: string; id: string }) { const on = useAssistant().data?.problem === null; return useQuery({ queryKey: ['assistant', 'drafts', record?.type ?? null, record?.id ?? null], queryFn: () => act<{ drafts: Draft[] }>('list_ai_drafts', record ? { record_type: record.type, record_id: record.id } : {}), enabled: on, staleTime: 60_000 }); }
 /** Where a draft is reviewed. A visit summary opens where it stands. */
@@ -32,7 +41,7 @@ export function DraftsCard() {
     <Section className="ai-drafts" title={<span className="ai-title"><span className="ai-spark"><Spark /></span>Drafts to review</span>} extra={<span className="ai-note">Written with AI. Nothing is saved to the record until you accept it.</span>}>
       <DataTable<Draft> opens={{ run: open }} rowKey="id" dataSource={rows} pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} columns={[
         { title: 'Draft', dataIndex: 'title', render: (v: string) => <strong>{v}</strong> }, { title: 'Member', key: 'm', render: (_, d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member}</Link> : '—') }, { title: 'Prepared from', dataIndex: 'made_from', responsive: ['md'] },
-        { title: '', key: 'a', align: 'right', render: (_, d) => <Button size="small" onClick={() => open(d)}>{d.kind === 'visit' ? 'Open' : 'Review'}</Button> },
+        { title: 'Status', key: 's', render: () => <Tag variant="filled" color="gold">Proposed</Tag> }, { title: '', key: 'a', align: 'right', render: (_, d) => <Button size="small" onClick={() => open(d)}>{d.kind === 'visit' ? 'Open' : 'Review'}</Button> },
       ]} />
       {visit && <VisitSummary draft={visit} onClose={() => { setVisit(null); void q.refetch(); }} />}
     </Section>
@@ -42,12 +51,12 @@ export function DraftsCard() {
 function VisitSummary({ draft, onClose }: { draft: Draft<Visit>; onClose: () => void }) {
   const { message } = App.useApp(); const [busy, setBusy] = useState(false); const c = draft.content; const done = async () => { setBusy(true); try { await act('use_ai_draft', { id: draft.id }); onClose(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   return (
-    <Modal open title={draft.title} onCancel={onClose} width={600} footer={[<Button key="d" loading={busy} onClick={() => void done()}>Remove from list</Button>, <Link key="m" to={`/o/member/${draft.member_id}`}><Button type="primary">Open member</Button></Link>]}>
+    <Modal open title={<>{draft.title} <Tag variant="filled" color="gold">{PROPOSED}</Tag></>} onCancel={onClose} width={600} footer={[<Button key="d" loading={busy} onClick={() => void done()}>Remove from list</Button>, <Link key="m" to={`/o/member/${draft.member_id}`}><Button type="primary">Open member</Button></Link>]}>
       <p><Link to={`/o/member/${draft.member_id}`}>{draft.member}</Link></p>
       <ul className="ai-points">{c.summary.map((s) => <li key={s}>{s}</li>)}</ul>
       {c.ask.length > 0 && <><h4 className="ai-sub">Ask today</h4><ul className="ai-points">{c.ask.map((s) => <li key={s}>{s}</li>)}</ul></>}
       {c.tasks.length > 0 && <><h4 className="ai-sub">Open tasks</h4><ul className="ai-points">{c.tasks.map((t) => <li key={t.subject}>{t.subject}{t.due ? ` · ${formatDate(t.due)}` : ''}</li>)}</ul></>}
-      <p className="ai-note">Written with AI from {c.notes.map((n, i) => <span key={n.id}>{i ? ', ' : ''}<Link to={`/notes/${n.id}`}>note {day(n.date)}</Link></span>)}</p>
+      <p className="ai-note">Written with AI from {c.notes.map((n, i) => <span key={n.id}>{i ? ', ' : ''}<Link to={`/notes/${n.id}`}>note {day(n.date)}</Link></span>)}</p><Sources facts={c.facts} />
     </Modal>
   );
 }
@@ -57,7 +66,7 @@ const TYPE: Record<Change['type'], string> = { new_goal: 'New goal', progress: '
 export function CarePlanDraft({ planId, onVersion }: { planId: string; onVersion: (id: string) => void }) {
   const q = useDrafts({ type: 'care_plan', id: planId }); const d = q.data?.drafts.find((x) => x.kind === 'care_plan') as Draft<{ changes: Change[] }> | undefined; return d ? <Review key={d.id} draft={d} onVersion={onVersion} /> : null;
 }
-function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[] }>; onVersion: (id: string) => void }) {
+function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[]; facts?: Fact[] }>; onVersion: (id: string) => void }) {
   const { message, modal } = App.useApp(); const { picklist, meta, can } = useMeta(); const client = useQueryClient(); const [params] = useSearchParams(); const [list, setList] = useState(draft.content.changes); const real = list.filter((c) => c.type !== 'check'); const [keep, setKeep] = useState<string[]>(real.map((c) => c.key)); const [edit, setEdit] = useState<Change | null>(null); const [tasks, setTasks] = useState<string[]>([]); const [busy, setBusy] = useState(false); const [form] = Form.useForm();
   const run = async (work: () => Promise<void>) => { setBusy(true); try { await work(); await client.invalidateQueries({ queryKey: ['assistant', 'drafts'] }); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   const add = () => run(async () => { const r = await act<{ care_plan_id: string }>('accept_care_plan_draft', { id: draft.id, changes: real.filter((c) => keep.includes(c.key)).map((c) => ({ key: c.key, title: c.title, action: c.action, domain: c.domain, status: c.status })) }); void message.success('New version started'); onVersion(r.care_plan_id); });
@@ -68,7 +77,7 @@ function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[] }>; onV
   const pick = (key: string, list_: string): FieldDef => ({ key, label: key, type: 'picklist', picklist: list_ }) as FieldDef;
   return (
     <Card className={`cl-card ai-review${params.get('draft') === draft.id ? ' is-asked' : ''}`}>
-      <header className="ai-review-head"><div><h3 className="ai-title"><span className="ai-spark"><Spark /></span>AI draft: update to this care plan</h3><span className="ai-note">Prepared {formatDateTime(draft.made_at)} from {draft.made_from}</span></div>
+      <header className="ai-review-head"><div><h3 className="ai-title"><span className="ai-spark"><Spark /></span>{PROPOSED}: update to this care plan</h3><span className="ai-note">Prepared {formatDateTime(draft.made_at)} from {draft.made_from}</span></div>
         <div className="ai-review-act is-top"><Button disabled={busy} onClick={dismiss}>Dismiss</Button>{can('care_plan.create') && real.length > 0 && <Button type="primary" loading={busy} disabled={!keep.length} onClick={() => void add()}><span>Add {keep.length} {keep.length === 1 ? 'change' : 'changes'}<span className="ai-wide"> to a new version</span></span></Button>}</div></header>
       <ul className="ai-changes">{list.map((c) => (
         <li key={c.key}>
@@ -78,7 +87,7 @@ function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[] }>; onV
             <p>{from(c)}</p></div>
           {c.type === 'check' ? can('task.create') && <Button size="small" disabled={tasks.includes(c.key)} onClick={() => void run(async () => { await act('task_from_draft_check', { id: draft.id, key: c.key }); setTasks([...tasks, c.key]); void message.success('Task added'); })}>{tasks.includes(c.key) ? 'Task added' : 'Add task'}</Button> : <Button size="small" onClick={() => { form.setFieldsValue(c); setEdit(c); }}>Edit</Button>}
         </li>))}</ul>
-      <NotRead />
+      <Sources facts={draft.content.facts} /><NotRead />
       {!real.length && <Alert type="info" showIcon title="No changes to add. Resolve the item above first." />}
       <Modal open={Boolean(edit)} title="Edit change" okText="Done" onCancel={() => setEdit(null)} onOk={() => form.submit()} destroyOnHidden>
         {edit && <Form form={form} layout="vertical" initialValues={edit} onFinish={saveEdit}>
@@ -103,22 +112,22 @@ function useReject(id: string | undefined, after: () => Promise<unknown>) {
 
 /** A reply the AI prepared for the last message, above the box where the person writes. It is only a start: the person sends their own text. */
 export function ReplyDraft({ threadId, onUse }: { threadId: string; onUse: (text: string) => void }) {
-  const { message } = App.useApp(); const q = useDrafts({ type: 'conversation', id: threadId }); const d = q.data?.drafts.find((x) => x.kind === 'reply') as Draft<{ text: string }> | undefined; const [busy, setBusy] = useState(false); const reject = useReject(d?.id, () => q.refetch()); if (!d) return null;
+  const { message } = App.useApp(); const q = useDrafts({ type: 'conversation', id: threadId }); const d = q.data?.drafts.find((x) => x.kind === 'reply') as Draft<{ text: string; facts?: Fact[] }> | undefined; const [busy, setBusy] = useState(false); const reject = useReject(d?.id, () => q.refetch()); if (!d) return null;
   const end = async (name: string) => { setBusy(true); try { await act(name, { id: d.id }); if (name === 'use_ai_draft') onUse(d.content.text); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
-  return <div className="ai-reply"><div className="ai-title"><span className="ai-spark"><Spark /></span><strong>AI draft reply, not reviewed</strong></div><p>{d.content.text}</p><NotRead /><p className="ai-note">Starting with it puts the text in your reply. Nothing is sent until you send it.</p><div className="ai-review-act"><Button size="small" type="primary" ghost loading={busy} onClick={() => void end('use_ai_draft')}>Start with this draft</Button><Button size="small" disabled={busy} onClick={reject}>Reject</Button></div></div>;
+  return <div className="ai-reply"><div className="ai-title"><span className="ai-spark"><Spark /></span><strong>AI draft reply, not reviewed</strong></div><p>{d.content.text}</p><Sources facts={d.content.facts} /><NotRead /><p className="ai-note">Starting with it puts the text in your reply. Nothing is sent until you send it.</p><div className="ai-review-act"><Button size="small" type="primary" ghost loading={busy} onClick={() => void end('use_ai_draft')}>Start with this draft</Button><Button size="small" disabled={busy} onClick={reject}>Reject</Button></div></div>;
 }
 
 interface Part { label: string; text?: string; items?: string[] }
 /** A draft made of text and lists beside the work it is for. `onUse` puts its text into the field on the screen. */
 export function TextDraft({ kind, record, useLabel, onUse }: { kind: string; record: { type: string; id: string }; useLabel?: string; onUse?: (text: string) => void }) {
-  const { message } = App.useApp(); const q = useDrafts(record); const d = q.data?.drafts.find((x) => x.kind === kind) as Draft<{ sections: Part[]; use?: string }> | undefined; const [busy, setBusy] = useState(false); const reject = useReject(d?.id, () => q.refetch()); if (!d) return null;
+  const { message } = App.useApp(); const q = useDrafts(record); const d = q.data?.drafts.find((x) => x.kind === kind) as Draft<{ sections: Part[]; use?: string; facts?: Fact[] }> | undefined; const [busy, setBusy] = useState(false); const reject = useReject(d?.id, () => q.refetch()); if (!d) return null;
   const end = async (name: string) => { setBusy(true); try { await act(name, { id: d.id }); if (name === 'use_ai_draft' && d.content.use) onUse?.(d.content.use); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   return (
     <Card size="small" className="ss-gap-bottom ai-text">
       <header className="ai-review-head"><div><h3 className="ai-title"><span className="ai-spark"><Spark /></span>AI draft, not reviewed: {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</h3><span className="ai-note">Prepared {formatDateTime(d.made_at)} · {d.made_from}</span></div><div className="ai-review-act"><Button disabled={busy} onClick={reject}>{onUse ? 'Reject' : 'Remove'}</Button>{onUse && d.content.use && <Button type="primary" loading={busy} onClick={() => void end('use_ai_draft')}>{useLabel ?? 'Use this text'}</Button>}</div></header>
       {d.content.sections.map((s) => <section key={s.label}><h4 className="ai-sub">{s.label}</h4>{s.items ? <ul className="ai-points">{s.items.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="ai-body">{s.text}</p>}</section>)}
       {onUse && d.content.use && <p className="ai-note">Using it puts the text in the field, where you can change it. It is not saved until you save.</p>}
-      <NotRead />
+      <Sources facts={d.content.facts} /><NotRead />
     </Card>
   );
 }

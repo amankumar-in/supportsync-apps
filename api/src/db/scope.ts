@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export const WAYS = {
   'sign-in': 'Finding the person, their sessions and the agencies they work for, before an agency is chosen',
   public: 'Pages without a sign-in: a link, a form or a booking page finds its agency by its token or address',
-  'connected-app': 'Apps and partner systems on /fhir, until the address names the agency',
+  'connected-app': 'Apps and partner systems on /fhir, and systems with an API key on /api/v1, until the address or the key names the agency',
   'member-website': 'Finding the member website account of a signed-in person, before its agency is known',
   console: 'SupportSync Operators, after their Operator account was checked',
   sales: 'SupportSync’s own sales staff, in the company workspace: the requests and accounts of the agencies they sold, after the workspace and the record were checked',
@@ -23,7 +23,7 @@ export interface Scope { agency: string | null; way: Way | null; /** Changing ta
   /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
   /** A SupportSync Operator asks: the database refuses every row of a member (db/isolation.ts), or shows only the members that an agency approved for a support access. */ operator?: true | string[];
   /** Who the request is for, so that a notice can say who did it. */ user?: string;
-  /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** The device of the sign-in, as the list of a person's devices names it. */ device?: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
+  /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** What the clock of the device said when a change was sent. */ clock?: Date | null; /** The device of the sign-in, as the list of a person's devices names it. */ device?: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
   /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean; /** A refusal is on file already, written by the module that refused. */ refused?: boolean; /** What the person said their signature means, when they sign in this request (modules/security/signing.ts). */ meaning?: string } }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,

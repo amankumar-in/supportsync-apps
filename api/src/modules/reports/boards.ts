@@ -13,6 +13,7 @@ import { badRequest, forbidden, HttpError, logFailure, notFound } from '../../li
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { assertClean } from '../documents/storage.js';
 import { exportReport } from './service.js';
 import { canChange, ctxForUser, fullName, getDashboard, getReport, notify, updateDashboard, type DashboardRow } from './store.js';
 import type { DashboardFilters } from './types.js';
@@ -75,7 +76,7 @@ defineAction({
 
 /** Keeps a picture for a dashboard, without what the camera wrote into it. Only people signed in to the agency can load it. */
 export async function keepImage(ctx: Ctx, file: Buffer): Promise<{ id: string }> {
-  const picture = sharp(file, { limitInputPixels: 40_000_000 }); const info = await picture.metadata().catch(() => null); if (!info || !['png', 'jpeg', 'webp'].includes(info.format ?? '')) throw badRequest('Choose a PNG, JPG or WebP picture.');
+  await assertClean(file); const picture = sharp(file, { limitInputPixels: 40_000_000 }); const info = await picture.metadata().catch(() => null); if (!info || !['png', 'jpeg', 'webp'].includes(info.format ?? '')) throw badRequest('Choose a PNG, JPG or WebP picture.');
   const { data, info: out } = await picture.rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 86 }).toBuffer({ resolveWithObject: true }).catch(() => { throw badRequest('This picture could not be read. Save it again as a PNG file.'); });
   return (await query<{ id: string }>(`insert into dashboard_image (agency_id, mime, bytes, width, height, created_by, created_at) values ($1, 'image/webp', $2, $3, $4, $5, $6) returning id`, [ctx.agency.id, data, out.width, out.height, ctx.user.id, now()]))[0]!;
 }

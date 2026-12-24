@@ -16,20 +16,21 @@ import { answersOf, DATES, FORMULA_TYPES, linesOf, LISTS, NUMBERS, OWN_TYPES, PL
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 const OPS = [['count', 'Number of records'], ['sum', 'Sum'], ['avg', 'Average'], ['min', 'Lowest or earliest'], ['max', 'Highest or latest']] as const;
 
-export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsData; field: SetupField | null; onClose: () => void; onSaved: () => Promise<unknown> }) {
+export function FieldDrawer({ data, field, start, onClose, onSaved }: { data: FieldsData; field: SetupField | null; /** What is known of a new field already, such as the column of a file it is for. */ start?: Partial<Answers>; onClose: () => void; /** `key` names the field that was added. */ onSaved: (key?: string) => Promise<unknown> }) {
+  const first = { ...answersOf(field), ...(field ? {} : start) };
   const { meta, refresh } = useMeta(); const { message, modal } = App.useApp(); const [form] = Form.useForm<Answers>(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const a = (Form.useWatch((v: Answers) => v, { form, preserve: true }) ?? answersOf(field)) as Answers; const own = !field || field.custom; const asked = a.type ?? field?.type ?? 'text'; const type = SPECIAL[asked]?.type ?? asked; const special = SPECIAL[asked]?.display ?? (['address', 'file', 'masked'].includes(a.display ?? '') ? a.display : undefined); const covered = special === 'masked' || Boolean(a.kind); const typed = (a.how ?? 'typed') === 'typed'; const object = meta.objects.find((o) => o.key === data.object.key);
+  const a = (Form.useWatch((v: Answers) => v, { form, preserve: true }) ?? first) as Answers; const own = !field || field.custom; const asked = a.type ?? field?.type ?? 'text'; const type = SPECIAL[asked]?.type ?? asked; const special = SPECIAL[asked]?.display ?? (['address', 'file', 'masked'].includes(a.display ?? '') ? a.display : undefined); const covered = special === 'masked' || Boolean(a.kind); const typed = (a.how ?? 'typed') === 'typed'; const object = meta.objects.find((o) => o.key === data.object.key);
   const newList = !field && LISTS.includes(type) && a.list !== 'shared'; const options: PicklistOption[] = newList ? linesOf(a.values).map((label) => ({ value: label, label })) : (meta.picklists.find((p) => p.key === (a.picklist ?? field?.picklist))?.options ?? []).filter((o) => o.active !== false);
   const total = data.linked.find((l) => `${l.object}.${l.field}` === a.link); const others = data.fields.filter((f) => f.state === 'on' && f.key !== field?.key); const locked = Boolean(field && !own && field.set_by_product);
   const close = () => { if (!dirty) return onClose(); modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); };
   const save = async () => {
     let v: Answers; try { await form.validateFields(); v = plainType({ ...answersOf(field), ...form.getFieldsValue(true) } as Answers); } catch (e) { const first = (e as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0]; if (first) form.scrollToField(first.name as never, { block: 'center' }); return; }
-    setBusy(true); setProblem(null);
+    setBusy(true); setProblem(null); let made: string | undefined;
     try {
       const settings = settingsOf(v, field); const place = { object: data.object.key, label: v.label.trim(), settings };
       if (field) await act('change_record_field', { ...place, key: field.key, ...(own ? { section: v.section ?? null } : {}), shown: field.shown, version: field.version });
-      else { const r = await act<{ numbered: number }>('add_record_field', { ...place, type: v.type, section: v.section ?? null, ...(newList ? { values: linesOf(v.values) } : {}), number_existing: Boolean(v.number_existing) }); if (r.numbered) message.info(`${r.numbered} ${r.numbered === 1 ? 'record' : 'records'} numbered`); }
-      await Promise.all([refresh(), onSaved()]); message.success(field ? 'Field saved' : 'Field added'); onClose();
+      else { const r = await act<{ key: string; numbered: number }>('add_record_field', { ...place, type: v.type, section: v.section ?? null, ...(newList ? { values: linesOf(v.values) } : {}), number_existing: Boolean(v.number_existing) }); made = r.key; if (r.numbered) message.info(`${r.numbered} ${r.numbered === 1 ? 'record' : 'records'} numbered`); }
+      await Promise.all([refresh(), onSaved(made)]); message.success(field ? 'Field saved' : 'Field added'); onClose();
     } catch (e) {
       const known = e instanceof ApiError ? e.fields.map((f) => ({ name: PLACE[f.path] ?? f.path.split('.')[0]!, message: f.message })).filter((f) => form.getFieldInstance(f.name as never) !== undefined || f.name === 'formula') : [];
       if (known.length) { form.setFields(known.map((f) => ({ name: f.name as never, errors: [f.message] }))); form.scrollToField(known[0]!.name as never, { block: 'center' }); } else setProblem(e instanceof Error ? e.message : 'Could not save.');
@@ -38,7 +39,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
   return (
     <Drawer open size={640} className="ss-form-drawer" title={field ? field.label : `New field on ${data.object.plural.toLowerCase()}`} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{field ? 'Save' : 'Add field'}</Button></Space>}>
       <Notice of={[problem && { tone: 'bad', title: problem }, field?.problem && { tone: 'bad', title: 'This field has an error', why: field.problem }]} />
-      <Form form={form} layout="vertical" initialValues={answersOf(field)} onValuesChange={(c: Partial<Answers>) => {
+      <Form form={form} layout="vertical" initialValues={first} onValuesChange={(c: Partial<Answers>) => {
         setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined, display: undefined, kind: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if ('when' in c) form.setFieldValue('whenIn', []); if (c.link) form.setFieldValue('of', undefined);
       }}>
         <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={80} autoFocus={!field} /></Form.Item>
@@ -62,12 +63,12 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
         {!field && <Form.Item name="section" label="Section"><Select allowClear placeholder="Additional information" showSearch={searchBox(data.sections.length)} options={data.sections.map((s) => ({ value: s.key, label: s.label }))} /></Form.Item>}
         <Form.Item name="help" label="Help text"><Input.TextArea maxLength={300} autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
         {typed && type !== 'autonumber' && !locked && <>
-          <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? 'by SupportSync' : ''}</Checkbox></Form.Item>
+          <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? ' by the product' : ''}</Checkbox></Form.Item>
           {(data.object.key === 'member' || data.object.key === 'referral') && <Form.Item name="quickAdd" valuePropName="checked"><Checkbox>Show on quick add</Checkbox></Form.Item>}
-          <Form.Item name="offFilters" valuePropName="checked"><Checkbox>Leave out of search filters</Checkbox></Form.Item>
-          {own && !covered && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>No two records can have the same value</Checkbox></Form.Item>}
+          <Form.Item name="offFilters" valuePropName="checked"><Checkbox>Hide from filters</Checkbox></Form.Item>
+          {own && !covered && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>Require unique values</Checkbox></Form.Item>}
           {own && special !== 'address' && special !== 'file' && <Limits type={type} masked={special === 'masked'} form={a.pattern} display={a.display} dates={others.filter((f) => DATES.includes(f.type)).map((f) => ({ value: f.key, label: f.label }))} />}
-          {own && <Form.Item name="kind" label="Kind of protected information" extra="Covered until an approved person gives a reason"><Select allowClear placeholder="None" showSearch={searchBox(data.kinds.length)} options={data.kinds} /></Form.Item>}
+          {own && <Form.Item name="kind" label="Protected data type" extra="The value is masked. An approved person enters a reason to view it."><Select allowClear placeholder="None" showSearch={searchBox(data.kinds.length)} options={data.kinds} /></Form.Item>}
           {!covered && !special && type !== 'richtext' && <DefaultPart type={type} display={a.display} options={options} />}
           {!covered && !special && type !== 'richtext' && !['boolean', 'date', 'datetime', 'time', 'lookup', 'user', 'tags', ...LISTS].includes(type) && !['rating', 'duration'].includes(a.display ?? '') && <Form.Item name="placeholder" label="Placeholder text"><Input maxLength={120} /></Form.Item>}
           {LISTS.includes(type) && !covered && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
@@ -81,9 +82,9 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
 }
 
 function Limits({ type, display, dates, masked, form }: { masked?: boolean; /** The form of the value, when one is asked for. */ form?: string; type: string; display?: string; dates: Array<{ value: string; label: string }> }) {
-  if (masked) return <Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} /></Form.Item>;
-  if (type === 'text') return <><div className="fs-two"><Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Format" extra="9 is a digit, A a letter, * either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>{form && <Form.Item name="patternMessage" label="Message when it does not fit"><Input maxLength={200} placeholder="Enter two letters, a dash and three digits." /></Form.Item>}</>;
-  if (type === 'textarea') return <Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={100000} /></Form.Item>;
+  if (masked) return <Form.Item name="maxLength" label="Maximum length"><InputNumber min={1} max={255} /></Form.Item>;
+  if (type === 'text') return <><div className="fs-two"><Form.Item name="maxLength" label="Maximum length"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Format" extra="Use 9 for a digit, A for a letter, * for either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>{form && <Form.Item name="patternMessage" label="Message when it does not fit"><Input maxLength={200} placeholder="Enter two letters, a dash and three digits." /></Form.Item>}</>;
+  if (type === 'textarea') return <Form.Item name="maxLength" label="Maximum length"><InputNumber min={1} max={100000} /></Form.Item>;
   if (NUMBERS.includes(type)) return <>
     {type === 'number' && <Form.Item name="display" label="Shown as"><Select allowClear placeholder="Number" options={[{ value: 'rating', label: 'Stars' }, { value: 'duration', label: 'Hours and minutes' }]} /></Form.Item>}
     {display === 'rating' ? <Form.Item name="max" label="Stars"><InputNumber min={2} max={10} placeholder="5" /></Form.Item> : <div className="fs-three"><Form.Item name="min" label={display === 'duration' ? 'Fewest minutes' : 'Lowest'}><InputNumber className="ss-full" /></Form.Item><Form.Item name="max" label={display === 'duration' ? 'Most minutes' : 'Highest'}><InputNumber className="ss-full" /></Form.Item>{display !== 'duration' && type !== 'currency' && <Form.Item name="decimals" label="Decimals"><InputNumber min={0} max={6} className="ss-full" /></Form.Item>}</div>}

@@ -120,7 +120,7 @@ export function drawLine(page: unknown, text: string, o: { x: number; y: number;
   const p = page as Page; const value = simplified(text);
   if (isWestern(value)) { p.drawText(value, { x: o.x, y: o.y, size: o.size, font: o.font, ...(o.color ? { color: o.color } : {}) } as never); return; }
   const line = anyLine(value, o.size); if (!line.svg) return;
-  p.drawSvgPath(line.svg, { x: line.rtl && o.width ? o.x + o.width - line.width : o.x, y: o.y, color: o.color ?? { type: 'RGB', red: 0, green: 0, blue: 0 }, ...(o.bold ? { borderColor: o.color ?? { type: 'RGB', red: 0, green: 0, blue: 0 }, borderWidth: o.size / 40 } : {}) } as never);
+  p.drawSvgPath(line.svg, { /** For a screen reader (tagged-pdf.ts): the outline has no letters. */ words: value, x: line.rtl && o.width ? o.x + o.width - line.width : o.x, y: o.y, color: o.color ?? { type: 'RGB', red: 0, green: 0, blue: 0 }, ...(o.bold ? { borderColor: o.color ?? { type: 'RGB', red: 0, green: 0, blue: 0 }, borderWidth: o.size / 40 } : {}) } as never);
 }
 /** Text in lines, measured the way `drawLine` will write it. */
 export function linesFor(value: string, font: unknown, size: number, width: number): string[] {

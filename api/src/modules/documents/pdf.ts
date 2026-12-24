@@ -1,5 +1,6 @@
 // Everything that makes or changes a PDF: letters from text, filling a publisher's form from a
 // mapping, and sealing a signed document with its completion certificate. Uses pdf-lib only.
+import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { count } from '../../lib/words.js';
 import {
   PDFButton, PDFCheckBox, PDFDocument, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFSignature, PDFTextField, StandardFonts, rgb,
@@ -90,6 +91,7 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   doc.setTitle(options.title);
   doc.setProducer('SupportSync');
   doc.setCreator('SupportSync');
+  const tags = tagged(doc);
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const safe = simplified;
@@ -116,21 +118,22 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
     }
     return need;
   };
-  const write = (text: string) => { const lines = safe(text).replace(/\r\n?/g, '\n').split('\n'); let after = ''; for (const [i, raw] of lines.entries()) {
-    const line = raw.trimEnd(); const before = after; after = /^(#|\*\*)/.test(line) ? 'head' : line.trim() ? 'text' : '';
+  const write = (text: string) => { let listed = false; const lines = safe(text).replace(/\r\n?/g, '\n').split('\n'); let after = ''; for (const [i, raw] of lines.entries()) {
+    const line = raw.trimEnd(); if (listed && !/^[-•] /.test(line.trim())) { tags.now(null); listed = false; } const before = after; after = /^(#|\*\*)/.test(line) ? 'head' : line.trim() ? 'text' : '';
     if (/^(#{1,2} |\*\*.+\*\*$)/.test(line.trim())) { const need = together(lines, i); if (y - need < MARGIN + 18 && need < LETTER[1] / 2) newPage(); }
     if (/^-{3,}$/.test(line.trim())) { newPage(); continue; }
     if (!line.trim()) { y -= size * 0.7; continue; }
-    if (line.startsWith('## ')) { y -= 4; for (const l of wrap(line.slice(3), bold, size + 2, width)) draw(l, bold, size + 2); continue; }
-    if (line.startsWith('# ')) { y -= 6; for (const l of wrap(line.slice(2), bold, size + 6, width)) draw(l, bold, size + 6); y -= 4; continue; }
+    if (line.startsWith('## ')) { y -= 4; tags.as('H2', () => { for (const l of wrap(line.slice(3), bold, size + 2, width)) draw(l, bold, size + 2); }); continue; }
+    if (line.startsWith('# ')) { y -= 6; tags.as('H1', () => { for (const l of wrap(line.slice(2), bold, size + 6, width)) draw(l, bold, size + 6); }); y -= 4; continue; }
     const strong = /^\*\*(.+)\*\*$/.exec(line.trim());
-    if (strong) { if (before === 'text') y -= size * 0.45; for (const l of wrap(strong[1]!, bold, size, width)) draw(l, bold, size); continue; }
+    if (strong) { if (before === 'text') y -= size * 0.45; tags.as('H3', () => { for (const l of wrap(strong[1]!, bold, size, width)) draw(l, bold, size); }); continue; }
     if (/^[-•] /.test(line.trim())) {
-      wrap(line.trim().slice(2), regular, size, width - 16).forEach((l, i) => { if (i === 0) { if (y - size < MARGIN + 18) newPage(); page.drawText('•', { x: MARGIN + 4, y: y - size, size, font: regular }); } draw(l, regular, size, 16); });
+      if (!listed) { tags.now('L'); listed = true; }
+      tags.as('LI', () => wrap(line.trim().slice(2), regular, size, width - 16).forEach((l, i) => { if (i === 0) { if (y - size < MARGIN + 18) newPage(); page.drawText('•', { x: MARGIN + 4, y: y - size, size, font: regular }); } draw(l, regular, size, 16); }));
       continue;
     }
-    for (const l of wrap(line, regular, size, width)) draw(l, regular, size);
-  } };
+    tags.as('P', () => { for (const l of wrap(line, regular, size, width)) draw(l, regular, size); });
+  } tags.now(null); };
   // Where the last paragraph of the text begins, for a page that would otherwise hold only signatures.
   const paragraphs = options.body.trim().split(/\n\s*\n/);
   if (keepTogether && !options.closing && paragraphs.length > 1) { write(paragraphs.slice(0, -1).join('\n\n')); newPage(); write(paragraphs.at(-1)!); }
@@ -142,7 +145,7 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
     const needed = text.length * size * 1.42 + question.answers.length * (size + 10) + 16;
     if (y - needed < MARGIN + 18 && needed < LETTER[1] - MARGIN * 2) newPage();
     y -= 10;
-    for (const l of text) draw(l, bold, size);
+    tags.as('P', () => { for (const l of text) draw(l, bold, size); });
     y -= 2;
     question.answers.forEach((answer, index) => {
       if (y - (size + 10) < MARGIN + 18) newPage();
@@ -180,23 +183,24 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   const pages = doc.getPages();
   if (!options.noFooter) pages.forEach((p, index) => {
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
-    drawFoot(p, foot, pen, 36);
-    drawLine(p, footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    tags.quiet(() => { drawFoot(p, foot, pen, 36);
+    drawLine(p, footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) }); });
   });
-  return { bytes: await doc.save(), anchors, answers, alone: !keepTogether && anchors.some((a) => a.page > textEndsOn) };
+  return { bytes: await saveTagged(doc, { lang: options.captions && options.captions.signature === 'Firma' ? 'es-US' : 'en-US' }), anchors, answers, alone: !keepTogether && anchors.some((a) => a.page > textEndsOn) };
 }
 
 /** A picture becomes a one-page PDF so it can be signed or sent. The original picture is kept as it was. */
 export async function imageToPdf(image: Buffer, mime: string, title: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(title);
+  const tags = tagged(doc);
   const embedded = mime === 'image/png' ? await doc.embedPng(image) : await doc.embedJpg(image);
   const scale = Math.min((LETTER[0] - 72) / embedded.width, (LETTER[1] - 72) / embedded.height, 1);
   const page = doc.addPage(LETTER);
   const w = embedded.width * scale;
   const h = embedded.height * scale;
-  page.drawImage(embedded, { x: (LETTER[0] - w) / 2, y: LETTER[1] - 36 - h, width: w, height: h });
-  return doc.save();
+  tags.as('Figure', () => page.drawImage(embedded, { x: (LETTER[0] - w) / 2, y: LETTER[1] - 36 - h, width: w, height: h }), title);
+  return saveTagged(doc);
 }
 
 export async function pageSizes(bytes: Uint8Array | Buffer): Promise<Array<{ width: number; height: number }>> {
@@ -576,6 +580,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   for (const page of pages) page.drawText(stamp, { x: 18, y: 10, size: 6.5, font, color: grey });
 
   // Certificate of completion.
+  tagged(doc);
   let page: PDFPage = doc.addPage(LETTER);
   let y = LETTER[1] - 56;
   const line = (text: string, options: { font?: PDFFont; size?: number; indent?: number; color?: ReturnType<typeof rgb>; gap?: number } = {}) => {
@@ -617,5 +622,5 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   line('Each event includes the hash of the previous event, so any change can be detected. SupportSync added this page. It is not a person’s signature. The signatures on the earlier pages were made by the people named, by their own action.', { size: 8.5, color: grey });
   if (certificate.sealed) line(`${certificate.sealed}. SupportSync’s seal covers the whole file.`, { size: 8.5, color: grey });
   doc.setProducer('SupportSync');
-  return doc.save();
+  return saveTagged(doc);
 }

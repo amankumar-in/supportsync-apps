@@ -2,6 +2,7 @@
 import { lazy } from 'react';
 import { registerModule, registerRecordExtras } from '../../registry';
 import { AssignCareManager } from './AssignDialog';
+import { CourseVersions } from './CourseVersions';
 import { ContactLog } from './Enrollment';
 
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
@@ -11,6 +12,8 @@ registerRecordExtras('episode', (record) => ({ actions: <AssignCareManager episo
 
 // Calls and messages with the payer stand on the enrollment.
 registerRecordExtras('payer_enrollment', (record) => ({ tabs: [{ key: 'contacts', label: 'Contact log', children: <ContactLog enrollment={record} /> }] }));
+
+registerRecordExtras('training_course', (record) => ({ tabs: [{ key: 'versions', label: 'Versions', children: <CourseVersions course={record} /> }] }));
 
 registerModule({
   routes: [

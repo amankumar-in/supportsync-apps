@@ -223,13 +223,13 @@ export const sensitiveSms = (agencyName: string, lang: Lang = 'en') => `${agency
 /** A name that tells what kind of care somebody gets. Such a name is kept out of subject lines, which a lock screen shows. */
 export const namesCare = (name: string) => /recovery|mental|behavio|therap|substance|addiction|rehab|counsel|psych|detox|sober|methadone|\bhiv\b|housing|homeless|shelter/i.test(name);
 export const neutralEmail = (agencyName: string, link?: string | null, lang: Lang = 'en') => lang === 'es'
-  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `Tiene un mensaje nuevo de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
-  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `You have a new message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
+  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `${agencyName} le envió un mensaje seguro. Inicie sesión para leerlo y responder.${link ? `\n\nLeer el mensaje: ${link}` : ''}` }
+  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `${agencyName} sent you a secure message. Sign in to read it and reply.${link ? `\n\nRead message: ${link}` : ''}` };
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
-  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}. ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do. ${link}`;
-  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do.\n\nSign in to review: ${link}` };
+  const sms = lang === 'es' ? `Tiene 1 elemento para revisar ${link}` : `You have 1 item to review ${link}`;
+  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `${count === 1 ? 'Tiene algo nuevo' : `Tiene ${count} cosas`} por revisar en su cuenta.\n\nInicie sesión para revisar: ${link}` : `You have ${count === 1 ? 'something new' : `${count} things`} to review in your account.\n\nSign in to review: ${link}` };
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
@@ -238,14 +238,19 @@ export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | nu
   // Only an announcement to many people carries a way out; a message about somebody’s care does not.
   return [name, postal, notice?.trim(), unsubscribeUrl ? stop : null].filter(Boolean).join('\n');
 };
+/** The first web address in a text, without the punctuation after it. */
+const linkIn = (text: string): string | null => /https?:\/\/[^\s<>"]+/i.exec(text)?.[0].replace(/[.,;:!?)\]]+$/, '') ?? null;
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
 export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; postal?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
   const name = options.agencyName.trim(); const lang = options.lang ?? 'en';
   if (channel === 'sms') {
     if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
     if (purpose === 'secure_prompt') return { subject: null, body: neutralSms(name, options.link, lang) };
-    // Something urgent that only says it waits: today, and nothing about what (COMM-143).
-    if (purpose === 'action_prompt' && options.urgent) return { subject: null, body: lang === 'es' ? `${name}: Tiene 1 elemento para revisar hoy${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` : `${name}: You have 1 item to review today${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` };
+    // Something that waits: one fixed sentence and the link, whatever was written (COMM-142). Urgent adds “today” (COMM-143).
+    if (purpose === 'action_prompt') {
+      const link = linkIn(body) ?? options.link; const today = options.urgent ? (lang === 'es' ? ' hoy' : ' today') : '';
+      return { subject: null, body: `${name}: ${lang === 'es' ? 'Tiene 1 elemento para revisar' : 'You have 1 item to review'}${today}${link ? ` ${link}` : ''}. ${optOutIn(lang)}` };
+    }
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;
     if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;
@@ -285,7 +290,7 @@ export interface AgreementFacts { basis: 'number_given' | 'written' | null; topi
 /** Whether a text on this topic rests on the number given for care, not on a written agreement that names the topic. */
 export const restsOnNumber = (facts: AgreementFacts, topic: Topic): boolean => facts.basis !== null && !(facts.basis === 'written' && facts.topics.includes(topic));
 /** `paid`: the agency’s number is one whose texts may cost the person money, in words. */
-export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopics: string[], text: string, paid: string | null = null): string | null {
+export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopics: string[], text: string, paid: string | null = null, callable = true): string | null {
   const t = TOPICS[topic]; const about = `“${t.label}”`;
   if (!facts.basis) return `No agreement to texts is on file for this number.${facts.otherNumber ? ` The person agreed for the number ending in ${facts.otherNumber.slice(-4)}.` : ''} Ask, then record it.`;
   if (!restsOnNumber(facts, topic)) return null;
@@ -293,8 +298,8 @@ export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopic
   // Answers in a conversation are written by a person, one at a time.
   if (topic !== 'conversation' && text.length >= GIVEN_LENGTH) return `Without a written agreement a text must be under ${GIVEN_LENGTH} characters. This one is ${text.length}.`;
   const money = moneyIn(text); if (money) return `Without a written agreement a text may not be about bills or payments (“${money}”). Take it out, or ask for the agreement.`;
+  if (!callable) return 'Without a written agreement a text must say which number to call, and your agency has none on file. Add “Phone number for help” in Setup, Texting and email.';
   return paid;
-  return null;
 }
 
 // ---------- The decision ----------
@@ -329,7 +334,7 @@ export interface SendInput {
   };
   /** The member the message is about (the recipient, or the person a helper acts for). */
   member?: { safetyHold: boolean; deceased?: boolean; /** Set only for a message that belongs to a case and may not go out after it ended. */ caseClosed?: boolean; /** Why a text or email may not use the contact details on file yet. */ unsafeContact?: string | null } | null;
-  helper?: { mayReceiveMessages: boolean; validFrom: string | null; validUntil: string | null; revokedOn: string | null } | null;
+  helper?: { mayReceiveMessages: boolean; validFrom: string | null; validUntil: string | null; revokedOn: string | null; /** Why the one visibility check keeps this from the helper. */ refused?: string | null } | null;
   sentLastDay: number;
   sentLastWeek: number;
   recipients?: number;
@@ -350,7 +355,7 @@ export interface SendDecision {
   urgentOverride: boolean;
 }
 
-export const STAFF_ASSISTED = 'The member is marked “No app: staff-assisted”. Staff tell them instead.';
+export const STAFF_ASSISTED = 'The member doesn’t use the app and doesn’t get texts or emails. Tell them by phone or in person.';
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
 export const CHECK_ORDER = ['do_not_contact', 'audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'staff_assisted', 'safe_contact', 'unsafe', 'discreet', 'address', 'permission', 'agreement', 'own_choice', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
@@ -374,7 +379,7 @@ export function evaluateSend(input: SendInput): SendDecision {
   // Internal notes never leave the agency: no outside rules apply.
   if (channel !== 'note') {
     // 0. Nobody writes to someone who asked for that, on any channel.
-    if (recipient.doNotContact) fail('do_not_contact', `${who} is marked “Do not contact”.`);
+    if (recipient.doNotContact) fail('do_not_contact', `${who} asked not to be contacted.`);
     // 1. Audience: a message to several people may only be an operational notice.
     if ((input.recipients ?? 1) > 1 && purpose !== 'operational') fail('audience', 'Only operational notices may go to more than one person at a time.');
 
@@ -390,6 +395,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       else if (h.validUntil && h.validUntil.slice(0, 10) < day) fail('helper_scope', 'This helper’s permission has ended.');
       else if (h.validFrom && h.validFrom.slice(0, 10) > day) fail('helper_scope', 'This helper’s permission has not started yet.');
       else if (purpose === 'sensitive') fail('helper_scope', 'Sensitive messages never go to a helper.');
+      else if (h.refused && !input.member?.safetyHold) fail('helper_scope', `This helper may not hear of this. ${h.refused}.`);
     }
 
     // 3. Safety hold: nothing to helpers; outside channels carry only "Please call us" wording.
@@ -401,7 +407,7 @@ export function evaluateSend(input: SendInput): SendDecision {
     if (outside) {
       // Neither the member nor a helper is written to while nobody has asked how it is safe to reach the member.
       if (input.member?.unsafeContact) fail('safe_contact', input.member.unsafeContact);
-      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”, so no text can be sent.');
+      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'It isn’t safe to text this member, so no text can be sent.');
       if (recipient.staffAssisted) fail('staff_assisted', STAFF_ASSISTED);
       if (recipient.turnedOff) fail('own_choice', recipient.turnedOff);
       if (recipient.discreet?.problem) fail('discreet', recipient.discreet.problem);
@@ -415,11 +421,11 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       else if (recipient.agreement) fail('agreement', recipient.agreement);
       // 6. Opt-out applies to everyone who uses the number or address.
-      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out of texts. No texts can be sent to it until a user of the number agrees again and staff record it.' : 'This email address unsubscribed.');
+      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This number opted out of texts. You can text it again once the person agrees and you record it.' : 'This email address unsubscribed.');
       // 7. Ownership.
-      if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `No one has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
+      if (agency.requireVerified && recipient.kind !== 'unknown' && recipient.address && !recipient.verified) fail('ownership', `No one has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
       // 8. Wording.
-      if (channel === 'sms' && !recipient.discreet && !input.fromApprovedTemplate && !agency.freeTextAllowed && purpose !== 'secure_prompt' && purpose !== 'sensitive') {
+      if (channel === 'sms' && !recipient.discreet && !input.fromApprovedTemplate && !agency.freeTextAllowed && purpose === 'operational') {
         fail('wording', 'Texts must use an approved template. Pick a template, or send a secure message instead.');
       }
       // 9. Details that belong in the secure inbox.

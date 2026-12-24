@@ -12,15 +12,17 @@ import { complete, processor, ProviderError, type ChatMessage, type ToolCall } f
 import { citationProblems, fallback, readsIn } from '../guidance/citations.js';
 import { addMessage, conversationOf, history, type Shown, type Step } from './store.js';
 import { assertAssistant } from './settings.js';
+import { ordersInside } from '../ai/orders.js';
 import { GENDERED, noDash } from './wording.js';
 import { cardWords } from './cards.js';
 import type { Ask, CardSpec } from './catalog.js';
 import { agencyPicklists, agencyWords } from '../../platform/engine.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, toolsFor, withoutOwn, wrap, type Caller } from './tools.js';
+import { aiText } from '../ai/texts.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
-export const CONFIG_VERSION = '2026-12-24.1';
+export const CONFIG_VERSION = '2026-12-24.2';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
 
 /** The agency's own nouns. Tools and record types keep their keys. */
@@ -33,6 +35,7 @@ How to work
 - Look things up yourself: the member, the notes, the coverage, the form. Ask the person only for what the app does not hold, or when two records fit equally well. Then ask everything at once with ask_user, after you have done all you can without the answers.
 - Read several records in one go when you can. When two different searches do not find a thing, it is not there: say so and ask, do not keep looking.
 - A question about a time (today, this week, next month, before a date): ask for exactly that period, from its first day to its last, and name the days you looked at. What is on the calendar comes from list_calendar_entries, which also has every date of a repeating entry. Say that there is nothing only when the answer covers the whole period and holds nothing. A list that says it is not complete, or that is sorted from the latest, does not tell what came earlier: ask again for the period.
+- What is overdue is everything past its date that is not finished, however old, not only what was due this week. When the period you were asked about leaves out older work that still waits (tasks, claims, authorizations, required reports, follow-ups), say so in one sentence with the number.
 - When a list on the record is empty (medicines, conditions, helpers), read the member’s recent notes before you answer, and say that it comes from a note and is not on the list.
 - When you made a plan, a note or a form, say what is in it before you ask anything, in at most 90 words: one line that it is a draft and open, then a list with one short line for each goal or main point and the date of the record it came from as a link, such as “**Stable housing.** From the note of [Dec 8](/notes/<id>)”. Every such date is a link, also when it repeats. Then one or two sentences on what the records do not say. When a source note is not signed yet, always say so in a sentence of its own, such as “The notes of Oct 14 and Nov 6 are drafts that nobody has signed yet.” Send this text in the same reply as ask_user.
 - For a form, say only what was filled, what is missing, and your questions. Read it with get_plan_form_boxes. Put every goal of the care plan on it: bring the plan in first, then fill the free goal rows yourself.
@@ -93,7 +96,7 @@ export const isRunning = (conversationId: string): boolean => running.has(conver
 /** An answer about a rule that is written in Spanish says so, and that its sources are in English (TELE-179). The server adds it, not the model. */
 export const withSpanishLabel = (words: string): string => {
   const spanish = words.match(/(?<![\p{L}])(el|la|los|las|que|para|una|con|por|del|según|debe|días|plan de)(?![\p{L}])/giu)?.length ?? 0;
-  return spanish >= 6 && spanish > words.split(/\s+/).length / 12 ? `${words}\n\n*Respuesta escrita por máquina. Las fuentes están en inglés. (Machine-written. Sources are in English.)*` : words;
+  return spanish >= 6 && spanish > words.split(/\s+/).length / 12 ? `${words}\n\n*${aiText('machine_written')}*` : words;
 };
 
 async function closeOpenCalls(conversationId: string, answerFor: (c: ToolCall) => string): Promise<void> {
@@ -180,7 +183,7 @@ export async function reportCard(base: Base, stepId: string, ok: boolean, told: 
 }
 
 /** The line above a card, when the model wrote none. */
-const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? 'Select Download to get the file.' : card?.asks?.some((a) => a.kind === 'file') ? 'Choose the file here.' : card?.asks?.some((a) => a.kind === 'secret') ? 'Type it here. I can’t see it.' : card?.does === 'sign' ? 'Read it first, then sign here.' : 'Check this before you confirm.');
+const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? aiText('card_download') : card?.asks?.some((a) => a.kind === 'file') ? aiText('card_choose_file') : card?.asks?.some((a) => a.kind === 'secret') ? 'Type it here. I can’t see it.' : card?.does === 'sign' ? 'Read it first, then sign here.' : 'Check this before you confirm.');
 const SUPPORT_LINE = '\n\nThis person is from SupportSync and is reading the agency’s records under a support access. Answer only what the rules library says: use search_guidance, and run_action only for read_guidance_pages. You cannot see any record, screen or setting of the agency here. Asked about one, say that during support access you answer questions about rules only.';
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
@@ -191,10 +194,10 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}${ctx.support ? SUPPORT_LINE : ''}` };
     for (let turn = 0; ; turn++) {
       if (turn >= MAX_CALLS) { error = 'This took too many steps, so I stopped. Tell me to go on, or ask for a smaller part.'; status = 'stopped'; await addMessage(conversationId, null, [{ kind: 'error', text: error }]); emit({ type: 'shown', item: { kind: 'error', text: error } }); break; }
-      const past = trim(await history(conversationId));
+      const past = trim(await history(conversationId)); c.told ||= past.some((m) => m.role === 'tool' && toldIn(m.content));
       const asked = turn === 0 && past.at(-1)?.role === 'user' ? translationRefusal(String(past.at(-1)!.content).split('\n\n<context>')[0]!) : null;
       if (asked) { await addMessage(conversationId, { role: 'assistant', content: asked }, [{ kind: 'text', text: asked }]); emit({ type: 'shown', item: { kind: 'text', text: asked } }); break; }
-      const reply = await complete({ agencyId: ctx.agency.id, messages: [system, ...past], tools: toolsFor(ctx), userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
+      const reply = await complete({ agencyId: ctx.agency.id, feature: 'assistant', messages: [system, ...past], tools: toolsFor(ctx), userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
       used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const said: ChatMessage = reply.message.tool_calls ? { ...reply.message, tool_calls: reply.message.tool_calls.map((t) => ({ ...t, function: { ...t.function, arguments: keptArguments(t.function.arguments, all) } })) } : reply.message; const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
       // An answer about rules is checked against what was read before anyone sees it.
@@ -238,7 +241,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
           const own = await cardWords(ctx, o.confirm.doable.name, o.confirm.input);
           const before: Shown[] = [...(own?.steps ?? []).map((title) => ({ kind: 'step' as const, title, ok: true, one: `card:${t.id}:${title}` })), ...(own?.lead || !words ? [{ kind: 'text' as const, text: own?.lead ?? leadOf(o.confirm.card) }] : [])];
           if (before.length) { await addMessage(conversationId, null, before); for (const item of before) emit({ type: 'shown', item }); } const made = o.confirm.card ? await cardFor(ctx, o.confirm.card, o.confirm.input) : { card: null, input: o.confirm.input }; const file = made.card?.does === 'file'; const button = own?.button ?? made.card?.button ?? null;
-          const details = [...(o.confirm.warn ? [{ label: 'Safety hold', value: o.confirm.warn }] : []), ...(own?.details ?? await cardDetails(ctx, o.confirm.doable, made.input))]; const expires = file ? null : new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
+          const details = [...(o.confirm.warn ?? []), ...(own?.details ?? await cardDetails(ctx, o.confirm.doable, made.input))]; const expires = file ? null : new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
           const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at, button, card) values ($1, $2, $3, $4, $5, $6, $7, $13, $8, $9, $14, $10, $11, $12, $15) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, own?.title ?? o.title, JSON.stringify(made.input), JSON.stringify(details), now(), expires, button, file ? 'read' : 'final', file ? 'ready' : 'waiting', made.card ? JSON.stringify(made.card) : null]);
           const item: Shown = { kind: 'confirm', step_id: s!.id }; await addMessage(conversationId, file ? { role: 'tool', tool_call_id: t.id, content: JSON.stringify({ ready: true, note: 'A card with the file is in the chat. The person downloads it there. You do not see the file. Do not say that it was downloaded.' }) } : null, [item]); emit({ type: 'shown', item, step: publicStep(s!) }); if (!file) pause = 'waiting'; continue;
         }
@@ -254,7 +257,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     }
   } catch (e) {
     const stopped = abort.signal.aborted; status = stopped ? 'stopped' : 'failed'; const detail = e instanceof Error ? e.message : String(e); if (!stopped) console.error('Assistant:', detail);
-    error = stopped ? 'Stopped.' : e instanceof HttpError ? e.message : 'The assistant can’t be reached right now. You can do the task on the screen, look a rule up under Documents, Guidance, or try again in a minute.';
+    error = stopped ? aiText('stopped') : e instanceof HttpError ? e.message : aiText('assistant_unreachable');
     await closeOpenCalls(conversationId, () => JSON.stringify({ error: stopped ? 'The person stopped this.' : 'This step did not finish.' })).catch(() => undefined); await addMessage(conversationId, null, [{ kind: 'error', text: error }]).catch(() => undefined); emit({ type: 'shown', item: { kind: 'error', text: error } }); if (!stopped && !(e instanceof HttpError)) error = detail.slice(0, 500);
   } finally {
     running.delete(conversationId);
@@ -267,6 +270,8 @@ const reportOf = (t: ToolCall): Extract<Shown, { kind: 'report' }> | null => {
   if (!['get_report_results', 'get_unsaved_report_results'].includes(callName(t))) return null;
   try { const { id, definition, dashboard, extraFilters } = (JSON.parse(t.function.arguments) as { input?: Record<string, unknown> }).input ?? {}; const body = { ...(dashboard ? { dashboard } : {}), ...(extraFilters ? { extraFilters } : {}) }; return typeof id === 'string' ? { kind: 'report', report_id: id, body } : definition ? { kind: 'report', definition, body } : null; } catch { return null; }
 };
+/** Whether data that this conversation read earlier speaks to the AI. */
+const toldIn = (content: string): boolean => { try { const v = JSON.parse(content) as { data?: unknown }; return ordersInside(v.data); } catch { return false; } };
 const callName = (t: ToolCall): string => { if (t.function.name !== 'run_action') return t.function.name; try { return String((JSON.parse(t.function.arguments) as { name?: unknown }).name ?? ''); } catch { return ''; } };
 /** A call as it is kept and sent on: what only the person may give (a password, a code) is taken out, even when the model wrote it. */
 const keptArguments = (raw: string, all: ReturnType<typeof doables>): string => { try { const v = JSON.parse(raw) as { name?: string; input?: Record<string, unknown> }; if (v.input && typeof v.input === 'object') v.input = withoutOwn(v.input, all.get(String(v.name))); return JSON.stringify(v); } catch { return raw; } };

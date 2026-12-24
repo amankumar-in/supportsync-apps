@@ -11,6 +11,7 @@
 // asking for it, and every file is kept with its SHA-256 so the same file is never sent twice.
 import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
+import { encryptForPlan, openFromPlan } from '../exchange/connections.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -107,12 +108,18 @@ export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransa
   let result: SendResult;
   // A route a person carries by hand is not a sending of ours.
   if (p.route !== 'manual') { const gate = await sendGate(ctx.agency, { what: ['837p', '837i', '276'].includes(transaction) ? 'claims' : transaction === '270' ? 'eligibility' : transaction === '278' ? 'authorizations' : 'plan_files', payerId }); if (gate.go !== 'real') return { ok: false, route: p.route, reference: null, message: gate.message ?? 'Nothing was sent.' }; }
+  // A plan that asks for encrypted files gets every file of this connection encrypted with its public key, under the name with .pgp.
+  let outName = file.name; let data: Buffer = Buffer.from(file.text, 'utf8');
+  if (p.connection.file_encryption === 'pgp' && (p.route === 'https' || FOLDER_ROUTES.includes(p.route))) {
+    try { data = await encryptForPlan(String(p.connection.pgp_key ?? ''), data); outName = `${file.name}.pgp`; }
+    catch (error) { return { ok: false, route: p.route, reference: null, message: `Not sent: the file could not be encrypted. ${(error as Error).message}` }; }
+  }
   switch (p.route) {
-    case 'https': { const { uploadFile } = await import('./https-upload.js'); const r = await uploadFile(p.connection, file, ['837p', '837i', '276'].includes(transaction) ? 'claims' : transaction === '270' ? 'eligibility' : 'plan_files'); result = { ok: r.ok, route: 'https', reference: r.reference, message: r.message, response: r.response }; break; }
+    case 'https': { const { uploadFile } = await import('./https-upload.js'); const r = await uploadFile(p.connection, { name: outName, data }, ['837p', '837i', '276'].includes(transaction) ? 'claims' : transaction === '270' ? 'eligibility' : 'plan_files'); result = { ok: r.ok, route: 'https', reference: r.reference, message: r.message, response: r.response }; break; }
     case 'sftp': case 'ftps': case 'availity': {
       try {
-        const remotePath = await pushFile(p.connection, file.name, Buffer.from(file.text, 'utf8'), ctx);
-        result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Uploaded to ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. Awaiting the payer’s 999 acknowledgment.` };
+        const remotePath = await pushFile(p.connection, outName, data, ctx);
+        result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Uploaded to ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${outName}. Awaiting the payer’s 999 acknowledgment.` };
       } catch (error) { result = { ok: false, route: p.route, reference: null, message: (error as Error).message }; }
       break;
     }
@@ -156,14 +163,19 @@ export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ n
   const connection = await getRecord(ctx, 'exchange_connection', connectionId, { system: true });
   if (!FOLDER_ROUTES.includes(String(connection.route ?? 'sftp'))) throw badRequest('Only secure file transfer connections have a folder to collect from.');
   // A plan's own file (members, authorizations) stays in the folder for Health plan files, which asks what kind it is and checks each row.
-  const files = await pullFiles(ctx, connection, { only: (data) => /^\s*ISA/.test(data.subarray(0, 40).toString('latin1')) });
+  const files = await pullFiles(ctx, connection, { open: (data) => openFromPlan(connection, data), only: (data) => /^\s*ISA/.test(data.subarray(0, 40).toString('latin1')) });
   const out: Array<{ name: string; kind: string | null; result: string }> = [];
   for (const f of files) {
     const text = f.data.toString('utf8');
     const kind = text.startsWith('ISA') ? inboundKind(text) : null;
     let result = 'Held for review';
     try {
-      if (kind && ['999', '277', '835'].includes(kind)) {
+      // Eligibility answers and their acknowledgments belong to the eligibility batch they answer.
+      const { takeEligibilityFile } = await import('../eligibility/batch-files.js');
+      const eligibility = text.startsWith('ISA') && connection.payer_id ? await takeEligibilityFile(ctx, text, { fileName: f.name, payerId: String(connection.payer_id), route: String(connection.route ?? 'sftp') }) : null;
+      if (eligibility) {
+        result = eligibility.message;
+      } else if (kind && ['999', '277', '835'].includes(kind)) {
         const { importEdi } = await import('../billing/inbound.js');
         const imported = await importEdi(ctx, text, { fileName: f.name, payerId: String(connection.payer_id) });
         result = `Read as ${imported.kind}.`;

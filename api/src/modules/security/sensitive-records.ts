@@ -22,6 +22,7 @@ import { part2Mode } from './part2-mode.js';
 import { approvedTags, endsAt, IDLE_MINUTES, MOST_HOURS, SENSITIVE_TAGS, TAG_KEYS, tagsOfMember, type SensitiveTag, type TagOpening } from '../../platform/sensitive.js';
 import { TRAINEE_SQL } from '../../platform/trainee-grants.js';
 import { isTrainee } from '../../platform/staff-roles.js';
+import { allowedForAi, allowForAi, endForAi } from '../ai/opened.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
@@ -106,6 +107,8 @@ defineAction({
 // ----- Putting a tag on and taking it off -----
 /** Kinds that are about a person before there is a member, and that somebody approved can open by themselves (`object` and `record_id` of open_restricted_records). */
 const tagsWithoutMember = (object: string) => ['referral', 'calendar_event', 'lead', 'crm_request'].includes(object);
+/** Nobody edits a record of the prior system, and whoever may read one may say that it is sensitive. */
+const mayMark = (ctx: Ctx, object: string) => ctx.can(`${object}.${object === 'legacy_record' ? 'view' : 'edit'}`);
 const OBJECT = z.string().min(1).describe('The kind of record, such as note, document, episode or conversation.');
 async function tell(ctx: Ctx, key: string, subject: string, title: string, link: string): Promise<void> {
   const system = await systemCtxFor(ctx.agency); const to = await officerFor(ctx.agency.id, [ctx.user.id]); if (!to) return;
@@ -134,6 +137,7 @@ export async function setTags(ctx: Ctx, object: string, id: string, tags: string
         await q(`update ${name} set ${cols.map((x, n) => `"${x}" = $${n + 2}`).join(', ')} where ctid = $1::tid`, [r.at, ...k.text.map((x) => r[x]), ...json.map((x) => (r[x] == null ? null : JSON.stringify(r[x])))]);
     }
   }));
+  if (tags.length && object === 'legacy_record') await openTags('tagging', async () => sealBlobs(ctx.agency.id, (await query<{ sha256: string }>(`select sha256 from o_legacy_record where agency_id = $1 and id = $2 and sha256 is not null`, [ctx.agency.id, id])).map((v) => v.sha256)));
   if (tags.length && object === 'document') await openTags('tagging', async () => sealBlobs(ctx.agency.id, (await query<{ sha256: string }>(`select sha256 from doc_version where agency_id = $1 and document_id = $2 union select sha256 from o_document where agency_id = $1 and id = $2 and sha256 is not null`, [ctx.agency.id, id])).map((v) => v.sha256)));
 }
 
@@ -209,7 +213,7 @@ export async function tagsCatchUp(): Promise<number> {
       done += found; if (!found) break;
     }
   }));
-  return done;
+  const { priorTagsCatchUp } = await import('../migration/prior-tags.js'); return done + await priorTagsCatchUp();
 }
 
 defineAction({
@@ -224,7 +228,7 @@ defineAction({
   run: async (ctx, i) => {
     byAPerson(); const def = getObject(i.object); if (!def?.fields.some((f) => f.key === 'sensitive_tags')) throw badRequest('This kind of record cannot have sensitive tags.');
     if (!tagKeyReady()) throw conflict('Sensitive tags are not set up on this server yet. Mark the record as restricted.');
-    const r = await getRecord(ctx, i.object, i.record_id); if (!ctx.can(`${i.object}.edit`)) throw forbidden(); if (!r.member_id && !tagsWithoutMember(i.object)) throw badRequest('Choose the member of this record first. Sensitive tags are about a member.');
+    const r = await getRecord(ctx, i.object, i.record_id); if (!mayMark(ctx, i.object)) throw forbidden(); if (!r.member_id && !tagsWithoutMember(i.object)) throw badRequest('Choose the member of this record first. Sensitive tags are about a member.');
     const may = await approvedTags(ctx); const not = i.tags.filter((t) => !may.includes(t)); if (not.length) throw forbidden(`You are not approved for ${words(not)}. Ask the privacy officer to add it.`);
     await addTags(ctx, i.object, r, i.tags); await query(`update tag_request set decided_at = $4, decided_by = $5 where agency_id = $1 and object = $2 and record_id = $3 and decided_at is null`, [ctx.agency.id, i.object, r.id, now(), ctx.user.id]);
     return { ok: true };
@@ -236,7 +240,7 @@ defineAction({
   input: z.object({ object: OBJECT, record_id: z.uuid().describe('The record.'), reason: z.string({ error: 'Reason is required.' }).trim().min(5, 'Reason is required.').max(500).describe('Why the record is sensitive.') }),
   run: async (ctx, i) => {
     byAPerson(); const def = getObject(i.object); const mark = def?.restrictedField ?? (def?.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null); if (!def?.fields.some((f) => f.key === 'sensitive_tags') || !mark) throw badRequest('This kind of record cannot have sensitive tags.');
-    const r = await getRecord(ctx, i.object, i.record_id); if (!ctx.can(`${i.object}.edit`)) throw forbidden(); await query(`update ${tableOf(def)} set "${mark}" = true, updated_at = $3 where id = $1 and agency_id = $2`, [r.id, ctx.agency.id, now()]);
+    const r = await getRecord(ctx, i.object, i.record_id); if (!mayMark(ctx, i.object)) throw forbidden(); await query(`update ${tableOf(def)} set "${mark}" = true, updated_at = $3 where id = $1 and agency_id = $2`, [r.id, ctx.agency.id, now()]);
     await query(`insert into tag_request (agency_id, object, record_id, member_id, asked_by, asked_by_name, reason, asked_at) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing`, [ctx.agency.id, i.object, r.id, r.member_id ?? null, ctx.user.id, ctx.user.name, i.reason, now()]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: i.object, recordId: r.id, summary: 'Restricted, and the privacy officer asked to add a sensitive tag', ip: ctx.ip, userAgent: ctx.userAgent });
     await tell(ctx, `sensitive_tag:${r.id}:decide`, `Decide on a sensitive tag asked for by ${ctx.user.name}`, `${ctx.user.name} asks for a sensitive tag`, '/compliance?tab=restricted-access&view=tags'); return { ok: true };
@@ -272,6 +276,7 @@ defineAction({
       query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and (m.status = 'active' or exists (select 1 from tag_approval t where t.agency_id = $1 and t.user_id = u.id and t.ended_at is null)) order by u.name`, [ctx.agency.id])]);
     const line = (of: { role_id?: string; user_id?: string }, proposed?: (typeof PROPOSED)[number]) => Object.fromEntries(shown.map((t) => { const r = rows.find((x) => x.tag === t && (of.role_id ? x.role_id === of.role_id : x.user_id === of.user_id)); return [t, r ? { state: r.approved ? 'approved' : 'refused', by: r.decided_by_name, at: r.decided_at, note: r.note, ends_on: r.ends_on } : { state: proposed?.tags.includes(t) ? 'proposed' : 'none' }]; }));
     return {
+      ai: (await allowedForAi(ctx.agency.id)).filter((a) => shown.includes(a.tag)),
       ready: tagKeyReady(), part2: shown.includes('part2'), tags: shown.map((key) => ({ key, label: SENSITIVE_TAGS[key] })), idle_minutes: IDLE_MINUTES, most_hours: MOST_HOURS, staff: people,
       roles: roles.map((r) => { const p = PROPOSED.find((x) => x.role === r.key); return { id: r.id, name: r.name, note: p?.note ?? null, tags: line({ role_id: r.id }, p) }; }),
       requests: await Promise.all((await query<{ id: string; object: string; member_id: string | null; asked_by_name: string; asked_at: Date; reason: string }>(`select id, object, member_id, asked_by_name, asked_at, reason from tag_request where agency_id = $1 and decided_at is null order by asked_at`, [ctx.agency.id])).map(async (r) => ({
@@ -297,6 +302,16 @@ defineAction({
     if (i.approved !== null) await query(`insert into tag_approval (agency_id, tag, role_id, user_id, approved, note, decided_by, decided_by_name, decided_at, ends_on) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [ctx.agency.id, i.tag, i.role_id ?? null, i.user_id ?? null, i.approved, i.note ?? null, ctx.user.id, ctx.user.name, at, i.ends_on ?? null]);
     const say = (v: boolean | null | undefined, until?: string | null) => (v === true ? `Approved${until ? ` through ${until}` : ''}` : v === false ? 'Not approved' : 'No decision');
     await log(ctx, 'security', null, `Access to the tag ${SENSITIVE_TAGS[i.tag]} for ${who.name}${alone ? ', their own role: no one else could decide' : ''}`, i.note, false, { access: { from: say(had?.approved ?? null, had?.ends_on), to: say(i.approved, i.ends_on) } }); await (await import('../intake/restricted.js')).placeWaiting(ctx.agency); return { ok: true };
+  },
+});
+
+defineAction({
+  name: 'decide_ai_for_tag', title: 'Decide whether AI may read a sensitive tag', effect: 'final', permission: ['privacy.grant_sensitive'], description: 'Allows or ends AI help on notes and conversations with one sensitive tag, for approved staff who opened the record with a reason. Off for every tag until it is allowed here. The assistant never reads them.',
+  input: z.object({ tag: TAG.describe('The tag.'), allowed: z.boolean().describe('True: AI may read an opened record with this tag.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Reason for the decision.'), lawyer: z.string().trim().max(160).nullish().describe('For substance use treatment records: the attorney who confirmed it.') }),
+  run: async (ctx, i) => {
+    byAPerson(); if (i.tag === 'part2' && i.allowed && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (i.tag === 'part2' && i.allowed && !i.lawyer) throw fieldError('lawyer', 'Confirming attorney is required.');
+    if (!(i.allowed ? await allowForAi(ctx, i.tag, i.reason, i.lawyer ?? null) : await endForAi(ctx, i.tag, i.reason))) throw conflict(i.allowed ? 'AI is already allowed for this tag.' : 'AI is already off for this tag.');
+    await log(ctx, 'security', null, `AI on records with the tag ${SENSITIVE_TAGS[i.tag]} ${i.allowed ? 'allowed' : 'turned off'}`, i.reason, false, { ai: { from: i.allowed ? 'Off' : 'Allowed', to: i.allowed ? 'Allowed' : 'Off' } }); return { ok: true };
   },
 });
 

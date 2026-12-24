@@ -3,6 +3,7 @@
 // Homes follow Binti (licensing file and matching); the child's side follows Streamline SmartCare (placement, court, siblings);
 // money follows extendedReach (placement days to a county statement and a family payment).
 // A home's file never names a child, and a child's record never holds the family's file.
+import { An } from '../lib/words.js';
 import { isSystemWrite } from './clinical.js';
 import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, user } from './helpers.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
@@ -58,7 +59,7 @@ export async function assertFosterOn(ctx: HookContext): Promise<void> {
   const [row] = await ctx.query<{ on: boolean }>(`select coalesce((settings->'foster'->>'on')::boolean, false) as on from agency where id = $1`, [ctx.agencyId]);
   if (!row?.on) throw badRequest('Foster care is off for this agency. An administrator turns it on in Admin.');
 }
-const kept = (label: string, instead: string): ObjectHooks['beforeDelete'] => () => { throw badRequest(`You can’t delete a ${label}. It’s part of the licensing file. ${instead}`); };
+const kept = (label: string, instead: string): ObjectHooks['beforeDelete'] => () => { throw badRequest(`${An(label)} is kept for the licensing file and cannot be deleted. ${instead}`); };
 /** Rows changed through their own steps: once closed, a person cannot type over them. */
 const viaSteps = (label: string, closed: (r: RecordRow) => boolean, instead: string, more?: ObjectHooks['beforeSave']): ObjectHooks => ({
   beforeSave: async (ctx, next, existing) => {

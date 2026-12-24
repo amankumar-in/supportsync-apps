@@ -5,6 +5,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { Status } from '../../ui/Page';
 import { registerListAction, registerRecordExtras, registerRecordLayout } from '../registry';
+import { ConsentBasisPanel } from '../consents/ConsentBasis';
 import { Capacity } from './Capacity';
 import { CaseStatuses } from './CaseStatuses';
 import { CaseWork } from './case/CaseWork';
@@ -19,7 +20,7 @@ function Standing({ program }: { program: RecordRow }) { const { field, option }
 const Paper = lazy(() => import('../setup/PlaceLetterhead').then((m) => ({ default: m.PlaceLetterhead })));
 const PlaceLetterhead = (p: { place: 'site' | 'program'; id: string }) => <Suspense fallback={null}><Paper {...p} /></Suspense>;
 registerListAction('program', () => <StarterPrograms />);
-registerRecordExtras('episode', (record) => ({ tabs: [{ key: 'program', label: 'Program', ownWork: true, children: <CaseWork episodeId={record.id} /> }] }));
+registerRecordExtras('episode', (record) => ({ tabs: [{ key: 'program', label: 'Program', ownWork: true, children: <CaseWork episodeId={record.id} /> }], ...(record.member_id ? { side: <ConsentBasisPanel memberId={String(record.member_id)} beside /> } : {}) }));
 registerRecordExtras('authorization', (record) => ({ actions: <CloseAfterDenial authorization={record} /> }));
 registerRecordExtras('program', (record, _def, can) => ({ head: { status: <Standing program={record} />, shown: ['capacity'] }, tabs: [
   ...(can('program_rule.view') ? [{ key: 'rules', label: 'Rules', ownWork: true, children: <Rules programId={record.id} /> }] : []),

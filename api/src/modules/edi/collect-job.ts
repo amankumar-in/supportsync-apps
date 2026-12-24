@@ -6,6 +6,7 @@ import { reachesOutside } from '../platform-console/outside.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { systemCtx } from '../workflow/store.js';
 import { collect } from './adapter.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 const EVERY_MIN: Record<string, number> = { hour: 60, day: 24 * 60 };
 /** A connection that failed waits its whole time too, so that a wrong password never locks the account. */
@@ -24,5 +25,5 @@ export async function collectDue(): Promise<{ collected: number; failed: number 
   }
   return out;
 }
-let timer: NodeJS.Timeout | null = null;
-export function startCollecting(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = setInterval(() => void collectDue().catch((e: Error) => log.error({ error: e.message }, 'Collecting files from payers failed')), 10 * 60_000); timer.unref(); }
+let timer: Job | null = null;
+export function startCollecting(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => void collectDue().catch((e: Error) => log.error({ error: e.message }, 'Collecting files from payers failed')), 10 * 60_000); }

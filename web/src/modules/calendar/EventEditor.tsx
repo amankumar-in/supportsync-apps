@@ -1,7 +1,8 @@
 // The full editor for a calendar entry, with a "Find a time" tab. Everything typed in the quick box
 // is carried over. Closing with unsaved changes asks first; a failed save keeps the editor open with
 // everything still filled in. Ctrl+S (Cmd+S on a Mac) saves.
-import { BellOutlined, CheckCircleOutlined, DeleteOutlined, PaperClipOutlined, UploadOutlined, DollarOutlined, CalendarOutlined, ClockCircleOutlined, EnvironmentOutlined, ExclamationCircleOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, PlusOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, CloseOutlined } from '@ant-design/icons';
+import { AddAuthorization } from '../members/AddAuthorization';
+import { BellOutlined, DeleteOutlined, PaperClipOutlined, UploadOutlined, DollarOutlined, CalendarOutlined, ClockCircleOutlined, EnvironmentOutlined, ExclamationCircleOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, PlusOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, CloseOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, List, Modal, Radio, Segmented, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -356,6 +357,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
                 {!hidden('authorization_id') && <RecordSelect object="authorization" value={v.authorization_id} label={event?._labels ? null : null} placeholder={type?.requires_authorization || needed('authorization_id') ? `${named('authorization_id', 'Authorization')} (required)` : named('authorization_id', 'Authorization')} filters={[{ field: 'member_id', op: 'eq', value: v.member_id }]} onChange={(id: never) => set('authorization_id', id)} />}
                 <RecordSelect object="program" value={v.program_id} label={event?._labels?.program_id ?? null} placeholder="Program" filters={only(type?.allowed_programs, v.program_id)} onChange={(id: never) => set('program_id', id)} />
               </div>
+            )}
+            {v.member_id && !v.authorization_id && (
+              <div className="cal-note"><AddAuthorization memberId={v.member_id} /></div>
             )}
             {type?.group_allowed && (
               <Space wrap className="ss-gap-top">

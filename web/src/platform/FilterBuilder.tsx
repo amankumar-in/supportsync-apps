@@ -77,7 +77,7 @@ export function completeSets(sets: FilterSet[]): FilterSet[] {
 export const countFilters = (filters: Filter[], sets: FilterSet[]): number => filters.length + sets.reduce((n, s) => n + countFilters(s.filters, s.within ?? []), 0);
 
 /** `within`: filters in brackets, offered where the caller keeps them. */
-export function FilterBuilder({ object, only, filters, match, within, onChange, deep = 0, onRemove }: { object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
+export function FilterBuilder({ object, only, filters, match, within, onChange, deep = 0, onRemove, start }: { /** Opened to filter now: the list of fields stands open at once. */ start?: boolean; object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
   const { object: getObject } = useMeta();
   const def = getObject(object)!;
   const fields = filterableFields(def).filter((f) => !only || only.includes(f.key));
@@ -96,7 +96,9 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
           {onRemove && <Button type="text" size="small" icon={<Icon name="trash" />} aria-label="Remove group" onClick={onRemove} />}
         </div>
       )}
-      {filters.length + sets.length === 0 && <Typography.Text type="secondary">No filters</Typography.Text>}
+      {!filters.length && !sets.length && (start
+        ? <Select className="ss-filter-field" autoFocus defaultOpen showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a field" aria-label="Field" options={fields.filter((f) => !f.offFilters).map((f) => ({ value: f.key, label: f.label }))} onChange={(key: string) => onChange([{ field: key, op: OPS[opKind(byKey.get(key)!)]![0]!.value }], match, sets)} />
+        : <Typography.Text type="secondary">No filters</Typography.Text>)}
       {filters.map((filter, index) => {
         const field = byKey.get(filter.field) ?? fields[0]!;
         const ops = OPS[opKind(field)]!;
@@ -121,7 +123,7 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
           onChange={(f, m, w) => setSets(sets.map((s, i) => (i === index ? { filters: f, match: m, ...(w.length ? { within: w } : {}) } : s)))} onRemove={() => setSets(sets.filter((_, i) => i !== index))} />
       ))}
       <div className="ss-filter-actions">
-        <Button size={deep ? 'small' : undefined} icon={<Icon name="plus" />} onClick={() => onChange([...filters, fresh()], match, sets)}>Add filter</Button>
+        {(!start || filters.length + sets.length > 0) && <Button size={deep ? 'small' : undefined} icon={<Icon name="plus" />} onClick={() => onChange([...filters, fresh()], match, sets)}>Add filter</Button>}
         {within && deep < 2 && filters.length + sets.length > 0 && <Button type="text" size={deep ? 'small' : undefined} icon={<Icon name="plus" />} onClick={() => setSets([...sets, { match: match === 'and' ? 'or' : 'and', filters: [fresh()] }])}>Add group</Button>}
         {!deep && filters.length + sets.length > 0 && <Button type="link" onClick={() => onChange([], 'and', [])}>Clear all</Button>}
       </div>

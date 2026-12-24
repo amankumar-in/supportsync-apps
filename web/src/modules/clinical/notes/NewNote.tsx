@@ -1,5 +1,6 @@
 // Starting a note: member, episode, type, template, date, place and authorization, filled from where it was started and from
 // what the person chose last time. "quick" is the short path for a phone. Precedent: Epic's Haiku quick note.
+import { AddAuthorization } from '../../members/AddAuthorization';
 import { BookAppointment } from '../../calendar/MemberAppointments';
 import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +16,7 @@ import { cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, 
 import { memberPath } from '../shared';
 import { TraineeWords } from '../supervision/TraineeAccess';
 import type { NoteRow } from './data';
+import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/notes.css';
 
 interface Last { type?: string; contact_method?: string; place_of_service?: string; templates?: Record<string, string> }
@@ -96,7 +98,7 @@ export function NewNote() {
 
   const from = params.get('member'); const back = { to: from ? memberPath(from) : '/notes', label: from ? 'Member' : 'Notes' };
   const title = attempt ? 'Log outreach attempt' : quick ? 'Quick note' : 'New note';
-  if (!can('note.create')) return <Page><Head title={title} back={back} /><Nothing title="Access denied">Your role does not write notes. An administrator can give access.</Nothing></Page>;
+  if (!can('note.create')) return <Page><Head title={title} back={back} /><Nothing title="Access denied">Your role does not write notes. <AskAdmin /></Nothing></Page>;
   if (skip && !problem) return <Page><Head title={title} back={back} /><Skeleton active /></Page>;
   const episodeLabel = (e: NonNullable<typeof episodes.data>[number]) => `${e._labels?.program_id ?? 'Program'} · ${e._name ?? 'Episode'} · ${option('episode_stage', e.stage)?.label ?? ''}${e.closed_on ? ' (closed)' : ''}`;
   const offered = templates.data?.forms ?? [];
@@ -149,7 +151,7 @@ export function NewNote() {
               </Form.Item>
             )}
             {Boolean(episodeId) && can('authorization.view') && authorizations.data && (
-              <Form.Item name="authorization_id" label="Authorization">
+              <Form.Item name="authorization_id" label="Authorization" extra={memberId ? <AddAuthorization memberId={memberId} /> : undefined}>
                 <Select allowClear disabled={!authorizations.data.records.length} placeholder={authorizations.data.records.length ? 'Selected by date of service' : 'No approved authorization'} options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
               </Form.Item>
             )}

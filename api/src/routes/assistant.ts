@@ -1,6 +1,7 @@
 // The assistant's own routes: conversations, asking (answered as a stream), the person's click on a card, stop.
 import { fileReport, knowledgeRelease, myReports } from '../modules/guidance/reports.js';
 import '../modules/ai/index.js';
+import '../platform/rules-why.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -48,7 +49,7 @@ export async function assistantRoutes(app: FastifyInstance) {
     if (!cid) cid = (await query<Conversation>(`insert into assistant_conversation (agency_id, user_id, title, created_at, updated_at) values ($1, $2, $3, $4, $4) returning id`, [ctx.agency.id, ctx.user.id, b.text.replace(/\s+/g, ' ').slice(0, 80), now()]))[0]!.id;
     // Each use during a support access stands in the agency's audit trail, with the number of the access.
     if (ctx.support) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', summary: 'Asked the assistant about a rule during support access', ip: ctx.ip, userAgent: ctx.userAgent });
-    reply.header('x-conversation', cid).header('access-control-expose-headers', 'x-conversation');
+    reply.header('x-conversation', cid);
     return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, ctx.support ? null : b.page ?? null, emit, files, b.about ?? null));
   });
   app.addContentTypeParser('audio/l16', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_request, body, done) => done(null, body));

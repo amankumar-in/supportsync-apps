@@ -25,10 +25,12 @@ import { Preview } from './list/Preview';
 import { Split } from '../ui/Split';
 import { restore, useUndo } from '../lib/undo';
 import { FieldEditor } from './RecordDetails';
+import { MassUpdate } from '../modules/imports/MassUpdate';
 import { StartImport } from '../modules/imports/StartImport';
 import { editableFields, RecordForm } from './RecordForm';
 import { searchBox } from '../ui/Choose';
 import { Drop } from '../ui/Drop';
+import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page } from '../ui/Page';
 
@@ -57,7 +59,9 @@ function standardViews(def: ObjectDef, team: boolean): Array<{ id: string; name:
 function ColumnChooser({ def, columns, pinned, rows, group, onGroup, onChange, onReset }: { /** Columns that stay in sight beside the first one. */ pinned?: { of: string[]; first: string; set: (keys: string[]) => void }; rows?: { size: 'small' | 'middle'; set: (size: 'small' | 'middle') => void }; def: ObjectDef; columns: string[]; group: string | null; /** Left out where the list is short. */ onGroup?: (field: string | null) => void; onChange: (columns: string[]) => void; onReset: () => void }) {
   const all = [...def.fields.filter((f) => f.type !== 'json'), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!];
   const [search, setSearch] = useState('');
-  const shown = all.filter((f) => f.label.toLowerCase().includes(search.toLowerCase()));
+  // The shown ones stand first, in the order of the list. The rest follow by name.
+  const place = (f: FieldDef) => { const i = columns.indexOf(f.key); return i < 0 ? columns.length : i; };
+  const shown = all.filter((f) => f.label.toLowerCase().includes(search.toLowerCase())).sort((a, b) => place(a) - place(b) || a.label.localeCompare(b.label));
   const toggle = (key: string, on: boolean) => onChange(on ? [...columns, key] : columns.filter((k) => k !== key));
   const move = (key: string, delta: number) => {
     const index = columns.indexOf(key);
@@ -234,8 +238,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // Columns this person pinned follow the first one and stay in sight.
   const pinned = wide ? (pins[place] ?? []).filter((k) => shown.includes(k) && k !== shown[0]) : []; const inSight = pinned.length ? [shown[0]!, ...pinned, ...shown.slice(1).filter((k) => !pinned.includes(k))] : shown;
   const nameOf = (record: RecordRow) => (masked(record.id) && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
+  const origin = useOrigin<RecordRow>(inRecord ? null : originGroup(object), (r) => r._name).map(({ filters: _f, onFilter: _o, ...c }) => ({ ...c, onCell: () => ({ 'data-label': c.title }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement> }));
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
-  const canEdit = can(`${object}.edit`) && !def.addOnly; const undo = useUndo(); const [aside, setAside] = usePreference<boolean>('list_preview'); const [picked, setPicked] = useState<string | null>(null); const roomy = wide && !embedded; const beside = Boolean(aside) && roomy && layout === 'table';
+  const total = data?.total ?? 0; const [massOpen, setMassOpen] = useState(false); const canEdit = can(`${object}.edit`) && !def.addOnly; const undo = useUndo(); const [aside, setAside] = usePreference<boolean>('list_preview'); const [picked, setPicked] = useState<string | null>(null); const roomy = wide && !embedded; const beside = Boolean(aside) && roomy && layout === 'table';
   const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const inCell = canEdit && wide ? editableFields(def, false) : new Map<string, FieldDef>();
   /** A value, changed in its cell. The stage is moved on the board or the record, which ask for what the stage needs. */
@@ -280,6 +285,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
+  if (!inRecord) tableColumns.push(...origin as ColumnsType<RecordRow>);
   tableColumns.push({
     key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
     onCell: () => ({ className: 'ss-cell-actions' }),
@@ -308,7 +314,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   };
   const groupField = byGroup ? fieldOf(def, byGroup)! : null; const sums = layout === 'table' && !inRecord ? summed(shown.map((k) => fieldOf(def, k))) : [];
   const totals = useAggregate(object, { ...scope, groupBy: byGroup ? [byGroup] : [], sums: sums.map((f) => f.key), ...(byGroup ? { inOrder: order[0]!.dir } : {}) }, Boolean(byGroup || sums.length));
-  const groupName = (v: string) => (v === '' ? `No ${groupField!.label.toLowerCase()}` : groupField!.type === 'picklist' ? option(groupField!.picklist, v)?.label ?? v : groupField!.type === 'boolean' ? (v === 'true' ? 'Yes' : 'No') : totals.data?.labels[v] ?? 'Not available');
+  const groupName = (v: string) => (v === '' ? (groupField!.type === 'user' || groupField!.type === 'lookup' ? `No ${groupField!.label.toLowerCase()}` : 'Not recorded') : groupField!.type === 'picklist' ? option(groupField!.picklist, v)?.label ?? v : groupField!.type === 'boolean' ? (v === 'true' ? 'Yes' : 'No') : totals.data?.labels[v] ?? 'Not available');
   const marks = byGroup && totals.data ? groupMarks(totals.data.rows.map((r) => ({ key: r.groups[0] ?? '', count: r.value, sums: r.sums })), shut, (page - 1) * pageSize, data?.records.length ?? 0) : null;
   const flip = (key: string) => { setShut(shut.includes(key) ? shut.filter((k) => k !== key) : [...shut, key]); setPage(1); };
   const heading = (keys: number[] | undefined) => keys?.map((i) => { const g = marks!.groups[i]!; return { key: g.key, name: groupName(g.key), count: g.count, shut: shut.includes(g.key), sums: sums.flatMap((f) => (g.sums?.[f.key] ? [{ field: f, value: g.sums[f.key]! }] : [])), flip: () => flip(g.key) }; });
@@ -356,7 +362,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Refresh', onClick: () => void refetch() },
     ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
     ...(can(`data.export&${object}.export`) ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }, { key: 'print', icon: <Icon name="print" />, label: 'Print list', onClick: () => void printList() }] : []),
-            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
+            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && def.imports !== 'no' && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }, ...(def.imports === 'change' && can('data.bulk_edit') && canEdit && total > 0 ? [{ key: 'mass', icon: <Icon name="edit" />, label: `Update ${total.toLocaleString('en-US')} ${(total === 1 ? def.label : def.plural).toLowerCase()}`, onClick: () => setMassOpen(true) }] : [])] : []),
             ...(can('data.bulk_edit') && !embedded ? [{ key: 'bulk', icon: <Icon name="history" />, label: 'Bulk changes', onClick: () => navigate('/bulk-changes') }] : []),
             ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(saved?.shared && can('setup.customize') ? [{ key: 'everyone', icon: <Icon name="pin" />, label: saved.config.forEveryone ? 'Remove as everyone’s default' : 'Make everyone’s default', onClick: () => void setForEveryone(!saved.config.forEveryone) }] : []), ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', disabled: Boolean(saved?.config.locked), onClick: deleteView }] : [])] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
@@ -368,7 +374,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
-  const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
+  const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); 
   // A list that never had a record: no view holds one, and nothing is searched or filtered. Then there is nothing to search, sort or switch between.
   const never = urlState && Boolean(data) && !error && total === 0 && !q && !searchText && !filterCount && !filterOpen && viewId === firstView && counts.every((c) => c.data === 0);
   const few = plain && total <= pageSize; const none = never || ((plain || (embedded && !q && !searchText && !filterCount && !filterOpen)) && Boolean(data) && total === 0 && !error);
@@ -380,7 +386,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${(def.rows ?? def.plural).toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
-        content={<FilterBuilder object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
+        content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
       >
         <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined}>Filter{filterCount > 0 && <b>{filterCount}</b>}</Button>
       </Drop>
@@ -462,6 +468,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
       {importOpen && <StartImport object={object} types={[{ key: object, plural: def.plural }]} onClose={() => setImportOpen(false)} />}
+      {massOpen && <MassUpdate def={def} list={scope} total={total} narrowed={Boolean(q || filterCount || bound.length)} onClose={() => setMassOpen(false)} />}
       {owned && <ChangeOwner def={def} record={owned} open onClose={() => setOwned(null)} />}
       {viewDialog && <ViewDialog object={object} view={viewDialog === 'edit' ? saved ?? undefined : undefined} name={viewDialog === 'copy' ? `${activeView.name} copy` : ''} config={currentConfig()} onClose={() => setViewDialog(null)} onSaved={(id) => { void client.invalidateQueries({ queryKey: ['views', object] }).then(() => setViewId(id)); }} />}
     </>

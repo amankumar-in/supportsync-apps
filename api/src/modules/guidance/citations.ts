@@ -1,5 +1,6 @@
 // Checks an answer about rules against the passages it was given (TELE-160 to 163): every page it cites was read, and every
 // number, code and date in a cited sentence stands in that source. Plain text work, so that it can be tested without a model.
+import { aiText } from '../ai/texts.js';
 export interface Read { source_id: string; page: number | null; text: string }
 const LINK = /\[([^\]]*)\]\((\/(?:documents\/guidance|o\/policy)\/([0-9a-f-]{36})(?:\?page=(\d+))?)\)/g;
 
@@ -31,4 +32,4 @@ export function citationProblems(answer: string, reads: Read[], /** What the per
   return [...new Set(problems)].slice(0, 6);
 }
 /** What is shown when a second try is still not right: the documents to open, and no claim about what they say. */
-export function fallback(reads: Read[], titles: Map<string, string>): string { const seen = [...new Map(reads.map((r) => [r.source_id, r])).values()].slice(0, 4); return `I could not confirm an answer in the guidance library.${seen.length ? ` These documents are the closest:\n${seen.map((r) => `- [${titles.get(r.source_id) ?? 'Document'}${r.page ? `, p. ${r.page}` : ''}](/documents/guidance/${r.source_id}${r.page ? `?page=${r.page}` : ''})`).join('\n')}` : ''}`; }
+export function fallback(reads: Read[], titles: Map<string, string>): string { const seen = [...new Map(reads.map((r) => [r.source_id, r])).values()].slice(0, 4); return `${aiText('not_in_library')}${seen.length ? ` ${aiText('closest_documents')}\n${seen.map((r) => `- [${titles.get(r.source_id) ?? 'Document'}${r.page ? `, p. ${r.page}` : ''}](/documents/guidance/${r.source_id}${r.page ? `?page=${r.page}` : ''})`).join('\n')}` : ''}`; }

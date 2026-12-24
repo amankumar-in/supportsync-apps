@@ -56,8 +56,8 @@ export const toCompletion = (r: Record<string, unknown>, zone: string): Completi
 
 export async function trainingGate(agencyId: string, userId: string, programId?: string | null, payerIds: string[] = []): Promise<TrainingGateAnswer> {
   const settings = await loadWorkforceSettings(agencyId);
-  const [person] = await query<{ role_key: string; program_ids: unknown }>(
-    `select r.key as role_key, p.program_ids from membership m join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = $2`,
+  const [person] = await query<{ role_key: string; roles: string[]; program_ids: unknown }>(
+    `select r.key as role_key, held_role_keys(m.agency_id, m.user_id) as roles, p.program_ids from membership m join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = $2`,
     [agencyId, userId],
   );
   if (!person) return { allowed: true, missing: [], grace: [], missingCourses: [], message: null };
@@ -66,7 +66,7 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
     query<Record<string, unknown>>(`select * from o_training_completion where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId]),
   ]);
   const today = todayIn(settings.timezone); const programIds = Array.isArray(person.program_ids) ? (person.program_ids as string[]) : [];
-  const scope = { roleKey: person.role_key, programIds, ...(await planScopes(agencyId, today, userId)).of(userId, programIds) };
+  const scope = { roleKey: person.role_key, roles: person.roles, programIds, ...(await planScopes(agencyId, today, userId)).of(userId, programIds) };
   const result = evaluateTrainingGate(requirements, completions.map((c) => toCompletion(c, settings.timezone)), scope, today, settings.pendingCertificateGraceDays, programId, payerIds);
   const ids = [...new Set(result.missing.map((m) => m.courseId))];
   const courses = ids.length ? await query<{ id: string; title: string; link: string | null }>(`select id, title, link from o_training_course where agency_id = $1 and id = any($2::uuid[])`, [agencyId, ids]) : [];

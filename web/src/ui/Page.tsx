@@ -2,11 +2,12 @@
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
 import { w } from '../lib/own-words';
 import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { named } from '../lib/trail';
 import { Back } from './Frame';
+import { useHeadingLevel } from './heading';
 import { Icon, type IconName } from './Icon';
 import { useSize } from './size';
 
@@ -131,5 +132,6 @@ export function Who({ to, name, born, allergies, alerts = [], children }: { to?:
 
 /** What a page or a part says when there is nothing to show: no results, nothing yet, could not load. In words, without a picture. */
 export function Nothing({ title, children, action }: { title: ReactNode; children?: ReactNode; action?: ReactNode }) {
-  return <div className="pg-nothing"><h2>{title}</h2>{children && <p>{children}</p>}{action}</div>;
+  const head = useRef<HTMLHeadingElement>(null); const level = useHeadingLevel(head);
+  return <div className="pg-nothing"><h2 ref={head} aria-level={level}>{title}</h2>{children && <p>{children}</p>}{action}</div>;
 }

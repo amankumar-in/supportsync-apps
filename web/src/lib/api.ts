@@ -1,11 +1,14 @@
 import { API_URL } from '../config';
+import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
-import { once, onlyAsks } from './once';
+import { lost, reached } from './connection';
 import { announceChange, fillsPanel } from './refresh';
+import { once, onlyAsks } from './once';
 import { noteClosed } from './closed';
 import { restrictedHeader } from './restricted';
+import { keepTyped } from './typed';
 
 const AGENCY_KEY = 'supportsync.agencyId';
 export const activeAgency = {
@@ -32,7 +35,7 @@ export class ApiError extends Error {
 
 function headers(json: boolean, extra?: HeadersInit): HeadersInit {
   const agencyId = activeAgency.get();
-  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...extra };
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...(json ? { 'x-device-time': new Date().toISOString() } : {}), ...extra };
 }
 
 const OWN_401 = ['wrong_password', 'password_needed', 'identity_required'];
@@ -54,9 +57,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
       headers: headers(json !== undefined, key ? { ...(extra as Record<string, string> | undefined), 'x-request-key': key } : extra),
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
-  } catch {
-    throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
+  } catch (e) {
+    lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
+  reached();
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
@@ -64,7 +68,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     noteClosed(response.status, body);
     // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
     if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
-      location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
+      window.dispatchEvent(new Event('supportsync:ended')); const to = signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined); void keepTyped().finally(() => location.assign(to));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
     if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');
@@ -72,7 +76,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
     // The screen locked: the request waits for the person and then goes again.
     if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return send<T>(path, init, key); }
-    if (response.status === 403 && body?.code === 'passkey_needed') { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl('passkey'))); }
+    // Single sign-on without a second step at the provider: the person's passkey is asked for on a page of its own.
+    if (response.status === 403 && body?.code === 'sso_confirm' && !location.pathname.startsWith('/sign-in')) location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
+    const wrongWay = response.status === 403 ? { passkey_needed: 'passkey', sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
+    if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
@@ -112,12 +119,17 @@ export async function download(path: string, json?: unknown): Promise<void> {
 export const fileBytes = async (path: string, json?: unknown): Promise<ArrayBuffer> => (await fileOf(path, json)).blob.arrayBuffer();
 /** A file from the server, with its name. */
 async function fileOf(path: string, json?: unknown): Promise<{ blob: Blob; name: string }> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
+  const way = new AbortController(); const over = waitFor(() => way.abort());
+  try { return await fetchFile(path, json, way.signal); }
+  catch (e) { if (way.signal.aborted) throw new ApiError(0, 'canceled', 'Canceled. No file was downloaded.'); throw e instanceof ApiError ? e : new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); } finally { over(); }
+}
+async function fetchFile(path: string, json: unknown, signal: AbortSignal): Promise<{ blob: Blob; name: string }> {
+  const response = await fetch(`${API_URL}${path}`, { signal, credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fileOf(path, json); }
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fetchFile(path, json, signal); }
     // A file that names people is handed out after the person confirmed who they are, like a signature.
-    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fileOf(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json, signal); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
   }
   const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download';

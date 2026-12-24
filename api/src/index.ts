@@ -6,6 +6,7 @@ import { ownerPool } from './db/owner.js';
 import { across } from './db/scope.js';
 import { env } from './env.js';
 import { startClockSync } from './lib/clock.js';
+import { startJobs } from './lib/jobs.js';
 import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 import { runStartSteps } from './startup.js';
@@ -16,7 +17,7 @@ const orStop = (error: unknown): never => { console.error(error instanceof NotIs
 await runMigrations();
 // The application's own database account, which the app needs while it is built. Made at the first start; later starts find it.
 await prepareAccounts().catch(orStop);
-// Timers are set while the app is built, and what they start works over all agencies.
+// Jobs are noted while the app is built (lib/jobs.ts). None runs before the tables are done.
 const app = await across('jobs', () => buildApp({ logger: true }));
 await syncObjectTables(); tablesDone();
 for (const problem of await isolationProblems()) app.log.error(problem);
@@ -25,6 +26,7 @@ await across('start-up', repairs);
 await across('jobs', () => app.ready());
 // From here on nothing can use the account that owns the tables.
 await ownerPool.end();
+await across('jobs', async () => startJobs());
 await app.listen({ port: env.PORT, host: env.HOST });
 
 /** What is made or corrected once, after the tables stand. Not indented, so that the builders who add a line here do not all change the same block. */

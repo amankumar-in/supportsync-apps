@@ -7,13 +7,18 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { closedTags, openedTags, scopeNow, tagsOf } from '../../db/scope.js';
 import { forbidden, HttpError } from '../../lib/errors.js';
+import { audit } from '../../platform/audit.js';
+import { SENSITIVE_TAGS } from '../../platform/sensitive.js';
 import { registerDdl } from '../../platform/ddl.js';
 import '../assistant/store.js';
 import { complete, processor, ProviderError, type ChatMessage } from '../assistant/provider.js';
 import { CLOSED_TO_ASSISTANT } from '../assistant/scope.js';
 import { assertAssistant } from '../assistant/settings.js';
 import { forModel } from '../assistant/tools.js';
+import { assertAiOn, assertMembersOn, featureOf, noting } from './gate.js';
+import { mayReadOpened, readingOpened, tagsForAi, type ForRecord } from './opened.js';
 import { GENDERED, noDashes } from '../assistant/wording.js';
+import { aiText } from './texts.js';
 
 registerDdl(`alter table assistant_run alter column conversation_id drop not null`, `alter table assistant_run add column if not exists kind text`);
 
@@ -22,9 +27,10 @@ export function readerOf(ctx: Ctx): Ctx { const permissions = new Set([...ctx.pe
 
 /** Everything an AI place does, from the first record it reads to the answer, runs in here: no record with a sensitive tag is open inside, not even one that this person opened (COMP-175).
  *  While such records are open on the screen, the words typed or shown there may be theirs, so nothing is sent at all. `generate` refuses to work outside of this. */
-export async function closedToAi<T>(run: () => Promise<T>): Promise<T> {
-  if (openedTags()) throw forbidden('Restricted records are open on this screen, and they are never sent to the AI. Close them first, or write this yourself.');
-  return closedTags(run);
+export async function closedToAi<T>(run: () => Promise<T>, /** The restricted record the text is for, where the privacy officer may have allowed the AI to read it (opened.ts). */ target?: ForRecord | null): Promise<T> {
+  const tags = openedTags() ? await mayReadOpened(target) : null; if (tags) return noting(() => readingOpened(tags, run));
+  if (openedTags()) throw forbidden(aiText('restricted_open'));
+  return noting(() => closedTags(run));
 }
 
 const RULES = `You write for staff of a California community care agency inside their health record system.
@@ -43,23 +49,24 @@ const jsonIn = (text: string): unknown => { const a = text.indexOf('{'); const b
 const LIMIT = 60_000;
 
 /** Asks once, checks the shape and the wording, and sends it back once or twice when something is wrong. `check` names problems in plain words for the model. */
-export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal }): Promise<T> {
-  const scope = scopeNow(); if (scope && tagsOf(scope) !== '') throw new Error('An AI place reads its records inside closedToAi()');
-  await assertAssistant(ctx); const zone = ctx.agency.timezone; const data = JSON.stringify(forModel(i.material.data, zone) ?? {}).slice(0, LIMIT);
+export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal; /** The record the text is for. */ about?: ForRecord | null }): Promise<T> {
+  const scope = scopeNow(); if (scope && tagsOf(scope) !== '' && !tagsForAi().length) throw new Error('An AI place reads its records inside closedToAi()');
+  await assertAssistant(ctx); const feature = featureOf(i.kind); await assertAiOn(ctx.agency.id, feature); await assertMembersOn(ctx.agency.id, feature); const zone = ctx.agency.timezone; const data = JSON.stringify(forModel(i.material.data, zone) ?? {}).slice(0, LIMIT);
   const messages: ChatMessage[] = [{ role: 'system', content: RULES }, { role: 'user', content: `${i.task}\n\nAnswer in this form:\n${i.form}\n\nData from the app:\n${data}` }];
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, kind, started_at) values ($1, null, $2, $3, 'running', $4, $5, $6) returning id`, [ctx.agency.id, ctx.user.id, ctx.role.key, 'ai-1', i.kind, now()]);
+  if (tagsForAi().length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', object: i.about?.object ?? 'agency', recordId: i.about?.id ?? ctx.agency.id, summary: `AI read an opened restricted record: ${tagsForAi().map((t) => SENSITIVE_TAGS[t as keyof typeof SENSITIVE_TAGS] ?? t).join(', ')}`, restricted: true, ip: ctx.ip, userAgent: ctx.userAgent });
   const used = { input: 0, cached: 0, output: 0 }; let model = processor().model; let status = 'failed'; let error: string | null = null;
   try {
     for (let turn = 0; ; turn += 1) {
-      const reply = await complete({ agencyId: ctx.agency.id, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
+      const reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const text = reply.message.content ?? ''; let wrong: string[]; let value: T | null = null;
       try { const p = i.schema.safeParse(noDashes(jsonIn(text))); if (p.success) { value = p.data; wrong = i.check?.(p.data) ?? []; if (!i.material.pronouns && GENDERED.test(JSON.stringify(p.data))) wrong.push('It has she, her, he, his, Ms. or Mr. The record does not hold the pronouns. Write the name or "they".'); } else wrong = p.error.issues.slice(0, 5).map((x) => `${x.path.join('.')}: ${x.message}`); } catch { wrong = ['It is not valid JSON.']; }
       if (!wrong.length && value !== null) { status = 'done'; return value; }
-      if (turn >= 2) throw new HttpError(502, 'ai_failed', 'The AI could not write this from the record. Write it yourself, or try again.');
+      if (turn >= 2) throw new HttpError(502, 'ai_failed', aiText('writing_failed'));
       messages.push({ role: 'assistant', content: text, ...(reply.message.reasoning_content ? { reasoning_content: reply.message.reasoning_content } : {}) }, { role: 'user', content: `Not usable yet:\n- ${wrong.join('\n- ')}\nSend the whole answer again without these problems.` });
     }
   } catch (e) {
     error = (e instanceof Error ? e.message : String(e)).slice(0, 500); if (e instanceof HttpError) throw e; if (!(e instanceof ProviderError)) console.error('AI:', error);
-    throw new HttpError(503, 'ai_unreachable', 'The AI can’t be reached right now. Try again in a minute.');
+    throw new HttpError(503, 'ai_unreachable', aiText('writing_unreachable'));
   } finally { await query(`update assistant_run set status = $2, error = $3, model = $4, input_tokens = $5, cached_tokens = $6, output_tokens = $7, ended_at = $8 where id = $1`, [run!.id, status, error, model, used.input, used.cached, used.output, now()]).catch(() => undefined); }
 }

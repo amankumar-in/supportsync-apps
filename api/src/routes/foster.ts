@@ -16,12 +16,13 @@ import { LAW, updateWindow } from '../modules/foster/rules.js';
 import { fosterSettings, saveFoster, turnOff, turnOn } from '../modules/foster/settings.js';
 import * as work from '../modules/foster/work.js';
 import { openTags } from '../db/scope.js';
+import { every, type Job } from '../lib/jobs.js';
 
 type Kind = 'foster_home' | 'foster_request' | 'foster_placement' | 'foster_plan' | 'foster_statement';
 const STEPS: Record<Kind, homes.FosterStep[]> = { foster_home: homes.homeSteps, foster_request: placements.requestSteps, foster_placement: placements.placementSteps, foster_plan: homes.planSteps, foster_statement: money.statementSteps };
 const kind = z.enum(['foster_home', 'foster_request', 'foster_placement', 'foster_plan', 'foster_statement']);
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const words = (n = 4000) => z.string().trim().min(1).max(n); const maybe = (n = 2000) => z.string().trim().max(n).nullish().transform((v) => v || null);
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 async function on(ctx: Ctx) { const s = await fosterSettings(ctx.agency.id); if (!s.on) throw badRequest('Foster care is off for this agency.'); return s; }
 /** A name shown beside a link the person may not be able to open: the home's name is not a child's. */
@@ -50,7 +51,7 @@ export async function fosterRoutes(app: FastifyInstance) {
   work.installFoster();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = setInterval(() => { work.runFosterJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Foster care checks failed')); }, 30 * 60_000); timer.unref();
+    timer = every(() => { work.runFosterJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Foster care checks failed')); }, 30 * 60_000);
   });
   const id = (request: { params: unknown }) => uuid.parse((request.params as { id: string }).id);
 

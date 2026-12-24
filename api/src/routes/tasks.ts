@@ -10,15 +10,15 @@ import { myDay } from '../modules/tasks/my-day.js';
 import { addComment, orderSubtasks, REACTIONS, reactToComment, subtaskCounts, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
 import { offOn } from '../modules/tasks/away.js';
 import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, supervises, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
+import { every, type Job } from '../lib/jobs.js';
 
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 export async function taskRoutes(app: FastifyInstance) {
   installTaskEvents();
   installMyTasks();
   if (!timer && process.env.NODE_ENV !== 'test' && !['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) {
-    timer = setInterval(() => void runTaskJobsForAll(), 60_000);
-    timer.unref();
+    timer = every(() => void runTaskJobsForAll(), 60_000);
   }
 
   app.post<{ Params: { id: string } }>('/api/tasks/:id/comments', async (request, reply) => {

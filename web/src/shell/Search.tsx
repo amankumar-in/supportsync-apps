@@ -1,5 +1,6 @@
 // Search over everything: "/" or Ctrl K from any page. While typing, the best matches by record type; Enter opens the page of results, one tab per type with its own filters and sorting.
 // Precedent: Salesforce global search. The words searched for never stand in the address, because they are mostly names.
+import { useSize } from '../ui/size';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AutoComplete, Button, Input, Skeleton, Tabs } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -37,7 +38,8 @@ export function GlobalSearch() {
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
   const { data, isFetching } = useQuery(ask(term)); const typed = term.length >= 2 && text.trim() === term; const seen = (words: string) => { remember(words); void client.invalidateQueries({ queryKey: ['recent-searches'] }); };
-  const all = (words: string) => { if (words.trim().length < 2) return; seen(words); setOpen(false); ref.current?.blur(); navigate('/search', { state: { q: words.trim() } }); };
+  const phone = useSize() === 'phone'; const left = useRef(false); // The list opens itself again on Enter; it stays closed until the next letter or click.
+  const all = (words: string) => { if (words.trim().length < 2) return; left.current = true; seen(words); setOpen(false); ref.current?.blur(); navigate('/search', { state: { q: words.trim() } }); };
   const groups = (list: Group[], much: number) => list.slice(0, 6).map((g) => ({ label: <span className="fr-kind">{g.label}{g.total > much && <Count n={g.total} />}</span>, options: g.results.slice(0, much).map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) }));
   // Before anything is typed: what this person opened and searched for last.
   const options = text.trim().length < 2
@@ -47,11 +49,11 @@ export function GlobalSearch() {
       ...data.near.map((g) => ({ label: `Did you mean one of these ${g.label.toLowerCase()}?`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) })), { label: null, options: [{ value: `words:${term}`, label: <span className="fr-again"><Icon name="search" />{data.groups.length || data.alike.length || data.near.length ? 'All results' : `No matches for “${term}”. See options`}</span> as ReactNode }] }];
   return (
     <AutoComplete
-      className="ss-global-search" value={text} options={options as never} open={open} onOpenChange={setOpen} onSearch={(v) => { setText(v); setOpen(true); }} classNames={{ popup: { root: 'fr-found' } }} popupMatchSelectWidth={420} defaultActiveFirstOption={false}
+      className="ss-global-search" value={text} options={options as never} open={open} onOpenChange={(to) => { if (!to || !left.current) setOpen(to); }} onSearch={(v) => { left.current = false; setText(v); setOpen(true); }} classNames={{ popup: { root: 'fr-found' } }} popupMatchSelectWidth={phone || 420} listHeight={phone ? Math.max(256, window.innerHeight - 120) : 256} defaultActiveFirstOption={false}
       onSelect={(value: string) => { const at = value.indexOf(':'); const object = value.slice(0, at); const rest = value.slice(at + 1); if (object === 'words') { setText(rest); all(rest); return; } if (typed) seen(term); setText(''); setOpen(false); navigate(recordPath(object, rest)); }}
       notFoundContent={text.trim().length >= 2 && isFetching ? <Skeleton active title={false} paragraph={{ rows: 3, width: '100%' }} aria-label="Searching" /> : null}
     >
-      <Input ref={ref as never} prefix={<Icon name="search" />} placeholder="Search" allowClear aria-label="Search" suffix={<kbd className="ss-kbd ss-hide-phone">/</kbd>} onKeyDown={(e) => { if (e.key === 'Enter' && !document.querySelector('.fr-found .ant-select-item-option-active')) { e.preventDefault(); all(text); } }} />
+      <Input ref={ref as never} onFocus={() => { left.current = false; if (phone) setOpen(true); }} prefix={<Icon name="search" />} placeholder="Search" allowClear aria-label="Search" suffix={<kbd className="ss-kbd ss-hide-phone">/</kbd>} onKeyDown={(e) => { if (e.key === 'Enter' && !document.querySelector('.fr-found .ant-select-item-option-active')) { e.preventDefault(); e.stopPropagation(); all(text); } }} />
     </AutoComplete>
   );
 }

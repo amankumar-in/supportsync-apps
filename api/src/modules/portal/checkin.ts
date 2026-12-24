@@ -6,6 +6,7 @@ import { now } from '../../lib/clock.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import { memberSeesBills } from '../billing/portal-billing.js';
 import { agencyHas } from '../platform-console/entitlements.js';
+import { formatWhen } from '../scheduling/message-language.js';
 import { memberCoverage } from './coverage.js';
 import { currentLists } from './health.js';
 import { getProfile } from './profile.js';
@@ -58,7 +59,7 @@ export async function answerCheckIn(view: View, id: string, input: { step: Exclu
   const note = input.note?.trim().slice(0, 1000) || null;
   if (!input.ok && !note) throw badRequest(view.lang === 'es' ? 'Díganos qué cambió.' : 'Tell us what changed.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'visit_checkin', detail: { visit: id, step: input.step, ok: input.ok, note } });
-  if (!input.ok) await followUp(view, 'Check what the member reported while checking in', `${WHAT[input.step]}: ${note}\nVisit on ${now_.start}.`, 'follow_up', `checkin:${id}:${input.step}:${now().toISOString().slice(0, 16)}`);
+  if (!input.ok) await followUp(view, 'Check what the member reported while checking in', `${WHAT[input.step]}: ${note}\nVisit on ${formatWhen(new Date(now_.start), now_.time_zone).text}.`, 'follow_up', `checkin:${id}:${input.step}:${now().toISOString().slice(0, 16)}`);
   return checkIn(view, id);
 }
 

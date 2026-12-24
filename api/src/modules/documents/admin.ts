@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
 import { audit } from '../../platform/audit.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
@@ -12,6 +12,8 @@ import { agencyPicklists, getRecord, resolveObject } from '../../platform/engine
 import { listDocuments, storageUsage } from './files.js';
 import { librarySettings, saveLibrarySettings } from './library-settings.js';
 import { ALLOWED_TYPES, removeQuarantined, virusScanner } from './storage.js';
+
+registerSetupItem({ kind: 'document_category', label: 'Document category', permission: 'setup.customize' });
 
 export interface CategorySetup { category: string; required_fields: string[]; folders: Record<string, string> }
 /** Records that have a chart of folders: a view over the documents linked to them, never copies. */

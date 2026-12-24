@@ -82,7 +82,11 @@ export async function protectTables(): Promise<void> {
       end $$`);
     }
     // What is only added to: the right to change and delete goes, for both accounts, at every start.
-    for (const [name, columns] of Object.entries(APPEND_ONLY)) if ((await q(`select 1 where to_regclass($1) is not null`, [`public.${name}`])).length) await q(`revoke update, delete, truncate on public.${id(name)} from ${both}; ${columns.length ? `grant update (${columns.map(id).join(', ')}) on public.${id(name)} to ${both}` : ''}`);
+    // A release may name a column that its own start-up is yet to add: it is left out now, and allowed when this runs again after the tables are made.
+    for (const [name, named] of Object.entries(APPEND_ONLY)) {
+      const there = new Set((await q<{ column_name: string }>(`select column_name from information_schema.columns where table_schema = 'public' and table_name = $1`, [name])).map((c) => c.column_name)); if (!there.size) continue;
+      const columns = named.filter((c) => there.has(c)); await q(`revoke update, delete, truncate on public.${id(name)} from ${both}; ${columns.length ? `grant update (${columns.map(id).join(', ')}) on public.${id(name)} to ${both}` : ''}`);
+    }
     for (const s of await q<{ name: string }>(`select c.relname as name from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'S' and case when c.relkind = 'S' then not has_sequence_privilege($1, c.oid, 'usage') end`, [APP_ROLE])) await q(`grant usage, select on sequence public.${id(s.name)} to ${both}`);
     // A view reads with the rights of whoever made it unless it is told not to: then the rule of the tables under it counts.
     for (const v of await q<{ name: string; asks: boolean; app: boolean }>(VIEWS, [APP_ROLE])) { if (!v.asks) await q(`alter view public.${id(v.name)} set (security_invoker = true)`); if (!v.app) await q(`grant select on public.${id(v.name)} to ${both}`); }

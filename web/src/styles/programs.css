@@ -28,3 +28,9 @@
 .pr-case > .pg-section:first-child { margin-top: 0; }
 .pr-total { margin: 8px 0 0; text-align: right; font-weight: 600; }
 .pr-lines { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* The notice to members about visit locations. */
+.pr-notice { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.pr-notice > header { display: flex; align-items: center; justify-content: space-between; }
+.pr-notice h3 { margin: 0; font-size: var(--ant-font-size); font-weight: 600; }
+.pr-words { max-width: 70ch; white-space: pre-wrap; }
