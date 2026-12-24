@@ -9,7 +9,7 @@ import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
 import { lazy, Suspense, useContext, useState } from 'react';
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
-import { useAgencyZone, useMeta } from '../lib/meta';
+import { useAgencyZone, useClockZone, useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
@@ -25,9 +25,10 @@ const RichText = lazy(() => import('../lib/richtext').then((m) => ({ default: m.
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
+const zoneShort = (tz: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName')?.value ?? tz;
 export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
-  const tz = useAgencyZone();
-  // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
+  // A time is typed in the zone in which times are shown; a day is the agency's.
+  const agency = useAgencyZone(); const clock = useClockZone(); const tz = showTime ? clock : agency;
   const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
   const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);
   return (
@@ -42,6 +43,7 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
       showToday={false}
       renderExtraFooter={() => <Button type="link" size="small" onClick={() => pick(showTime ? agencyNow(tz) : agencyNow(tz).startOf('day'))}>{showTime ? 'Now' : 'Today'}</Button>}
       onChange={(date) => pick(date)}
+      {...(showTime && clock !== agency ? { suffix: <span className="ss-zone">{zoneShort(clock)}</span> } : {})}
     />
   );
 }
@@ -191,7 +193,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
-    case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
+    case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffix={null} />;
     case 'lookup':
       if (field.display === 'file') return <FileInput {...(props as InputProps<string>)} initialLabel={initialLabel} />;
       if (field.ref === 'document') return <DocumentInput {...(props as InputProps<string>)} filters={filters} initialLabel={initialLabel} />;

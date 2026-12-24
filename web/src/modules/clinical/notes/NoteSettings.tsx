@@ -117,7 +117,7 @@ function Assign({ template, onClose, onSaved }: { template: RecordRow; onClose: 
         <Form.Item name="note_types" label="Note types"><Select mode="multiple" placeholder="Every type" showSearch={searchBox(types.length)} options={types} /></Form.Item>
         <Form.Item name="program_id" label="Program"><Select allowClear placeholder="Every program" options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: p._name }))} /></Form.Item>
         <Form.Item name="appointment_type_ids" label="Appointment types"><Select mode="multiple" placeholder="Every type" options={(visits.data?.records ?? []).map((p) => ({ value: p.id, label: p._name }))} /></Form.Item>
-        <Form.Item name="credentials" label="Staff credentials"><Select mode="tags" open={false} suffixIcon={null} placeholder="Everyone" tokenSeparators={[',']} /></Form.Item>
+        <Form.Item name="credentials" label="Staff credentials"><Select mode="tags" open={false} suffix={null} placeholder="Everyone" tokenSeparators={[',']} /></Form.Item>
         <Form.Item name="copy_forward" label="Copy forward from the last note" valuePropName="checked" required><Switch aria-label="Copy forward from the last note" /></Form.Item>
       </Form>
     </Drawer>

@@ -1,5 +1,6 @@
 // Staff chat: channels and direct messages on the left, the conversation on the right, a thread panel for replies. A member is named by a link
 // to the record, which shows the name only to people who may open it. Precedent: Microsoft Teams chats and channels (without calls and meetings).
+import { Stopped } from '../../platform/Stopped';
 import { Presence } from '../../platform/Presence';
 import { ArrowLeftOutlined, BellOutlined, CommentOutlined, DeleteOutlined, EditOutlined, IdcardOutlined, LockOutlined, MoreOutlined, NumberOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, SmileOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -186,7 +187,7 @@ function Stream({ channel, parentId, around, me, onThread, onLatest }: { channel
   return (
     <>
       <div className="chat-scroll" ref={scroller} tabIndex={0} aria-label="Messages" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {isLoading ? <Skeleton active className="msg-pad" /> : error ? <Result status="warning" title="Could not load messages" subTitle={errorText(error)} /> : messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
+        {isLoading ? <Skeleton active className="msg-pad" /> : error ? <Stopped error={error} /> : messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
           <>
             {more && <div className="chat-more"><Button type="link" loading={loading} onClick={() => void loadEarlier()}>Show earlier messages</Button></div>}
             <ol className="chat-list">{days.map((g) => <li key={g.day}><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div><ol className="chat-list">{g.items.map((m) => <MessageRow key={m.id} m={m} me={me} records={records} readOnly={readOnly} found={m.id === around} onChanged={() => { setEarlier(null); void refetch(); }} onThread={onThread} inThread={Boolean(parentId)} />)}</ol></li>)}</ol>
@@ -271,7 +272,7 @@ export function ChatPage() {
   );
 
   if (channels.isLoading) return <div className="ss-page"><Skeleton active /></div>;
-  if (channels.error) return <Result status="warning" title="Could not load chat" subTitle={errorText(channels.error)} extra={<Button onClick={() => void channels.refetch()}>Retry</Button>} />;
+  if (channels.error) return <Stopped error={channels.error} onRetry={() => void channels.refetch()} />;
 
   const menu = current && !current.archived_at && current.joined ? [
     ...(current.kind === 'dm' ? [{ key: 'add', label: 'Add people', icon: <UserAddOutlined /> }] : []),

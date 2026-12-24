@@ -6,6 +6,7 @@
 .ss-pdf-zoom-125 .ss-pdf-page { width: 125%; }
 .ss-pdf-zoom-150 .ss-pdf-page { width: 150%; }
 .ss-pdf-zoom-200 .ss-pdf-page { width: 200%; }
+.ss-pdf-zoom-300 .ss-pdf-page { width: 300%; }
 .ss-pdf-zoom-75 .ss-pdf-page { width: 75%; }
 .ss-pdf-zoom-50 .ss-pdf-page { width: 50%; }
 /* A page takes its room from its own shape, so the picture can come and go without the text below moving. */
@@ -36,7 +37,15 @@
 .ss-pdf-thumb-page { position: relative; display: block; width: 100%; background: white; border: 1px solid var(--ant-color-border); line-height: 0; }
 /* Where there is no room beside the page, the page number and its arrows do the jumping. */
 @container (max-width: 40rem) { .ss-pdf-thumbs { display: none; } }
-.ss-pdf-zoom-125, .ss-pdf-zoom-150, .ss-pdf-zoom-200 { overflow-x: auto; align-items: flex-start; }
+.ss-pdf-zoom-125, .ss-pdf-zoom-150, .ss-pdf-zoom-200, .ss-pdf-zoom-300 { overflow-x: auto; align-items: flex-start; }
+.ss-pdf-body { touch-action: pan-x pan-y; }
+.ss-pdf-words { box-sizing: border-box; width: 100%; max-width: 72ch; margin: 0; padding: var(--ss-16); background: var(--ss-surface); color: var(--ss-ink); line-height: 1.6; overflow-wrap: anywhere; }
+.ss-pdf-words p { margin: 0 0 var(--ss-4); }
+.ss-pdf-words dl { margin: 0; }
+.ss-pdf-words h4 { margin: var(--ss-16) 0 var(--ss-8); }
+.ss-pdf-words dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.ss-pdf-words dt { color: var(--ant-color-text-secondary); }
+.ss-pdf-words dd { margin: 0; font-weight: 600; }
 .ss-pdf-scroll { overflow: auto; max-height: 70vh; background: var(--ant-color-fill-quaternary); padding: 12px; border-radius: var(--ant-border-radius-lg); }
 .dx-uses { display: grid; gap: var(--ant-margin-xs); margin: 0; padding: 0; list-style: none; }
 .dx-inline { block-size: auto; padding: 0; }

@@ -1,3 +1,5 @@
+import { emptyHere } from '../lib/device-drafts';
+import { Stopped } from '../platform/Stopped';
 import { choosePlace, usePlaces } from '../lib/sign-in';
 import { useUnsavedNotice } from '../lib/unsaved';
 import { lockScreen } from '../lib/lock';
@@ -6,7 +8,7 @@ import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Avatar, Button, Dropdown, Input, Result, Spin, Tooltip, Watermark } from 'antd';
+import { Alert, Avatar, Button, Dropdown, Input, Spin, Tooltip, Watermark } from 'antd';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
@@ -37,7 +39,7 @@ import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
 import { useLive, useServiceNotice } from '../lib/live';
-import { BulkBar } from './BulkBar';
+import { BulkBar, FileBar } from './BulkBar';
 import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
 import { GlobalSearch } from './Search';
@@ -138,6 +140,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   const signOut = async () => {
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
+    await emptyHere();
     activeAgency.clear();
     client.clear();
     navigate('/sign-in', { replace: true });
@@ -180,7 +183,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
+      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}
@@ -192,7 +195,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
-          {!phone && where.kind === 'app' && shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}
+          {!phone && where.kind === 'app' && <span className="fr-near">{shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}</span>}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
           {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
@@ -219,7 +222,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
               {can('data.bulk_edit') && <Route path="bulk-changes" element={<BulkChangesPage />} />}
               <Route path="o/:object" element={<ObjectRoute />} />
               <Route path="o/:object/:id" element={<RecordPage />} />
-              <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />} />
+              <Route path="*" element={<Stopped kind="missing" why="The address may be wrong, or the page has moved." />} />
             </Routes>}
           </Suspense>
           </RouteBoundary>

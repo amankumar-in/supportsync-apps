@@ -57,7 +57,9 @@ function standardViews(def: ObjectDef, team: boolean): Array<{ id: string; name:
 function ColumnChooser({ def, columns, pinned, rows, group, onGroup, onChange, onReset }: { /** Columns that stay in sight beside the first one. */ pinned?: { of: string[]; first: string; set: (keys: string[]) => void }; rows?: { size: 'small' | 'middle'; set: (size: 'small' | 'middle') => void }; def: ObjectDef; columns: string[]; group: string | null; /** Left out where the list is short. */ onGroup?: (field: string | null) => void; onChange: (columns: string[]) => void; onReset: () => void }) {
   const all = [...def.fields.filter((f) => f.type !== 'json'), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!];
   const [search, setSearch] = useState('');
-  const shown = all.filter((f) => f.label.toLowerCase().includes(search.toLowerCase()));
+  // The shown ones stand first, in the order of the list. The rest follow by name.
+  const place = (f: FieldDef) => { const i = columns.indexOf(f.key); return i < 0 ? columns.length : i; };
+  const shown = all.filter((f) => f.label.toLowerCase().includes(search.toLowerCase())).sort((a, b) => place(a) - place(b) || a.label.localeCompare(b.label));
   const toggle = (key: string, on: boolean) => onChange(on ? [...columns, key] : columns.filter((k) => k !== key));
   const move = (key: string, delta: number) => {
     const index = columns.indexOf(key);
@@ -308,7 +310,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   };
   const groupField = byGroup ? fieldOf(def, byGroup)! : null; const sums = layout === 'table' && !inRecord ? summed(shown.map((k) => fieldOf(def, k))) : [];
   const totals = useAggregate(object, { ...scope, groupBy: byGroup ? [byGroup] : [], sums: sums.map((f) => f.key), ...(byGroup ? { inOrder: order[0]!.dir } : {}) }, Boolean(byGroup || sums.length));
-  const groupName = (v: string) => (v === '' ? `No ${groupField!.label.toLowerCase()}` : groupField!.type === 'picklist' ? option(groupField!.picklist, v)?.label ?? v : groupField!.type === 'boolean' ? (v === 'true' ? 'Yes' : 'No') : totals.data?.labels[v] ?? 'Not available');
+  const groupName = (v: string) => (v === '' ? (groupField!.type === 'user' || groupField!.type === 'lookup' ? `No ${groupField!.label.toLowerCase()}` : 'Not recorded') : groupField!.type === 'picklist' ? option(groupField!.picklist, v)?.label ?? v : groupField!.type === 'boolean' ? (v === 'true' ? 'Yes' : 'No') : totals.data?.labels[v] ?? 'Not available');
   const marks = byGroup && totals.data ? groupMarks(totals.data.rows.map((r) => ({ key: r.groups[0] ?? '', count: r.value, sums: r.sums })), shut, (page - 1) * pageSize, data?.records.length ?? 0) : null;
   const flip = (key: string) => { setShut(shut.includes(key) ? shut.filter((k) => k !== key) : [...shut, key]); setPage(1); };
   const heading = (keys: number[] | undefined) => keys?.map((i) => { const g = marks!.groups[i]!; return { key: g.key, name: groupName(g.key), count: g.count, shut: shut.includes(g.key), sums: sums.flatMap((f) => (g.sums?.[f.key] ? [{ field: f, value: g.sums[f.key]! }] : [])), flip: () => flip(g.key) }; });
@@ -380,7 +382,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
-        content={<FilterBuilder object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
+        content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
       >
         <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined}>Filter{filterCount > 0 && <b>{filterCount}</b>}</Button>
       </Drop>

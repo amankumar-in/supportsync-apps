@@ -1,9 +1,10 @@
 // Admin › Task settings, after the benchmark EHR's To Do Configuration (M-217; docs/requirements/tasks-rebuild-precedents.md):
 // Statuses (the agency's own, each mapped to one of the five fixed categories, any made inactive), Categories (colored,
 // shown on every task row; some can require a member), Templates, Subjects, and team Queues.
+import { Stopped } from '../../platform/Stopped';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Result, Select, Skeleton, Space, Switch, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Skeleton, Space, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -25,7 +26,7 @@ export function TodoSetupPage() {
   const { can } = useMeta();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'statuses';
-  if (!can('setup.customize')) return <div className="ss-page"><Result status="403" title="Access denied" /></div>;
+  if (!can('setup.customize')) return <Stopped kind="refused" />;
   return (
     <div className="ss-page">
       <header className="ss-page-head">

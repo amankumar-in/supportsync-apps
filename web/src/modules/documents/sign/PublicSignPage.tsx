@@ -541,7 +541,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
       </div>
       <div className="ss-sign-doc">
         {words ? <DocumentWords marked={state.marked ?? []} signed={(state.signed_before ?? []).filter((s) => s.first)} size={sizeOfForm(state)} title={state.title ?? ''} words={words} fields={fields.filter(shown)} values={values} files={files} drawings={drawings} adopted={adopted} focus={focus} missing={missingIds} onOpen={open} t={t} name={state.signer.name} />
-          : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
+          : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} onZoom={setZoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
       </div>
       {(state.wants ?? []).length > 0 && (
         <section className="ss-sign-block"><h2>{t.attachments}</h2><ul className="ss-sign-files">{state.wants!.map((w) => <FileAsked key={w.key} token={token} t={t} item={w} have={files[w.key]} missing={finishTried && w.required} onAdded={(name) => { setFiles((f) => ({ ...f, [w.key]: name })); setProblem(null); }} />)}</ul><Typography.Text type="secondary">{t.attachHelp}</Typography.Text></section>

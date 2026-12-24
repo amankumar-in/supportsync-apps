@@ -12,6 +12,7 @@ import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { Icon } from '../../ui/Icon';
+import { Kept } from '../../ui/Frame';
 import { Status } from '../../ui/Page';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
@@ -39,6 +40,20 @@ export function ageWords(born: string, today: string, years: number | null) {
 /** A flag a form sets is a short code such as fall_risk. */
 const words = (code: string) => { const t = code.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
+/** The member in one line while the page is scrolled: name, age, language, plan and program, and flags that say nothing about health or a sensitive case. */
+function KeptMember({ member }: { member: RecordRow }) {
+  const { option } = useMeta(); const born = member.date_of_birth ? String(member.date_of_birth) : null; const name = [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' ') || String(member._name ?? '');
+  const language = member.spoken_language ? option('language', member.spoken_language)?.label ?? null : null; const plan = [member.primary_payer, member.programs].filter(Boolean).join(', ');
+  return (
+    <Kept>
+      <strong>{name}</strong>{born && <span>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}</span>}
+      {Boolean(member.safety_hold) && <span className="is-alert">Safety hold</span>}
+      {Boolean(language || member.interpreter_needed) && <span>{[language, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ')}</span>}
+      {plan && <span className="is-last">{plan}</span>}
+    </Kept>
+  );
+}
+
 function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
@@ -53,6 +68,7 @@ function About({ member }: { member: RecordRow }) {
   const safety = (member.safety_flags as string[] | null | undefined) ?? []; const primary = chart?.problems.primary;
   return (
     <span className="pg-who" role="group" aria-label="Member summary">
+      <KeptMember member={member} />
       {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${ageWords(String(member.date_of_birth), agencyToday(), age)}`}</span> : <span>No date of birth</span>}
       {Boolean(member.number) && <span>{String(member.number)}</span>}
       {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
@@ -83,6 +99,7 @@ export function MemberFacts({ id }: { id: string }) {
   const a = chart?.allergies; const born = member.date_of_birth ? String(member.date_of_birth) : null; const age = born ? ageWords(born, agencyToday(), yearsOld(born, agencyToday())) : '';
   return (
     <span className="pg-who">
+      <KeptMember member={member} />
       {born && <span>Born {formatDate(born)}, {age}</span>}
       {a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${a.list.slice(0, 2).map((x) => String(x.allergen)).join(', ')}${a.list.length > 2 ? ` and ${a.list.length - 2} more` : ''}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
       {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}

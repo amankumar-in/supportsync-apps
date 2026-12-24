@@ -51,8 +51,8 @@ function whereOf(ctx: Ctx, f: z.infer<typeof Filter>): { where: string; params: 
   if (f.q) add(`(coalesce(summary,'') || ' ' || coalesce(record_label,'') || ' ' || coalesce(user_name,'')) ilike ?`, `%${f.q}%`);
   return { where: where.join(' and '), params };
 }
-interface Entry { id: number; at: Date; user_id: string | null; user_name: string | null; role_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; changes: Record<string, unknown> | null; reason: string | null; ip: string | null; outcome: string | null; session_id: string | null; device_id: string | null; grant_id: string | null }
-const COLUMNS = 'id, at, user_id, user_name, role_name, action, object, record_id, record_label, summary, changes, reason, ip, outcome, session_id, device_id, grant_id';
+interface Entry { id: number; at: Date; user_id: string | null; user_name: string | null; role_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; changes: Record<string, unknown> | null; reason: string | null; ip: string | null; outcome: string | null; session_id: string | null; device_id: string | null; device_at: Date | null; grant_id: string | null }
+const COLUMNS = 'id, at, user_id, user_name, role_name, action, object, record_id, record_label, summary, changes, reason, ip, outcome, session_id, device_id, device_at, grant_id';
 /** More than this does not open in a spreadsheet; the dates make it smaller. */
 const MOST = 100_000;
 
@@ -77,8 +77,8 @@ export async function auditLogRoutes(app: FastifyInstance): Promise<void> {
     const rows = await query<Entry>(`select ${COLUMNS} from audit_log where ${where} order by at desc, id desc limit ${MOST + 1}`, params);
     if (rows.length > MOST) throw new HttpError(400, 'too_many', `This is more than ${MOST.toLocaleString('en-US')} entries. Choose a shorter period.`);
     const when = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'short', timeStyle: 'medium' }); const label = (k: string | null) => (k ? getObject(k)?.label ?? '' : '');
-    const csv = toCsv([['Date and time', 'User', 'Role', 'Action', 'Outcome', 'Record type', 'Record', 'Details', 'Reason', 'IP address', 'Sign-in', 'Device', 'Emergency access', 'Entry'],
-      ...rows.map((r) => [when.format(new Date(r.at)), r.user_name ?? 'System', r.role_name, r.action.replace(/_/g, ' '), r.outcome ?? 'allowed', label(r.object), r.record_label, r.summary, r.reason, r.ip, r.session_id, r.device_id, r.grant_id ? 'Yes' : '', r.id])]);
+    const csv = toCsv([['Date and time', 'User', 'Role', 'Action', 'Outcome', 'Record type', 'Record', 'Details', 'Reason', 'IP address', 'Sign-in', 'Device', 'Device clock', 'Emergency access', 'Entry'],
+      ...rows.map((r) => [when.format(new Date(r.at)), r.user_name ?? 'System', r.role_name, r.action.replace(/_/g, ' '), r.outcome ?? 'allowed', label(r.object), r.record_label, r.summary, r.reason, r.ip, r.session_id, r.device_id, r.device_at ? when.format(new Date(r.device_at)) : '', r.grant_id ? 'Yes' : '', r.id])]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'audit_log', rows: rows.length, summary: `Exported ${rows.length} audit log ${rows.length === 1 ? 'entry' : 'entries'}`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="audit-log-PHI.csv"`).send(`\ufeff${csv}`);
   });

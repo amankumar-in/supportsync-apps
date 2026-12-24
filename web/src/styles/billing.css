@@ -282,7 +282,7 @@ td .bl-needs { min-width: 16rem; }
 .bl-files li { display: grid; gap: var(--ss-4); justify-items: start; }
 .bl-files button { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; color: var(--ant-color-link); cursor: pointer; text-align: start; }
 .bl-files button:hover { text-decoration: underline; }
-.ant-drawer-body > .pg-section:first-child { margin-top: 0; }
+.ant-drawer-body > .ss-contents > .pg-section:first-child { margin-top: 0; }
 .bl-file-name { display: inline-block; min-width: 22ch; overflow-wrap: anywhere; }
 /* On a phone the second line of a value stands beside it, not indented below. */
 .ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }

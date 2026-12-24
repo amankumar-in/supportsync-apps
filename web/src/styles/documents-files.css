@@ -21,7 +21,6 @@
 .dx-search { width: 320px; max-width: 100%; }
 .dx-filter { width: 180px; }
 .dx-toolbar-end { display: flex; flex-wrap: nowrap; gap: 8px; margin-left: auto; }
-.dx-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 8px; background: var(--ant-color-primary-bg); border-radius: var(--ant-border-radius); }
 .dx-bulk-category { width: 170px; }
 .dx-table .ant-table-cell { vertical-align: middle; }
 .dx-name-cell { display: grid; gap: 2px; min-width: 0; }
@@ -83,7 +82,7 @@
 .dx-upload-choice { margin-top: 4px; }
 
 /* Full-screen preview on a dark backdrop, as in Drive. */
-.dx-preview { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: rgba(0, 0, 0, 0.88); }
+.dx-preview { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: rgba(0, 0, 0, 0.96); }
 .dx-preview-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; }
 .dx-preview-title { min-width: 0; }
 .dx-preview-name { display: grid; min-width: 0; }

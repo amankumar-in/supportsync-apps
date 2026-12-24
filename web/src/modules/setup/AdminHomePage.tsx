@@ -1,7 +1,8 @@
 // Admin home: every configuration area for the agency, grouped like Salesforce Setup or Google Workspace Admin,
 // with a search across all admin pages and a few figures an administrator checks first.
+import { Stopped } from '../../platform/Stopped';
 import { useQuery } from '@tanstack/react-query';
-import { Card, Col, Empty, Result, Row, Statistic, Typography } from 'antd';
+import { Card, Col, Empty, Row, Statistic, Typography } from 'antd';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { listRecords } from '../../lib/records';
@@ -17,7 +18,7 @@ export function AdminHomePage() {
   const users = useQuery({ queryKey: ['admin', 'people'], queryFn: () => Promise.resolve(meta.people.filter((p) => p.status === 'active').length) });
   const programs = useQuery({ queryKey: ['admin', 'programs'], queryFn: () => listRecords('program', { pageSize: 1 }), enabled: can('program.view') });
   const payers = useQuery({ queryKey: ['admin', 'payers'], queryFn: () => listRecords('payer', { pageSize: 1 }), enabled: can('payer.view') });
-  if (!isAdmin(can)) return <div className="ss-page"><Result status="403" title="Access denied" subTitle="Only administrators can open Admin." extra={<Link to="/settings/profile">Open Settings</Link>} /></div>;
+  if (!isAdmin(can)) return <Stopped kind="refused" title="Only administrators can open Admin" to={{ path: '/settings/profile', label: 'Your settings' }} />;
   const shown = groups;
   return (
     <div className="ss-page ss-admin-home">

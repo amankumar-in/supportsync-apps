@@ -436,7 +436,7 @@ function InviteGuests({ event }: { event: CalEvent }) {
       <Modal open={open} title="Invite guests" okText="Invite" okButtonProps={{ disabled: !staff.length && !emails.length, loading: busy }} onCancel={() => setOpen(false)} onOk={() => void invite()} width={440} zIndex={2200} destroyOnHidden>
         <Form layout="vertical">
           <Form.Item required={!emails.length} label="Staff" htmlFor="inv-staff"><StaffSelect id="inv-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} exclude={(event.attendees ?? []).map((a) => a.user_id!).filter(Boolean)} /></Form.Item>
-          <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Email addresses" /></Form.Item>
+          <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffix={null} placeholder="Email addresses" /></Form.Item>
         </Form>
       </Modal>
     </>

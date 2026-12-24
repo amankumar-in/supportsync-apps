@@ -1,8 +1,9 @@
+import { StoppedPage } from './platform/Stopped';
 import { useQuery } from '@tanstack/react-query';
 import { HOME, places } from './lib/sign-in';
 import { RouteBoundary } from './shell/ErrorBoundary';
 import { OpenLink } from './platform/OpenLink';
-import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
+import { App as AntApp, ConfigProvider, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
 import { Icon } from './ui/Icon';
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -92,7 +93,7 @@ function Loading() {
 }
 
 function CannotLoad({ message, retry }: { message: string; retry: () => void }) {
-  return <div className="ss-center-screen"><Result status="warning" title="We could not load your workspace" subTitle={message} extra={<Button type="primary" onClick={retry}>Try again</Button>} /></div>;
+  return <div className="ss-center-screen"><StoppedPage kind={navigator.onLine ? 'failed' : 'offline'} title={navigator.onLine ? 'SupportSync did not load' : undefined} why={navigator.onLine ? message : undefined} onRetry={retry} /></div>;
 }
 function Elsewhere({ message, retry }: { message: string; retry: () => void }) {
   const mine = useQuery({ queryKey: ['places'], queryFn: places, retry: false, staleTime: 0 });

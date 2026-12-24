@@ -14,11 +14,13 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 export interface PageInfo { number: number; width: number; height: number }
 
 const WORDS = {
-  en: { doc: 'Document pages', page: 'Page', of: (n: number) => `of ${n}`, pageOf: (p: number, n: number) => `Page ${p} of ${n}`, prevPage: 'Previous page', nextPage: 'Next page', thumbs: 'Page thumbnails', search: 'Search in document', searchBox: 'Search', close: 'Close search', prev: 'Previous hit', next: 'Next hit', hits: (at: number, n: number) => `${at} of ${n}`, none: 'No hits', reading: 'Reading the text…', scan: (n: number) => `This is a scan. ${n === 1 ? '1 hit' : `${n} hits`} in the text read from it, which can’t be marked on the page.`, noText: 'This file has no text to search.', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit width', broken: 'PDF could not be displayed. Download it to open it.' },
-  es: { doc: 'Páginas del documento', page: 'Página', of: (n: number) => `de ${n}`, pageOf: (p: number, n: number) => `Página ${p} de ${n}`, prevPage: 'Página anterior', nextPage: 'Página siguiente', thumbs: 'Miniaturas de páginas', search: 'Buscar en el documento', searchBox: 'Buscar', close: 'Cerrar la búsqueda', prev: 'Resultado anterior', next: 'Resultado siguiente', hits: (at: number, n: number) => `${at} de ${n}`, none: 'Sin resultados', reading: 'Leyendo el texto…', scan: (n: number) => `Es una copia escaneada. ${n === 1 ? '1 resultado' : `${n} resultados`} en el texto leído de ella, que no se pueden marcar en la página.`, noText: 'Este archivo no tiene texto para buscar.', zoomIn: 'Acercar', zoomOut: 'Alejar', fit: 'Ajustar al ancho', broken: 'No se pudo mostrar el PDF. Descárguelo para abrirlo.' },
+  en: { doc: 'Document pages', page: 'Page', of: (n: number) => `of ${n}`, pageOf: (p: number, n: number) => `Page ${p} of ${n}`, prevPage: 'Previous page', nextPage: 'Next page', thumbs: 'Page thumbnails', search: 'Search in document', searchBox: 'Search', close: 'Close search', prev: 'Previous hit', next: 'Next hit', hits: (at: number, n: number) => `${at} of ${n}`, none: 'No hits', reading: 'Reading the text…', scan: (n: number) => `This is a scan. ${n === 1 ? '1 hit' : `${n} hits`} in the text read from it, which can’t be marked on the page.`, noText: 'This file has no text to search.', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit width', asList: 'Show as a list', asPages: 'Show pages', empty: 'Empty', yes: 'Yes', no: 'No', noWords: 'This file is a picture without text.', broken: 'PDF could not be displayed. Download it to open it.' },
+  es: { doc: 'Páginas del documento', page: 'Página', of: (n: number) => `de ${n}`, pageOf: (p: number, n: number) => `Página ${p} de ${n}`, prevPage: 'Página anterior', nextPage: 'Página siguiente', thumbs: 'Miniaturas de páginas', search: 'Buscar en el documento', searchBox: 'Buscar', close: 'Cerrar la búsqueda', prev: 'Resultado anterior', next: 'Resultado siguiente', hits: (at: number, n: number) => `${at} de ${n}`, none: 'Sin resultados', reading: 'Leyendo el texto…', scan: (n: number) => `Es una copia escaneada. ${n === 1 ? '1 resultado' : `${n} resultados`} en el texto leído de ella, que no se pueden marcar en la página.`, noText: 'Este archivo no tiene texto para buscar.', zoomIn: 'Acercar', zoomOut: 'Alejar', fit: 'Ajustar al ancho', asList: 'Ver como lista', asPages: 'Ver las páginas', empty: 'Vacío', yes: 'Sí', no: 'No', noWords: 'Este archivo es una imagen sin texto.', broken: 'No se pudo mostrar el PDF. Descárguelo para abrirlo.' },
 };
 type Words = (typeof WORDS)['en'];
-const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+const apart = (t: React.TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
 
 /** True while the element is on the screen or close to it. */
 function useNear(margin: string): [(el: HTMLElement | null) => void, boolean] {
@@ -124,7 +126,45 @@ function hitsOf(pages: PageText[], wanted: string) {
   return out;
 }
 
-export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, reader = !overlay, lang, recognized, problemText }: {
+interface Pair { name: string; value: string }
+interface PageWords { page: number; fields: Pair[]; rows: Array<string | Pair> }
+/** What a page says, to be read without its layout: the filled fields by name, then its lines. */
+async function wordsOf(pdf: PDFDocumentProxy, n: number, t: Words): Promise<PageWords> {
+  const page = await pdf.getPage(n); const [notes, content] = await Promise.all([page.getAnnotations(), page.getTextContent()]); const fields: PageWords['fields'] = []; const named = new Set<string>();
+  for (const a of notes as Array<{ subtype?: string; fieldName?: string; alternativeText?: string; fieldValue?: unknown; checkBox?: boolean; radioButton?: boolean; pushButton?: boolean; buttonValue?: string }>) {
+    if (a.subtype !== 'Widget' || !a.fieldName || a.pushButton || named.has(a.fieldName)) continue; named.add(a.fieldName);
+    const name = a.alternativeText || a.fieldName.split('.').at(-1)!.replace(/\[\d+\]$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' '); const v = Array.isArray(a.fieldValue) ? a.fieldValue.join(', ') : String(a.fieldValue ?? '');
+    fields.push({ name, value: a.checkBox ? (v && v !== 'Off' ? t.yes : t.no) : a.radioButton && v === 'Off' ? '' : v });
+  }
+  // Runs of text on the same height are one line; a wide gap in it starts a new column. A line of names over a line of values, column for column, is read as pairs.
+  const lines: Array<{ y: number; runs: Array<{ x: number; to: number; text: string }> }> = [];
+  for (const item of content.items) {
+    if (!('str' in item) || !item.str.trim()) continue; const x = item.transform[4] as number; const y = item.transform[5] as number;
+    let line = lines.find((r) => Math.abs(r.y - y) < 3); if (!line) lines.push(line = { y, runs: [] }); line.runs.push({ x, to: x + item.width, text: item.str.trim() });
+  }
+  const columns = lines.sort((a, b) => b.y - a.y).map((l) => l.runs.sort((a, b) => a.x - b.x).reduce<typeof l.runs>((out, r) => { const last = out.at(-1); if (last && r.x - last.to < 14) { last.text += ` ${r.text}`; last.to = r.to; } else out.push({ ...r }); return out; }, []));
+  const rows: PageWords['rows'] = [];
+  for (let i = 0; i < columns.length; i++) {
+    const names = columns[i]!; const values = columns[i + 1];
+    if (names.length > 1 && values?.length === names.length && values.every((v) => names.some((c) => Math.abs(c.x - v.x) < 4))) { rows.push(...names.map((c) => ({ name: c.text, value: values.find((v) => Math.abs(c.x - v.x) < 4)?.text ?? '' }))); i++; }
+    else rows.push(...names.map((c) => c.text));
+  }
+  return { page: n, fields, rows };
+}
+function Listed({ pdf, t, label, recognized }: { pdf: PDFDocumentProxy; t: Words; label: (n: number) => string; recognized?: () => Promise<string> }) {
+  const [all, setAll] = useState<PageWords[] | null>(null); const [scan, setScan] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => { const out: PageWords[] = []; for (let n = 1; n <= pdf.numPages && !cancelled; n++) out.push(await wordsOf(pdf, n, t)); if (cancelled) return; if (recognized && out.every((p) => !p.rows.length && !p.fields.length)) setScan(await recognized().catch(() => '')); if (!cancelled) setAll(out); })();
+    return () => { cancelled = true; };
+  }, [pdf, t, recognized]);
+  if (!all) return <div className="ss-center-block"><Spin /></div>;
+  if (all.every((p) => !p.rows.length && !p.fields.length)) return scan.trim() ? <p className="ss-pdf-words ss-longtext">{scan}</p> : <p className="ss-pdf-words">{t.noWords}</p>;
+  const pair = (f: Pair, i: number) => <div key={i}><dt>{f.name}</dt><dd>{f.value || <span className="ss-quiet">{t.empty}</span>}</dd></div>;
+  return <div className="ss-pdf-words">{all.map((p) => <section key={p.page}>{all.length > 1 && <h4>{label(p.page)}</h4>}{p.fields.length > 0 && <dl>{p.fields.map(pair)}</dl>}{p.rows.map((r, i) => (typeof r === 'string' ? <p key={i}>{r}</p> : <dl key={i}>{pair(r, i)}</dl>))}</section>)}</div>;
+}
+
+export function PdfPages({ data, overlay, onLoaded, className, zoom, onZoom, pageLabel, reader = !overlay, lang, recognized, problemText }: {
   data: ArrayBuffer | null;
   /** SVG content for a page, in that page's own points. */
   overlay?: (page: PageInfo) => ReactNode;
@@ -132,6 +172,8 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, 
   className?: string;
   /** Set by a caller with its own zoom buttons; left out, the reader has them. */
   zoom?: number;
+  /** Two fingers on the page change that caller's zoom. */
+  onZoom?: (zoom: number) => void;
   pageLabel?: (page: number, of: number) => string;
   /** The sentence when the file cannot be drawn, for a screen in another language. */
   problemText?: string;
@@ -148,6 +190,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, 
   const [problem, setProblem] = useState(false);
   const [current, setCurrent] = useState(1);
   const [own, setOwn] = useState(1);
+  const [asList, setAsList] = useState(false); const pinch = useRef<{ from: number; zoom: number } | null>(null);
   const [searching, setSearching] = useState(false);
   const [wanted, setWanted] = useState('');
   const [texts, setTexts] = useState<PageText[] | null>(null);
@@ -260,7 +303,8 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, 
             <Button type="text" aria-label={t.zoomIn} icon={<Icon name="plus" />} disabled={zoomAt >= ZOOMS.length - 1} onClick={() => setOwn(ZOOMS[zoomAt + 1]!)} />
           </span>
         )}
-        <Button type="text" aria-label={t.search} title={t.search} aria-expanded={searching} icon={<Icon name="search" />} onClick={() => { if (searching) closeSearch(); else { setSearching(true); window.setTimeout(() => box.current?.focus(), 0); } }} />
+        <Button type="text" aria-label={asList ? t.asPages : t.asList} title={asList ? t.asPages : t.asList} aria-pressed={asList} icon={<Icon name={asList ? 'file' : 'list'} />} onClick={() => { setAsList(!asList); closeSearch(); }} />
+        <Button type="text" disabled={asList} aria-label={t.search} title={t.search} aria-expanded={searching} icon={<Icon name="search" />} onClick={() => { if (searching) closeSearch(); else { setSearching(true); window.setTimeout(() => box.current?.focus(), 0); } }} />
       </div>
       {searching && (
         <div className="ss-pdf-find" role="search">
@@ -272,10 +316,11 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, 
           <span className="ss-pdf-count" role="status">{count}</span>
         </div>
       )}
-      <div className="ss-pdf-body">
+      {asList ? <Listed pdf={pdf} t={t} label={label} recognized={recognized} /> : <div className="ss-pdf-body" onTouchStart={(e) => { pinch.current = (zoom === undefined || onZoom) && e.touches.length === 2 ? { from: apart(e.touches), zoom: size } : null; }} onTouchEnd={() => { pinch.current = null; }}
+        onTouchMove={(e) => { const p = pinch.current; if (!p || e.touches.length !== 2) return; const to = (p.zoom * apart(e.touches)) / p.from; const least = zoom === undefined ? 0.5 : 1; (onZoom ?? setOwn)(ZOOMS.filter((z) => z >= least && z <= (onZoom ? 2 : 3)).reduce((a, b) => (Math.abs(b - to) < Math.abs(a - to) ? b : a))); }}>
         {pages.length > 1 && <nav className="ss-pdf-thumbs" aria-label={t.thumbs}>{pages.map((page) => <Thumb key={page.number} pdf={pdf} page={page} label={label(page.number)} current={page.number === current} onPick={() => goTo(page.number)} />)}</nav>}
         {list}
-      </div>
+      </div>}
     </div>
   );
 }
