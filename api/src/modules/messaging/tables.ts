@@ -110,6 +110,8 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_id uuid not null, number integer not null, state text not null, subject text, body text not null, purpose text not null,
      written_by text, written_at timestamptz not null, decided_by text, decided_at timestamptz, note text, translator_name text, translator_qualification text, counsel_name text, offers_checked jsonb not null default '[]', longest integer)`,
   `alter table msg_template_version add column if not exists told_at timestamptz`,
+  // Approved for a later day: from then on it is the wording in use.
+  `alter table msg_template_version add column if not exists starts_on date`,
   `create index if not exists msg_template_version_idx on msg_template_version (template_id, number)`,
   // Members who were told that texts are not encrypted and want the details in them all the same (text-details.ts).
   `create table if not exists msg_text_detail (

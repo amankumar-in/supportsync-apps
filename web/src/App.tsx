@@ -12,7 +12,7 @@ import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { startWords } from './lib/own-words';
-import { BrandContext } from './lib/brand';
+import { BrandContext, setPageIcon } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
 import './console/staff';
@@ -104,7 +104,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   const location = useLocation();
   const { data, error, isLoading, refetch } = useMetaQuery();
   useEffect(() => {
-    if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); }
+    if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); setPageIcon(data.agency.branding.iconUrl); }
   }, [data, onBrand]);
   if (isLoading || (data && startWords(data.words))) return <Loading />;
   if (error instanceof ApiError && error.status === 401) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;

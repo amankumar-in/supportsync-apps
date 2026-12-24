@@ -1,6 +1,7 @@
 // Documents and e-signature: files and folders, what each program requires, letter and form
 // templates, signature requests, and the ledger of everything sent outside the agency.
 // File contents, versions, signers and the signing trail live in the documents module's own tables.
+import { roleOffersSql } from '../modules/setup/offered.js';
 import { copyClause } from '../modules/documents/copy-access.js';
 import { todayAt } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -164,10 +165,12 @@ defineObject({
     pick('consent_type', 'Consent type', 'consent_type'), num('valid_months', 'Ends after (months)', { min: 1, max: 120 }), json('questions', 'Questions for the signer'), area('wording_source', 'Wording source'),
     ref('blank_document_id', 'Blank form', 'document'), text('blank_sha256', 'Blank form hash', { readOnly: true }),
     json('mapping', 'Form mapping'), num('mapping_version', 'Mapping version', { readOnly: true }), bool('flatten_on_finalize', 'Flatten on finalize', { default: true }),
+    json('program_ids', 'Programs', { listOf: 'program', help: 'Empty offers it for every program.' }), json('role_ids', 'Roles', { listOf: 'role', help: 'Empty offers it to every role.' }),
     num('version', 'Version', { readOnly: true }), num('times_used', 'Use count', { readOnly: true }),
   ],
+  rowFilter: (ctx, p) => roleOffersSql(ctx, p),
   sections: [
-    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'letter_use', 'version', 'times_used', 'description'] },
+    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'letter_use', 'program_ids', 'role_ids', 'version', 'times_used', 'description'] },
     { key: 'text', label: 'Text', columns: 1, fields: ['body', 'font_size'] },
     { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'verbal_allowed', 'verbal_script'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },

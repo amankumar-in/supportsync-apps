@@ -50,6 +50,8 @@ export interface FieldDef {
   apart?: string;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
+  /** Read-only on the page of this agency (page layout). Only what a person sends from a form is refused; steps of the product still set it. */
+  locked?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
   ownControl?: boolean;
   /** The default is only for a person entering the record, never for one the software makes on their behalf. */
@@ -108,6 +110,9 @@ export interface SectionDef {
   columns?: 1 | 2 | 3 | 4;
   fields: string[];
   collapsed?: boolean;
+  /** Fields of this section that a person must fill in, and fields that a person only reads on this page (what the product fills in still arrives). */
+  required?: string[];
+  locked?: string[];
 }
 
 export interface RelatedDef {

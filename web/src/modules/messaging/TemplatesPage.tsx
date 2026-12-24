@@ -28,7 +28,7 @@ export function TemplatesPage() {
   const all = list.data; const roots = all.filter((t) => !t.variant_of_id); const versions = (t: TemplateRow) => [t, ...all.filter((v) => v.variant_of_id === t.id)]; const word = q.trim().toLowerCase();
   const waits = (t: TemplateRow) => versions(t).some((v) => v.active !== false && overview.data.last.some((x) => x.template_id === v.id && x.state === 'waiting'));
   const own = roots.filter((t) => !t.used_for); const inTab: Record<Exclude<Tab, 'appointments'>, TemplateRow[]> = { all: own, waiting: roots.filter(waits), sms: own.filter((t) => ['sms', 'any'].includes(t.channel)), email: own.filter((t) => ['email', 'any'].includes(t.channel)), secure: own.filter((t) => ['secure', 'any'].includes(t.channel)), todo: own.filter((t) => t.channel === 'todo') };
-  const automatic: Automatic[] = (picklist('template_use')?.options ?? []).flatMap((o) => (o.value === 'text_warning' ? ['sms' as const] : ['sms' as const, 'email' as const]).map((channel) => ({
+  const automatic: Automatic[] = (picklist('template_use')?.options ?? []).flatMap((o) => (o.value === 'text_warning' ? ['sms' as const] : o.value.startsWith('push_') ? ['push' as const] : ['sms' as const, 'email' as const]).map((channel) => ({
     key: `${o.value}:${channel}`, used_for: o.value, label: o.label, channel, own: roots.find((t) => t.used_for === o.value && t.active !== false && (t.channel === channel || (o.value === 'text_warning'))) ?? null, words: overview.data.standard.find((s) => s.used_for === o.value) ?? null,
   })));
   const language = (v: string | null) => option('language', v ?? 'english')?.label ?? 'English';

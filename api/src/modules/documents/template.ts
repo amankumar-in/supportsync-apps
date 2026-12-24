@@ -255,7 +255,8 @@ export function renderNodes(nodes: Node[], data: Record<string, unknown>, today:
     for (const node of list) {
       if (node.type === 'text') emit(node.text);
       else if (node.type === 'value') {
-        let value = lookup(scope, node.path);
+        // A value of a list is printed in the letter's language (merge.ts). Conditions compare with the English word.
+        let value = lookup(scope, `${node.path}__said`) ?? lookup(scope, node.path);
         if (isEmpty(value) && value !== false && !node.filters.some((f) => f.name === 'default' || f.name === 'yesno' || f.name === 'count')) missing.add(node.path);
         for (const filter of node.filters) value = FILTERS[filter.name]!(value, filter.arg, today);
         emit(typeof value === 'boolean' ? (value ? 'Yes' : 'No') : text(value));

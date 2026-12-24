@@ -71,7 +71,7 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
   };
   const amount = def.fields.find((f) => f.type === 'currency'); const chance = def.fields.find((f) => f.key === 'probability');
   const cardFields = (onCards ?? def.listColumns).map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && ![boardField, def.nameField, 'number', 'next_step_date', 'next_follow_up', 'probability', 'forecast', processField?.key].includes(f!.key) && !def.nameTemplate?.includes(`{${f!.key}}`)).slice(0, onCards ? 6 : 3);
-  const groupable = def.fields.filter((f) => f.type === 'picklist' && f.picklist && !f.readOnly && (picklist(f.picklist)?.options.length ?? 0) <= 20);
+  const groupable = def.fields.filter((f) => f.type === 'picklist' && f.picklist && !f.readOnly && !f.locked && (picklist(f.picklist)?.options.length ?? 0) <= 20);
   const bar = (
     <div className="bd-bar">
       {process && <Choose label={processField!.label} value={process} onChange={(v) => { setChosen(v); setColumn(null); }} options={processes.map((p) => ({ value: p.value, label: p.label }))} />}

@@ -6,7 +6,7 @@ import type { FormStart } from './TemplateForm';
 import type { Overview, TemplateRow } from './templates';
 import { Letter, ShownWords } from './Words';
 
-export interface Automatic { key: string; used_for: string; label: string; channel: 'sms' | 'email'; own: TemplateRow | null; words: Overview['standard'][number] | null }
+export interface Automatic { key: string; used_for: string; label: string; channel: 'sms' | 'email' | 'push'; own: TemplateRow | null; words: Overview['standard'][number] | null }
 
 export function StandardWords({ of: a, fields, onClose, onOwn }: { of: Automatic; fields: MergeField[]; onClose: () => void; onOwn?: (start: FormStart) => void }) {
   const w = a.words!; const name = `${a.label} (${a.channel === 'sms' ? 'text' : 'email'})`;

@@ -51,6 +51,7 @@ import {
   type RequestStatus, type SignerStatus, type SignerTurn, type TokenProblem,
 } from './signing.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
+import { assertOffered } from '../setup/offered.js';
 import { getTemplate } from './templates.js';
 import { renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
@@ -293,13 +294,13 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
-    await templateGate(ctx, template, subject.memberId);
+    await templateGate(ctx, template, subject.memberId); await assertOffered(ctx, template, subject);
     const explain = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, verbal_script: template.verbal_script ?? undefined, placed: (template.placed_fields as FieldInput[] | null) ?? undefined };
     if (file) {
       document = await signablePdf(ctx, await getDocument(ctx, file));
       explanation = { ...explain, template_body_sha256: document.sha256 };
     } else {
-      const data = await buildMergeData(ctx, subject);
+      const data = await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null });
       const merged = renderTemplate(template.body!, data, String(data.today));
       const relation = await relationWords(ctx.agency.id);
       const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);

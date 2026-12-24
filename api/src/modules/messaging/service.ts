@@ -694,7 +694,7 @@ export interface TemplateRow extends TemplateVariant { name: string; channel: st
 export async function templatesFor(agencyId: string, userId: string | null): Promise<TemplateRow[]> {
   return query<TemplateRow>(
     `select id, name, channel, purpose, language, variant_of_id, subject, body, approved, active, scope, owner_id, folder, shortcut, used_for from o_message_template
-      where agency_id = $1 and deleted_at is null and (coalesce(scope, 'team') = 'team' or owner_id = $2 or $2 is null) order by name`, [agencyId, userId]);
+      where agency_id = $1 and deleted_at is null and (coalesce(scope, 'team') = 'team' or owner_id = $2 or $2 is null or (scope = 'group' and team_id in (select m.team_id::text from membership m where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'))) order by name`, [agencyId, userId]);
 }
 
 /** A template filled in for one person, in their language when a version exists. `more` adds groups of merge fields of the caller, for example {{event.date}}. */

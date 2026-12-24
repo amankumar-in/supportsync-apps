@@ -1,4 +1,5 @@
 // What a change of setup says in words: one line for each thing that differs, with the names people see and no stored code. The shape is that of the history of records.
+import { translationNames } from './translations.js';
 import { count, usDay } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -63,6 +64,7 @@ async function layoutLines(ctx: Ctx, item: string, before: Bag | null, after: Ba
   for (const s of b) { const o = old.get(s.key); if (!o) { inside.push(`Added section ${s.label}`); continue; } if (o.label !== s.label) inside.push(`Renamed section ${o.label} to ${s.label}`); if ((o.columns ?? 2) !== (s.columns ?? 2)) inside.push(`${s.label}: ${count(o.columns ?? 2, 'column')} to ${s.columns ?? 2}`); if (Boolean(o.collapsed) !== Boolean(s.collapsed)) inside.push(`${s.label}: ${s.collapsed ? 'starts closed' : 'starts open'}`); }
   for (const s of a) if (!next.has(s.key)) inside.push(`Removed section ${s.label}`);
   for (const [f, s] of is) { const o = was.get(f); if (!o) inside.push(`Added ${name(f)} to ${s.label}`); else if (o.key !== s.key) inside.push(`Moved ${name(f)} from ${o.label} to ${s.label}`); } for (const f of was.keys()) if (!is.has(f)) inside.push(`Removed ${name(f)} from the page`);
+  for (const [k, on, off] of [['required', 'required', 'optional'], ['locked', 'read-only', 'open to changes']] as const) { const [x, y] = [a, b].map((l) => new Set(l.flatMap((s) => s[k] ?? []))) as [Set<string>, Set<string>]; for (const f of new Set([...x, ...y])) if (is.has(f) && x.has(f) !== y.has(f)) inside.push(`${name(f)} is now ${y.has(f) ? on : off}`); }
   if (!inside.length) inside.push('Order changed'); return [{ field: 'sections', label: 'Page', from: null, to: null, inside: inside.slice(0, 40) }];
 }
 async function typeLines(ctx: Ctx, item: string, before: Bag | null, after: Bag | null): Promise<ChangeLine[]> {
@@ -79,7 +81,8 @@ async function roleLines(before: Bag | null, after: Bag | null): Promise<ChangeL
   const [a, b] = [(before?.permissions ?? []) as string[], (after?.permissions ?? []) as string[]]; const added = b.filter((p) => !a.includes(p)); const removed = a.filter((p) => !b.includes(p)); const out = plainLines(before && { name: before.name, description: before.description }, after && { name: after.name, description: after.description });
   if (before?.record_access !== after?.record_access) out.push({ field: 'record_access', label: 'Record access', from: access(before?.record_access), to: access(after?.record_access) }); if (added.length || removed.length) out.push({ field: 'permissions', label: 'Permissions', from: null, to: null, inside: [...added.map((p) => `Added: ${name(p)}`), ...removed.map((p) => `Removed: ${name(p)}`)] }); return out;
 }
-const AGENCY: Record<string, string> = { name: 'Name', legal_name: 'Legal name', npi: 'NPI', tax_id: 'Tax ID', timezone: 'Time zone', phone: 'Phone', fax: 'Fax', website: 'Website', address_line: 'Address', mailing_line: 'Mailing address', appName: 'Name in the menu', logoUrl: 'Logo', logoNamed: 'The logo shows our name', primaryColor: 'Brand color', printLogo: 'Logo on paper', printHeader: 'Line under the name', printFooter: 'Footer on paper' };
+const AGENCY: Record<string, string> = { name: 'Name', legal_name: 'Legal name', npi: 'NPI', tax_id: 'Tax ID', timezone: 'Time zone', phone: 'Phone', fax: 'Fax', website: 'Website', address_line: 'Address', mailing_line: 'Mailing address', appName: 'Name in the menu', logoUrl: 'Logo', logoNamed: 'The logo shows our name', primaryColor: 'Brand color', printLogo: 'Logo on paper', printHeader: 'Line under the name', printFooter: 'Footer on paper', secondColor: 'Second color', iconUrl: 'Browser icon', signInUrl: 'Sign-in picture', emailHeader: 'Line under the name in emails' };
+const PICTURES: Record<string, string> = { logoUrl: 'logo', iconUrl: 'icon', signInUrl: 'picture' };
 /** The profile as one level, so that each line names one thing. A logo is a picture: the history says that it changed. */
 const flatAgency = (s: Bag | null): Bag | null => { if (!s) return null; const { branding, settings, address, ...rest } = s; const { contact, ...other } = (settings ?? {}) as Bag; const { mailing, ...reach } = (contact ?? {}) as Bag; return { ...rest, ...(address === undefined ? {} : { address_line: addressLine(address as Address) }), ...(isBag(branding) ? branding : {}), ...reach, ...(mailing === undefined ? {} : { mailing_line: addressLine(mailing as Address) }), ...other }; };
 
@@ -99,7 +102,8 @@ export async function changeWords(ctx: Ctx, kind: string, item: string, before: 
   if (kind === 'team') { const people = (s: Bag | null) => (Array.isArray(s?.people) ? s.people as string[] : []); const ids = [before?.lead_user_id, after?.lead_user_id, ...people(before), ...people(after)].filter(Boolean); const who = new Map((ids.length ? await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1)`, [ids]) : []).map((u) => [u.id, u.name])); const named = (s: Bag | null) => s && { ...s, ...(s.people ? { people: people(s).map((id) => who.get(id) ?? 'A person who left') } : {}) }; const out = plainLines(named(before), named(after)); return out.map((l) => (l.field === 'lead_user_id' ? { ...l, label: 'Lead', from: who.get(String(before?.lead_user_id)) ?? null, to: who.get(String(after?.lead_user_id)) ?? null } : l)); }
   if (['place_limit', 'letterhead', 'claim_box'].includes(kind)) return billingLines(before, after);
   if (kind === 'names') return plainLines(before, after, (k) => (k === 'one' ? 'Singular name' : 'Plural name'));
-  if (kind === 'agency') return plainLines(flatAgency(before), flatAgency(after), (k) => AGENCY[k] ?? wordsOf(k)).map((l) => (l.field === 'logoUrl' ? { ...l, from: l.from ? 'Earlier logo' : null, to: l.to ? 'New logo' : null } : l));
+  if (kind === 'translation') { const names = await translationNames(ctx); return plainLines(before, after, (k) => names.get(k) ?? 'A label no longer in use'); }
+  if (kind === 'agency') return plainLines(flatAgency(before), flatAgency(after), (k) => AGENCY[k] ?? wordsOf(k)).map((l) => (PICTURES[l.field] ? { ...l, from: l.from ? `Earlier ${PICTURES[l.field]}` : null, to: l.to ? `New ${PICTURES[l.field]}` : null } : l));
   return plainLines(before, after);
 }
 /** One short line for the list. */

@@ -978,9 +978,9 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Template name', { required: true, searchable: true }), text('subject', 'Subject', { required: true }), pick('type', 'Category', 'task_type'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    num('due_in_days', 'Due after (days)', { min: 0, max: 365 }), area('description', 'Details'), area('subtask_list', 'Subtasks, one per line', { help: 'End a line with a number of days, such as "Call the plan, 3 days", to set when that subtask is due.' }), { key: 'checklist', label: 'Checklist', type: 'json' }, ref('queue_id', 'Queue', 'task_queue'), bool('active', 'Active', { default: true }),
+    num('due_in_days', 'Due after (days)', { min: 0, max: 365 }), area('description', 'Details'), area('subtask_list', 'Subtasks, one per line', { help: 'End a line with a number of days, such as "Call the plan, 3 days", to set when that subtask is due.' }), { key: 'checklist', label: 'Checklist', type: 'json' }, json('program_ids', 'Programs', { listOf: 'program', help: 'Empty offers it for every program.' }), ref('queue_id', 'Queue', 'task_queue'), bool('active', 'Active', { default: true }),
   ],
-  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'queue_id', 'active', 'description', 'subtask_list'] }],
+  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'queue_id', 'program_ids', 'active', 'description', 'subtask_list'] }],
   listColumns: ['name', 'subject', 'type', 'priority', 'due_in_days', 'active'],
   defaultSort: { field: 'name', dir: 'asc' },
 });
@@ -992,7 +992,7 @@ defineObject({
   description: 'Tasks',
   nameField: 'subject',
   fields: [
-    text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
+    text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority'),
     date('due_date', 'Due date', { quickAdd: true }), text('due_date_basis', 'Due date basis', { readOnly: true }),
     text('deadline_label', 'Deadline rests on', { readOnly: true }), text('deadline_source', 'Deadline source', { readOnly: true }),
     // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
@@ -1029,7 +1029,9 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // Task settings: an agency status decides the fixed status it belongs to; some categories must be linked to a member.
       const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
-      const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[]; evidenceTypes?: string[] };
+      const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[]; evidenceTypes?: string[]; priorities?: Record<string, string> };
+      // Without a priority of its own a new task takes the usual one of its type (Admin, Task settings).
+      if (!existing && !next.priority) next.priority = todo.priorities?.[String(next.type ?? '')] ?? 'normal';
       if (typeof next.status_detail === 'string' && next.status_detail) {
         const detail = (todo.statuses ?? []).find((s) => s.key === next.status_detail);
         if (!detail) throw badRequest('That status is not in the agency’s list.');

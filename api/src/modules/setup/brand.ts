@@ -18,7 +18,7 @@ registerDdl(`create table if not exists agency_image (agency_id uuid not null re
 
 export interface Address { street?: string; unit?: string; city?: string; state?: string; zip?: string }
 export interface Contact { fax?: string | null; website?: string | null; mailing?: Address | null }
-export interface Branding { primaryColor?: string; logoUrl?: string; appName?: string; /** The logo already holds the agency's name, so the name is not written beside it. */ logoNamed?: boolean; printLogo?: boolean; printHeader?: string; printFooter?: string }
+export interface Branding { primaryColor?: string; logoUrl?: string; appName?: string; /** The logo already holds the agency's name, so the name is not written beside it. */ logoNamed?: boolean; printLogo?: boolean; printHeader?: string; printFooter?: string; /** A second color for lines and bands; no words stand on it or in it. */ secondColor?: string; /** A square picture for the browser tab. */ iconUrl?: string; /** The picture beside the sign-in form. */ signInUrl?: string; /** Words under the name at the head of every email. The words at its foot are `emailNotice` of the messaging settings. */ emailHeader?: string }
 export const DEFAULT_BRAND = '#2a62d6';
 export const contactOf = (agency: Pick<AgencyRow, 'settings'>): Contact => ((agency.settings ?? {}).contact ?? {}) as Contact;
 /** "120 Main St, Santa Maria, CA 93454", without the commas of the parts that are missing. */
@@ -38,23 +38,31 @@ export function checkColor(color: string): { color: string; ratio: number; passe
 }
 
 // ---------- Logo ----------
-const PATH = /^\/api\/public\/brand\/([0-9a-f]{64})\.png$/;
-/** Reads the picture, takes out everything that is not the picture and keeps it at a size that is sharp on screen and on paper. */
-export async function keepLogo(agencyId: string, file: Buffer): Promise<{ url: string; width: number; height: number }> {
+const PATH = /^\/api\/public\/brand\/([0-9a-f]{64})\.(?:png|webp)$/;
+export type PictureUse = 'logo' | 'icon' | 'sign_in';
+/** Reads the picture, takes out everything that is not the picture and keeps it at a size that is sharp on screen and on paper. The icon becomes a square; the picture of the sign-in page fills its side. */
+export async function keepLogo(agencyId: string, file: Buffer, use: PictureUse = 'logo'): Promise<{ url: string; width: number; height: number }> {
   const picture = sharp(file, { limitInputPixels: 40_000_000 }); const info = await picture.metadata().catch(() => null);
   if (!info || !['png', 'jpeg', 'webp'].includes(info.format ?? '')) throw badRequest('Choose a PNG, JPG or WebP picture.');
   if ((info.width ?? 0) < 64 || (info.height ?? 0) < 16) throw badRequest('This picture is too small. Choose one at least 64 pixels wide.');
-  const { data, info: out } = await picture.rotate().trim({ threshold: 2 }).resize(1200, 480, { fit: 'inside', withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer({ resolveWithObject: true }).catch(() => { throw badRequest('This picture could not be read. Save it again as a PNG file.'); });
+  if (use === 'icon' && Math.abs((info.width ?? 0) / (info.height ?? 1) - 1) > 0.05) throw badRequest('Choose a square picture for the browser icon.');
+  if (use === 'sign_in' && ((info.width ?? 0) < 800 || (info.height ?? 0) < 600)) throw badRequest('This picture is too small. Choose one of at least 800 by 600 pixels.');
+  const type = use === 'sign_in' ? 'webp' : 'png'; const turned = picture.rotate();
+  const sized = use === 'logo' ? turned.trim({ threshold: 2 }).resize(1200, 480, { fit: 'inside', withoutEnlargement: true }).png({ compressionLevel: 9 }) : use === 'icon' ? turned.resize(180, 180, { fit: 'cover' }).png({ compressionLevel: 9 }) : turned.resize(1600, 1800, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 });
+  const { data, info: out } = await sized.toBuffer({ resolveWithObject: true }).catch(() => { throw badRequest('This picture could not be read. Save it again as a PNG file.'); });
   const sha = createHash('sha256').update(data).digest('hex');
-  await query(`insert into agency_image (agency_id, sha256, mime, bytes, width, height, created_at) values ($1, $2, 'image/png', $3, $4, $5, $6) on conflict do nothing`, [agencyId, sha, data, out.width, out.height, now()]);
-  return { url: `/api/public/brand/${sha}.png`, width: out.width, height: out.height };
+  await query(`insert into agency_image (agency_id, sha256, mime, bytes, width, height, created_at) values ($1, $2, $7, $3, $4, $5, $6) on conflict do nothing`, [agencyId, sha, data, out.width, out.height, now(), `image/${type}`]);
+  return { url: `/api/public/brand/${sha}.${type}`, width: out.width, height: out.height };
 }
-export const logoFile = async (sha: string): Promise<Buffer | null> => (await queryAs<{ bytes: Buffer }>('public', `select bytes from agency_image where sha256 = $1 limit 1`, [sha]))[0]?.bytes ?? null;
+export const brandPicture = async (sha: string): Promise<{ bytes: Buffer; mime: string } | null> => (await queryAs<{ bytes: Buffer; mime: string }>('public', `select bytes, mime from agency_image where sha256 = $1 limit 1`, [sha]))[0] ?? null;
 /** The uploaded logo itself. A logo that is only a link is not fetched. */
 export async function logoOf(agencyId: string, url: string | null | undefined): Promise<Buffer | null> {
   const sha = PATH.exec(url ?? '')?.[1]; return sha ? (await query<{ bytes: Buffer }>(`select bytes from agency_image where agency_id = $1 and sha256 = $2`, [agencyId, sha]))[0]?.bytes ?? null : null;
 }
 export const uploaded = (url: string | null | undefined) => PATH.test(url ?? '');
+
+/** The color of lines and bands: the second color, when the agency has one. */
+export const secondOf = (b: Branding): string | null => (/^#[0-9a-f]{6}$/i.test(b.secondColor ?? '') ? b.secondColor! : null);
 
 // ---------- Paper ----------
 type Named = Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 'settings'>;
@@ -94,5 +102,5 @@ export async function letterheadOf(a: Named, about: PaperAbout = {}): Promise<Le
   else for (const h of heads) { line = await placeLine(a.id, h); if (line) break; }
   const name = own('name'); const logo = own('logo_url'); const picture = b.printLogo === false && !logo ? null : await logoOf(a.id, logo ?? b.logoUrl);
   // The agency's logo that already holds its name does not say the name of a site or a program.
-  return { name: name ?? a.name, line: line || headLine(a), footer: own('footer') ?? (b.printFooter?.trim() || null), color: b.primaryColor ?? null, logo: picture, named: !logo && !name && b.logoNamed === true, words: await agencyWords(a.id) };
+  return { name: name ?? a.name, line: line || headLine(a), footer: own('footer') ?? (b.printFooter?.trim() || null), color: secondOf(b) ?? b.primaryColor ?? null, logo: picture, named: !logo && !name && b.logoNamed === true, words: await agencyWords(a.id) };
 }

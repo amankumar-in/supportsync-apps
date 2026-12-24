@@ -3,7 +3,9 @@ import coastTall from '../assets/brand/coast-tall.webp';
 import coastWide from '../assets/brand/coast-wide.webp';
 import type { Lang } from './auth-words';
 
-export function AuthArt({ greeting, lang }: { greeting?: string; lang: Lang }) {
+/** `own` is the agency's picture. No words stand on it, because nobody knows whether they could be read there. */
+export function AuthArt({ greeting, lang, own }: { greeting?: string; lang: Lang; own?: string | null }) {
+  if (own) return <div className="ss-auth-panel"><img src={own} alt="" className="ss-auth-art" data-own /></div>;
   return (
     <div className="ss-auth-panel">
       <picture>

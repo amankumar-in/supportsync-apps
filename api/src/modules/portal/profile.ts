@@ -1,6 +1,7 @@
 // The member's own details in the member app: what to call them, how to reach them, where they live and who to call in an
 // emergency. Precedent: MyChart (Personal Information). The name to use, pronouns and emergency contact are saved at once. Phone,
 // email and addresses wait for staff to verify them (changes.ts), because plan forms are filled from the record (PORT-088).
+import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { query } from '../../db/client.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
 import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
@@ -19,7 +20,7 @@ export type ProfileInput = Partial<Record<Field, string | null>> & { emergency?:
 
 const own = (view: View) => { if (!view.self) throw new HttpError(403, 'nothing_to_show', NEUTRAL); };
 const contactOf = async (view: View) => (await query<EmergencyContact & { id: string }>(`select id, first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and is_emergency and deleted_at is null and revoked_on is null order by updated_at desc limit 1`, [view.agency.id, view.member.id]))[0] ?? null;
-const choices = async (view: View, key: string) => (await picklistOptions(view.agency.id, key)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+const choices = async (view: View, key: string) => (await optionsIn(view.agency.id, key, screenLanguage(view.lang))).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label, own: o.own }));
 
 export async function getProfile(view: View) {
   own(view);
