@@ -65,7 +65,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     const needs = await enrollmentNeeds(query, ctx.agency.id, episode, today);
     if (!needs.length) {
       const full = await capacityWarnings(query, ctx.agency.id, episode);
-      return { key: 'enroll', tone: full.length ? 'warn' : 'good', title: full.length ? 'Ready to enroll, over capacity' : 'Ready to enroll', detail: full.length ? full.join(' ') : 'Everything needed for enrollment is on file.', link: null, action: 'Confirm enrollment' };
+      return { key: 'enroll', tone: full.length ? 'warn' : 'good', title: full.length ? 'Ready to enroll, over capacity' : 'Ready to enroll', detail: full.length ? full.join(' ') : 'What enrollment itself needs is on file. Other open steps of the case stay on its list.', link: null, action: 'Confirm enrollment' };
     }
     // Coverage first: it can be settled without the member. Then what the member decides, then the first service.
     const order: GapKey[] = ['member', 'placement', 'contract', 'coverage', 'exclusion', 'qualification', 'agreement', 'consent', 'authorization', 'service']; const first = [...needs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))[0]!;

@@ -132,10 +132,12 @@ export function StartPage() {
 
 /** For someone who cannot get in: the way through the agency, in plain words (PORT-035, 039). */
 export function CantSignInPage() {
-  const { t } = usePortal();
+  const { t } = usePortal(); const hint = agencyHint.get(); const phone = useQuery({ queryKey: ['portal-face', hint], queryFn: () => papi<{ agency: Face | null }>(`/api/portal/face${hint ? `?agency=${encodeURIComponent(hint)}` : ''}`), staleTime: Infinity }).data?.agency?.phone;
   return (
     <Frame title={t.cantSignIn}>
       <Typography.Paragraph>{t.cantSignInPhone}</Typography.Paragraph>
+      {/* The number stands where the page says to call, as a button a phone can press: it stood only in the small print at the foot. */}
+      {phone && <p><a href={`tel:${phone}`}><Button type="primary" size="large" block>{t.callUs(formatPhone(phone))}</Button></a></p>}
       <Typography.Paragraph>{t.cantSignInProof}</Typography.Paragraph>
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.signIn}</Link></Typography.Paragraph>
     </Frame>
