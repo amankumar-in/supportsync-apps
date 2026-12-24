@@ -547,6 +547,7 @@
 {"method":"POST","path":"/api/console/operators"},
 {"method":"DELETE","path":"/api/console/operators/:user"},
 {"method":"PATCH","path":"/api/console/operators/:user"},
+{"method":"POST","path":"/api/console/operators/:user/passkeys/remove"},
 {"method":"GET","path":"/api/console/options"},
 {"method":"GET","path":"/api/console/package-requests"},
 {"method":"POST","path":"/api/console/package-requests/:id/done"},

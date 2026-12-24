@@ -1,6 +1,9 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
+import { madeWithPasskey, passkeysOf } from './passkey-sessions.js';
+import { auth } from '../../auth/auth.js';
+import { fromNodeHeaders } from 'better-auth/node';
 import { hasTwoStep, twoStepRule } from './two-step.js';
 import { usDays } from '../../lib/words.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
@@ -59,7 +62,11 @@ export async function requireOperator(request: FastifyRequest, key?: string, opt
   const operator = await across('sign-in', () => operatorOf(request, key));
   enterWay('console');
   // Only the page that sets the second step up is answered without it.
-  if (!options.beforeTwoStep && (await twoStepRule()).needed && !(await hasTwoStep(operator.user.id))) throw forbidden('Set up two-step verification to use the console.');
+  const keys = await across('sign-in', () => passkeysOf(operator.user.id));
+  if (keys > 0) {
+    const session = (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id;
+    if (!session || !(await across('sign-in', () => madeWithPasskey(session)))) throw forbidden('Sign out, then sign in with your passkey to use the console.');
+  } else if (!options.beforeTwoStep && (await twoStepRule()).needed && !(await hasTwoStep(operator.user.id))) throw forbidden('Set up two-step verification to use the console.');
   return operator;
 }
 async function operatorOf(request: FastifyRequest, key?: string): Promise<Operator> {

@@ -2,7 +2,8 @@ import { Alert, Button, Form, Input } from 'antd';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { signIn } from '../lib/sign-in';
 import { AuthLayout } from './AuthLayout';
 
@@ -33,6 +34,17 @@ export function SignInPage() {
     }
   };
 
+  // Operators of the console may sign in with a passkey (CONS-002); the server refuses anyone else.
+  const forConsole = (params.get('next') ?? '').startsWith('/console') && browserSupportsWebAuthn();
+  const withPasskey = async () => {
+    setBusy(true); setError(null);
+    try {
+      const optionsJSON = await api<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkey/generate-authenticate-options');
+      await api('/api/auth/passkey/verify-authentication', { json: { response: await startAuthentication({ optionsJSON }) } });
+      client.clear(); navigate(params.get('next')!, { replace: true });
+    } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') setError('That passkey did not work. Sign in with your email and password.'); }
+    finally { setBusy(false); }
+  };
   return (
     <AuthLayout>
       <h1 className="ss-auth-title">Sign in</h1>
@@ -49,6 +61,7 @@ export function SignInPage() {
           <Link to="/forgot-password" className="ss-auth-forgot">Forgot password?</Link>
         </div>
         <Button type="primary" htmlType="submit" block size="large" loading={busy}>Sign in</Button>
+        {forConsole && <Button block size="large" className="ss-gap-top" disabled={busy} onClick={() => void withPasskey()}>Sign in with a passkey</Button>}
       </Form>
     </AuthLayout>
   );
