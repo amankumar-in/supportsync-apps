@@ -220,7 +220,9 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const STOPS: Record<string, string> = { '/api/documents/zip': 'file_missing', '/api/authorizations/:id/packet': 'file_missing', '/api/compliance/reports/grievance-log': 'identity_needed', '/api/compliance/privacy/:id/affected/report': 'identity_needed', '/api/compliance/privacy/:id/evidence/:row': 'identity_needed' };
     // The audit log asks everybody for a reason first; it is given here, so that the log itself is asked too.
     for (const p of Object.keys(people)) await call(p, 'POST', '/api/actions/open_audit_log', { reason: 'ZZTEST list check' });
-    const never: string[] = []; for (const route of Object.keys(ASKED)) { let best = 999, why = ''; for (const q of questions.filter((t) => t.route === route).slice(0, 400)) { const r = await call('admin', 'POST', q.path, q.body); if (r.s < best) { best = r.s; why = r.text.slice(0, 200); } if (r.s < 300) break; } if (best >= 300 && !(STOPS[route] && why.includes(STOPS[route]!))) never.push(`${route} ${best} ${why}`); }
+    // LISTS_PART=2/3 asks the second third of the addresses; 1/1 asks all of them in one run. Each file also finds the way to ask only for its own part.
+    const [part, parts] = (process.env.LISTS_PART ?? '1/3').split('/').map(Number) as [number, number]; const mine = (name: string) => [...(name.startsWith('/') ? name.split(/[ ?]/)[0]! : name)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % parts === part - 1;
+    const never: string[] = []; for (const route of Object.keys(ASKED).filter(mine)) { let best = 999, why = ''; for (const q of questions.filter((t) => t.route === route).slice(0, 400)) { const r = await call('admin', 'POST', q.path, q.body); if (r.s < best) { best = r.s; why = r.text.slice(0, 200); } if (r.s < 300) break; } if (best >= 300 && !(STOPS[route] && why.includes(STOPS[route]!))) never.push(`${route} ${best} ${why}`); }
     // A page that wants dates or a program is asked with them: the first way that gives the administrator an answer is the way everybody is asked, besides the two plain ones.
     const member = `member_id=${ids.member}&memberId=${ids.member}&member=${ids.member}`; const day = VISIT.start.slice(0, 10); const month = day.slice(0, 7); const rest = `date=${day}&day=${day}&month=${month}&year=${day.slice(0, 4)}&test=${MARK}&conversation_id=${ids.member}`;
     const program = `program_id=${ids.program}&programId=${ids.program}&program=${ids.program}&payer_id=${ids.payer}`;
@@ -228,7 +230,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const PART: Record<string, string> = { side: 'front', version: '1', format: 'csv', userId: people.admin!.id }; const at = (route: string, id: string) => route.replace(/:([a-zA-Z]+)/g, (_, k: string) => PART[k] ?? id);
     const wayOf = new Map<string, string>(); const silent: string[] = [];
     for (const [method, route] of routes) {
-      if (method !== 'GET' || elsewhere.test(route) || route.includes(':object')) continue; let best = 0; let why = '';
+      if (method !== 'GET' || elsewhere.test(route) || route.includes(':object') || !mine(route)) continue; let best = 0; let why = '';
       for (const id of route.includes(':') ? [...new Set(Object.values(ids))] : ['']) {
         for (const way of WAYS) { const r = await call('admin', 'GET', at(route, id) + way); if (r.s < 300) { wayOf.set(route, way); break; } if (r.s !== 404 || !best) { best = r.s; why = r.text.slice(0, 170); } if (r.s === 404) break; }
         if (wayOf.has(route)) break;
@@ -239,8 +241,6 @@ describe.skipIf(!url)('members outside the caseload', () => {
     expect(silent.filter((x) => !x.split(' ')[0]!.includes(':') && !x.startsWith('/api/o/document/*'))).toEqual([]);
     expect(never).toEqual([]);
     const told: string[] = []; const broken: string[] = []; const asked = new Set<string>(); let answered = 0; const known = Object.keys(ids);
-    // LISTS_PART=2/3 asks the second third of the addresses; 1/1 asks all of them in one run.
-    const [part, parts] = (process.env.LISTS_PART ?? '1/3').split('/').map(Number) as [number, number]; const mine = (name: string) => [...(name.startsWith('/') ? name.split(/[ ?]/)[0]! : name)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % parts === part - 1;
     const ask = async (who: string, method: string, path: string, name: string, body?: unknown) => { if (!mine(name)) return; const k = `${who} ${method} ${path}${JSON.stringify(body)}`; if (asked.has(k)) return; asked.add(k); const r = await call(who, method, path, body); if (r.s < 300) answered += 1; if (r.s >= 500) broken.push(`${name}: ${r.b?.message ?? r.s}`); if (r.text.includes(MARK)) told.push(`${who}: ${name}`); };
     const inParallel = async (jobs: Array<() => Promise<void>>) => { let i = 0; await Promise.all(Array.from({ length: 12 }, async () => { while (i < jobs.length) await jobs[i++]!(); })); };
     // An address with an ID is tried with the ID of every record by the administrator alone. Where even they hear "not found", it is another kind of record, and nobody else needs to ask.
