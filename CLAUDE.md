@@ -40,6 +40,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
 - The browser tab names the page and never a person (`lib/title.ts`).
+- **Accessible by itself**: `ui/names.ts` names the fields and orders the headings of every page, `ui/antd.tsx` moves focus into a dialog or drawer and back. Do not repeat either in a screen. A page's words for an icon button are its `aria-label`.
+  `/accessibility` is the public statement with the form for reports, answered in the console. `e2e/quality.mjs` checks every page (axe, widths, targets, focus). What stands at the bottom of a page stands at `var(--ss-bottom)`, or the phone's menu covers it.
 
 ## Tables and lists
 - Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record
@@ -67,6 +69,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
   clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
 - In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
+- Long text that could be lost when a session ends is held with `useTyped` (`lib/typed.ts`), encrypted, and put back after the sign-in.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -158,6 +161,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Code that writes its own access filter instead of using the engine must add it or leave the record closed.
 - **A confidential address** is kept apart: lists, reports, exports and the audit trail leave it out by `apartRows` and `withoutAddresses` (`platform/confidential-address.ts`). Code that writes its own list or file asks them too.
 - **An outside auditor** (`modules/compliance/auditors.ts`) reads the approved programs and days until the approved end and nothing else: `ctx.auditor`, and `auditorClause` (`platform/auditor-scope.ts`) in a query of your own.
+- **A PDF can be read aloud**: one drawn with pdf-lib begins with `tagged(doc)` and ends with `saveTagged`, one with pdfkit comes from `taggedKit`; a file of somebody else that is filled in goes through `keepTags` (`lib/tagged-pdf.ts`). A picture on it gets `described`.
+- **An outage** (`modules/compliance/outages.ts`): a record whose own time lies in a closed outage says "Entered after outage" by itself; a new kind of record with a time is a line in `WHEN`.
+- **Read-only time** (`platform-console/read-only.ts`): while it is on, every request that changes something is refused. A new POST that only asks matches `ASKS` or is an action with `effect: 'read'`.
 - **Paper**: printing and exporting need `feature.print`, and a route that makes a paper calls `refusePaper(ctx)` (trainees). `PrintedBy` puts who printed, for which agency and when on every sheet. Several parts of a chart are printed by `clinical/chart-paper.ts`.
 - **Work while the system is down** is `modules/compliance/downtime.ts`: a new daily list or log that staff cannot do without is a part of its kit.
 - The sign-in cookie counts for a change, and for a live connection, only when the request came from the app itself (`lib/same-site.ts`, one check for every route). A new address of the app goes into `WEB_ORIGINS`; the cookie belongs to the server's own host, never to the whole domain.
