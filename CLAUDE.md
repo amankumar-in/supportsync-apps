@@ -359,7 +359,8 @@ permissions and agency. The audit trail names the person with "(assistant)".
   password, a signature, a decision, a photo). A named action gets its card with `actionCard(name, …)`. `skip(why, …)` takes only the few reasons of `SKIP_REASONS` (webhook, worker job, telemetry and the like), and `catalog.test.ts` holds the whole list. After
   adding or changing a route, a menu item or a help topic run `npm run assistant:inputs` (it reads the inputs, pages and help from the code).
 - The chat is `web/src/modules/assistant` (`Panel.tsx`, `useChat.ts`), beside every page; the owner approved its pictures. Answers link only to pages of the app.
-- Steps are worded in the past tense and answers hold no long dash (`wording.ts`). A card for a final step brings its own facts, steps and lead (`cards.ts`).
+- Steps are worded in the past tense and answers hold no long dash (`wording.ts`). A card for a final step brings its own facts, steps and lead (`cards.ts`). What every other card shows is found in
+  `card-facts.ts`: a new input whose name or stored value does not read well gets its words there (a test names it). A question about a period is answered from the calendar or by a filter on dates, never from the first page of a list.
   A population of focus, an exclusion and the reason services end are ticked by a person only (`forPersonOnly` in `planforms/forms.ts`).
 - **A card runs in the person's own browser** with their own session (`web/src/modules/assistant/browser.ts`): it takes the request from the server (`takeCard`), adds what was typed or chosen, sends it, shows what came back once, and reports only that it was done (`reportCard`).
   What a card asks for (`asks`) is refused and forgotten when the model sends it; only a field with `fill` may be suggested. A choice, a tick and a signature are never filled in. An id or a stored word that the model needs next is named in `tell`. A private link in any answer is
