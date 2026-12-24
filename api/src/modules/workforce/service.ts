@@ -366,7 +366,7 @@ export async function syncAssignments(ctx: Ctx, onlyUserId?: string): Promise<{ 
       const last = mine.filter((c) => c.course_id === courseId && c.expires_on).sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))[0];
       const base = [person.start_date, dayOfValue(data.settings.timezone, req.raw.created_at)].filter(Boolean).sort().pop() ?? data.today;
       const due = last?.expires_on ? last.expires_on : req.due_days != null ? addDays(base, req.due_days) : null;
-      const rule = last?.expires_on ? 'When the last completion ran out' : req.raw.due_before_first_contact === true ? 'Before first member contact' : req.due_days != null ? `${count(req.due_days, 'day')} after ${base === person.start_date ? 'the start date' : 'the requirement was added'}` : 'No due date set';
+      const rule = last?.expires_on ? 'When the last completion expired' : req.raw.due_before_first_contact === true ? 'Before first member contact' : req.due_days != null ? `${count(req.due_days, 'day')} after ${base === person.start_date ? 'the start date' : 'the requirement was added'}` : 'No due date set';
       await createRecord(ctx, 'training_assignment', own({ user_id: person.user_id, course_id: courseId, requirement_id: req.id, label, due_date: due, due_rule: rule, assigned_on: data.today, assigned_by: ctx.user.id }), SYS);
       out.created += 1; changes.push(String(courses.get(courseId)?.title ?? 'a course'));
     }
@@ -507,7 +507,7 @@ export async function approveGate(ctx: Ctx, id: string, approve: boolean) {
 const CENCAL_PACK = 'CenCal ECM provider';
 const CENCAL_ITEMS: Array<{ title: string; category: string; note: string; recurrence?: number }> = [
   { title: 'New Provider Training Orientation', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it applies to our contract and when it is due.' },
-  { title: 'Annual Network Training Acknowledgement and Attestation', category: 'program_and_plan_training', note: 'To be confirmed with the plan: the yearly cycle is a placeholder.' , recurrence: 12 },
+  { title: 'Annual Network Training Acknowledgement and Attestation', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it repeats yearly.' , recurrence: 12 },
   { title: 'DEI, Culturally Competent Care and Seniors and Persons with Disabilities training', category: 'cultural_competence', note: 'To be confirmed with the plan: who must take it and how often.' },
   { title: 'Compliance, Fraud Waste and Abuse, and HIPAA Privacy and Security training', category: 'fraud_waste_and_abuse', note: 'To be confirmed with the plan: whether our agency counts as a delegated subcontractor.' },
   { title: 'Medi-Cal for Kids and Teens (EPSDT) training', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it applies to an ECM provider.' },
@@ -719,7 +719,7 @@ export async function cancelTimeOff(ctx: Ctx, id: string) {
 export interface ChecklistItem { title: string; owner: 'new_hire' | 'hr' | 'it' | 'supervisor'; due_days: number; access_removal?: boolean; details?: string }
 
 export const STARTER_TEMPLATES: Array<{ name: string; kind: 'onboarding' | 'offboarding'; description: string; items: ChecklistItem[] }> = [
-  { name: 'New staff member', kind: 'onboarding', description: 'A starting point. Change the steps to match how your agency brings people on.', items: [
+  { name: 'New staff member', kind: 'onboarding', description: 'A starting template. Edit the steps to match how your agency onboards staff.', items: [
     { title: 'Create the account and choose the role', owner: 'it', due_days: -3 },
     { title: 'Record licenses, certifications and checks', owner: 'hr', due_days: 0 },
     { title: 'Record the exclusion list checks', owner: 'hr', due_days: 0 },
@@ -729,15 +729,15 @@ export const STARTER_TEMPLATES: Array<{ name: string; kind: 'onboarding' | 'offb
     { title: 'Set the supervisor, team and caseload capacity', owner: 'supervisor', due_days: 1 },
     { title: 'First check-in with the supervisor', owner: 'supervisor', due_days: 7 },
   ] },
-  { name: 'Staff member leaving', kind: 'offboarding', description: 'Access removal comes first. Change the steps to match your agency.', items: [
-    { title: 'Turn off sign-in at the end of the last day', owner: 'it', due_days: 0, access_removal: true, details: 'Setup, then Users: set the account to inactive.' },
+  { name: 'Staff member leaving', kind: 'offboarding', description: 'Remove access first. Edit the steps to match your agency.', items: [
+    { title: 'Turn off sign-in at the end of the last day', owner: 'it', due_days: 0, access_removal: true, details: 'Admin > Users: set the account to inactive.' },
     { title: 'Remove access to email, phone, fax and shared drives', owner: 'it', due_days: 0, access_removal: true },
     { title: 'Remove from payer portals and plan systems', owner: 'hr', due_days: 0, access_removal: true },
     { title: 'Collect keys, badge, laptop and phone', owner: 'supervisor', due_days: 0, access_removal: true },
     { title: 'Reassign open tasks, members and unsigned notes', owner: 'supervisor', due_days: 0 },
     { title: 'Name a new supervisor of record for any trainees', owner: 'supervisor', due_days: 0 },
     { title: 'End payer enrollments and update rosters', owner: 'hr', due_days: 7 },
-    { title: 'Set the staff profile to Former and record the last day', owner: 'hr', due_days: 1 },
+    { title: 'Set the staff status to Inactive and record the last day', owner: 'hr', due_days: 1 },
   ] },
 ];
 
