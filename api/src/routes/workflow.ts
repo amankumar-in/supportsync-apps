@@ -270,7 +270,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     return {
       stepKinds, stepStatuses, sourceLabels: sourceLabels.map((key) => ({ key, description: labelDefinitions[key] })), clockUnits, conditionOps,
       completionModes: [
-        { key: 'manual', label: 'A person checks it off' }, { key: 'auto', label: 'Nothing: it passes straight through' }, { key: 'record_event', label: 'A record is added or changed' },
+        { key: 'manual', label: 'Someone checks it off' }, { key: 'auto', label: 'Nothing: it passes straight through' }, { key: 'record_event', label: 'A record is added or changed' },
         { key: 'field_value', label: 'A field has a value' }, { key: 'form_signed', label: 'A form is signed' }, { key: 'timer', label: 'A date arrives' },
       ],
       anchors: [
@@ -281,7 +281,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       actionTypes: [
         { key: 'create_task', label: 'Create a task' }, { key: 'update_fields', label: 'Set fields' }, { key: 'change_stage', label: 'Change the stage' }, { key: 'assign_owner', label: 'Assign an owner' }, { key: 'assign_queue', label: 'Put in a queue' },
         { key: 'notify', label: 'Send a notification in the app' }, { key: 'queue_message', label: 'Send an email or text' }, { key: 'create_record', label: 'Create a record' }, { key: 'start_workflow', label: 'Start a workflow' },
-        { key: 'generate_document', label: 'Make a document' }, { key: 'webhook', label: 'Tell a web address' }, { key: 'wait', label: 'Wait' },
+        { key: 'generate_document', label: 'Make a document' }, { key: 'webhook', label: 'Send to a web address (webhook)' }, { key: 'wait', label: 'Wait' },
       ],
       triggerTypes: [
         { key: 'record_created', label: 'A record is created' }, { key: 'record_updated', label: 'A record is changed' }, { key: 'field_changed', label: 'A field changes' }, { key: 'stage_changed', label: 'The stage changes' },
@@ -353,7 +353,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     canEdit(ctx, definition.subject_object);
     await getRecord(ctx, definition.subject_object, body.recordId);
     if (body.atStep && !ctx.can('setup.customize') && !(await agencySetup(ctx.agency.id)).settings.overrideRoles.includes(ctx.role.key)) throw forbidden('Only a supervisor can start a workflow part-way through.');
-    const result = await startInstance(definition, body.recordId, actorOf(ctx), { atStep: body.atStep, note: 'Started by hand.' });
+    const result = await startInstance(definition, body.recordId, actorOf(ctx), { atStep: body.atStep, note: 'Started manually.' });
     if (!result.started) throw badRequest(result.reason ?? 'The workflow could not be started.');
     await idle();
     reply.code(201);
