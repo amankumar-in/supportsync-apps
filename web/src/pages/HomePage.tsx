@@ -29,7 +29,7 @@ function TodayLead({ day, at }: { day: Day; at: number }) {
   const next = day.appointments.filter((a) => !a.all_day && ['scheduled', 'confirmed', 'checked_in'].includes(a.status) && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0];
   if (late.length) return <Lead icon="late" tone="bad" title={late.length === 1 ? '1 task is late' : `${late.length} tasks are late`} actions={<Link to="/tasks?due=overdue"><Button type="primary">Open late tasks</Button></Link>}>{some(late.map((t) => t.subject))}.{due.length > 0 && ` ${due.length} more ${due.length === 1 ? 'is' : 'are'} due today.`}</Lead>;
   if (due.length) return <Lead icon="clock" tone="warn" title={due.length === 1 ? '1 task is due today' : `${due.length} tasks are due today`} actions={<Link to="/tasks"><Button type="primary">Open tasks</Button></Link>}>{some(due.map((t) => t.subject))}.</Lead>;
-  if (next) return <Lead icon="calendar" tone="here" title={`${next.member?.name ?? next.title}, ${formatClock(next.start)}`} actions={<Link to={`/o/calendar_event/${next.event_id}`}><Button type="primary">Open appointment</Button></Link>}>{next.member ? `Next appointment: ${next.title}.` : 'Next appointment.'} No task is due.</Lead>;
+  if (next) return <Lead icon="calendar" tone="here" title={`${next.member?.name ?? next.title}, ${formatClock(next.start)}`} actions={<Link to={`/o/calendar_event/${next.event_id}`}><Button type="primary">Open appointment</Button></Link>}>{next.member ? `Next appointment: ${next.title}.` : 'Next appointment.'} No tasks due.</Lead>;
   return null;
 }
 
