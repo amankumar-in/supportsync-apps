@@ -27,7 +27,9 @@ import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
 import { pictureIds, type RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
+import { platformInfo } from '../platform-console/tenant-info.js';
 import { emailHtml, withHeader, withNotice } from './email-html.js';
+import type { Mail } from './mail.js';
 import { unansweredRules, urgentFollowUps } from './rules-run.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
@@ -53,7 +55,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
   // The same for a sign-in code, whether it went or not.
   if ((row.kind === 'password_reset' && good) || row.kind === 'booking_code' || row.meta.secret === true) {
-    await query(`update outbox_message set body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
+    await query(`update outbox_message set meta = meta - 'mail', body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
   }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
@@ -84,6 +86,8 @@ export const onDelivered = (listener: (event: Delivered) => Promise<void>) => { 
 /** For tests: the registered listeners. */
 export const __test_delivered = deliveredListeners;
 
+/** Emails about SupportSync itself, to the people who work with it. They carry its look, whichever agency they work for. */
+const OURS = new Set(['notification', 'digest', 'staff_reminder', 'daily_agenda', 'staff_security', 'staff_invitation', 'report_delivery', 'operator_alert', 'onboarding']);
 const isTestAddress = (address: string) => (env.MAIL_TEST_RECIPIENTS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).includes(address.toLowerCase());
 /** Whether an email from this agency to this address would stay in the simulator, so that its link has to be handed over on screen. */
 export const emailStaysIn = async (agencyId: string, address: string) => !(await reachesOutside(agencyId, 'email')) && !(isTestAddress(address) && Boolean(adapterFor('email')?.live));
@@ -201,21 +205,21 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true && typeof row.meta.broadcast_id === 'string' ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : answers;
   // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
-  // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
-  if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); if (agency && row.meta.product !== true) body = withNotice(agency, body); html = agency ? emailHtml(agency, body, publicApiUrl(), row.meta.product === true) : null; }
+  // The agency's logo and color, or SupportSync's own for what is about SupportSync itself, unless the message was written with formatting of its own or gives nothing away.
+  const ownLook = channel === 'email' ? await loadAgency(row.agency_id) : null; const product = row.meta.product === true || OURS.has(row.kind ?? '') || (!row.member_id && ownLook !== null && platformInfo(ownLook).company);
+  if (channel === 'email' && !html && !discreet) {
+    const agency = ownLook; if (agency && !product) body = withNotice(agency, body);
+    // The words of a conversation are a letter from one person to another: no title stands over them. A notice that something waits has one.
+    const letter = row.kind === 'template_test' || (row.kind === 'conversation' && row.meta.secret !== true && !['secure_prompt', 'sensitive'].includes(String(row.meta.purpose ?? '')));
+    html = agency ? emailHtml(agency, body, publicApiUrl(), { product, mail: (row.meta.mail as Mail | undefined) ?? null, title: letter ? null : subject }) : null;
+  }
   // Neither carrier takes a key against sending twice: a text or email handed over before the server stopped is never sent again by itself (COMM-274).
   if (channel === 'sms' || adapter.live) {
     if (row.meta.handed_over) return finish(row, 'failed', { error: `It may or may not have been sent: the system stopped while sending this ${channel === 'sms' ? 'text' : 'email'}. Check with the person before you send it again.` });
     await query(`update outbox_message set meta = meta || jsonb_build_object('handed_over', $2::text) where id = $1`, [row.id, now().toISOString()]);
   }
-  // Where nobody reads an answer, the email says so.
-  if (channel === 'email' && !discreet && !sender?.replyTo && row.meta.staff !== true && row.kind !== 'onboarding') {
-    const line = /\b(su|para|usted|tiene)\b/i.test(body) ? 'No responda a este correo: nadie lee las respuestas.' : 'Please do not reply to this email: nobody reads replies.';
-    const at = body.lastIndexOf('\n\n--\n'); body = at < 0 ? `${body}\n\n${line}` : `${body.slice(0, at)}\n\n${line}${body.slice(at)}`;
-    if (html) { const agency = await loadAgency(row.agency_id); if (agency && !row.html) html = emailHtml(agency, body, publicApiUrl(), row.meta.product === true); }
-  }
   // Written after the page with the logo is made from the same words: there the line stands under the name.
-  if (channel === 'email' && !row.html && !discreet && row.kind !== 'onboarding' && row.meta.product !== true) { const agency = await loadAgency(row.agency_id); if (agency) body = withHeader(agency, body); }
+  if (ownLook && !row.html && !discreet && !product) body = withHeader(ownLook, body);
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null, fromAddress: await fromAddressOf(await loadAgency(row.agency_id), { discreet, kind: row.kind, product: row.meta.product === true }) }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   await heardFrom(row.agency_id, channel, result).catch(logFailure('Messaging connections'));
   if (result.ok) {

@@ -22,7 +22,8 @@ import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interva
 import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow, expandRows } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
-import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent, videoLink } from './notify.js';
+import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent } from './notify.js';
+import { bookerMail, contactMail, officeAddress, videoLink } from './appointment-mail.js';
 import { tidyStops } from './message-language.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { addDays, fromLocal, isValidTimeZone, localDate, parseDate, startOfDay, weekdayOf } from './tz.js';
@@ -327,9 +328,8 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
   if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
   if (EMAIL.test(email)) {
-    const es = bookingLanguage(input.language) === 'es';
-    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, kind: 'booking_contact', at: now(), subject: es ? `Recibimos su mensaje: ${agency.name}` : `We received your message: ${agency.name}`,
-      body: [es ? `Hola ${firstName}:` : `Hello ${firstName},`, '', contactWords || (es ? 'Gracias por escribirnos. Nos comunicaremos con usted.' : 'Thank you for contacting us. We will be in touch.')].join('\n') });
+    const { subject, mail } = contactMail(agency.name, firstName, bookingLanguage(input.language) ?? 'en', contactWords);
+    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, kind: 'booking_contact', at: now(), subject, body: mail });
   }
   return { ok: true, message: contactWords || null };
 }
@@ -421,12 +421,8 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: page.calendar_title || (demo ? calendarTitle(demo, bookerLang === 'es') : bookerLang === 'es' ? 'Cita' : 'Appointment') })], { method: 'PUBLISH', now: now() });
     const es = bookerLang === 'es';
     const instant = page.mode === 'instant';
-    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, eventId: row.id, kind: 'booking_confirmation', at: now(),
-      subject: demo && instant ? capital(`${yours(demo, es)} ${es ? 'con' : 'with'} ${demo.host ?? agency.name}`) : es ? (instant ? `Su cita con ${agency.name}` : `Recibimos su solicitud — ${agency.name}`) : instant ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`,
-      body: [es ? `Hola ${firstName}:` : `Hello ${firstName},`, '',
-        demo && instant ? (es ? `${capital(yours(demo, es))}${withHost(demo, es)} quedó programada para el ${when.text}.` : `${capital(yours(demo, es))}${withHost(demo, es)} is booked for ${when.text}.`) : es ? (instant ? `Su cita quedó programada para el ${when.text}.` : `Recibimos su solicitud para el ${when.text}. Le confirmaremos pronto.`) : instant ? `Your appointment is booked for ${when.text}.` : `We received your request for ${when.text}. We will confirm it soon.`,
-        ...(confirmation ? ['', confirmation] : []), ...(forms.some((f) => f.url) ? ['', es ? 'Complete antes de su cita:' : 'Please fill in before your visit:', ...forms.filter((f) => f.url).map((f) => `${f.title}: ${f.url}`)] : []), ...(instant && videoLink(row) ? ['', es ? `Para entrar a la visita por video: ${videoLink(row)}` : demo ? `To join the video demo: ${videoLink(row)}` : `To join the video visit: ${videoLink(row)}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
-      attachments: instant ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
+    const { subject, mail } = await bookerMail(agency, row, instant ? 'booked' : 'requested', { name: firstName, lang: bookerLang, zone: bookerTz, note: confirmation, forms });
+    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, eventId: row.id, kind: 'booking_confirmation', at: now(), subject, body: mail, attachments: instant ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
   } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
   if (phone && input.ok_text === true && !link?.member_id) {
     const es = bookerLang === 'es';
@@ -492,13 +488,6 @@ async function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow
 export async function publicAppointmentView(token: string) {
   const { agency, row, page, language } = await byToken(token);
   return publicAppointment(agency, row, page, language, await officeAddress(agency.id, row));
-}
-
-/** The office to get directions to. A home visit or another address is never put behind a link that needs no sign-in. */
-export async function officeAddress(agencyId: string, row: EventRow): Promise<string | null> {
-  if (row.location_type !== 'site' || !row.site_id || (row.sensitive_tags as string[] | null)?.length) return null;
-  const [site] = await query<{ line: string | null; city: string | null; state: string | null; zip: string | null }>(`select street as line, city, state, zip from o_site where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, row.site_id]);
-  return site?.line ? [site.line, site.city, [site.state, site.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
 }
 
 export async function publicAppointmentIcs(token: string): Promise<string> {

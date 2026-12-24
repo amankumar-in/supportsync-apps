@@ -8,7 +8,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { publicBook, publicSlots } from '../scheduling/booking.js';
-import { videoLink } from '../scheduling/notify.js';
+import { videoLink } from '../scheduling/appointment-mail.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import { bookingChoices, startBooking } from './self-booking.js';
 import { listMessages, MESSAGE_TOPICS, sendMessage, type View } from './service.js';

@@ -5,7 +5,9 @@
 import { guestRefused } from '../portal/visibility.js';
 import { openTags } from '../../db/scope.js';
 import { discreetFor } from '../messaging/discreet.js';
-import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
+import { bookerMail, dayCard, intoCalendar, videoLink } from './appointment-mail.js';
+import { button, hello, type Mail, mailOf, mailText, type MailBlock, text } from '../messaging/mail.js';
+import { calendarTitle, demoOf } from './demo-words.js';
 import { tellInstead } from '../messaging/call-instead.js';
 import { isOff } from '../messaging/notices.js';
 import { query } from '../../db/client.js';
@@ -13,6 +15,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { composeOutside, pickVariant, renderTemplate as fillTemplate, sensitiveSms } from '../messaging/rules.js';
+import { isOurPage } from '../portal/links.js';
 import { aboutPerson, neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings, titleInEmail } from './access.js';
 import type { EventRow } from './events.js';
 import { REPLY, shortWords, tellsDetails, wordsFor } from './member-words.js';
@@ -64,8 +67,6 @@ export function toIcsEvent(row: EventRow, agencyTz: string, options: { minimal?:
 }
 
 const stripHtml = (value: string | null | undefined) => (value ? value.replace(/<br\s*\/?>(?=.)/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim() || null : null);
-/** Where a member opens a video visit: the agency's own link, else ours. A random value only. */
-export const videoLink = (row: { location_type: string | null; telehealth_url?: unknown; telehealth_room?: unknown }): string | null => (row.location_type !== 'telehealth' ? null : row.telehealth_url ? String(row.telehealth_url) : row.telehealth_room ? `${publicBaseUrl()}/visit/${String(row.telehealth_room)}` : null);
 const locationText = (row: EventRow) => (row.location_type === 'telehealth' ? 'Video visit' : row.location_type === 'phone' ? 'Phone call' : (row.address as string | null) ?? null);
 
 /** Emails staff guests and outside guests an invitation, update or cancellation with a calendar file attached. */
@@ -108,12 +109,11 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
       minimal: neutral, title, organizer: { name: actor.name, email: actor.email },
       attendees: (seeGuests && !neutral ? people : [person]).map((p) => ({ email: p.email, name: p.name, rsvp: p.a.rsvp, optional: p.a.optional })),
     })], { method: what === 'cancelled' ? 'CANCEL' : 'REQUEST', now: now() });
-    const lines = [what === 'cancelled' ? `${actor.name} canceled this event.` : what === 'updated' ? `${actor.name} changed this event.` : `${actor.name} invited you.`, '', title, when.text + (row.all_day ? '' : ` (${tz})`)];
-    if (!person.outside && !neutral && locationText(row)) lines.push(locationText(row)!);
-    if (note && !neutral) lines.push('', note);
-    if (!person.outside) lines.push('', `${publicBaseUrl()}${eventLink(row, tz)}`);
-    else if (what !== 'cancelled') lines.push('', `Answer: ${(await import('./guest-rsvp.js')).rsvpLink(row.id, person.email)}`);
-    await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: subjectFor(title), body: lines.join('\n'), eventId: row.id, userId: person.a.user_id ?? null, kind: `event_${what}`,
+    const place = !person.outside && !neutral ? locationText(row) : null; const off = what === 'cancelled'; const instant = { start: row.start_at.toISOString(), end: row.end_at.toISOString(), zone: tz };
+    const facts = [...(place ? [{ label: 'Where', value: place }] : []), { label: 'From', value: actor.name }];
+    const go: MailBlock[] = !person.outside ? [button(off ? 'Open calendar' : 'View in calendar', `${publicBaseUrl()}${eventLink(row, tz)}`)] : off ? [] : [button('Accept or decline', (await import('./guest-rsvp.js')).rsvpLink(row.id, person.email))];
+    const mail: Mail = { lang: 'en', title, preview: when.text, blocks: [text(off ? `${actor.name} canceled this event.` : what === 'updated' ? `${actor.name} changed this event. Here are the updated details.` : `${actor.name} invited you to this event.`), { kind: 'day', ...instant, ...(row.all_day ? { allDay: true } : {}), ...(off ? { off: true } : {}), facts }, ...(note && !neutral ? [text(note)] : []), ...go] };
+    await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: subjectFor(title), body: mail, eventId: row.id, userId: person.a.user_id ?? null, kind: `event_${what}`,
       attachments: [{ filename: 'invite.ics', content_type: `text/calendar; method=${what === 'cancelled' ? 'CANCEL' : 'REQUEST'}`, content: ics }], at: now() });
     sent++;
   }
@@ -125,21 +125,10 @@ export async function emailBooker(agency: AgencyRow, row: EventRow, what: 'updat
   const asked = row.booking_answers as { contact?: { first_name?: string; email?: string } | null; language?: string | null; time_zone?: string | null } | null | undefined;
   const who = asked?.contact;
   if (!who?.email) return;
-  const es = asked?.language === 'es';
-  const tz = asked?.time_zone || row.time_zone || agency.timezone;
-  const when = formatWhen(row.start_at, tz, false, es ? 'es' : 'en', true).text;
-  const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
-  const join = what === 'updated' ? videoLink(row) : null;
-  const [from] = row.booking_page_id ? await query<{ slug: string }>(`select slug from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, agency.id]) : [];
-  const demo = await demoOf(agency, from?.slug, row); const mine = demo ? capital(yours(demo, es)) : es ? 'Su cita' : 'Your appointment';
-  const lines = what === 'cancelled'
-    ? [es ? `${mine}${demo ? withHost(demo, es) : ''} del ${when} fue cancelada.` : `${mine}${demo ? withHost(demo, es) : ''} on ${when} was canceled.`]
-    : [es ? `${mine}${demo ? withHost(demo, es) : ''} ahora es el ${when}.` : `${mine}${demo ? withHost(demo, es) : ''} is now on ${when}.`, ...(join ? ['', es ? `Para entrar a la visita por video: ${join}` : `To join the video call: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`];
-  const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: demo ? calendarTitle(demo, es) : es ? 'Cita' : 'Appointment' })], { method: what === 'cancelled' ? 'CANCEL' : 'PUBLISH', now: now() });
-  await queueOutbox({ agencyId: agency.id, channel: 'email', to: who.email, eventId: row.id, kind: `booking_${what === 'cancelled' ? 'canceled' : 'moved'}`, at: now(),
-    subject: demo ? (what === 'cancelled' ? `${mine} ${es ? 'fue cancelada' : 'was canceled'}: ${agency.name}` : `${es ? 'Nueva hora de' : 'New time for'} ${yours(demo, es)}: ${agency.name}`) : what === 'cancelled' ? (es ? `Cita cancelada: ${agency.name}` : `Appointment canceled: ${agency.name}`) : es ? `Nueva hora de su cita: ${agency.name}` : `New time for your appointment: ${agency.name}`,
-    body: [es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`, '', ...lines].join('\n'),
-    attachments: [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] });
+  const lang = asked?.language === 'es' ? 'es' : 'en'; const { subject, mail } = await bookerMail(agency, row, what === 'cancelled' ? 'canceled' : 'moved', { name: who.first_name, lang, zone: asked?.time_zone || (row.time_zone as string | null) || agency.timezone });
+  const [from] = row.booking_page_id ? await query<{ slug: string }>(`select slug from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, agency.id]) : []; const demo = await demoOf(agency, from?.slug, row);
+  const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: demo ? calendarTitle(demo, lang === 'es') : lang === 'es' ? 'Cita' : 'Appointment' })], { method: what === 'cancelled' ? 'CANCEL' : 'PUBLISH', now: now() });
+  await queueOutbox({ agencyId: agency.id, channel: 'email', to: who.email, eventId: row.id, kind: `booking_${what === 'cancelled' ? 'canceled' : 'moved'}`, at: now(), subject, body: mail, attachments: [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] });
 }
 
 export interface MemberContact { id: string; first_name: string; last_name?: string | null; preferred_name: string | null; phone: string | null; safe_phone?: string | null; email: string | null; ok_text: boolean | null; unsafe_to_text?: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; staff_assisted?: boolean | null; notices_off?: string[] | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
@@ -178,7 +167,7 @@ export interface MemberMessageOptions {
   channel?: 'sms' | 'email'; /** Only these channels may be used; the member's preferred one comes first. */ channels?: Array<'sms' | 'email'>;
   start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string;
 }
-export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null; /** Only "Please call us". */ call_us?: true } | { ok: false; reason: NotSent };
+export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null; /** An email in its parts. */ mail?: Mail; /** Only "Please call us". */ call_us?: true } | { ok: false; reason: NotSent };
 
 /**
  * Writes one message to a member about an appointment, if they allow it. Nothing is sent.
@@ -254,9 +243,26 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const linked = brief && video && long(`${body.text} ${video}`, chosen.lang) ? `${sender}: ${lang === 'es' ? 'visita por video' : 'video visit'}${details ? ` ${when.date}, ${when.time}` : ''}: ${join}` : null;
   if (linked && !long(linked, chosen.lang)) body = { ...body, text: linked };
   const withVideo = !video || body.text.includes(join!) || (brief && long(`${body.text} ${video}`, chosen.lang)) ? body.text : channel === 'sms' ? `${body.text} ${video}` : /\n\n[^\n]*$/.test(body.text) ? body.text.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`) : `${body.text}\n\n${video}`;
-  const words = chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: sender, subject: subject.text || null, lang: chosen.lang }) : { subject: channel === 'email' ? subject.text : null, body: withVideo };
+  // The agency's name and notice under an email are added as it leaves (decide), so they do not stand in the words here.
+  const mail = channel === 'email' ? await memberMail(agency, row, purpose, withVideo, chosen.lang, chosen.templateId ? tellsDetails(chosen.body) : true, start, tidyStops(`${when.date} ${chosen.lang === 'es' ? 'a las' : 'at'} ${when.time}`)) : null;
+  const words = mail ? { subject: subject.text || (chosen.lang === 'es' ? `Un mensaje de ${sender}` : `A message from ${sender}`), body: mailText(mail), mail } : chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: sender, lang: chosen.lang }) : { subject: null, body: withVideo };
   const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return channel === 'sms' && canEmail && !options.channel && !options.channels?.length ? composeMemberMessage(agency, row, memberId, purpose, { ...options, channel: 'email' }) : { ok: false, reason: 'call_only' };
   return { ok: true, channel, to, language: chosen.lang, send_after: sendAfter, ...(quiet ?? words) };
+}
+const TITLES: Record<MemberMessagePurpose, { en: string; es: string }> = { reminder: { en: 'Your appointment is coming up', es: 'Su cita es pronto' }, confirm: { en: 'Please confirm your appointment', es: 'Confirme su cita' }, created: { en: 'Your appointment is booked', es: 'Su cita está programada' }, changed: { en: 'Your appointment has changed', es: 'Su cita cambió' }, cancelled: { en: 'Your appointment was canceled', es: 'Su cita fue cancelada' },
+  slot_offer: { en: 'An earlier time is available', es: 'Hay un horario disponible' }, slot_filled: { en: 'That time has been taken', es: 'Ese horario ya fue tomado' }, request_accepted: { en: 'Your appointment is booked', es: 'Su cita está programada' }, request_proposed: { en: 'Does this time work for you?', es: '¿Le funciona esta hora?' }, request_declined: { en: 'About your appointment request', es: 'Sobre su solicitud de cita' }, feedback: { en: 'How was your visit?', es: '¿Cómo estuvo su visita?' } };
+/** The email to a member: the words of the template, with the day and time drawn above the first button when the words tell them (`tells`), and a way to put it into the member's calendar. */
+async function memberMail(agency: AgencyRow, row: EventRow, purpose: MemberMessagePurpose, words: string, lang: 'en' | 'es', tells: boolean, start: Date, whenLine: string): Promise<Mail> {
+  const mail = mailOf(words, isOurPage); const blocks = [...mail.blocks]; const zone = (row.time_zone as string | null) || agency.timezone;
+  if (tells && purpose !== 'request_declined' && purpose !== 'feedback' && purpose !== 'slot_filled') {
+    const first = blocks.findIndex((b) => b.kind === 'button'); const last = blocks.findLastIndex((b) => b.kind === 'button');
+    const calendar = ['reminder', 'confirm', 'created', 'changed', 'request_accepted'].includes(purpose) && !row.all_day ? [intoCalendar(row, lang === 'es' ? 'Cita' : 'Appointment', start)] : [];
+    if (last >= 0) blocks.splice(last + 1, 0, ...calendar);
+    // A line that holds only the day and time becomes the calendar page. Words that tell them in a sentence keep it, and the page stands above the first button.
+    const line = blocks.findIndex((b) => b.kind === 'text' && b.text === whenLine); const card = await dayCard(agency, row, { lang, zone, start, ...(line < 0 ? { said: true } : {}), ...(purpose === 'cancelled' ? { off: true } : {}) });
+    if (line >= 0) blocks.splice(line, 1, card); else blocks.splice(first >= 0 ? first : Math.min(2, blocks.length), 0, card);
+  }
+  return { ...mail, lang, title: TITLES[purpose][lang], blocks };
 }
 interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }
 
@@ -272,7 +278,7 @@ export async function messageMember(agency: AgencyRow, row: EventRow, memberId: 
     if (made.reason === 'staff_assisted' && purpose !== 'feedback') { const start = options.start ?? row.start_at; await tellInstead(agency.id, memberId, { what: TELL[purpose], key: `${row.id}:${start.toISOString()}:${purpose === 'confirm' ? 'reminder' : purpose}`, detail: `Appointment: ${formatWhen(start, agency.timezone, row.all_day === true).text}`, episodeId: (row.episode_id as string | null) ?? null, fallback: row.staff_id ?? row.organizer_id ?? null, before: purpose === 'reminder' || purpose === 'confirm' ? dayIn(agency.timezone, start) : null }); }
     return { queued: false, reason: made.reason };
   }
-  await queueOutbox({ agencyId: agency.id, channel: made.channel, to: made.to, subject: made.subject, body: made.body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter: made.send_after, at: now(),
+  await queueOutbox({ agencyId: agency.id, channel: made.channel, to: made.to, subject: made.subject, body: made.mail ?? made.body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter: made.send_after, at: now(),
     // Every sending rule of messaging is checked when it leaves; what may not go becomes a task to call.
     meta: { recheck: true, use: 'appointment', ...(ANSWERS.includes(purpose) ? { answer: true } : {}), person_object: 'member', person_id: memberId, purpose: made.call_us ? 'sensitive' : 'operational', staff_body: made.body, staff_subject: made.subject, from_template: true } });
   return { queued: true, channel: made.channel, send_after: made.send_after };

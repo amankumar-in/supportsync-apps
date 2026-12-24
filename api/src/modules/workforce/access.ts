@@ -6,6 +6,7 @@
 //   active       may sign in
 //   deactivated  may not sign in; records and history stay
 import { settleDuties } from './duties.js';
+import { button, hello, small, text } from '../messaging/mail.js';
 import { waysOf } from '../../auth/devices.js';
 import { passwordProblem } from '../../auth/passwords.js';
 import { fieldError } from '../../platform/actions.js';
@@ -47,8 +48,9 @@ async function newInvitation(ctx: Ctx, email: string, name: string, roleId: stri
     [ctx.agency.id, email, name, roleId, randomBytes(32).toString('base64url'), ctx.user.id, new Date(at.getTime() + INVITATION_DAYS * 86400_000), at]);
   const [person] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
   // The email names no role and no work of the agency, and says that the code comes another way.
-  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true, product: true }, at, subject: 'Your SupportSync account',
-    body: [`Hello ${name},`, '', `${ctx.agency.name} made an account for you. Open this link to set it up:`, '', `${publicBaseUrl()}/invite/${row!.token}`, '', `You also need a code, which your administrator gives you in person or by phone. The link works for ${INVITATION_DAYS} days.`].join('\n') });
+  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true, product: true }, at, subject: `${ctx.user.name} invited you to SupportSync`,
+    body: { lang: 'en', title: `Join ${ctx.agency.name} on SupportSync`, preview: 'Set up your account to get started.', blocks: [hello(name.split(' ')[0]), text(`${ctx.user.name} invited you to join ${ctx.agency.name} on SupportSync. Set up your account to get started.`), button('Set up your account', `${publicBaseUrl()}/invite/${row!.token}`, true),
+      text('You’ll be asked for a code. Your administrator will give it to you in person or by phone.'), small(`This invitation is for ${email} and expires in ${INVITATION_DAYS}\u00a0days.`)] } });
   return { ...row!, code: person ? await joinCode(ctx, person.id) : null };
 }
 

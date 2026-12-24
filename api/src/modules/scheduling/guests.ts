@@ -1,6 +1,8 @@
 // Messages to a person who booked online and is not a member: a prospect, a partner, someone asking for help. They get a
 // reminder before the visit, a follow-up after it, and a way to rebook when they missed it. Each goes out once.
-import { demoOf, withHost, yours } from './demo-words.js';
+import { bookerMail, type BookerNews } from './appointment-mail.js';
+import { demoOf, yours } from './demo-words.js';
+import { freshRow } from './events.js';
 import { bookingWords } from '../../lib/booking-language.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -55,37 +57,33 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
     // Except our own demo, which says so and with whom.
     const demo = await demoOf(agency, row.page_slug, row);
     const what = demo ? yours(demo, es) : es ? 'su cita' : 'your appointment';
-    const hello = es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`;
     const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
-    const send = async (channel: 'email' | 'sms', kind: string, subject: string, lines: string[], short: string) => {
+    const send = async (channel: 'email' | 'sms', kind: string, news: BookerNews, more: { note?: string | null; feedback?: string | null }, short: string) => {
       const to = channel === 'sms' ? (row.booking_answers?.ok_text === true ? who.phone : null) : who.email;
       if (!to) return;
       // The agency's contact hours hold these as they hold member reminders: one that would arrive at night waits, and a reminder that would then be late is not sent.
       const hours = messagingSettings(agency); const quiet = quietHours(at, tz, hours.quietStart, hours.quietEnd);
       if (quiet.quiet && kind === 'guest_reminder' && quiet.allowedAt >= row.start_at) return;
-      await queueOutbox({ agencyId: agency.id, channel, to, eventId: row.id, kind, at: now(), ...(quiet.quiet ? { sendAfter: quiet.allowedAt } : {}), language: es ? 'es' : 'en', ...(channel === 'email' ? { subject } : {}), body: channel === 'sms' ? tidyStops(short) : lines.map(tidyStops).join('\n') });
+      const full = channel === 'email' ? await freshRow(agency.id, row.id) : null; if (channel === 'email' && !full) return;
+      const made = full && await bookerMail(agency, full, news, { name: who.first_name, lang: es ? 'es' : 'en', zone: tz, ...more });
+      await queueOutbox({ agencyId: agency.id, channel, to, eventId: row.id, kind, at: now(), ...(quiet.quiet ? { sendAfter: quiet.allowedAt } : {}), language: es ? 'es' : 'en', ...(made ? { subject: made.subject } : {}), body: made ? made.mail : tidyStops(short) });
       queued++;
     };
     if (row.start_at > at) {
-      const join = row.telehealth_url ?? (row.location_type === 'telehealth' && row.telehealth_room ? `${publicBaseUrl()}/visit/${row.telehealth_room}` : null);
       for (const r of row.guest_reminders ?? DEFAULT_GUEST_REMINDERS) {
         const due = row.start_at.getTime() - r.minutes * 60000;
         if (due > at.getTime() || row.created_at.getTime() > due) continue;
         if (!(await claim(agency.id, row, `guest:${r.minutes}:${r.channel}`))) continue;
-        await send(r.channel, 'guest_reminder', es ? `Recordatorio: ${what}, ${when.text}` : `Reminder: ${what}, ${when.text}`,
-          [hello, '', es ? `Le recordamos: ${what}${demo ? withHost(demo, es) : ` con ${agency.name}`}, ${when.text}.` : `This is a reminder of ${what}${demo ? withHost(demo, es) : ` with ${agency.name}`} on ${when.text}.`,
-            ...(join ? ['', es ? `Para entrar a la videollamada: ${join}` : `To join by video: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`],
+        await send(r.channel, 'guest_reminder', 'reminder', {},
           es ? `${agency.name}: le recordamos ${what}, ${when.text}. ${manage}` : `${agency.name}: reminder of ${what}, ${when.text}. ${manage}`);
       }
     } else {
       const missed = row.status === 'no_show';
-      const rate = !missed && row.ask_feedback ? (es ? `Cuéntenos cómo le fue: ${publicBaseUrl()}/feedback/${row.confirm_token}` : `Tell us how it went: ${publicBaseUrl()}/feedback/${row.confirm_token}`) : null;
+      const rate = !missed && row.ask_feedback ? `${publicBaseUrl()}/feedback/${row.confirm_token}` : null;
       const text = missed ? said.no_show_message || row.no_show_message : said.follow_up_message || row.follow_up_message;
       if (!(text?.trim() || rate) || row.end_at.getTime() + Number(row.follow_up_hours ?? 2) * 3_600_000 > at.getTime()) continue;
       if (!(await claim(agency.id, row, missed ? 'guest:no_show' : 'guest:follow_up'))) continue;
-      const again = `${publicBaseUrl()}/book/${agency.slug}/${row.page_slug}`;
-      await send('email', missed ? 'guest_no_show' : 'guest_follow_up', missed ? (es ? `No pudimos vernos: ${what}` : `We missed you: ${what}`) : es ? `Gracias por su tiempo: ${agency.name}` : `Thank you for your time: ${agency.name}`,
-        [hello, '', ...(text?.trim() ? [text.trim()] : []), ...(rate ? ['', rate] : []), ...(missed ? ['', es ? `Para elegir otra hora: ${again}` : `To choose another time: ${again}`] : [])], '');
+      await send('email', missed ? 'guest_no_show' : 'guest_follow_up', missed ? 'missed' : 'follow_up', { note: text, feedback: rate }, '');
     }
   }
   return queued;

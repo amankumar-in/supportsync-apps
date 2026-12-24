@@ -10,3 +10,5 @@ export const memberSite = (agency: { slug: string }): string => ownAddresses.of(
 export const memberLink = (agency: { slug: string }, page = '') => `${memberSite(agency)}${memberPath(agency, page)}`;
 /** The same words with every link to an agency's own address turned into ours, for a message that must not show whose it is. */
 export const neutralLinks = (text: string): string => ownAddresses.all().reduce((t, a) => t.replaceAll(`https://${a.host}`, publicBaseUrl()), text);
+/** Whether an address in a message is one of our pages, at our address or an agency's own. */
+export const isOurPage = (url: string): boolean => [publicBaseUrl(), ...ownAddresses.all().map((a) => `https://${a.host}`)].some((o) => url.startsWith(`${o}/`));

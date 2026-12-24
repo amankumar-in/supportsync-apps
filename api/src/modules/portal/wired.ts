@@ -74,7 +74,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
       && (view.self || !isDvService(r.group_service)));
     const { instances } = await expandRows(view.agency.id, rows, from, to, view.agency.timezone, { perSeriesLimit: 60 });
     const staff = await staffNames(view.agency.id, instances.map((i) => i.row.staff_id));
-    const { officeAddress } = await import('../scheduling/booking.js');
+    const { officeAddress } = await import('../scheduling/appointment-mail.js');
     const offices = new Map<string, string | null>();
     for (const i of instances) if (i.row.location_type === 'site' && i.row.site_id && !offices.has(i.row.site_id)) offices.set(i.row.site_id, await officeAddress(view.agency.id, i.row));
     const roleOf = await teamRole(view);
