@@ -1,11 +1,12 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
-import { Avatar, Button, Dropdown, Result, Typography } from 'antd';
+import { Alert, Avatar, Button, Dropdown, Result, Space, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { activeAgency } from '../lib/api';
 import { initials, setDisplayTimeZone } from '../lib/format';
+import { TwoStepCard } from '../modules/setup/TwoStepCard';
 import { Frame } from '../ui/Frame';
 import { Icon, type IconName } from '../ui/Icon';
 import { BrandLogo, BrandMark } from '../shell/Brand';
@@ -77,6 +78,13 @@ export function ConsoleApp() {
     navigate('/o/opportunity');
   };
   const signOut = async () => { await capi('/api/auth/sign-out', { json: {} }).catch(() => undefined); client.clear(); navigate('/sign-in?next=%2Fconsole'); };
+  if (operator.twoStep.missing) return (
+    <div className="ss-center-screen"><div>
+      <Alert type="warning" showIcon className="ss-gap-bottom" title="Operators sign in with two-step verification" />
+      <TwoStepCard />
+      <Space className="ss-gap-top"><Button type="primary" onClick={() => void me.refetch()}>Continue to the console</Button><Button onClick={() => void signOut()}>Sign out</Button></Space>
+    </div></div>
+  );
   const sales = (operator.company || can('sales.settings')) && <Button icon={<Icon name="shop" />} loading={busy} onClick={() => void openSales()}>{operator.company ? 'Sales workspace' : 'Create sales workspace'}</Button>;
   return (
     <Frame
@@ -94,6 +102,7 @@ export function ConsoleApp() {
         </>
       )}
     >
+          {operator.twoStep.off && <Alert type="error" showIcon className="ss-gap-bottom" title="Two-step verification is not required on this console" description="The server lets Operators in without it. A console that holds a real agency cannot be run this way." />}
           <Suspense fallback={<Loading />}>
             <Routes>
               <Route index element={<Navigate to="/console/agencies" replace />} />

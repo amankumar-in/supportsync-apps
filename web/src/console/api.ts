@@ -50,7 +50,7 @@ export function useConsole<T>(key: unknown[], path: string, options: Partial<Use
   return useQuery<T>({ queryKey: ['console', ...key], queryFn: () => capi<T>(path), ...options });
 }
 
-export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null; company: { id: string; slug: string } | null }
+export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null; twoStep: { missing: boolean; off: boolean }; company: { id: string; slug: string } | null }
 
 export interface ConsoleOption { value: string; label: string }
 export interface Module { key: string; name: string; description: string; neverGated?: boolean; finishable?: boolean; scope: 'tenant' | 'cell' | 'seat' }

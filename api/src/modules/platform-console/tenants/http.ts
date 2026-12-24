@@ -1,5 +1,6 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
+import { hasTwoStep, twoStepRule } from '../two-step.js';
 import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
 import { runEndings } from '../endings.js';
@@ -37,9 +38,10 @@ export async function tenantRoutes(app: FastifyInstance) {
   const acting = (o: Operator): Actor & { operator: Operator } => ({ name: o.user.name, side: 'supportsync', operator: o });
 
   app.get('/api/console/me', async (request) => {
-    const o = await requireOperator(request);
+    const o = await requireOperator(request, undefined, { beforeTwoStep: true });
+    const rule = await twoStepRule(); const twoStep = { missing: rule.needed && !(await hasTwoStep(o.user.id)), off: rule.off };
     const company = await companyAgency();
-    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, company: company ? { id: company.id, slug: company.slug } : null };
+    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, company: company ? { id: company.id, slug: company.slug } : null };
   });
   app.get('/api/console/options', async (request) => {
     const o = await requireOperator(request);

@@ -4,7 +4,7 @@
 // Precedent: the UpToDate and Epic Galaxy way of citing a source with its edition beside every statement.
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { agencyToday, dayIn, DEFAULT_ZONE } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -13,6 +13,7 @@ import { registerDdl } from '../../platform/ddl.js';
 
 registerDdl(
   `create table if not exists guidance_source (id uuid primary key default gen_random_uuid(), key text not null, title text not null, issuer text not null, label text not null, number text, edition text not null, language text not null default 'English', plan text, programs text[] not null default '{}', url text, checked_on date, check_due date, restricted boolean not null default false, status text not null default 'staged', sha256 text not null, pages int not null, notes text, created_by text not null, created_at timestamptz not null, approved_by text, approved_at timestamptz, retired_at timestamptz)`,
+  `alter table guidance_source add column if not exists starts_on date`,
   `create unique index if not exists guidance_source_one_active on guidance_source (key) where status = 'active'`,
   `create unique index if not exists guidance_source_file on guidance_source (key, sha256) where status <> 'retired'`,
   `create table if not exists guidance_passage (id bigserial primary key, source_id uuid not null references guidance_source(id) on delete cascade, page int not null, seq int not null, content text not null, tsv tsvector not null)`,
@@ -23,8 +24,8 @@ registerDdl(
 /** What kind of rule a source is. The label is shown with every citation. */
 export const LABELS = { law: 'Law', state: 'State policy', plan: 'Health plan', reference: 'Reference' } as const;
 export type Label = keyof typeof LABELS;
-export interface Source { id: string; key: string; title: string; issuer: string; label: Label; number: string | null; edition: string; language: string; plan: string | null; programs: string[]; url: string | null; checked_on: string | null; check_due: string | null; restricted: boolean; status: 'staged' | 'active' | 'retired'; sha256: string; pages: number; notes: string | null; created_at: Date; approved_by: string | null; approved_at: Date | null }
-const SHOWN = `s.id, s.key, s.title, s.issuer, s.label, s.number, s.edition, s.language, s.plan, s.programs, s.url, s.checked_on::text, s.check_due::text, s.restricted, s.status, s.pages, s.notes, s.sha256, s.created_at, s.approved_by, s.approved_at`;
+export interface Source { id: string; key: string; title: string; issuer: string; label: Label; number: string | null; edition: string; language: string; plan: string | null; programs: string[]; url: string | null; checked_on: string | null; check_due: string | null; restricted: boolean; status: 'staged' | 'active' | 'retired'; sha256: string; pages: number; notes: string | null; created_at: Date; approved_by: string | null; approved_at: Date | null; starts_on: string | null }
+const SHOWN = `s.id, s.key, s.title, s.issuer, s.label, s.number, s.edition, s.language, s.plan, s.programs, s.url, s.checked_on::text, s.check_due::text, s.restricted, s.status, s.pages, s.notes, s.sha256, s.created_at, s.approved_by, s.approved_at, s.starts_on::text`;
 
 /** Splits a page into passages of a few paragraphs, so that a hit points at the right part of it. */
 export function passagesOf(page: string, size = 1500): string[] {
@@ -50,19 +51,31 @@ export async function stageSource(input: NewSource, file: { sha256: string; page
     return { id: s!.id, passages: passages.length };
   });
 }
-/** Puts an edition in use. The one before it stays on file and is no longer searched (TELE-144). */
-export async function activateSource(id: string, by: string): Promise<Source> {
+/** Puts an edition in use, now or from a stated day forward, never backward (CONS-238). The one before it stays on file and is
+ *  no longer searched (TELE-144). */
+export async function activateSource(id: string, by: string, from?: string | null): Promise<Source> {
+  const today = dayIn(DEFAULT_ZONE); if (from && from < today) throw badRequest('An edition starts today or later, never in the past.');
   return transaction(async (q) => {
     const [s] = await q<Source>(`select ${SHOWN} from guidance_source s where s.id = $1 for update`, [id]); if (!s) throw notFound('Source'); if (s.status === 'active') throw conflict('This edition is already in use.');
     // A change to what is in use takes two people: whoever added the new edition cannot be the one who puts it in place of the old (CONS-236).
     const [old] = await q<{ added: string }>(`select n.created_by as added from guidance_source n where n.id = $1 and exists (select 1 from guidance_source a where a.key = n.key and a.status = 'active')`, [id]);
     if (old && old.added === by) throw conflict('You added this edition. Another Operator puts it in place of the one in use.');
-    await q(`update guidance_source set status = 'retired', retired_at = $2 where key = $1 and status = 'active'`, [s.key, now()]); const [done] = await q<Source>(`update guidance_source s set status = 'active', approved_by = $2, approved_at = $3, retired_at = null where s.id = $1 returning ${SHOWN}`, [id, by, now()]); return done!;
+    if (from && from > today) {
+      const [later] = await q<Source>(`update guidance_source s set approved_by = $2, approved_at = $3, starts_on = $4, status = 'staged', retired_at = null where s.id = $1 returning ${SHOWN}`, [id, by, now(), from]); return later!;
+    }
+    await q(`update guidance_source set status = 'retired', retired_at = $2 where key = $1 and status = 'active'`, [s.key, now()]); const [done] = await q<Source>(`update guidance_source s set status = 'active', approved_by = $2, approved_at = $3, retired_at = null, starts_on = null where s.id = $1 returning ${SHOWN}`, [id, by, now()]); return done!;
   });
+}
+/** An approval that has not taken effect can be taken back. */
+export async function cancelStart(id: string): Promise<void> { const r = await query(`update guidance_source set approved_by = null, approved_at = null, starts_on = null where id = $1 and status = 'staged' and starts_on is not null returning id`, [id]); if (!r.length) throw conflict('This edition has no start date to take back.'); }
+/** Editions whose start day has come take over. Asked before the library is read, so no job can be late. */
+async function startDue(): Promise<void> {
+  const due = await query<{ id: string; key: string }>(`select id, key from guidance_source where status = 'staged' and starts_on <= $1 order by starts_on`, [dayIn(DEFAULT_ZONE)]); if (!due.length) return;
+  await transaction(async (q) => { for (const s of due) { await q(`update guidance_source set status = 'retired', retired_at = $2 where key = $1 and status = 'active'`, [s.key, now()]); await q(`update guidance_source set status = 'active', starts_on = null where id = $1 and status = 'staged'`, [s.id]); } });
 }
 export async function retireSource(id: string): Promise<void> { const r = await query(`update guidance_source set status = 'retired', retired_at = $2 where id = $1 and status <> 'retired' returning id`, [id, now()]); if (!r.length) throw notFound('Source'); }
 export async function markChecked(id: string, on: string, due: string | null): Promise<void> { const r = await query(`update guidance_source set checked_on = $2, check_due = $3 where id = $1 and status <> 'retired' returning id`, [id, on, due]); if (!r.length) throw notFound('Source'); }
-export const allSources = (): Promise<Source[]> => query<Source>(`select ${SHOWN} from guidance_source s order by (s.status = 'staged') desc, s.status, s.issuer, s.title`);
+export const allSources = async (): Promise<Source[]> => (await startDue(), query<Source>(`select ${SHOWN} from guidance_source s order by (s.status = 'staged') desc, s.status, s.issuer, s.title`));
 
 // ---------- Search ----------
 
@@ -76,7 +89,7 @@ export interface Hit { source_id: string; title: string; issuer: string; label: 
 const caution = (s: { check_due: string | null; newer: boolean }, today: string): string | null => (s.newer ? 'A newer edition is under review.' : s.check_due && s.check_due < today ? 'The check of this source is overdue.' : null);
 
 export async function searchGuidance(ctx: Ctx, input: { question: string; plan?: string | null; program?: string | null; limit?: number }): Promise<{ hits: Hit[]; plans: string[] }> {
-  const words = searchWords(input.question); const limit = input.limit ?? 8; if (!words) return { hits: [], plans: [] };
+  const words = searchWords(input.question); const limit = input.limit ?? 8; if (!words) return { hits: [], plans: [] }; await startDue();
   const rows = await query<Source & { page: number; content: string; rank: number; newer: boolean }>(
     `select ${SHOWN}, p.page, p.content, ts_rank_cd(p.tsv, w, 33) * (case s.label when 'reference' then 0.8 else 1 end) as rank, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer
        from guidance_passage p join guidance_source s on s.id = p.source_id, websearch_to_tsquery('english', $1) w

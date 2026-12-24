@@ -1,4 +1,5 @@
 // One agency: its record, onboarding, questionnaire, health plans, legal drafts, package and history.
+import { fetchBytes, saveBytes } from '../../modules/documents/api';
 import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography } from 'antd';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
@@ -233,6 +234,7 @@ function Questions({ id, manage }: { id: string; manage: boolean }) {
               : <Space><Typography.Text>No questionnaire link</Typography.Text>{manage && <Button size="small" loading={busy} onClick={() => void save(`/api/console/agencies/${id}/questionnaire-link`, 'POST', {}, 'Link created')}>Create link</Button>}</Space>}
           </Card>
           <Blockers view={view} />
+          <div className="ss-gap-bottom"><Button size="small" onClick={() => void fetchBytes(`/api/console/agencies/${id}/scorecard.csv`).then((f) => saveBytes(f.data, f.type, f.name || 'scorecard.csv'))}>Export scorecard</Button></div>
           <Questionnaire view={view} readOnly={!manage} onAnswer={(q, value) => put(q, { value })} onPlans={(plans) => put('plans', { plans })} onHistory={setAsked} />
           <Modal open={Boolean(asked)} title={asked?.text} footer={null} onCancel={() => setAsked(null)}>
             {history.data?.history.map((h, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{h.byName ?? h.by_name}, {formatDateTime(h.at)}</Typography.Text><div className="ob-comment-body">{typeof h.value === 'string' || typeof h.value === 'number' ? String(h.value) : h.value === null ? 'Cleared' : JSON.stringify(h.value, null, 1)}</div></div>)}

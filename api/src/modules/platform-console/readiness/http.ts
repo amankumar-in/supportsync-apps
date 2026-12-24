@@ -37,6 +37,13 @@ export async function readinessRoutes(app: FastifyInstance) {
     const info = await linkInfo(request.params.id!);
     return { ...(await clientQuestionnaire(request.params.id!)), link: info.token ? `${publicBaseUrl()}/questionnaire/${info.token}` : null, linkCreatedAt: info.createdAt };
   });
+  // The scorecard as a file, with its notice on it (CONS-061).
+  app.get<P>('/api/console/agencies/:id/scorecard.csv', async (request, reply) => {
+    await forAgency(request); const view = await clientQuestionnaire(request.params.id!); const s = view.scorecard;
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
+    const rows: unknown[][] = [[s.notice], [], ['Section', 'Answered', 'Required'], ...s.sections.map((x) => [x.section, x.answered, x.required]), [], ['Ready for go-live review', s.readyForGoLiveReview ? 'Yes' : 'No'], [], ['Blocker', 'Reason'], ...s.blockers.map((b) => [b.question, b.text]), [], ['Follow-up'], ...s.followUps.map((f) => [f])];
+    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="scorecard.csv"').send(rows.map((r) => r.map(cell).join(',')).join('\r\n'));
+  });
   app.put<P>('/api/console/agencies/:id/questionnaire/plans', async (request) => { const o = await forAgency(request, 'readiness.manage'); await setSelectedPlans(request.params.id!, z.object({ plans: z.array(z.string()).max(30) }).parse(request.body).plans, asOperator(o)); return { ok: true }; });
   app.put<P>('/api/console/agencies/:id/questionnaire/:question', async (request) => { const o = await forAgency(request, 'readiness.manage'); await saveAnswer(request.params.id!, request.params.question!, answerBody.parse(request.body).value, asOperator(o)); return { ok: true }; });
   app.put<P>('/api/console/agencies/:id/questionnaire/:question/assignee', async (request) => { const o = await forAgency(request, 'readiness.manage'); await assignQuestion(request.params.id!, request.params.question!, z.object({ assignee: person }).parse(request.body).assignee, asOperator(o)); return { ok: true }; });
