@@ -27,6 +27,7 @@ import { toneOf } from '../../ui/tone';
 
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
+  emailHeld: boolean;
   info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
@@ -119,7 +120,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
               { title: 'Name', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag tone={a.status === 'active' ? 'good' : 'info'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
               { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
-              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status === 'active' && d.info.kind !== 'production' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/password-links/${a.user_id}`, 'POST', undefined, 'Password link made'); if (r) setPassword(r.url); }}>Password link</Button> : a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'New invitation link'); if (r) setInvite(r.url); }}>Resend invitation</Button> : null) }] : []),
+              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status === 'active' && d.emailHeld ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/password-links/${a.user_id}`, 'POST', undefined, 'Password link made'); if (r) setPassword(r.url); }}>Password link</Button> : a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'New invitation link'); if (r) setInvite(r.url); }}>Resend invitation</Button> : null) }] : []),
             ]} />
           </Section>
         </Col>

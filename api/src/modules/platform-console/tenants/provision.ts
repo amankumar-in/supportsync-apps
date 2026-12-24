@@ -285,5 +285,5 @@ export async function tenantDetail(agencyId: string) {
     from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
   const [counts] = await query<{ staff: number; members: number; claims: number }>(`select (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
   const { settings, ...rest } = agency;
-  return { agency: rest, info, entitlements: settings.entitlements ?? null, admins, counts };
+  return { agency: rest, info, emailHeld: !(await reachesOutside(agencyId, 'email')), entitlements: settings.entitlements ?? null, admins, counts };
 }
