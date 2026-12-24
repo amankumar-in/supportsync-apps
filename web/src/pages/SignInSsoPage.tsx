@@ -33,7 +33,7 @@ export function SignInSsoPage() {
   if (busy && (ticket || provider)) return <AuthLayout title={w.sso}><h1 className="ss-auth-title">{w.sso}</h1><p className="ss-auth-lede" role="status"><Spin size="small" /> {w.ssoWait}</p></AuthLayout>;
   if (small) return <AuthLayout title={w.sso}><h1 className="ss-auth-title">{w.sso}</h1>{error ? <Alert type="error" showIcon title={error} /> : <p className="ss-auth-lede">{w.ssoClose}</p>}</AuthLayout>;
   return (
-    <AuthLayout title={w.sso} greet>
+    <AuthLayout title={w.sso}>
       <h1 className="ss-auth-title">{w.sso}</h1>
       <p className="ss-auth-lede">{w.ssoWhy}</p>
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}

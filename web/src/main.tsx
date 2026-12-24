@@ -13,6 +13,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App';
+import { fetchAuthPhotoEarly } from './pages/auth-photo';
 import { ApiError } from './lib/api';
 import { refreshOnChange } from './lib/refresh';
 import { showChangesAtOnce } from './lib/at-once';
@@ -31,6 +32,7 @@ refreshOnChange(queryClient); showChangesAtOnce(queryClient);
 // The release, readable in the browser for support (document.documentElement.dataset.release).
 document.documentElement.dataset.release = __RELEASE__;
 installCrashHandlers();
+fetchAuthPhotoEarly();
 // Back never brings a page out of the browser's memory: after signing out there is nothing to go back to.
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 watchTyping();

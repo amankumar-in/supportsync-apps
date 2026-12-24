@@ -33,7 +33,7 @@ export function SignInVerifyPage() {
   // No device of staff is remembered in place of the second step (PLAT-108).
   const trust = days ? w.remember(days) : null;
   return (
-    <AuthLayout title={w.twoStep} greet>
+    <AuthLayout title={w.twoStep}>
       <h1 className="ss-auth-title">{w.twoStep}</h1>
       <p className="ss-auth-lede">{texted ? w.textCode : backup ? w.backupOnce : w.appCode}</p>
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}

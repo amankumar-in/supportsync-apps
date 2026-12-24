@@ -17,11 +17,11 @@
   --ss-shadow: 0 0 0 1px rgba(16, 32, 56, 0.07), 0 4px 10px rgba(16, 32, 56, 0.07), 0 14px 32px rgba(16, 32, 56, 0.12);
   /* Text: six sizes on screens, one more in a document */
   --ss-font: 'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --ss-text-title: 28px; --ss-line-title: 36px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
+  --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-title: 28px; --ss-line-title: 36px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
   /* Spaces */
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
   /* The page frame, the same on every screen: the title never moves */
-  --ss-menu: 232px; --ss-bar: 56px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px; --ss-auth-wide: 380px; --ss-auth-stacked: 440px;
+  --ss-menu: 232px; --ss-bar: 56px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
   --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
   --ss-touch: 32px; --ss-radius: 6px;
   /* Older names, kept until the last screen that uses them has moved */

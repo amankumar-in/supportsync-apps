@@ -17,6 +17,8 @@ confirmations, the empty page, the long page, the page that could not load. On w
 
 Never cards inside cards, a grid of cards where a table belongs, a row of number tiles over a list that shows the same counts in its tabs, or a dashboard on a record.
 
+On a phone, content sits straight on the page: no card or box around a whole screen's content.
+
 ## 2. The frame
 1. The way back (`Head back`) is in the top bar. The title never moves.
 2. Title, then one status, then one line of facts about it. On every screen about a member: name, date of birth, allergies (`MemberFacts`).

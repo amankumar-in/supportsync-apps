@@ -15,7 +15,7 @@ export function ChoosePage() {
   const words: Record<Place, [string, string]> = { staff: [w.staff, w.staffWhy], member: [w.member, w.memberWhy], console: [w.console, w.consoleWhy] };
   const signOut = async () => { await api('/api/auth/sign-out', { json: {} }).catch(() => undefined); client.clear(); navigate('/sign-in'); };
   return (
-    <AuthLayout title={w.choose} greet>
+    <AuthLayout title={w.choose}>
       <h1 className="ss-auth-title">{w.choose}</h1>
       {!mine.data ? <Spin /> : mine.data.map((place) => (
         <Button key={place} block size="large" className="ss-auth-place" onClick={() => { choosePlace(place); navigate(HOME[place]); }}>
