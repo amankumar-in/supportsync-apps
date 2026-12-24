@@ -282,3 +282,9 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 .rp-counts :is(.ss-metric-label, .ss-metric-base, .ss-metric-compare, .ss-metric-target) { display: none; }
 .rp-counts .rp-counts-open { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 52px; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 @media (max-width: 600px) { .rp-board-head { flex-wrap: nowrap; } }
+/* Calm content: each figure and chart of a dashboard lies on its own panel, and the dashboard keeps its distance from what stands above it. */
+@media (min-width: 601px) {
+  .ss-dash-embedded { margin-top: var(--ss-32); }
+  .ss-dash-embedded > .rp-board-head { border-bottom: 0; }
+  .ss-widget { box-sizing: border-box; padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ss-panel-radius); background: var(--ss-surface); box-shadow: var(--ss-panel-shadow); }
+}

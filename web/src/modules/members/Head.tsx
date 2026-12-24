@@ -69,9 +69,19 @@ function About({ member }: { member: RecordRow }) {
   return (
     <span className="pg-who" role="group" aria-label="Member summary">
       <KeptMember member={member} />
+      {/* Who the person is, then their care, then what to watch for: three short lines, the warnings as marks of their own. */}
       {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${ageWords(String(member.date_of_birth), agencyToday(), age)}`}</span> : <span>No date of birth</span>}
+      {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x}>{x}</span>)}
+      {Boolean(member.interpreter_needed || (member.spoken_language && member.spoken_language !== 'english')) && <span>{[member.spoken_language ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ') || 'Interpreter needed'}</span>}
+      {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reading language: {label('language', member.written_language)}</span>}
       {Boolean(member.number) && <span>{String(member.number)}</span>}
       {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
+      <i className="pg-who-break" aria-hidden />
+      {ep && <span>{[episode?._labels?.program_id, label('episode_stage', ep.stage)].filter(Boolean).join(', ')}</span>}
+      {manager && <span>Care manager {personName(manager)}</span>}
+      {primary && <span>{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
+      {Boolean(member.preferred_contact || member.best_time) && <span>Best time to call: {[member.preferred_contact ? label('contact_method', member.preferred_contact)?.toLowerCase() : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
+      <i className="pg-who-break" aria-hidden />
       {allergies && (allergies.list.length > 0
         ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span></Tooltip>
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
@@ -82,13 +92,6 @@ function About({ member }: { member: RecordRow }) {
       {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}
       {(chart?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={f.severity === 'critical' ? 'is-alert' : 'is-warn'} tabIndex={0}><Icon name="warning" />{f.label ?? words(f.flag ?? f.key ?? '')}</span></Tooltip>)}
       {stay && <span className="is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
-      {Boolean(member.interpreter_needed || (member.spoken_language && member.spoken_language !== 'english')) && <span>{[member.spoken_language ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ') || 'Interpreter needed'}</span>}
-      {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reading language: {label('language', member.written_language)}</span>}
-      {Boolean(member.preferred_contact || member.best_time) && <span>Best time to call: {[member.preferred_contact ? label('contact_method', member.preferred_contact)?.toLowerCase() : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
-      {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x}>{x}</span>)}
-      {ep && <span>{[episode?._labels?.program_id, label('episode_stage', ep.stage)].filter(Boolean).join(', ')}</span>}
-      {manager && <span>Care manager {personName(manager)}</span>}
-      {primary && <span>{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
     </span>
   );
 }

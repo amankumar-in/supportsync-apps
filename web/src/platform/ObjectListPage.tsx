@@ -1,3 +1,4 @@
+import { Face } from '../ui/Face';
 import { DataTable } from './DataTable';
 import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -252,6 +253,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     const at = `${record.id}:${field.key}`; if (cell === at) return <FieldEditor def={def} field={field} record={record} onClose={() => setCell(null)} />;
     return <span className="rd-value">{value}<button type="button" className="rd-pencil" aria-label={`Edit ${field.label} of ${record._name || def.label.toLowerCase()}`} onClick={() => (field.key === 'owner_id' ? setOwned(record) : setCell(at))}><Icon name="edit" /></button></span>;
   };
+  // A list of people shows each one's initials beside the name.
+  const people = def.fields.some((f) => f.key === 'first_name') && def.fields.some((f) => f.key === 'last_name');
   const tableColumns: ColumnsType<RecordRow> = inSight.map((key, index) => {
     const field = fieldOf(def, key);
     if (!field) return null;
@@ -259,7 +262,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     if (pair && index === 0) return {
       key, title: def.label, sorter: { multiple: 1 }, sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null, width: wide ? 220 : undefined, fixed: wide ? 'left' : undefined,
       onCell: () => ({ 'data-label': def.label, className: 'ss-cell-primary' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
-      render: (_: unknown, record: RecordRow) => <span className="ls-name"><Link to={recordPath(object, record.id)} className="ss-row-link">{nameOf(record)}</Link>{columns.includes('number') && record.number ? <small>{String(record.number)}</small> : null}{masked(record.id) && <button type="button" className="ss-row-reveal" onClick={(e) => { e.stopPropagation(); setShownRows((all) => new Set(all).add(record.id)); }}>Show</button>}</span>,
+      render: (_: unknown, record: RecordRow) => <span className={people ? 'ls-name has-face' : 'ls-name'}>{people && <Face name={nameOf(record)} />}<Link to={recordPath(object, record.id)} className="ss-row-link">{nameOf(record)}</Link>{columns.includes('number') && record.number ? <small>{String(record.number)}</small> : null}{masked(record.id) && <button type="button" className="ss-row-reveal" onClick={(e) => { e.stopPropagation(); setShownRows((all) => new Set(all).add(record.id)); }}>Show</button>}</span>,
     };
     return {
       key,

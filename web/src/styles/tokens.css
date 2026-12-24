@@ -4,6 +4,11 @@
   color-scheme: light;
   /* Ink and surfaces */
   --ss-ink: #14233a; --ss-surface: #ffffff; --ss-surface-sunken: #f2f4f7; --ss-surface-raised: #ffffff; --ss-hover: #f6f8fa; --ss-selected: #e9edf3; --ss-line: #e8ecf1; --ss-rule: #d8dee7; --ss-edge: #d3d9e2;
+  /* Calm content: quiet panels, round marks, and six soft colors that tell people apart by their initials. */
+  --ss-panel-radius: 12px; --ss-pill: 999px; --ss-2: 2px; --ss-6: 6px; --ss-10: 10px; --ss-20: 20px; --ss-face: 56px; --ss-face-row: 32px; --ss-row: 56px; --ss-dot: 20px;
+  --ss-panel-shadow: 0 1px 2px rgb(20 35 58 / 4%);
+  --ss-face-1: #e6effd; --ss-face-1-ink: #2a4f9c; --ss-face-2: #e3f4ec; --ss-face-2-ink: #1d6b4a; --ss-face-3: #fdebe3; --ss-face-3-ink: #a2442a;
+  --ss-face-4: #f1e9fb; --ss-face-4-ink: #6540a3; --ss-face-5: #fdf2d6; --ss-face-5-ink: #7d5a0b; --ss-face-6: #e1f3f5; --ss-face-6-ink: #1c6470;
   /* The desk: the menu and the top bar lie on it, and the page is a sheet of paper on it. */
   --ss-canvas: #f3f5f8; --ss-sheet-edge: #e4e8ee; --ss-sheet-radius: 14px;
   --ss-nav: var(--ss-canvas); --ss-nav-text: #3a4860; --ss-avatar: #dfe6f0; --ss-avatar-text: #2b3b54;
@@ -32,6 +37,9 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --ss-ink: #f2f5fa; --ss-surface: #111820; --ss-surface-sunken: #1a2430; --ss-surface-raised: #1a2430; --ss-hover: #18212d; --ss-selected: #212d3c; --ss-line: #26313f; --ss-rule: #33404f; --ss-edge: #3a475a;
+  --ss-panel-shadow: none;
+  --ss-face-1: #1c2f55; --ss-face-1-ink: #a9c4f7; --ss-face-2: #173a2c; --ss-face-2-ink: #9bd8bb; --ss-face-3: #4a2618; --ss-face-3-ink: #f4b8a2;
+  --ss-face-4: #32234f; --ss-face-4-ink: #cdb6f2; --ss-face-5: #43330c; --ss-face-5-ink: #ecd08a; --ss-face-6: #133a40; --ss-face-6-ink: #9ad6de;
   --ss-canvas: #0c1219; --ss-sheet-edge: #222c39; --ss-nav: var(--ss-canvas); --ss-nav-text: #c3ccda; --ss-avatar: #2a3646; --ss-avatar-text: #d3dbe8;
   --ss-coral: #f0785f; --ss-coral-fill: #c9452e; --ss-coral-text: #ff9d87; --ss-coral-soft: #4a2a23; --ss-coral-tint: #2d1c19;
   --ss-good: #5cc48d; --ss-good-bg: #12301f; --ss-warn: #e3ab4d; --ss-warn-bg: #332610; --ss-bad: #ff8fa6; --ss-bad-bg: #3b1622; --ss-bad-fill: #c22a53; --ss-info: #9dbdf8; --ss-info-bg: #17284a; --ss-none: #aab5c6; --ss-none-bg: #222d3a;

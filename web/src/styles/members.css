@@ -18,7 +18,7 @@
 .cs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-32); padding-top: var(--ss-8); }
 .cs > :is(.pg-section, .pg-lead, .pg-stages, .pg-folds) { margin: 0; }
 .cs > .pg-lead { padding-bottom: var(--ss-24); }
-.cs > .pg-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 var(--ss-32); }
+.cs > .pg-facts, .cs > .pg-panel > .pg-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 var(--ss-32); }
 .cs-wrap > * { white-space: normal; }
 .cs-anchor { scroll-margin-top: calc(var(--ss-top) + var(--ss-16)); }
 .cs-card { display: grid; gap: var(--ss-8); }

@@ -288,3 +288,51 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .tk-covers button { display: grid; gap: var(--ss-4); width: 100%; padding: var(--ss-4); border: var(--ant-line-width) solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: none; color: var(--ss-ink); cursor: pointer; overflow-wrap: anywhere; }
 .tk-covers button[aria-pressed='true'] { border-color: var(--ant-color-primary); }
 .tk-covers img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+
+/* ---------- Calm content: what stands on the sheet (owner's review, 2026-12-25) ----------
+   One round shape for every mark; warnings as marks and facts as quiet text; each piece of work on a panel of its own, so a screen reads as a few
+   things and not as forty lines. Phones keep content straight on the page. */
+.pg-tag, .pg-count, .ant-tag { border-radius: var(--ss-pill); }
+.pg-tag { padding: 0 var(--ss-10); line-height: 22px; }
+.ant-tag { padding-inline: var(--ss-10); font-weight: 600; }
+.pg-count { padding: 0 var(--ss-8); }
+
+/* Who a screen is about: who the person is, their care, then what to watch for. */
+.pg-head-main { gap: var(--ss-16); }
+.pg-who { gap: var(--ss-2) var(--ss-20); }
+.pg-who-break { flex-basis: 100%; height: 0; }
+.pg-who :is(.is-alert, .is-warn) { margin-top: var(--ss-6); padding: var(--ss-2) var(--ss-10); border-radius: var(--ss-pill); font-size: var(--ss-text-small); line-height: 20px; }
+.pg-who .is-alert { background: var(--ss-bad-bg); }
+.pg-who .is-warn { background: var(--ss-warn-bg); }
+.pg-who :is(.is-alert, .is-warn) a { color: inherit; font-weight: inherit; }
+.pg-who a[href^='tel:'] { font-weight: 500; }
+
+/* Each piece of work lies on its own panel. */
+@media (min-width: 601px) {
+  .ss-content .pg-section:not(.pg-section .pg-section, .pg-side .pg-section, .pg-fill .pg-section) { margin-top: var(--ss-16); padding: var(--ss-12) var(--ss-20) var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ss-panel-radius); background: var(--ss-surface); box-shadow: var(--ss-panel-shadow); }
+  .ss-content .pg-section > header { margin-bottom: var(--ss-4); border-bottom: 0; }
+  .pg-panel { padding: var(--ss-20) var(--ss-20) var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ss-panel-radius); background: var(--ss-surface); box-shadow: var(--ss-panel-shadow); }
+  .pg-panel > .pg-stages:first-child { margin-bottom: var(--ss-20); }
+  .pg-section .pg-nothing, .pg-section .dt-empty { padding-block: var(--ss-8); }
+  .pg-section .pg-nothing h2 { font-size: var(--ss-text-body); line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
+  .pg-side .pg-block > header { border-bottom: 0; margin-bottom: 0; }
+  .pg-lead { padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-panel-radius); background: var(--ss-canvas); }
+  .pg-lead.is-warn { background: color-mix(in srgb, var(--ss-warn-bg) 55%, var(--ss-surface)); }
+  .pg-lead.is-bad { background: color-mix(in srgb, var(--ss-bad-bg) 60%, var(--ss-surface)); }
+  .pg-lead.is-good { background: color-mix(in srgb, var(--ss-good-bg) 60%, var(--ss-surface)); }
+  .pg-lead.is-here { background: color-mix(in srgb, var(--ss-coral-soft) 60%, var(--ss-surface)); }
+  .pg-lead-words { color: var(--ant-color-text); }
+}
+
+/* Where something stands: what is done is green, where it stands now is coral. */
+.pg-stages li.is-done::before { background: var(--ss-good); opacity: 0.35; }
+.pg-stages .is-done i { border-color: var(--ss-good); background: var(--ss-good); }
+
+/* Lists: a person's initials beside the name, a little more room for each row, and "late" as a mark, not a red sentence. */
+.ls-name.has-face { grid-template-columns: auto auto; justify-content: start; column-gap: var(--ss-12); align-items: center; }
+.ls-name.has-face > small { white-space: nowrap; }
+.ls-name.has-face > .ss-face { grid-row: 1 / span 2; }
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { height: var(--ss-row); }
+.ls-next:is(.is-late, .is-today) small { justify-self: start; margin-top: var(--ss-2); padding: 0 var(--ss-8); border-radius: var(--ss-pill); font-size: var(--ss-text-tag); line-height: 20px; }
+.ls-next.is-late small { background: var(--ss-bad-bg); }
+.ls-next.is-today small { background: var(--ss-warn-bg); }

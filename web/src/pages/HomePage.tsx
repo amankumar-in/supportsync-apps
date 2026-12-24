@@ -20,8 +20,8 @@ import { Waiting } from './Waiting';
 import '../styles/home.css';
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-/** "Call Denise; Renew the authorization; and 3 more." */
-const some = (names: string[], all = names.length) => { const shown = names.slice(0, 2); const rest = Math.max(all, names.length) - shown.length; return rest > 0 ? `${shown.join('; ')}; and ${rest} more` : shown.join('; '); };
+/** The first task in a few words: its subject without the reason after the colon, which the list under the lead shows in full. Two subjects run together read as one long sentence. */
+const first = (names: string[]) => (names[0] ?? '').split(': ')[0]!.replace(/[.;\s]+$/, '');
 
 /** The one thing to know first: late work, then what is due today, then who comes next. */
 function TodayLead({ day, at }: { day: Day; at: number }) {
@@ -29,8 +29,8 @@ function TodayLead({ day, at }: { day: Day; at: number }) {
   const next = day.appointments.filter((a) => !a.all_day && ['scheduled', 'confirmed', 'checked_in'].includes(a.status) && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0];
   // The numbers are the server's count: the lines loaded here stop at 200.
   const nLate = Math.max(late.length, day.counts?.tasks_overdue ?? 0); const nDue = Math.max(due.length, day.counts?.tasks_due ?? 0);
-  if (nLate) return <Lead icon="late" tone="bad" title={nLate === 1 ? '1 task is late' : `${formatNumber(nLate)} tasks are late`} actions={<Link to="/tasks?due=overdue"><Button type="primary">Open late tasks</Button></Link>}>{some(late.map((t) => t.subject), nLate)}.{nDue > 0 && ` ${formatNumber(nDue)} more ${nDue === 1 ? 'is' : 'are'} due today.`}</Lead>;
-  if (nDue) return <Lead icon="clock" tone="warn" title={nDue === 1 ? '1 task is due today' : `${formatNumber(nDue)} tasks are due today`} actions={<Link to="/tasks"><Button type="primary">Open tasks</Button></Link>}>{some(due.map((t) => t.subject), nDue)}.</Lead>;
+  if (nLate) return <Lead icon="late" tone="bad" title={nLate === 1 ? '1 task is late' : `${formatNumber(nLate)} tasks are late`} actions={<Link to="/tasks?due=overdue"><Button type="primary">Open late tasks</Button></Link>}>{late.length > 0 && `Start with: ${first(late.map((t) => t.subject))}.`}{nDue > 0 && ` ${formatNumber(nDue)} more ${nDue === 1 ? 'is' : 'are'} due today.`}</Lead>;
+  if (nDue) return <Lead icon="clock" tone="warn" title={nDue === 1 ? '1 task is due today' : `${formatNumber(nDue)} tasks are due today`} actions={<Link to="/tasks"><Button type="primary">Open tasks</Button></Link>}>{due.length > 0 && `Start with: ${first(due.map((t) => t.subject))}.`}</Lead>;
   if (next) return <Lead icon="calendar" tone="here" title={`${next.member?.name ?? next.title}, ${formatClock(next.start)}`} actions={<Link to={`/o/calendar_event/${next.event_id}`}><Button type="primary">Open appointment</Button></Link>}>{next.member ? `Next appointment: ${next.title}.` : 'Next appointment.'} No tasks due.</Lead>;
   return null;
 }
