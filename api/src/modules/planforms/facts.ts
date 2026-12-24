@@ -212,7 +212,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
     const contact = referral.source_contact_id ? await first<{ first_name: string | null; last_name: string | null; job_title: string | null; phone: string | null; email: string | null }>(
       `select first_name, last_name, job_title, phone, email from o_contact where id = $1 and agency_id = $2`, [referral.source_contact_id, A]) : null;
     r('referral.date', day(referral.referral_date) ?? agencyDay(ctx, referral.received_at), true);
-    r('referral.type', referral.urgency, true);
+    r('referral.type', referral.urgency, true); r('referral.member_agrees', ['yes', 'no'].includes(String(referral.member_agrees)) ? referral.member_agrees : null, true); r('referral.member_agreed_on', day(referral.member_agreed_on));
     r('referral.comments', [str(referral.reason), str(referral.needs)].filter(Boolean).join(' ') || null);
     r('referrer.org', org?.name, true);
     r('referrer.npi', org?.npi);
@@ -269,6 +269,11 @@ export function misfit(s: Subject, form: FormDef): { why: string; unknown: boole
   if (w?.service) { if (!s.service) return open('The service is not recorded. The plan has a form for each service.'); if (w.service !== s.service) return no(`This form is for ${planService(w.service)?.label ?? 'another service'}.`); }
   if (w?.product) { const type = str(s.payer?.type); if (!type) return open('The type of the health plan is not recorded on the payer.'); if (type !== w.product) return no('This form is for another product of the plan.'); }
   return null;
+}
+/** A Community Supports referral goes to the plan only with the member's recorded yes. No answer is no yes (PROG-135). */
+export function noAgreement(s: Subject, form: FormDef): string | null {
+  if (form.kind !== 'referral' || s.program !== 'cs') return null; const said = str(s.referral?.member_agrees);
+  return said === 'yes' ? null : said === 'no' ? 'The member did not agree to this referral.' : 'The member’s answer to the referral is not recorded.';
 }
 /** Why this form cannot be made for this case, or null when it can. */
 export function refusal(s: Subject, form: FormDef): string | null {

@@ -19,7 +19,7 @@ function apply(added: Added): void {
   const types = getPicklist('program_type')!.options;
   for (const p of added.programs) {
     const entry: ProgramEntry = { ...p, statewide: null }; const at = PROGRAMS.findIndex((x) => x.key === p.key); if (at < 0) PROGRAMS.push(entry); else Object.assign(PROGRAMS[at]!, entry);
-    const option = types.find((o) => o.value === p.recordType); if (option) option.label = p.name; else types.splice(Math.max(0, types.findIndex((o) => o.value === 'grant')), 0, { value: p.recordType, label: p.name });
+    const option = types.find((o) => o.value === p.recordType); if (option) option.label = p.name; else types.splice(Math.max(0, types.findIndex((o) => o.value === 'grant')), 0, { value: p.recordType, label: p.name, added: true });
   }
 }
 export const loadAdded = async (): Promise<void> => apply(await getSetting<Added>(KEY, NONE));

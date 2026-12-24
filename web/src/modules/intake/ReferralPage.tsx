@@ -52,7 +52,7 @@ interface Detail {
 const SECTIONS: Array<{ key: string; label: string; fields: string[] }> = [
   { key: 'member', label: 'Member information', fields: ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'guardian_consent'] },
   { key: 'source', label: 'Referral source', fields: ['origin', 'arrived_by', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'service_key', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'referrer_contracted', 'needs_authorization', 'plan_reference'] },
-  { key: 'eligibility', label: 'Eligibility', fields: ['populations', 'member_aware', 'preferred_provider', 'referrer_recommends_self', 'reason', 'needs'] },
+  { key: 'eligibility', label: 'Eligibility', fields: ['populations', 'member_aware', 'member_agrees', 'member_agreed_on', 'preferred_provider', 'referrer_recommends_self', 'reason', 'needs'] },
   { key: 'other', label: 'Other programs', fields: ['other_programs'] },
   { key: 'comments', label: 'Comments', fields: ['notes'] },
 ];

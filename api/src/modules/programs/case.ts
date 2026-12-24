@@ -35,14 +35,21 @@ async function contacts(ctx: Ctx, episode: RecordRow, today: string) {
   return { months: rows, least, average, low: average !== null && average < least };
 }
 
+/** What the plan's own guide says about this service: help for staff, never a rule (PROG-140). */
+async function guideOf(ctx: Ctx, episode: RecordRow) {
+  if (!episode.service_key || !episode.payer_id) return null;
+  const [g] = await query<{ limits: string | null; attachments: string | null; source: string; date: string; document_id: string | null }>(`select guide_limits as limits, guide_attachments as attachments, guide_source as source, to_char(guide_date, 'YYYY-MM-DD') as date, guide_document_id as document_id from o_program_service where agency_id = $1 and service = $2 and payer_id = $3 and deleted_at is null and guide_source is not null and coalesce(guide_limits, guide_attachments) is not null order by guide_date desc limit 1`, [ctx.agency.id, episode.service_key, episode.payer_id]);
+  return g ? { ...g, document_id: ctx.can('document.view') ? g.document_id : null } : null;
+}
+
 export async function caseProgram(ctx: Ctx, episode: RecordRow) {
   const today = agencyToday(ctx); const [p] = await query<{ id: string; name: string; type: string; word_member: string | null; word_episode: string | null; word_visit: string | null; research: string | null }>(`select p.id, ${programNameSql('p', '$3::uuid')} as name, p.type, p.word_member, p.word_episode, p.word_visit, p.research from o_program p where p.id = $1 and p.agency_id = $2`, [episode.program_id, ctx.agency.id, episode.member_id]); if (!p) return null;
   const [cell, months, contract, outreach, made, transfer, sources] = await Promise.all([setup(ctx, episode, p.type), contacts(ctx, episode, today), serviceOfCase(query, ctx.agency.id, episode, today), outreachRule(query, ctx.agency.id, episode, today), outreachMade(query, ctx.agency.id, String(episode.id)), transferOf(ctx, String(episode.id)), clockSources(ctx.agency.id, episode)]);
-  const { memberChecklist } = await import('../documents/files.js'); const papers = ctx.can('document.view') ? (await memberChecklist(ctx, String(episode.member_id))).filter((x) => !x.program || x.program === p.name) : [];
+  const { memberChecklist } = await import('../documents/files.js'); const papers = ctx.can('document.view') ? (await memberChecklist(ctx, String(episode.member_id))).filter((x) => (!x.program || x.program === p.name) && (!x.service || x.service === episode.service_key)) : [];
   const [stay] = ctx.can('custody_stay.view') ? await query<{ id: string; number: string; status: string; facility: string | null; expected: string | null; released: string | null; first_due: string | null; first_on: string | null; second_due: string | null; second_on: string | null; recovery: string | null; prerelease: string | null }>(`select id, number, status, facility_name as facility, to_char(expected_release_on, 'YYYY-MM-DD') as expected, to_char(released_on, 'YYYY-MM-DD') as released, to_char(first_meeting_due, 'YYYY-MM-DD') as first_due, to_char(first_meeting_on, 'YYYY-MM-DD') as first_on, to_char(second_meeting_due, 'YYYY-MM-DD') as second_due, to_char(second_meeting_on, 'YYYY-MM-DD') as second_on, to_char(recovery_due, 'YYYY-MM-DD') as recovery, prerelease_services as prerelease from o_custody_stay where agency_id = $1 and member_id = $2 and deleted_at is null and (status = 'in_custody' or released_on >= $3::date) order by created_at desc limit 1`, [ctx.agency.id, episode.member_id, addDays(today, -90)]) : [];
   return {
     id: p.id, name: p.name, type: p.type, words: { member: p.word_member, episode: p.word_episode, visit: p.word_visit }, cell, contacts: months, sources,
-    service: episode.service_key ? { key: episode.service_key, label: planService(episode.service_key)?.label ?? String(episode.service_key) } : null, contract: { ok: contract.ok, why: contract.why },
+    service: episode.service_key ? { key: episode.service_key, label: planService(episode.service_key)?.label ?? String(episode.service_key) } : null, contract: { ok: contract.ok, why: contract.why }, guide: await guideOf(ctx, episode),
     outreach: outreach ? { ...outreach, made } : null, papers: papers.map((x) => ({ id: x.id, label: x.label, state: x.state })), transfer, custody: stay ?? null, housing: p.type === 'cs' ? await housingUse(ctx, String(episode.member_id)) : [],
     can_transfer: ctx.can('episode.edit') && (isEcmType(p.type) || p.type === 'ccm') && ['outreach', 'enrolled'].includes(String(episode.stage)) && !transfer,
   };

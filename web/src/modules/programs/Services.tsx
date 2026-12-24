@@ -13,7 +13,7 @@ import { ServicePanel } from './ServicePanel';
 
 export interface Line {
   id: string; service: string; label: string; payer_id: string; payer: string; counties: string[] | null; site_id: string | null; site: string | null; product: string | null; mode: string; contract_id: string | null; contract: string | null; contract_evidence: string | null; approval_reference: string | null; subcontractor: string | null;
-  effective_from: string | null; effective_to: string | null; election: string | null; offer: string | null; offer_text: string | null; offer_source: string | null; offer_date: string | null; notes: string | null; state: 'referral' | 'later' | 'ended' | 'current';
+  effective_from: string | null; effective_to: string | null; election: string | null; offer: string | null; offer_text: string | null; offer_source: string | null; offer_date: string | null; notes: string | null; guide_limits: string | null; guide_attachments: string | null; guide_source: string | null; guide_date: string | null; guide_document_id: string | null; guide_document: string | null; state: 'referral' | 'later' | 'ended' | 'current';
 }
 interface View { services: Line[]; can_edit: boolean; contracted: boolean; choices: Array<{ value: string; label: string }> }
 const STATE: Record<Line['state'], [Tone, string]> = { current: ['good', 'In effect'], later: ['info', 'Starts later'], ended: ['none', 'Ended'], referral: ['none', 'Referral only'] };

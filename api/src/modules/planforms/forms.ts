@@ -21,7 +21,7 @@ import { createDocumentFromBuffer, getDocument } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
 import { notify } from '../messaging/notify.js';
 import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
-import { ab133Criteria, formProgram, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
+import { ab133Criteria, formProgram, loadSubject, noAgreement, refusal, transform, type Fix, type Subject } from './facts.js';
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
 import { blankTasks } from '../clinical/assessment-tasks.js';
@@ -680,7 +680,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   // What holds this form is put on record, with a task for a named person, before anything is refused.
   await syncHolds(ctx, record, form, subject, reasonsNow(form, subject, entriesOf(record)));
   const no = refusal(subject, form);
-  if (no) throw conflict(no);
+  if (no) throw conflict(no); const agreed = noAgreement(subject, form); if (agreed) throw conflict(`${agreed} This form can’t be made final without the member’s agreement.`);
   if (needsReview(form) && record.review_status !== 'approved') throw conflict(record.review_status === 'pending' ? 'This assessment is waiting for its reviewer. It can be finalized once it is approved.' : record.review_status === 'returned' ? 'The reviewer returned this assessment. Make the changes and send it for review again.' : 'A second person reviews the assessment before it is signed. Send it for review first.');
   if (!input.statement) throw badRequest('Confirm the statement before finalizing.');
   const state = compute(form, subject, entriesOf(record));
