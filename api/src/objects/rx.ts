@@ -81,7 +81,7 @@ defineObject({
   ...clinical, key: 'rx_request', label: 'Pharmacy request', plural: 'Pharmacy requests', icon: 'swap', numberPrefix: 'RXQ', stageField: 'status', dateField: 'received_on', restrictedField: 'sensitive', nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Request type', 'rx_request_kind', { required: true }), pick('status', 'Status', 'rx_request_status', { ...ro, default: 'pending' }), ref('medication_id', 'Medication on the list', 'medication'), ref('prescription_id', 'Prescription', 'prescription'), ref('pharmacy_id', 'Pharmacy', 'rx_pharmacy'),
-    user('prescriber_id', 'Prescriber', { required: true }), date('received_on', 'Received', { required: true }), pick('received_how', 'Received by', 'rx_received_how', { required: true }), area('message', 'What the pharmacy asks', { required: true, maxLength: 1000 }),
+    user('prescriber_id', 'Prescriber', { required: true }), date('received_on', 'Received', { required: true }), pick('received_how', 'Received by', 'rx_received_how', { required: true }), area('message', 'Pharmacy request', { required: true, maxLength: 1000 }),
     user('decided_by', 'Answered by', ro), datetime('decided_at', 'Answered', ro), text('deny_reason', 'Denial reason', ro), ref('result_id', 'Resulting prescription', 'prescription', ro), bool('replacing', 'Replacing it', ro), bool('sensitive', 'Restricted'),
   ],
   sections: [{ key: 'main', label: 'Request', columns: 2, fields: ['member_id', 'kind', 'status', 'medication_id', 'prescription_id', 'pharmacy_id', 'prescriber_id', 'received_on', 'received_how', 'message', 'decided_by', 'decided_at', 'deny_reason', 'result_id'] }],
