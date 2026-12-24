@@ -1,7 +1,7 @@
 // The actions and tabs the generic record page needs for program records: duties, policies,
 // access reviews and corrective actions.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Progress, Tag } from 'antd';
+import { App, Button, Progress, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
@@ -43,17 +43,21 @@ export function PolicyAcks({ id }: { id: string }) {
 export function DutyHistory({ record }: { record: RecordRow }) {
   return <DataTable size="small" rowKey={(r) => `${r.due}${r.done_on}`} dataSource={(record.completions as Array<{ due: string; done_on: string; by: string; note: string | null; late: boolean }> | null) ?? []} opens={null} pagination={false} locale={{ emptyText: 'Not completed yet' }} columns={[{ title: 'Due date', dataIndex: 'due', render: formatDate }, { title: 'Completed date', dataIndex: 'done_on', render: (v: string, r) => <>{formatDate(v)} {r.late && <Tag color="red">Late</Tag>}</> }, { title: 'Completed by', dataIndex: 'by' }, { title: 'Note', dataIndex: 'note' }]} />;
 }
-interface Reviewed { user_id: string; name: string; role: string; special: string[]; last_seen: string | null; decision: 'keep' | 'change' | null; note: string | null }
-const SPECIAL: Record<string, string> = { 'phi.sensitive': 'Restricted records', 'phi.break_glass': 'Emergency access', 'data.export': 'Export', 'compliance.manage': 'Compliance', 'audit.view': 'Audit log' };
+interface Reviewed { user_id: string; name: string; role: string; more_roles?: string[]; programs?: string[]; tags?: string[]; special: string[]; two_step?: boolean; passkeys?: number; grants?: string[]; access_ends_on?: string | null; flags?: Array<'idle' | 'past' | 'unused'>; last_seen: string | null; decision: 'keep' | 'change' | 'remove' | null; note: string | null }
+const FLAGS = { idle: 'No sign-in for 60 days', past: 'Past its end date', unused: 'No restricted record opened in 90 days' };
+const SPECIAL: Record<string, string> = { 'phi.sensitive': 'Restricted records', 'phi.break_glass': 'Emergency access', 'data.export': 'Export', 'compliance.manage': 'Compliance', 'audit.view': 'Audit log', 'setup.users': 'Manages users', 'setup.roles': 'Manages roles', 'privacy.grant_sensitive': 'Approves restricted access', 'safety.lift_hold': 'Lifts safety holds', 'dv.roster': 'Domestic violence groups', 'offline.use': 'Offline', 'compliance.review_withheld': 'Licensed reviewer' };
 export function ReviewPeople({ record }: { record: RecordRow }) {
   const reload = useReload(); const { meta } = useMeta(); const { message } = App.useApp(); const [dialog, setDialog] = useState<Dialog | null>(null);
   const decide = async (user_id: string, decision: string, note?: unknown) => { await api(`/api/compliance/access-reviews/${record.id}/decide`, { json: { user_id, decision, note: note ?? null } }); await reload(); };
   return (
     <>
       <DataTable<Reviewed> size="small" rowKey="user_id" dataSource={(record.people as Reviewed[] | null) ?? []} opens={null} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No staff' }} columns={[
-        { title: 'Staff', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Role', dataIndex: 'role' }, { title: 'Special access', dataIndex: 'special', render: (v: string[]) => v.map((s) => <Tag key={s}>{SPECIAL[s] ?? s}</Tag>) }, { title: 'Last active', dataIndex: 'last_seen', render: formatDate },
-        { title: 'Decision', render: (_, p) => (p.decision ? <>{p.decision === 'keep' ? <Tag color="green">Keep</Tag> : <Tag color="gold">Change</Tag>}{p.note}</> : p.user_id === meta.user.id ? 'You' : '') },
-        { title: '', render: (_, p) => (record.signed_at || p.user_id === meta.user.id ? null : <><Button size="small" onClick={() => void decide(p.user_id, 'keep').catch((e: unknown) => message.error(e instanceof ApiError ? e.message : 'Could not save.'))}>Keep</Button> <Button size="small" onClick={() => setDialog({ label: 'Request change', asks: [area('note', 'Requested change')], run: (v) => decide(p.user_id, 'change', v.note) })}>Change</Button></>) },
+        { title: 'Staff', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Roles', render: (_, p) => <>{[p.role, ...(p.more_roles ?? [])].map((r) => <div key={r}>{r}</div>)}{p.access_ends_on && <Typography.Text type="secondary">Access ends {formatDate(p.access_ends_on)}</Typography.Text>}</> },
+        { title: 'Programs', render: (_, p) => (p.programs ?? []).join(', ') }, { title: 'Special access', render: (_, p) => <Space wrap size={4}>{[...p.special.map((s) => SPECIAL[s] ?? s), ...(p.tags ?? []), ...(p.grants ?? [])].map((s) => <Tag key={s}>{s}</Tag>)}</Space> },
+        { title: 'Two-step sign-in', render: (_, p) => (p.two_step === undefined ? '' : [p.two_step ? 'Authenticator app' : 'Off', ...(p.passkeys ? [p.passkeys === 1 ? '1 passkey' : `${p.passkeys} passkeys`] : [])].join(', ')) }, { title: 'Last active', dataIndex: 'last_seen', render: formatDate },
+        { title: 'Check', render: (_, p) => <Space wrap size={4}>{(p.flags ?? []).map((f) => <Tag key={f} color="gold">{FLAGS[f]}</Tag>)}</Space> },
+        { title: 'Decision', render: (_, p) => (p.decision ? <>{p.decision === 'keep' ? <Tag color="green">Keep</Tag> : p.decision === 'change' ? <Tag color="gold">Change</Tag> : <Tag color="red">Remove</Tag>}{p.note}</> : p.user_id === meta.user.id ? 'You' : '') },
+        { title: '', render: (_, p) => (record.signed_at || p.user_id === meta.user.id ? null : <><Button size="small" onClick={() => void decide(p.user_id, 'keep').catch((e: unknown) => message.error(e instanceof ApiError ? e.message : 'Could not save.'))}>Keep</Button> <Button size="small" onClick={() => setDialog({ label: 'Request change', asks: [area('note', 'Requested change')], run: (v) => decide(p.user_id, 'change', v.note) })}>Change</Button> <Button size="small" onClick={() => setDialog({ label: `Remove the access of ${p.name}`, asks: [area('note', 'Reason')], run: (v) => decide(p.user_id, 'remove', v.note) })}>Remove</Button></>) },
       ]} />
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
     </>

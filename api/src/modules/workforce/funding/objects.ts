@@ -23,7 +23,7 @@ export const notForTrainees = (ctx: Ctx) => (ctx.role.key === 'trainee' ? 'false
 /** Save hooks do not carry the person's permissions, so the special permission is read from their role here. */
 export async function requirePermission(ctx: HookContext, permission: string, message: string): Promise<void> {
   if (ctx.userId === 'system-automation') return;
-  const rows = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(r.permissions) limit 1`, [ctx.agencyId, ctx.userId, permission]);
+  const rows = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(held_permissions(m.agency_id, m.user_id)) limit 1`, [ctx.agencyId, ctx.userId, permission]);
   if (!rows.length) throw forbidden(message);
 }
 const MANAGE_MESSAGE = 'Your role does not allow you to change grants. Ask an administrator for the “Manage grants, budgets and deliverables” permission.';

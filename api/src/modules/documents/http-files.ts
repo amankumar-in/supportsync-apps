@@ -86,7 +86,7 @@ export async function fileRoutes(app: FastifyInstance) {
     const blocked = blockedFolderIds(ctx, folders);
     const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document d where agency_id = $1 and deleted_at is null and ${CURRENT_COPY} ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} group by folder_id`, [ctx.agency.id]);
     const byFolder = new Map(counts.map((c) => [c.folder_id, c.count]));
-    const roles = await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 order by name`, [ctx.agency.id]);
+    const roles = await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]);
     const teams = await query<{ id: string; name: string }>(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]);
     const [unfiled] = mayFile(ctx) ? await query<{ n: number }>(`select count(*)::int as n from doc_intake i join o_document d on d.id = i.document_id and d.deleted_at is null where i.agency_id = $1 and (i.filed_at is null or i.needs_check)${ctx.can('phi.sensitive') ? '' : ' and coalesce(d.sensitive, false) = false'}`, [ctx.agency.id]) : [];
     const colors = await query<{ tag: string; color: string }>(`select tag, color from doc_tag_color where agency_id = $1`, [ctx.agency.id]);

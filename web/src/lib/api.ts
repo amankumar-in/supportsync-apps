@@ -1,6 +1,7 @@
 import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
+import { whenUnlocked } from './lock';
 import { announceChange } from './refresh';
 import { restrictedHeader } from './restricted';
 
@@ -52,6 +53,9 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');
     if (response.status === 403 && body?.code === 'password_expired' && location.pathname !== '/settings/security') location.assign('/settings/security?expired=1');
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
+    // The screen locked: the request waits for the person and then goes again.
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return api<T>(path, init); }
+    if (response.status === 403 && body?.code === 'passkey_needed') { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl('passkey'))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
@@ -82,6 +86,7 @@ export async function download(path: string, json?: unknown): Promise<void> {
   const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return download(path, json); }
     // A file that names people is handed out after the person confirmed who they are, like a signature.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return download(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');

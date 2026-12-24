@@ -1,5 +1,6 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { reachOf } from '../../platform/staff-roles.js';
 import { mayNameProgram, programWordSql, RESTRICTED } from '../../platform/program-name.js';
 import { ifMissing } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
@@ -292,7 +293,7 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
 /** The members on these entries that this person's role and caseload do not let them see. */
 export async function hiddenMembersFor(ctx: Ctx, rows: EventRow[]): Promise<Set<string>> {
   const ids = [...new Set(rows.flatMap((r) => [...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).map((e) => e.member_id)]))];
-  if (!ids.length || ctx.role.record_access === 'all') return new Set();
+  if (!ids.length || reachOf(ctx, 'member') === 'all') return new Set();
   const { visibleIds } = await import('../../platform/engine.js');
   const seen = await visibleIds(ctx, 'member', ids);
   return new Set(ids.filter((id) => !seen.has(id)));

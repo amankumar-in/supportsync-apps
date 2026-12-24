@@ -5,11 +5,13 @@ import { App, Button, Drawer, Input, Tabs } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Facts, Head, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
+import { OutsideServices } from './OutsideServices';
 import '../../styles/integrations.css';
 import { errorText } from '../visits/Ask';
 
@@ -24,16 +26,18 @@ const USED: State[] = ['trouble', 'connected', 'test', 'paused'];
 const last = (r: Row) => (r.good ? formatDateTime(r.good) : r.simulated ? 'Simulated only' : r.logs ? 'None yet' : 'Not tracked');
 
 export function IntegrationsPage() {
+  const { can } = useMeta();
   const [params, setParams] = useSearchParams(); const [find, setFind] = useState(''); const q = useQuery({ queryKey: ['integrations'], queryFn: () => act<{ integrations: Row[] }>('list_integrations', {}) });
   const set = (next: Record<string, string | null>) => setParams((p) => { for (const [k, v] of Object.entries(next)) if (v) p.set(k, v); else p.delete(k); return p; }, { replace: true });
   const head = <Head title="Integrations" />; if (q.error) return <Page>{head}<Nothing title="The integrations could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Page>;
-  const all = q.data?.integrations ?? []; const tab = params.get('tab') === 'available' ? 'available' : 'used'; const of = (t: string) => all.filter((r) => USED.includes(r.state) === (t === 'used')); const words = find.trim().toLowerCase();
+  const all = q.data?.integrations ?? []; const tab = ['available', 'services'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'used'; const of = (t: string) => all.filter((r) => USED.includes(r.state) === (t === 'used')); const words = find.trim().toLowerCase();
   const rows = of(tab).filter((r) => `${r.name} ${r.group_name} ${r.provider ?? ''} ${r.does}`.toLowerCase().includes(words)).sort((a, b) => Number(b.state === 'trouble') - Number(a.state === 'trouble')); const bad = all.filter((r) => r.state === 'trouble'); const label = (name: string, t: string) => <>{name}{q.data && <Count n={of(t).length} />}</>;
   return (
     <Page>
       {head}
       <Notice of={bad.length > 1 ? [{ tone: 'bad', title: `${bad.length} connections are not working`, why: bad.map((r) => r.name).join(', ') }] : bad.map((r) => ({ tone: 'bad' as const, title: `${r.name} is not working`, why: r.note, action: <Button onClick={() => set({ open: r.key })}>Show errors</Button> }))} />
-      <Tabs activeKey={tab} onChange={(t) => set({ tab: t === 'used' ? null : t })} items={[{ key: 'used', label: label('In use', 'used') }, { key: 'available', label: label('Not connected', 'available') }]} />
+      <Tabs activeKey={tab} onChange={(t) => set({ tab: t === 'used' ? null : t })} items={[{ key: 'used', label: label('In use', 'used') }, { key: 'available', label: label('Not connected', 'available') }, ...(can('setup.agency') ? [{ key: 'services', label: 'Outside services' }] : [])]} />
+      {tab === 'services' ? <OutsideServices /> : <>
       <Input className="ss-gap-bottom ig-find" allowClear prefix={<Icon name="search" />} placeholder="Search integrations" aria-label="Search integrations" value={find} onChange={(e) => setFind(e.target.value)} />
       <DataTable<Row> rowKey="key" loading={q.isLoading} dataSource={rows} pagination={false} opens={{ run: (r) => set({ open: r.key }) }} cards={['Status', 'Last exchange', 'Provider']} locale={{ emptyText: words ? 'No integrations match your search' : tab === 'used' ? 'No integrations in use' : 'No other integrations' }}
         columns={[
@@ -41,6 +45,7 @@ export function IntegrationsPage() {
           ...(tab === 'used' ? [{ title: 'Provider', key: 'provider', width: 170, render: (_: unknown, r: Row) => r.provider ?? '' }, { title: 'Last exchange', key: 'last', width: 170, render: (_: unknown, r: Row) => last(r) }, { title: 'Failed, 24 hours', key: 'failed', width: 120, render: (_: unknown, r: Row) => (r.failed ? <Status tone="bad">{r.failed}</Status> : '') }, { title: 'Waiting', key: 'waiting', width: 90, render: (_: unknown, r: Row) => r.waiting || '' }]
             : [{ title: 'Needed', key: 'needs', render: (_: unknown, r: Row) => (r.needs.length ? r.needs.join('; ') : r.note) }, { title: 'Set up by', key: 'by', width: 170, render: (_: unknown, r: Row) => BY[r.by] }]),
         ]} />
+      </>}
       <Details id={params.get('open')} close={() => set({ open: null })} />
     </Page>
   );

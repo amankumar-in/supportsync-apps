@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { reachOf } from '../../platform/staff-roles.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { openTags } from '../../db/scope.js';
 import { orOpened } from '../../platform/sensitive.js';
@@ -105,13 +106,13 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or coalesce(d.owner_id, d.created_by) = ${params.p(ctx.user.id)} or ${sharedFile()})`);
-  if (options.via && options.via.object !== 'member' && ctx.role.record_access !== 'all') where.push(memberFileSql(ctx, params, options.via));
-  if (!options.viaRecord && ctx.role.record_access !== 'all') {
+  if (options.via && options.via.object !== 'member' && reachOf(ctx, 'document') !== 'all') where.push(memberFileSql(ctx, params, options.via));
+  if (!options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
     const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id))`;
     const shared = () => `${sharedFile()} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[])`;
-    if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
+    if (reachOf(ctx, 'document') === 'team' && ctx.membership.team_id) {
       where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}) or ${shared()})`);
     } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or ${shared()})`);
   }
@@ -217,7 +218,7 @@ export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boo
   where.push(`d.id = ${params.p(id)}`);
   if (!options.deleted) where.push('d.deleted_at is null');
   let [row] = await query<DocumentRow>(`select d.* from o_document d where ${where.join(' and ')}`, params.values);
-  if (!row && !options.viaRecord && ctx.role.record_access !== 'all') {
+  if (!row && !options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     // People with "own" or "team" access may still open a file attached to a record they can open.
     const linked = await query<{ object: string; record_id: string }>(
       `select 'member' as object, member_id as record_id from o_document where id = $1 and agency_id = $2 and member_id is not null union select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [id, ctx.agency.id]);

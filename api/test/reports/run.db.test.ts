@@ -373,7 +373,7 @@ describe.skipIf(!url)('reports with a database', () => {
   });
 
   it('runs every ready-made report without an error', async () => {
-    const wrong: string[] = [];
+    const wrong: string[] = []; await (await import('../../src/platform/actions.js')).allActions().find((a) => a.name === 'open_audit_log')!.run(admin, { reason: 'ZZTEST reports' });
     for (const item of library.LIBRARY_REPORTS) {
       const result = await run.runReport(admin, item.definition, { fiscalStart: 7 }).catch((error: Error) => error);
       if (result instanceof Error) wrong.push(`${item.key}: ${result.message}`);

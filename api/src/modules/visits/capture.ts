@@ -125,7 +125,7 @@ export async function sessionOf(visit: VisitRow): Promise<Session> {
 /** Who asks: their role decides about exceptions, and only staff who may see sensitive records read why a session is refused. */
 export interface Asker { roleId: string | null; roleKey: string | null; seesTags: boolean }
 export async function askerOf(agencyId: string, userId: string | null): Promise<Asker> {
-  const [r] = userId ? await query<{ id: string; key: string; permissions: string[] }>(`select r.id, r.key, r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]) : [];
+  const [r] = userId ? await query<{ id: string; key: string; permissions: string[] }>(`select r.id, r.key, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]) : [];
   return { roleId: r?.id ?? null, roleKey: r?.key ?? null, seesTags: r?.permissions.includes('phi.sensitive') ?? false };
 }
 /** A reason with what to do instead, said once: some reasons already say it. */

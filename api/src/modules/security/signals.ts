@@ -2,7 +2,7 @@
 // from a new country, or keeps failing the identity check. A signal states facts about work with records. It opens no incident, stops nobody
 // and names no member; the privacy officer decides. Precedent: the access alerts in Imprivata FairWarning. Rule: 45 CFR 164.308(a)(1)(ii)(D).
 import { z } from 'zod';
-import { countryKnown, onNewCountry } from '../../auth/events.js';
+import { countryKnown, onLockedOut, onNewCountry } from '../../auth/events.js';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -25,7 +25,7 @@ registerDdl(
 );
 
 export const KINDS = {
-  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated failed identity checks', restricted_matches: 'Repeated order attempts that match restricted information',
+  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated failed identity checks', unusual_hours: 'Records opened at an unusual hour', failed_sign_ins: 'Repeated failed sign-ins', restricted_matches: 'Repeated order attempts that match restricted information',
 } as const;
 type Kind = keyof typeof KINDS;
 interface Fact { name: string; value: string | number }
@@ -70,8 +70,27 @@ async function manyMatches(agencyId: string, userId: string): Promise<void> {
   if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medication attempts for one member today', value: n.tried }]);
 }
 
+/** Hours of the day in which each person opened records in the last weeks, worked out once a day per person. */
+const usualHours = new Map<string, { day: string; hours: Set<number> | null }>();
+/** Below this many days of work nobody knows yet what is usual. */
+const ENOUGH_DAYS = 10;
+async function atOddHour(agencyId: string, userId: string): Promise<void> {
+  const zone = await zoneOf(agencyId); const at = now(); const day = dayIn(zone, at); const key = `${agencyId} ${userId}`; let known = usualHours.get(key);
+  if (known?.day !== day) {
+    const rows = await query<{ hour: number; days: number }>(`select h.hour, (select count(distinct (at at time zone $5)::date)::int from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and at >= ($3::date::timestamp at time zone $5) and at < ($4::date::timestamp at time zone $5)) as days
+       from (select distinct extract(hour from at at time zone $5)::int as hour from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and at >= ($3::date::timestamp at time zone $5) and at < ($4::date::timestamp at time zone $5)) h`, [agencyId, userId, addDays(day, -DAYS), day, zone]);
+    known = { day, hours: rows.length && rows[0]!.days >= ENOUGH_DAYS ? new Set(rows.map((r) => r.hour)) : null }; usualHours.set(key, known);
+  }
+  if (!known.hours) return; const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' }).format(at));
+  // An hour beside a usual one is an early start or a late end.
+  if ([hour - 1, hour, hour + 1].some((h) => known.hours!.has((h + 24) % 24))) return;
+  const [n] = await query<{ opened: number }>(`select count(distinct (object, record_id))::int as opened from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and at >= ${SINCE}`, [agencyId, userId, day, zone, 'unusual_hours']);
+  await raise(agencyId, userId, 'unusual_hours', [{ name: 'Time', value: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at) }, { name: 'Records opened today', value: n?.opened ?? 0 }]);
+}
+
 watchAudit(async (e) => {
   if (!e.agencyId || !e.userId) return;
+  if (e.action === 'view' && e.recordId && e.outcome !== 'refused') await atOddHour(e.agencyId, e.userId);
   if (e.action === 'restricted_match' && e.object === 'member') await manyMatches(e.agencyId, e.userId);
   if (e.restricted) await manyOpens(e.agencyId, e.userId);
   if (e.rows === 'all' || (e.rows && e.rows > 0)) await manyExported(e.agencyId, e.userId, e.rows === 'all');
@@ -81,6 +100,12 @@ const countryName = (code: string) => (code === 'T1' ? 'Tor network' : new Intl.
 onNewCountry(async (userId, country, before) => {
   const agencies = await queryAs<{ agency_id: string }>('sign-in', `select agency_id from membership where user_id = $1 and status = 'active'`, [userId]);
   for (const a of agencies) await inAgency(a.agency_id, () => raise(a.agency_id, userId, 'new_country', [{ name: 'Country', value: countryName(country) }, { name: 'Countries before', value: before.map(countryName).sort().join(', ') }]));
+});
+
+onLockedOut(async (userId) => {
+  for (const a of await queryAs<{ agency_id: string }>('sign-in', `select agency_id from membership where user_id = $1 and status = 'active'`, [userId])) await inAgency(a.agency_id, async () => {
+    const [n] = await queryAs<{ n: number }>('sign-in', `select count(*)::int as n from auth_event where user_id = $1 and outcome in ('failed', 'locked') and at >= $2`, [userId, new Date(now().getTime() - 86_400_000)]);
+    await raise(a.agency_id, userId, 'failed_sign_ins', [{ name: 'Failed sign-ins in 24 hours', value: n?.n ?? 0 }]); });
 });
 
 /** Too many wrong passwords or PINs where the person has to confirm who they are. */

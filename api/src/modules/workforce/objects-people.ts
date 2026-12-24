@@ -173,7 +173,7 @@ defineObject({
       const value = merged(next, existing);
       // Anyone may add or renew their own item. Someone else's, or a site's, is for the people who manage credentialing.
       if (!own && !ctx.system && (value('subject') !== 'staff' || value('user_id') !== ctx.userId || (existing && existing.user_id !== ctx.userId))) {
-        const [role] = await ctx.query<{ permissions: string[] }>(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
+        const [role] = await ctx.query<{ permissions: string[] }>(`select held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
         if (!role?.permissions.some((p) => p === 'credentialing.manage' || p === 'workforce.manage')) throw forbidden('You can add and renew your own credentials. Someone else’s needs the credentialing permission.');
       }
       if (value('subject') === 'staff' && !value('user_id')) throw badRequest('Choose the staff member this credential belongs to.');

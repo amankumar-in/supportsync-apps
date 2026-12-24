@@ -1,4 +1,5 @@
 // Sign-in controls an administrator uses: unlocking a person, and access outside the agency's hours.
+import { heldIds } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { insideHours, openGrant } from '../../auth/access-hours.js';
 import { recordSignIn } from '../../auth/events.js';
@@ -20,7 +21,7 @@ const weekday = (zone: string) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sa
 
 export async function hoursFor(ctx: Ctx) {
   const hours = policyOf(ctx.agency).accessHours;
-  const free = !hours || ctx.can('setup.users') || hours.exemptUsers.includes(ctx.user.id) || hours.exemptRoles.includes(ctx.role.id) || insideHours(hours, ctx.agency.timezone, now()) || Boolean(await openGrant(ctx.agency.id, ctx.user.id));
+  const free = !hours || ctx.can('setup.users') || hours.exemptUsers.includes(ctx.user.id) || heldIds(ctx).some((r) => hours.exemptRoles.includes(r)) || insideHours(hours, ctx.agency.timezone, now()) || Boolean(await openGrant(ctx.agency.id, ctx.user.id));
   return { allowed: free, mode: hours?.mode ?? 'reason', agency: ctx.agency.name, today: hours?.days[weekday(ctx.agency.timezone)] ?? null };
 }
 

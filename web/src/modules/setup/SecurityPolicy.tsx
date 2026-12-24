@@ -11,10 +11,10 @@ type Range = { from: string; to: string } | null;
 export interface AccessHours { mode: 'reason' | 'block'; days: Range[]; exemptRoles: string[]; exemptUsers: string[] }
 export interface Policy {
   minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
-  passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number; accessHours: AccessHours | null;
+  passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number; accessHours: AccessHours | null; passwordSignIn: boolean; adminDeviceKeys: boolean; usOnly: boolean;
 }
-export interface Person { id: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: string | null; locked_until: string | null }
-interface Answer { policy: Policy; people: Person[]; canEdit: boolean; roles: Array<{ id: string; name: string; admin: boolean }> }
+export interface Person { id: string; two_factor_enabled: boolean | null; passkeys: number; sessions: number; last_sign_in: string | null; locked_until: string | null }
+interface Answer { policy: Policy; people: Person[]; always: boolean; canEdit: boolean; roles: Array<{ id: string; name: string; admin: boolean }> }
 export const useSecurity = () => useQuery({ queryKey: ['admin', 'security'], queryFn: () => api<Answer>('/api/admin/security') });
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -26,7 +26,7 @@ export function PolicyTab() {
   const { data, isPending, refetch } = useSecurity();
   const [saving, setSaving] = useState<string | null>(null);
   if (isPending || !data) return <Skeleton active />;
-  const on = data.people.filter((p) => p.two_factor_enabled).length;
+  const on = data.people.filter((p) => p.two_factor_enabled || p.passkeys).length;
   const save = async (part: string, values: Partial<Policy>) => {
     setSaving(part);
     try { await api('/api/admin/security', { method: 'PUT', json: values }); await refetch(); void message.success('Security policy saved'); }
@@ -37,16 +37,19 @@ export function PolicyTab() {
       <Card className="sec-policy" title="Sign-in and passwords">
         <Form layout="vertical" disabled={!data.canEdit} initialValues={{ ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 }}
           onFinish={({ expires, passwordExpiryDays, ...v }) => void save('sign-in', { ...v, passwordExpiryDays: expires ? passwordExpiryDays : null })}>
-          <Form.Item name="requireTwoStep" label="Require two-step verification" extra={`${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} it on. Users who haven't set it up can only open the setup screen.`}>
-            <Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
+          <Form.Item name="requireTwoStep" label="Require a passkey or two-step verification" extra={`${data.always ? 'Always on at agencies with real records. ' : ''}${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} one. Users without one can only open the setup screen.`}>
+            <Radio.Group disabled={data.always || !data.canEdit} optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
           </Form.Item>
+          {data.always && <Form.Item name="passwordSignIn" valuePropName="checked" extra="For staff whose device cannot use a passkey. The passkey stays the first choice on the sign-in page."><Checkbox>Allow a password with an authenticator app</Checkbox></Form.Item>}
+          <Form.Item name="adminDeviceKeys" valuePropName="checked" extra="A passkey that is copied to other devices is then not enough for them."><Checkbox>Administrators need a passkey that stays on one device</Checkbox></Form.Item>
+          <Form.Item name="usOnly" valuePropName="checked" extra="Administrators are told when a sign-in from another country is refused."><Checkbox>Staff sign in only from the United States</Checkbox></Form.Item>
           <Form.Item name="minPasswordLength" label="Minimum password length" extra="Passwords found in public data breaches are always refused."><InputNumber min={12} max={64} precision={0} className="sec-number" suffix="characters" /></Form.Item>
           <Form.Item name="passwordHistory" label="Previous passwords that cannot be reused"><InputNumber min={0} max={24} precision={0} className="sec-number" /></Form.Item>
           <Form.Item name="expires" valuePropName="checked"><Checkbox>Passwords expire</Checkbox></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.expires !== b.expires}>{({ getFieldValue }) => (getFieldValue('expires') ? <Form.Item name="passwordExpiryDays" label="Password lifetime" extra="Staff are reminded 14 days before."><InputNumber min={30} max={365} precision={0} className="sec-number" suffix="days" /></Form.Item> : null)}</Form.Item>
           <Form.Item name="lockoutAttempts" label="Failed attempts before a user is locked out"><InputNumber min={3} max={10} precision={0} className="sec-number" /></Form.Item>
           <Form.Item name="lockoutMinutes" label="Lockout length"><InputNumber min={15} max={1440} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
-          <Form.Item name="idleMinutes" label="Automatic logoff after inactivity"><InputNumber min={5} max={30} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="idleMinutes" label="Lock the screen after inactivity"><InputNumber min={5} max={15} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
           <Form.Item name="maxHours" label="Maximum session length"><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
           <Form.Item name="signingCheck" label="Password or PIN when signing"><Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'each', label: 'Every signature' }, { value: 'minutes', label: 'Once per time window' }, { value: 'off', label: 'Not asked' }]} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? <Form.Item name="signingMinutes" label="Ask again after"><InputNumber min={5} max={60} precision={0} className="sec-number" suffix="minutes" /></Form.Item> : null)}</Form.Item>

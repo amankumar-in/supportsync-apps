@@ -21,6 +21,8 @@ export interface ComplianceSettings {
   fee_per_page: number | null; fee_cap: number | null; fee_source: string | null;
   plan_escalation_text: string | null;
   safety_review_days: number;
+  /** How often the privacy officer reviews who has access. */
+  access_review_months: number;
   /** Signals to the Privacy Officer: how many times a person's usual number, and at least how many restricted records in a day; and how many records exported in a day. */
   signal_times: number; signal_opens: number; signal_rows: number; signal_matches: number;
   /** Notice from a vendor to the agency: the agreement decides. 45 CFR 164.410(b) allows 60 days at most. */
@@ -45,10 +47,10 @@ export const DEFAULTS: ComplianceSettings = {
   part2_mode: false,
   privacy_officer_id: null, backup_officer_id: null, ack_days: null, resolution_days: null, expedited_hours: null,
   inspect_business_days: LAW.inspect_business_days, copies_days: LAW.copies_days, accounting_business_days: 10, accounting_leaves_out_tpo: true, amendment_days: LAW.amendment_days, breach_days: LAW.breach_days,
-  triage_hours_critical: 1, triage_hours_other: 4, review_business_days: 10, fee_per_page: null, fee_cap: null, fee_source: null, plan_escalation_text: null, safety_review_days: 90, signal_times: 3, signal_opens: 20, signal_rows: 500, signal_matches: 3, vendor_notice_business_days: 5, licensed_facility: false, info_blocking_applies: false, tells_data_owner: true, secure_methods: ['plan_portal', 'secure_email', 'in_person'], confirmed: [],
+  triage_hours_critical: 1, triage_hours_other: 4, review_business_days: 10, fee_per_page: null, fee_cap: null, fee_source: null, plan_escalation_text: null, safety_review_days: 90, access_review_months: 3, signal_times: 3, signal_opens: 20, signal_rows: 500, signal_matches: 3, vendor_notice_business_days: 5, licensed_facility: false, info_blocking_applies: false, tells_data_owner: true, secure_methods: ['plan_portal', 'secure_email', 'in_person'], confirmed: [],
 };
 /** Built-in working values the research calls unconfirmed. They are shown with that label until someone confirms them. */
-export const UNCONFIRMED = ['accounting_business_days', 'triage_hours_critical', 'triage_hours_other', 'review_business_days', 'safety_review_days', 'signal_times', 'signal_opens', 'signal_rows', 'signal_matches', 'vendor_notice_business_days', 'tells_data_owner'] as const;
+export const UNCONFIRMED = ['accounting_business_days', 'triage_hours_critical', 'triage_hours_other', 'review_business_days', 'safety_review_days', 'access_review_months', 'signal_times', 'signal_opens', 'signal_rows', 'signal_matches', 'vendor_notice_business_days', 'tells_data_owner'] as const;
 
 const LIMITS: Array<[keyof ComplianceSettings, number, string]> = [
   ['inspect_business_days', LAW.inspect_business_days, 'Inspection within 5 working days (Health and Safety Code 123110(a))'], ['copies_days', LAW.copies_days, 'Copies within 15 days (Health and Safety Code 123110(b))'],
@@ -58,6 +60,7 @@ const LIMITS: Array<[keyof ComplianceSettings, number, string]> = [
 /** A legal limit can be shortened, not lengthened. Returns what is wrong, or null. */
 export function settingsProblem(s: ComplianceSettings): string | null {
   for (const [key, max, law] of LIMITS) { const v = Number(s[key]); if (!(v >= 1) || v > max) return `${law} is a legal limit. Enter a number from 1 to ${max}.`; }
+  if (!(s.access_review_months >= 1 && s.access_review_months <= 12)) return 'Access review: enter 1 to 12 months.';
   if (s.fee_per_page !== null && s.fee_per_page > LAW.page_fee) return `A copy fee cannot be above $${LAW.page_fee.toFixed(2)} a page (Health and Safety Code 123110(j)(2)).`;
   if (s.fee_per_page !== null && s.fee_cap === null) return 'Enter the fee cap before a fee per page.';
   return null;

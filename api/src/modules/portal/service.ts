@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { heldIds } from '../../platform/staff-roles.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { addEvent } from '../messaging/service.js';
 import { addDays } from '../../lib/agency-date.js';
@@ -1028,7 +1029,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
     `select t.id, t.name, t.todo_kind, t.subject as title, t.body, exists (select 1 from o_message_template v where v.variant_of_id = t.id and v.agency_id = t.agency_id and v.language = 'spanish' and v.approved and v.deleted_at is null and coalesce(v.active, true)) as spanish
        from o_message_template t where t.agency_id = $1 and t.channel = 'todo' and t.variant_of_id is null and t.deleted_at is null and coalesce(t.active, true) and (coalesce(t.scope, 'team') = 'team' or t.owner_id = $2) order by t.name`, [ctx.agency.id, ctx.user.id]);
   const rule = (key: string) => settings.todo_rules?.[key];
-  const usable = (key: string) => !rule(key)?.roles?.length || rule(key)!.roles!.includes(ctx.role.id);
+  const usable = (key: string) => !rule(key)?.roles?.length || heldIds(ctx).some((r) => rule(key)!.roles!.includes(r));
   const age = member.date_of_birth ? memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age) : false;
   return {
     member: { id: member.id, name: displayName(member), email: member.email, has_date_of_birth: Boolean(member.date_of_birth), old_enough: age, account_kind: member.date_of_birth ? (memberMayHaveAccount(member.date_of_birth, today, 18) ? 'adult' : age ? 'teen' : null) : null, min_age: settings.min_member_age, safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, reads_spanish: account?.status === 'active' ? account.lang === 'es' : member.written_language === 'spanish' },
@@ -1279,7 +1280,7 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   if (input.kind === 'review' && !detail) throw badRequest('Write the text the member will read.');
   // A step of an approved care plan keeps the plan's own words.
   const used = input.template_id ? portalSettings(ctx.agency).todo_rules?.[input.template_id] : undefined;
-  if (used?.roles?.length && !used.roles.includes(ctx.role.id) && !input.source_key) throw forbidden('Your role may not send this template.');
+  if (used?.roles?.length && !heldIds(ctx).some((r) => used.roles!.includes(r)) && !input.source_key) throw forbidden('Your role may not send this template.');
   if (used?.due_days && input.due_on === undefined) input = { ...input, due_on: addDays(todayIn(ctx.agency.timezone), used.due_days) };
   if (portalSettings(ctx.agency).todo_templates_only && !input.source_key) {
     const standard = standardSpanish(input.kind, { title, question, detail });

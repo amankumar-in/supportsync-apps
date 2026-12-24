@@ -110,7 +110,7 @@ export async function removeAllocationInternal(ctx: Ctx, allocationId: string, r
 
 // ---------- Two people decide ----------
 
-const reviewers = (ctx: Ctx) => query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'grants.flag_review' = any(r.permissions) and m.user_id <> $2`, [ctx.agency.id, ctx.user.id]);
+const reviewers = (ctx: Ctx) => query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'grants.flag_review' = any(held_permissions(m.agency_id, m.user_id)) and m.user_id <> $2`, [ctx.agency.id, ctx.user.id]);
 const load = async (ctx: Ctx, id: string) => { if (!ctx.can('grants.flag_review')) throw forbidden(); return getRecord(ctx, 'funding_flag', id); };
 
 export async function proposeOutcome(ctx: Ctx, flagId: string, input: { resolution: FlagResolution; note: string; counsel?: string | null; clause?: string | null }): Promise<RecordRow> {

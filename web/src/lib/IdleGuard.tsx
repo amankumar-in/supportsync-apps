@@ -1,22 +1,14 @@
-// Signs the person out after 30 minutes without using the app, with a two-minute warning first.
+// Signs a member out of the member website after 30 minutes without using it, with a two-minute warning first. The screen of staff locks instead (shell/ScreenLock.tsx).
 // The server enforces the same limit (api/src/auth/sessions.ts); this makes it visible and keeps
 // the screen from showing records after the session has ended.
 import { Button, Modal, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { API_URL } from '../config';
-import { IDLE_MINUTES, lastActivity, markActivity, signInUrl, WARN_BEFORE_SECONDS, watchActivity } from './activity';
-import { api } from './api';
+import { IDLE_MINUTES, lastActivity, markActivity, WARN_BEFORE_SECONDS, watchActivity } from './activity';
 
-/** The words and the two ways out. Staff pages use these; the member website passes its own, in the member's language. */
+/** The words and the two ways out. In the member's language. */
 export interface IdleWords { title: string; stay: string; text: (time: string) => ReactNode; soon: string; last: string }
-const STAFF: IdleWords = {
-  title: 'Are you still there?', stay: 'Stay signed in',
-  text: (time) => <>For privacy, you’ll be signed out in <strong className="ss-num">{time}</strong> due to inactivity. Unsaved changes may be lost.</>,
-  soon: 'You will be signed out in two minutes unless you choose Stay signed in.', last: 'Thirty seconds left before you are signed out.',
-};
-
-const toStaffSignIn = () => location.assign(signInUrl('session_idle'));
-export function IdleGuard({ words = STAFF, keep = () => api('/api/session'), ended = toStaffSignIn }: { words?: IdleWords; keep?: () => Promise<unknown>; ended?: () => void }) {
+export function IdleGuard({ words, keep, ended }: { words: IdleWords; keep: () => Promise<unknown>; ended: () => void }) {
   const [left, setLeft] = useState<number | null>(null);
   useEffect(() => {
     watchActivity();

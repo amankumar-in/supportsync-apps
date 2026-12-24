@@ -56,7 +56,7 @@ export async function resetFeedToken(ctx: Ctx, calendarId: string, remove = fals
  */
 /** When a person is deactivated or leaves the agency: their outside calendar connections end and the published links of their
  *  own calendars stop working, the same day, with no manual step. */
-export async function revokeCalendarAccessOf(agencyId: string, userId: string, by: { id: string; name: string; ip?: string }): Promise<{ connections: number; links: number }> {
+export async function revokeCalendarAccessOf(agencyId: string, userId: string, by: { id: string | null; name: string; ip?: string | null }): Promise<{ connections: number; links: number }> {
   const connections = await query<{ id: string }>(`delete from calendar_connection where agency_id = $1 and user_id = $2 returning id`, [agencyId, userId]);
   const links = await query<{ id: string }>(`update o_calendar set feed_token = null, updated_at = $3 where agency_id = $1 and staff_id = $2 and feed_token is not null returning id`, [agencyId, userId, now()]);
   if (connections.length || links.length) await audit({ agencyId, userId: by.id, userName: by.name, action: 'calendar.access_revoked', object: 'user', recordId: userId, summary: `Deactivated: ${connections.length} outside calendar ${connections.length === 1 ? 'connection' : 'connections'} ended and ${links.length} published calendar ${links.length === 1 ? 'link' : 'links'} turned off`, ip: by.ip });

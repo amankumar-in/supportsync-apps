@@ -97,7 +97,7 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
 /** A schedule that stops working is told to its owner, or to the people who manage roles when the owner has left. Once, not at every run. */
 async function tellFailure(schedule: ScheduleRow, owner: Ctx | null, message: string): Promise<void> {
   if (schedule.last_status === 'failed') return;
-  const to = owner ? [owner.user.id] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.roles' = any(r.permissions)`, [schedule.agency_id])).map((r) => r.user_id);
+  const to = owner ? [owner.user.id] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.roles' = any(held_permissions(m.agency_id, m.user_id))`, [schedule.agency_id])).map((r) => r.user_id);
   for (const id of to) await notify(schedule.agency_id, id, `Scheduled report not delivered: ${schedule.name}`, message, '/reports/schedules?tab=runs');
 }
 

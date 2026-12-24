@@ -22,6 +22,7 @@ import { ScheduleDrawer } from './ScheduleForm';
 import { useShelf } from './shelf';
 import { SaveView, ViewDialog, ViewPicker } from './Views';
 import { VersionHistory } from './VersionHistory';
+import { needsReason, ReasonToOpen } from '../setup/AuditTrail';
 
 export const RELEASE_STATUS: Record<string, [Tone, string]> = { requested: ['info', 'Waiting for approval'], approved: ['good', 'Approved'], declined: ['bad', 'Declined'], withdrawn: ['none', 'Withdrawn'] };
 export const ReleaseStatus = ({ of }: { of: string }) => <Status tone={RELEASE_STATUS[of]?.[0] ?? 'none'}>{RELEASE_STATUS[of]?.[1] ?? of}</Status>;
@@ -113,7 +114,7 @@ function ReportPage({ id }: { id: string }) {
             <SaveView report={report} filters={filters} />
             <Button type="text" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
           </div>
-          {run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing>
+          {needsReason(run.error) ? <ReasonToOpen onOpened={() => run.refetch()} /> : run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing>
             : !result ? <Skeleton active paragraph={{ rows: 8 }} /> : result.missing ? <MissingModule result={result} /> : (
               <div className={run.isFetching ? 'rp-result ss-widget-loading' : 'rp-result'}>
                 <p className="rp-asof">{!report.totalsOnly && !outside && result.recordCount !== null && <b>{result.recordCount.toLocaleString('en-US')} {things}, </b>}{formatDateTime(result.asOf)}{result.notApplied.length > 0 && `, all ${result.notApplied.map((x) => (x === 'date range' ? 'dates' : `${x}s`)).join(' and ')}`}</p>

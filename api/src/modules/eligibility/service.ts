@@ -332,7 +332,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
     if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw new HttpError(409, 'manual_check', `No electronic eligibility connection is approved for ${payerName}. Set it up under Billing setup > Routes, or check with the payer and record the result.`);
   }
   if (transport !== 'simulator') { const gate = await sendGate(ctx.agency, { what: 'eligibility', payerId: String(payer.id) }); if (gate.go !== 'real') throw new HttpError(409, 'manual_check', gate.message ?? 'Nothing was sent.'); }
-  if (transport !== 'simulator') await beforeLeaving(ctx.agency.id, 'eligibility');
+  if (transport !== 'simulator') await beforeLeaving(ctx.agency.id, 'eligibility', transport === 'stedi' ? { service: 'clearinghouse', provider: 'stedi' } : undefined);
   if (transport !== 'simulator' && !(await served(ctx.agency.id, String(member.id)))) throw badRequest('Eligibility can be checked only for people with a referral, case, appointment, or service at your agency.');
   const practice = prepared.request.usage === 'T' && transport !== 'simulator';
   const startedAt = now();

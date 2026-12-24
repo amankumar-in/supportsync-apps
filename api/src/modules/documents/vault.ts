@@ -19,7 +19,7 @@ export async function recordMismatch(agencyId: string, sha256: string, by?: { id
   if (!first.length) return;
   const docs = await query<{ id: string; number: string }>(`select distinct d.id, d.number from o_document d left join doc_version v on v.document_id = d.id where d.agency_id = $1 and (d.sha256 = $2 or v.sha256 = $2)`, [agencyId, sha256]);
   for (const doc of docs) await audit({ agencyId, userId: by?.id ?? null, userName: by?.name ?? 'SupportSync', action: 'security_event', object: 'document', recordId: doc.id, recordLabel: doc.number, summary: `The stored file of ${doc.number} no longer matches its hash. Stop and investigate.` });
-  const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(r.permissions)`, [agencyId]);
+  const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(held_permissions(m.agency_id, m.user_id))`, [agencyId]);
   const { notifyUsers } = await import('../scheduling/notify.js');
   await notifyUsers(agencyId, admins.map((a) => a.user_id), { kind: 'action', title: `${docs[0]?.number ?? 'A stored file'} failed its integrity check`, link: '/admin/documents?tab=reports' });
 }

@@ -34,7 +34,7 @@ export async function officerFor(agencyId: string, notThese: Array<string | null
   const no = new Set(notThese.filter(Boolean));
   for (const id of [s.privacy_officer_id, s.backup_officer_id]) if (id && !no.has(id) && (await active(agencyId, id))) return id;
   const people = await query<{ user_id: string }>(
-    `select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'compliance.manage' = any(r.permissions)
+    `select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'compliance.manage' = any(held_permissions(m.agency_id, m.user_id))
       order by (r.key = 'privacy_officer') desc, m.created_at`, [agencyId]);
   return people.find((p) => !no.has(p.user_id))?.user_id ?? null;
 }

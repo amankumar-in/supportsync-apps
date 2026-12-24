@@ -1,6 +1,7 @@
 // One handler per kind of configuration a pack can carry. Each handler knows how to read that configuration out of
 // an agency (through an allow-list of keys), check an item against a target agency, apply it and put back what was there.
 // Wherever the owning module has functions for a change, those are used instead of writing to its tables.
+import { lockOf } from '../../../platform/staff-roles.js';
 import { randomUUID } from 'node:crypto';
 import { checkProcess, forgetProcesses, saveProcess, type Gate } from '../../workflow/approvals.js';
 import { count } from '../../../lib/words.js';
@@ -253,8 +254,8 @@ const savedViews: Handler = {
 const roles: Handler = {
   key: 'roles', about: 'Roles with their permissions and record access. The people who hold each role are never copied.',
   async read(env) {
-    const rows = await query<Row>(`select key, name, description, permissions, record_access from role where agency_id = $1 order by key`, [env.agencyId]);
-    return sift('roles', rows.map((r) => ({ key: String(r.key), label: String(r.name), data: { name: r.name, ...(r.description ? { description: r.description } : {}), permissions: [...((r.permissions ?? []) as string[])].sort(), recordAccess: r.record_access } })));
+    const rows = await query<Row>(`select key, name, description, permissions, record_access, based_on from role where agency_id = $1 and retired_at is null order by key`, [env.agencyId]);
+    return sift('roles', rows.map((r) => ({ key: String(r.key), label: String(r.name), data: { name: r.name, ...(r.description ? { description: r.description } : {}), permissions: [...((r.permissions ?? []) as string[])].sort(), recordAccess: r.record_access, ...(r.based_on ? { basedOn: r.based_on } : {}) } })));
   },
   check(item, existing) {
     const out = ok(); const d = item.data;
@@ -273,16 +274,16 @@ const roles: Handler = {
   async apply(env, item) {
     const d = item.data;
     await query(
-      `insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$7,$7)
-       on conflict (agency_id, key) do update set name = excluded.name, description = excluded.description, permissions = excluded.permissions, record_access = excluded.record_access, updated_at = excluded.updated_at`,
-      [env.agencyId, item.key, d.name, d.description ?? null, d.permissions ?? [], d.recordAccess ?? 'own', now()],
+      `insert into role (agency_id, key, name, description, permissions, record_access, system, based_on, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$8,$7,$7)
+       on conflict (agency_id, key) do update set name = excluded.name, description = excluded.description, permissions = excluded.permissions, record_access = excluded.record_access, retired_at = null, updated_at = excluded.updated_at`,
+      [env.agencyId, item.key, d.name, d.description ?? null, ((d.permissions ?? []) as string[]).filter((p) => !lockOf({ key: item.key, based_on: (d.basedOn as string | undefined) ?? null }, p)), d.recordAccess ?? 'own', now(), d.basedOn ?? null],
     );
   },
   async restore(env, key, before) {
     if (before) return roles.apply(env, before);
-    const [used] = await query<{ n: number }>(`select count(*)::int as n from membership m join role r on r.id = m.role_id where r.agency_id = $1 and r.key = $2`, [env.agencyId, key]);
+    const [used] = await query<{ n: number }>(`select count(*)::int as n from (select role_id from membership where agency_id = $1 union all select role_id from staff_role where agency_id = $1) m join role r on r.id = m.role_id where r.key = $2`, [env.agencyId, key]);
     if (used && used.n > 0) throw badRequest(`${used.n} ${used.n === 1 ? 'person holds' : 'people hold'} this role now. Move them to another role first.`);
-    await query(`delete from role where agency_id = $1 and key = $2 and system = false`, [env.agencyId, key]);
+    await query(`update role set retired_at = $3 where agency_id = $1 and key = $2 and system = false and assigned_at is not null`, [env.agencyId, key, now()]); await query(`delete from role where agency_id = $1 and key = $2 and system = false and assigned_at is null`, [env.agencyId, key]);
   },
 };
 

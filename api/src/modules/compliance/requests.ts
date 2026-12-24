@@ -275,7 +275,7 @@ async function allWithheld(ctx: Ctx, r: RecordRow): Promise<boolean> {
 
 async function secondReviewer(ctx: Ctx, r: RecordRow, id: string): Promise<void> {
   if (withheldBy(await itemsOf(ctx, r.id)).has(id)) throw badRequest('Choose a reviewer who did not withhold these records.');
-  const [can] = await query<{ name: string }>(`select u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions)`, [ctx.agency.id, id]);
+  const [can] = await query<{ name: string }>(`select u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id, id]);
   if (!can) throw badRequest('Choose a person who can decide on withheld records.');
   await giveTask(ctx, O, r, 'second', 'Decide second review of', id, null, 'high'); await tell(ctx, id, O, r.id);
 }
@@ -368,7 +368,7 @@ export async function decideItem(ctx: Ctx, requestId: string, itemId: string, in
   } else if (input.action === 'ask') {
     if (!reason) throw badRequest('Reason is required.');
     if (!input.reviewer || input.reviewer === ctx.user.id) throw badRequest('Choose another person as the licensed reviewer.');
-    const [can] = await query<{ name: string }>(`select u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions)`, [ctx.agency.id, input.reviewer]);
+    const [can] = await query<{ name: string }>(`select u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id, input.reviewer]);
     if (!can) throw badRequest('Choose a person who can decide on withheld records.');
     await set(`asked_by = $4, asked_by_name = $5, asked_reason = $6, reviewer_id = $7, reviewer_name = $8, decided_at = null`, [ctx.user.id, ctx.user.name, reason, input.reviewer, can.name]);
     await query(`update o_records_request set status = 'review' where id = $1 and agency_id = $2`, [requestId, ctx.agency.id]);

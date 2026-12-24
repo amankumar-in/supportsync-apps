@@ -196,7 +196,7 @@ describe.skipIf(!url)('prescribing', () => {
     expect(await approve(doctor, r.id, { route: 'electronic', override_reason: 'Checked by hand' })).toMatchObject({ status: 'error' });
     expect((await views.list(doctor, { tab: 'failed' })).rows.map((x) => x.id)).toContain(r.id);
     const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await patchPlatformInfo(agencyId, { kind: 'production', baaReference: 'ZZTEST BAA' });
-    fail = false;
+    fail = false; await expect(rx.resendRx(nurse, r.id)).resolves.toMatchObject({ status: 'error' }); await (await import('../approve-service.js')).approveService('prescribing', 'ZZTEST network');
     expect(await rx.resendRx(nurse, r.id)).toMatchObject({ status: 'sent', sent_to: 'ZZTEST Pharmacy' });
     expect(await task(`prescription:${r.id}:error`)).toMatchObject({ status: 'done' });
     expect((await views.detail(doctor, (await rx.prepareRx(doctor, base({ name: 'Zztestin' }))).id)).warnings).toContainEqual(expect.objectContaining({ kind: 'interaction', severity: 'Major' }));

@@ -17,7 +17,7 @@ export const TABS = ['approval', 'drafts', 'send', 'failed', 'sent', 'canceled',
 export type Tab = (typeof TABS)[number];
 const OF: Record<Tab, string[] | null> = { approval: ['pending'], drafts: ['draft'], send: ['signed'], failed: ['error'], sent: ['sent', 'verified', 'printed', 'faxed', 'on_chart'], canceled: ['cancelled'], all: null };
 
-export const staffWith = (agencyId: string, permission: string) => query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and $2 = any(r.permissions) order by u.name`, [agencyId, permission]);
+export const staffWith = (agencyId: string, permission: string) => query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and $2 = any(held_permissions(m.agency_id, m.user_id)) order by u.name`, [agencyId, permission]);
 const names = async (ids: unknown[]) => new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [ids.filter(Boolean)])).map((u) => [u.id, u.name]));
 
 export async function status(ctx: Ctx) {

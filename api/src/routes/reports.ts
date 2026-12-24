@@ -170,7 +170,7 @@ export async function reportRoutes(app: FastifyInstance) {
     await ensureLibrary(ctx);
     const [reports, dashboards, folders, settings, roles, pending] = await Promise.all([
       listReports(ctx), listDashboards(ctx), listFolders(ctx), getSettings(ctx.agency.id),
-      query(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
+      query(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
       ctx.can('report_release.view') ? query<{ count: number }>(`select count(*)::int as count from o_report_release where agency_id = $1 and deleted_at is null and status = 'requested'`, [ctx.agency.id]) : Promise.resolve([{ count: 0 }]),
     ]);
     return {

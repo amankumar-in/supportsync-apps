@@ -106,7 +106,7 @@ export async function requestRelease(ctx: Ctx, report: ReportRow, input: { recip
   await query(`insert into report_release_copy (agency_id, release_id, report_id, report_version, name, description, object, definition, period_from, period_to, period_text, result, how, metrics, left_out, cautions, pdf_path, pdf_sha256, data_path, data_sha256, practice, cutoff, built_by, created_at)
     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$22)`,
   [ctx.agency.id, record.id, report.id, report.version, report.name, report.description, report.definition.object, JSON.stringify(report.definition), period.from, period.to, period.text, JSON.stringify(built.result), JSON.stringify(built.how), JSON.stringify(built.metrics), JSON.stringify(built.left), JSON.stringify(built.cautions), paths.pdf, sha(pdf), paths.data, sha(data), built.practice, meta.asOf, builder?.saved_by ?? null]);
-  const approvers = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'report_release.edit' = any(r.permissions) and m.user_id <> $2`, [ctx.agency.id, ctx.user.id]);
+  const approvers = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'report_release.edit' = any(held_permissions(m.agency_id, m.user_id)) and m.user_id <> $2`, [ctx.agency.id, ctx.user.id]);
   for (const a of approvers) await notify(ctx.agency.id, a.user_id, 'A report is waiting for your approval', `${ctx.user.name} asked to share “${report.name}” with ${input.recipient}.`, `/reports/releases/${record.id}`, 'approval');
   return record;
 }

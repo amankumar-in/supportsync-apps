@@ -2,6 +2,7 @@
 // staff screen and by the member's join page alike.
 import { startSpeechCapture, type SpeechCapture } from './speechCapture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { markActivity } from '../../lib/activity';
 import type { LocalMedia } from './devices';
 import { Live, type LiveStatus, type Msg } from './live';
 import { Mesh, type IceServer, type PeerMedia, type Quality } from './mesh';
@@ -40,6 +41,8 @@ export interface Closing { next: { start: string; timeZone: string; video: boole
 
 export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOptions) {
   const [status, setStatus] = useState<RoomStatus>('connecting');
+  // Somebody in a call is there, also without touching a key: the screen does not lock under a visit.
+  useEffect(() => { if (status !== 'in') return; const t = window.setInterval(markActivity, 30_000); return () => window.clearInterval(t); }, [status]);
   const [link, setLink] = useState<LiveStatus>('connecting');
   const [me, setMe] = useState<{ id: string; name: string; role: Role; guestRole: string | null }>({ id: seatId, name: '', role: 'member', guestRole: null });
   const [peers, setPeers] = useState<PeerInfo[]>([]);

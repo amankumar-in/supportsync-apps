@@ -484,8 +484,6 @@ export interface ApprovalBody {
   onSubmit?: Action[];
   onApprove?: Action[];
   onReject?: Action[];
-  /** The submitter may not approve their own request. */
-  noSelfApproval?: boolean;
 }
 
 const approverSchema: z.ZodType<ApproverRule> = z.union([
@@ -495,5 +493,4 @@ const approverSchema: z.ZodType<ApproverRule> = z.union([
 export const approvalBodySchema = z.object({
   entry: conditionGroupSchema.optional(), steps: z.array(z.object({ label: text(120), approver: approverSchema, require: z.enum(['any', 'all']).optional() })).min(1).max(10),
   lockFields: z.array(z.string().max(80)).max(200), onSubmit: z.array(actionSchema).max(20).optional(), onApprove: z.array(actionSchema).max(20).optional(), onReject: z.array(actionSchema).max(20).optional(),
-  noSelfApproval: z.boolean().optional(),
 });

@@ -968,13 +968,12 @@ describe.skipIf(!url)('member app journey', () => {
     expect(task!.n).toBe(1);
   });
 
-  it('offers passkeys to members and helpers only, never to staff', async () => {
+  it('offers passkeys to members, helpers and staff', async () => {
     // Even just after signing in, adding a way in asks for the password first.
     expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).json().code).toBe('prove_again_strong');
     expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
     const options = (await call('GET', '/api/auth/passkey/generate-register-options', member)).json();
     expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' });
-    expect((await call('GET', '/api/auth/passkey/generate-register-options', staff)).statusCode).toBe(403);
     expect((await call('GET', '/api/auth/passkey/list-user-passkeys', member)).json()).toEqual([]);
     expect((await call('GET', '/api/auth/passkey/generate-authenticate-options', {})).statusCode).toBe(200);
     // A new one is recorded and the member is told, by the messaging rules.

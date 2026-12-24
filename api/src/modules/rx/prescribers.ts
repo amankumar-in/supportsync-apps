@@ -85,7 +85,7 @@ export async function listPrescribers(ctx: Ctx) {
   if (!ctx.can('rx.manage') && !ctx.can('rx.prescribe')) throw forbidden();
   const mine = ctx.can('rx.manage') ? null : ctx.user.id;
   const people = await query<{ id: string; name: string; two_step: boolean | null }>(
-    `select u.id, u.name, u.two_factor_enabled as two_step from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'rx.prescribe' = any(r.permissions) and ($2::text is null or u.id = $2) order by u.name`, [ctx.agency.id, mine]);
+    `select u.id, u.name, u.two_factor_enabled as two_step from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'rx.prescribe' = any(held_permissions(m.agency_id, m.user_id)) and ($2::text is null or u.id = $2) order by u.name`, [ctx.agency.id, mine]);
   const sites = new Map((await query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and deleted_at is null`, [ctx.agency.id])).map((s) => [s.id, s.name]));
   const today = agencyToday(ctx);
   return Promise.all(people.map(async (p) => {
