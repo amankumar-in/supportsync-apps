@@ -163,6 +163,7 @@ registerDdl(
   `create unique index if not exists chat_channel_general_idx on chat_channel (agency_id) where kind = 'channel' and name = 'general' and not is_private and archived_at is null`,
 
   // ----- Notification centre (extends the platform's notification table) -----
+  `alter table msg_user_setting add column if not exists hourly_sent_at timestamptz, add column if not exists texted_at timestamptz`,
   `alter table notification add column if not exists event text`,
   `alter table notification add column if not exists snoozed_until timestamptz`,
   `alter table notification add column if not exists archived_at timestamptz`,

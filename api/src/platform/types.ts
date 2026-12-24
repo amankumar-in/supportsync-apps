@@ -80,6 +80,8 @@ export interface FieldDef {
   after?: string;
   /** Only some of the choices go with an answer to another field. An answer that is not listed allows every choice. */
   dependsOn?: { field: string; map: Record<string, string[]> };
+  /** Records offered in the picker: those whose field `key` holds the answer to the field `from` of this form (a person's own certificates). */
+  offers?: { key: string; from: string };
   /** Roles (by key) that do not see this field, or only read it. Asked in one place: `fieldsFor` in platform/fields.ts. */
   access?: Record<string, 'hidden' | 'read'>;
   /** Another way to enter and show the same kind of value: a number as stars or as hours and minutes, a text of which only the end is shown, a long text as an address, a link to a document as a file. */

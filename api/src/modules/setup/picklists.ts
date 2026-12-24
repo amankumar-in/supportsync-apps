@@ -62,7 +62,7 @@ export async function applyPicklist(ctx: Ctx, key: string, state: SetupState, ho
   const options = ((state?.options as PicklistOption[] | undefined) ?? base!.options).map(({ dated, ...o }) => (dated ? { ...o, active: true } : o)); const seen = new Set(options.map((o) => o.value));
   for (const o of [...(base?.options ?? []), ...(state && how.source === 'change' ? [] : live ?? [])]) if (!seen.has(o.value)) { seen.add(o.value); options.push({ ...o, active: false }); }
   for (const o of options) { const wrong = datesProblem(o); if (wrong) throw fieldError('end_date', wrong); if (STAGE_LISTS[key] && (o.start_date || o.end_date)) throw badRequest('A stage has no start or end date. Deactivate it when it is no longer used.'); }
-  if (!options.some((o) => o.active !== false)) throw badRequest('A picklist needs at least one active value.');
+  if ((!base || base.options.length) && !options.some((o) => o.active !== false)) throw badRequest('A picklist needs at least one active value.');
   // A value the agency added can only go when nothing holds it.
   const gone = state && how.source === 'change' ? (live ?? []).filter((o) => !seen.has(o.value)) : [];
   if (gone.length) {

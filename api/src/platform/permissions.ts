@@ -79,6 +79,7 @@ export const specialPermissions = [
   { key: 'dv.roster', group: 'Privacy', label: 'See and work domestic violence groups and their participants' },
   { key: 'workforce.manage', group: 'Staff', label: 'Manage staff profiles, onboarding, offboarding and time off' },
   { key: 'workforce.hr', group: 'Staff', label: 'See HR-only information (emergency contacts, check-in notes)' },
+  { key: 'contracts.manage', group: 'Staff', label: 'Manage the agency’s contracts and their due dates' },
   { key: 'time.manage', group: 'Staff', label: 'Manage time cards, expenses and payroll files' },
   { key: 'credentialing.read', group: 'Staff', label: 'Read the credentialing register' },
   { key: 'credentialing.manage', group: 'Staff', label: 'Manage licenses, certifications, exclusion screening and payer enrollment' },
@@ -94,7 +95,9 @@ export const specialPermissions = [
   { key: 'rx.manage', group: 'Medications and orders', label: 'Set up controlled substance prescribers, agency order sets, and see prescribing reports' },
   { key: 'resources.manage', group: 'Referrals', label: 'Manage the resource directory: verify listings, decide on suggested edits, publish lists' },
   { key: 'partners.manage', group: 'Referrals', label: 'Manage partner agreements, referral routes and partner sign-in' },
-  { key: 'grants.manage', group: 'Funding', label: 'Manage grants, budgets and deliverables' },
+  { key: 'funding.manage', group: 'Funding', label: 'Manage funding sources and cost codes' },
+  { key: 'grants.manage', group: 'Funding', label: 'Manage grants and deliverables' },
+  { key: 'grants.budget', group: 'Funding', label: 'Edit grant budgets' },
   { key: 'grants.flag_review', group: 'Funding', label: 'Resolve possible duplicate funding flags' },
 ] as const;
 

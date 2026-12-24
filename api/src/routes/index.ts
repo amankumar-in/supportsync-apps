@@ -17,6 +17,8 @@ import '../modules/crm/stage-facts.js';
 import '../modules/crm/forecast.js';
 import '../modules/duplicates/pairs.js';
 import '../modules/records/record-page.js';
+import '../modules/records/search.js';
+import '../platform/bulk.js';
 import '../modules/records/list-work.js';
 import '../modules/crm/activity-list.js';
 import { installCampaigns } from '../modules/crm/campaigns.js';
@@ -37,7 +39,7 @@ installHiddenDuplicates();
 /** Routes with their own logic, beyond the generic record routes. */
 export async function moduleRoutes(app: FastifyInstance) {
   registerSigning(app);
-  await app.register(setupRoutes);
+  await app.register(setupRoutes); await app.register((await import('../platform/live.js')).liveRoutes);
   await app.register(crmRoutes); await app.register((await import('./cards.js')).cardRoutes);
   await app.register(eligibilityRoutes); await app.register((await import('./actions.js')).actionRoutes); await app.register((await import('./assistant.js')).assistantRoutes);
   await app.register((await import('./billing.js')).billingRoutes);
@@ -58,5 +60,5 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register((await import('./visits.js')).visitRoutes);
   await app.register((await import('./health-exchange.js')).healthExchangeRoutes); await app.register((await import('./fhir.js')).fhirRoutes);
   await app.register((await import('./imports.js')).importRoutes); await app.register((await import('./migration.js')).migrationRoutes);
-  await app.register((await import('./resources.js')).resourceRoutes); await app.register((await import('./partners.js')).partnerRoutes); await app.register((await import('./client-errors.js')).clientErrorRoutes); await app.register((await import('../modules/offline/index.js')).offlineRoutes);
+  await app.register((await import('./resources.js')).resourceRoutes); await app.register((await import('./partners.js')).partnerRoutes); await app.register((await import('../platform/form-drafts.js')).formDraftRoutes); await app.register((await import('./client-errors.js')).clientErrorRoutes); await app.register((await import('../modules/offline/index.js')).offlineRoutes);
 }

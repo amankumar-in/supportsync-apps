@@ -12,15 +12,20 @@ registerDdl(`create table if not exists record_copy (
 
 export const COPY_PERMISSION: Record<string, string> = { care_plan: 'care_plan.view', note: 'note.view', form_response: 'form_response.view', referral_out: 'referral_out.view', case_closing: 'episode.view', required_report: 'reports.view' };
 /** SQL that hides a document of a category that the agency opens to some people only. Its owner and whoever added it keep it, and an administrator of the library opens every one, as with folders. */
-export const categoryClause = (ctx: Pick<Ctx, 'can' | 'user' | 'role' | 'membership'>, alias: string, p: (v: unknown) => string): string | null => {
+export const categoryClause = (ctx: Pick<Ctx, 'can' | 'user' | 'role' | 'membership' | 'agency'>, alias: string, p: (v: unknown) => string): string | null => {
   if (ctx.can('setup.customize')) return null; const me = p(ctx.user.id); const at = `ca.agency_id = ${alias}.agency_id and ca.category = ${alias}.category`;
   return `(${alias}.created_by = ${me} or ${alias}.owner_id = ${me} or not exists (select 1 from doc_category_access ca where ${at}) or exists (select 1 from doc_category_access ca where ${at} and ((ca.who_type = 'user' and ca.who_id = ${me}) or (ca.who_type = 'role' and ca.who_id = any(${p(heldIds(ctx))}::text[]))${ctx.membership.team_id ? ` or (ca.who_type = 'team' and ca.who_id = ${p(ctx.membership.team_id)})` : ''})))`;
 };
 /** SQL that hides a copy from people who may not open its record. `p` binds a value. */
-export const copyClause = (ctx: Pick<Ctx, 'can' | 'user' | 'role' | 'membership'>, alias: string, p: (v: unknown) => string): string | null => {
+export const copyClause = (ctx: Pick<Ctx, 'can' | 'user' | 'role' | 'membership' | 'agency'>, alias: string, p: (v: unknown) => string): string | null => {
   const closed = Object.entries(COPY_PERMISSION).filter(([, k]) => !ctx.can(k)).map(([o]) => o); const parts = closed.length ? [`not exists (select 1 from record_copy rc where rc.document_id = ${alias}.id and rc.object = any(${p(closed)}::text[]))`] : [];
   // The county's letter names the domestic violence group: only people who may see the group open it.
   if (!ctx.can('dv.roster')) parts.push(`not exists (select 1 from o_county_authorization dv where dv.document_id = ${alias}.id and dv.agency_id = ${alias}.agency_id and dv.service in ('dv_survivor', 'dv_accountability'))`);
   const category = categoryClause(ctx, alias, p); if (category) parts.push(category);
+  // A certificate or license of a staff member opens to that person, their supervisor, and the people who keep, protect or audit staff records (WORK-085).
+  if (!['workforce.manage', 'workforce.hr', 'credentialing.manage', 'credentialing.read', 'privacy.grant_sensitive'].some((k) => ctx.can(k))) {
+    const me = p(ctx.user.id); const theirs = `sf.user_id is not null and sf.user_id <> ${me} and not exists (select 1 from o_staff_profile sp where sp.agency_id = ${alias}.agency_id and sp.user_id = sf.user_id and sp.supervisor_id = ${me} and sp.deleted_at is null)`;
+    for (const table of ['o_training_completion', 'o_staff_credential']) parts.push(`not exists (select 1 from ${table} sf where sf.document_id = ${alias}.id and sf.agency_id = ${alias}.agency_id and ${theirs})`);
+  }
   return parts.length ? `(${parts.join(' and ')})` : null;
 };

@@ -2,6 +2,7 @@
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
 import { taskOfCase, taskSeenSql } from '../modules/tasks/sensitive.js';
+import { HOLD_DAY_SQL } from '../platform/trainee-grants.js';
 import { ageOn } from '../modules/portal/access.js';
 import { openTags } from '../db/scope.js';
 import { readNote } from '../platform/notes.js';
@@ -305,6 +306,7 @@ defineObject({
     },
     // A hold that is lifted or set again starts over: nobody is set apart from it until somebody says so again.
     afterSave: async (ctx, saved, existing) => {
+      if (saved.safety_hold === true && existing?.safety_hold !== true && ctx.userId) await ctx.query(HOLD_DAY_SQL, [ctx.agencyId, ctx.userId, saved.id, await todayAt(ctx.query, ctx.agencyId), now()]);
       if (existing && Boolean(existing.safety_hold) !== Boolean(saved.safety_hold)) await ctx.query(`update o_member_contact set outside_safety_hold = false, outside_safety_hold_reason = null, outside_safety_hold_on = null, outside_safety_hold_by = null where agency_id = $1 and member_id = $2 and outside_safety_hold`, [ctx.agencyId, saved.id]);
     },
   },

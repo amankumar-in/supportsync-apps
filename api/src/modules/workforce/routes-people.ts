@@ -10,12 +10,15 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
+import { getRecord } from '../../platform/engine.js';
 import { audit } from '../../platform/audit.js';
 import { addStaffMember, cancelInvitation, newJoinCode, renewInvitation, staffAccess } from './access.js';
+import './training-actions.js';
+import { rosterChoice, rosterFile } from './enrollment.js';
 import * as people from './service.js';
 import { LICENSE_TYPES, SCOPE_LEVELS } from './license.js';
 import * as supervision from './supervision.js';
-import { CONFIRMABLE, loadWorkforceSettings } from './settings.js';
+import { CONFIRMABLE, loadWorkforceSettings, REQUIRABLE, SUPERVISOR_SEES } from './settings.js';
 import { assignable, staffWork } from './work.js';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
@@ -46,7 +49,10 @@ export async function peopleRoutes(app: FastifyInstance) {
   // One person: the profile, and the work that hangs off them elsewhere in the product.
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId', async (request) => people.staffProfile(await requireMember(request), userParam.parse(request.params).userId));
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/work', async (request) => staffWork(await requireMember(request), userParam.parse(request.params).userId));
-  app.get<{ Querystring: { programId?: string } }>('/api/workforce/assignable', async (request) => assignable(await requireMember(request), z.string().uuid().nullish().parse(request.query.programId || null) ?? null));
+  app.get<{ Querystring: { programId?: string; memberId?: string } }>('/api/workforce/assignable', async (request) => {
+    const ctx = await requireMember(request); const q = z.object({ programId: z.uuid().optional(), memberId: z.uuid().optional() }).parse(request.query); if (q.memberId) await getRecord(ctx, 'member', q.memberId);
+    return assignable(ctx, q.programId ?? null, q.memberId ?? null);
+  });
   app.post<{ Params: { userId: string } }>('/api/workforce/staff/:userId/programs', async (request) =>
     people.setPrograms(await requireMember(request), userParam.parse(request.params).userId, z.object({ programIds: z.array(z.string().uuid()).max(50) }).parse(request.body).programIds));
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/departure-warnings', async (request) => {
@@ -102,6 +108,9 @@ export async function peopleRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/workforce/training/requirements/:id/verify-source', async (request) => people.verifyRequirementSource(await requireMember(request), idParam.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/workforce/training/requirements/:id/gate', async (request) =>
     people.approveGate(await requireMember(request), idParam.parse(request.params).id, z.object({ approve: z.boolean() }).parse(request.body).approve));
+  app.post('/api/workforce/rosters/file', async (request, reply) => {
+    const file = await rosterFile(await requireMember(request), rosterChoice.parse(request.body)); return reply.header('content-type', file.type).header('content-disposition', `attachment; filename="${file.name}"`).send(file.body);
+  });
   app.get('/api/workforce/training/packs', async (request) => { await requireMember(request); return { packs: people.TRAINING_PACKS }; });
   app.post<{ Params: { key: string } }>('/api/workforce/training/packs/:key', async (request) => people.installPack(await requireMember(request), z.object({ key: z.string().max(60) }).parse(request.params).key));
   app.get<{ Params: { userId: string }; Querystring: { format?: string } }>('/api/workforce/training/transcript/:userId', async (request, reply) => {
@@ -158,7 +167,7 @@ export async function peopleRoutes(app: FastifyInstance) {
   app.get('/api/workforce/settings', async (request) => {
     const ctx = await requireMember(request);
     const { timezone: _timezone, ...settings } = await loadWorkforceSettings(ctx.agency.id);
-    return { settings, confirmable: CONFIRMABLE, canEdit: ctx.can('workforce.manage') || ctx.can('credentialing.manage') || ctx.can('training.manage') };
+    return { settings, confirmable: CONFIRMABLE, requirable: REQUIRABLE, canEdit: ctx.can('workforce.manage') || ctx.can('credentialing.manage') || ctx.can('training.manage') };
   });
   app.patch('/api/workforce/settings', async (request) => {
     const ctx = await requireMember(request);
@@ -168,7 +177,7 @@ export async function peopleRoutes(app: FastifyInstance) {
       reminderDays: days, credentialRules: z.record(z.string().max(60), z.enum(['warn', 'block_schedule', 'block_sign', 'block_both'])), trainingReminderDays: days, placementReminderDays: days,
       pendingCertificateGraceDays: z.number().int().min(0).max(365), caqhAttestationDays: z.number().int().min(1).max(730).nullable(), recredentialMonths: z.number().int().min(1).max(120).nullable(),
       screeningEveryDays: z.number().int().min(1).max(365), screeningLists: z.array(z.string().max(60)).max(10), supervisionCategories: z.array(z.string().max(60)).max(20),
-      minSupervisionHoursPerWeek: z.number().min(0).max(40).nullable(), maxWorkHoursPerWeek: z.number().min(0).max(100).nullable(), timeOffNeedsApproval: z.boolean(), scope: z.partialRecord(z.enum(SCOPE_LEVELS), z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9]{4,7}$/, 'Choose procedure codes.')).min(1).max(300)), supervisionSetting: z.enum(['exempt', 'non_exempt']).nullable(), supervisionRules: z.record(z.string().max(60), z.object({ min: z.number().min(0).max(40).nullable(), max: z.number().min(0).max(100).nullable() })),
+      minSupervisionHoursPerWeek: z.number().min(0).max(40).nullable(), maxWorkHoursPerWeek: z.number().min(0).max(100).nullable(), timeOffNeedsApproval: z.boolean(), requiredByType: z.partialRecord(z.enum(['clinical', 'non_clinical']), z.array(z.enum(REQUIRABLE)).max(20)), supervisorSees: z.array(z.enum(SUPERVISOR_SEES)).max(10), scope: z.partialRecord(z.enum(SCOPE_LEVELS), z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9]{4,7}$/, 'Choose procedure codes.')).min(1).max(300)), supervisionSetting: z.enum(['exempt', 'non_exempt']).nullable(), supervisionRules: z.record(z.string().max(60), z.object({ min: z.number().min(0).max(40).nullable(), max: z.number().min(0).max(100).nullable() })),
       confirm: z.object({ key: z.string().max(60), source: z.string().min(3).max(300) }),
     }).partial().strict().parse(request.body);
     return people.changeSettings(ctx, body);

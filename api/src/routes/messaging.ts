@@ -1,6 +1,7 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
+import '../modules/messaging/notice-actions.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
 import { quietHours } from '../modules/messaging/rules.js';
@@ -35,6 +36,7 @@ import { lookupSearch, visibleIds } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature, validZeptoSignature, zeptoNotices } from '../modules/messaging/adapters.js';
 import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
+import { NOTICE_FILTERS, noticeList } from '../modules/messaging/notice-list.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
 import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
@@ -552,27 +554,8 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Notification centre -----
   app.get('/api/messaging/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ filter: z.enum(['all', 'priority', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'bookmarked', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), from: z.string().max(64).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
-    const at = now();
-    const where = ['agency_id = $1', 'user_id = $2', '$3::timestamptz is not null'];
-    const params: unknown[] = [ctx.agency.id, ctx.user.id, at];
-    if (q.filter === 'archived') where.push('archived_at is not null');
-    else if (q.filter === 'snoozed') where.push('snoozed_until > $3 and archived_at is null');
-    else if (q.filter === 'bookmarked') where.push('bookmarked_at is not null');
-    else {
-      where.push('archived_at is null', '(snoozed_until is null or snoozed_until <= $3)');
-      if (q.filter === 'unread') where.push('read_at is null');
-      if (q.filter === 'mentions') where.push(`(kind = 'mention' or event like '%.mention')`);
-      if (q.filter === 'assigned') where.push(`event like '%assigned'`);
-      if (q.filter === 'approvals') where.push(`(kind = 'approval' or event like 'approval%' or event like 'template.%')`);
-      if (q.filter === 'system') where.push(`(event like 'import.%' or event like 'integration.%' or event like 'calendar.outside' or event = 'broadcast.finished')`);
-    }
-    if (q.kind) { params.push(q.kind); where.push(`kind = $${params.length}`); }
-    if (q.from) { params.push(q.from); where.push(`actor_id = $${params.length}`); }
-    const [items, counts] = await Promise.all([
-      query<{ link: string | null; event: string | null; severity: string | null; created_at: Date }>(`select id, kind, event, severity, title, body, link, read_at, snoozed_until, archived_at, bookmarked_at, actor_id, created_at from notification where ${where.join(' and ')} order by created_at desc ${q.filter === 'priority' ? 'limit 200' : `limit 50 offset ${(q.page - 1) * 50}`}`, params),
-      query<{ total: number; unread: number }>(`select count(*)::int as total, count(*) filter (where read_at is null)::int as unread from notification where ${where.join(' and ')}`, params),
-    ]);
+    const q = z.object({ filter: z.enum(NOTICE_FILTERS).default('all'), kind: z.string().max(40).optional(), from: z.string().max(64).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
+    const { items, total, unread } = await noticeList(ctx, q.filter === 'priority' ? { ...q, page: 1, size: 200 } : { ...q, size: 50 });
     // Whom the person can filter by: whoever caused any notice of theirs.
     const people = await query<{ id: string; name: string }>(`select id, name from "user" where id in (select actor_id from notification where agency_id = $1 and user_id = $2 and actor_id is not null) order by name`, [ctx.agency.id, ctx.user.id]);
     // Judged at the moment of opening: what the person may no longer open is left out, and the order by importance counts only what is left.
@@ -583,7 +566,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const open = ids.length && ctx.can('task.view') ? await visibleIds(ctx, 'task', ids) : new Set<string>();
     const tasks = open.size ? await query<{ id: string; watcher_ids: string[] | null }>(`select id, watcher_ids from o_task where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...open]]) : [];
     const following = new Map(tasks.map((t) => [t.id, (t.watcher_ids ?? []).includes(ctx.user.id)]));
-    return { items: shownItems.map((i) => { const task = taskOf(i.link); return { ...i, rule: ruleOf(i.event), task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: q.filter === 'priority' ? shownItems.length : counts[0]?.total ?? 0, unread: counts[0]?.unread ?? 0 };
+    return { items: shownItems.map((i) => { const task = taskOf(i.link); return { ...i, rule: ruleOf(i.event), task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: q.filter === 'priority' ? shownItems.length : total, unread };
   });
   // Who is out of office or not to be disturbed right now, for the mark on their picture. Never why.
   app.get('/api/messaging/presence', async (request) => {
@@ -624,14 +607,14 @@ export async function messagingRoutes(app: FastifyInstance) {
     return {
       events: notificationEvents().map((e) => ({ key: e.key, label: e.label, group: e.group, ...prefFor(s.notify.events, e.key) })),
       digestHour: s.notify.digestHour, quietStart: s.notify.quietStart, quietEnd: s.notify.quietEnd, pausedUntil: s.notify.pausedUntil,
-      push: { configured: pushConfigured(), publicKey: vapid().publicKey, subscriptions: s.push_subscriptions.length }, email: channelStatus('email'),
+      push: { configured: pushConfigured(), publicKey: vapid().publicKey, subscriptions: s.push_subscriptions.length }, email: channelStatus('email'), text: { connected: channelStatus('sms').connected, phone: s.notify.phone?.confirmed_at ? s.notify.phone.number : null, waiting: Boolean(s.notify.phone && !s.notify.phone.confirmed_at) },
     };
   });
   app.patch('/api/messaging/notification-preferences', async (request) => {
     const ctx = await requireMember(request);
     const clock = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/).nullable();
     const body = z.object({
-      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'hourly', 'daily', 'weekly']).optional(), push: z.boolean().optional() })).optional(),
+      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'hourly', 'daily', 'weekly']).optional(), text: z.enum(['off', 'instant', 'hourly', 'daily']).optional(), push: z.boolean().optional() })).optional(),
       digestHour: z.number().int().min(0).max(23).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), pausedUntil: z.string().nullable().optional(),
     }).parse(request.body);
     const s = await userSetting(ctx.agency.id, ctx.user.id);

@@ -121,7 +121,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
   const stack = phone && (props.columns?.length ?? 0) > 2 && !props.virtual && !props.columns?.some((c) => 'children' in c);
   const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
   const across = set ? (props.columns ?? []).reduce((n, c) => n + (set[String(c.key)] ?? (typeof c.width === 'number' ? c.width : 160)), 0) : 0;
-  const table = useRef<TableRef>(null); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
+  const table = useRef<TableRef>(null); const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
   const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? []) : props.columns);
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
@@ -141,6 +141,14 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
     for (const i of [...go]) { const w = wide.get(i)!; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } }
     setAway([...away, ...go]);
   });
+  // The head stays in sight. A table that fits its page scrolls with the page, its head under the top bar; one that is wider scrolls inside a box as high as the window, and the box takes the arrow keys.
+  useLayoutEffect(() => {
+    const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || phone) return undefined;
+    const look = () => { const wide = box.scrollWidth - box.clientWidth > 2; setSlides(wide); if (wide) { box.tabIndex = 0; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Table, scrolls sideways'); } else if (box.tabIndex === 0) { box.removeAttribute('tabindex'); box.removeAttribute('role'); box.removeAttribute('aria-label'); } };
+    look(); const watch = new ResizeObserver(look); watch.observe(box); const inner = box.firstElementChild; if (inner) watch.observe(inner); return () => watch.disconnect();
+  }, [phone, titles]);
+  // A right click opens the row's own menu. On a link, on a field and on chosen text the browser keeps its menu.
+  const menuOf = (event: MouseEvent<HTMLElement>) => { const at = event.target as Element; if (!event.currentTarget.contains(at) || at.closest('a, input, textarea, [contenteditable="true"]') || selectingText(event.currentTarget)) return; const own = [...event.currentTarget.querySelectorAll<HTMLElement>('.ss-cell-actions button, td:last-child .ant-dropdown-trigger, button[aria-label^="Actions"], button[aria-label^="More"]')].at(-1); if (!own) return; event.preventDefault(); own.click(); own.focus(); };
   const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);
   // A total stands under its column. On a phone it says which one, counted from the cells before it.
   useLayoutEffect(() => {
@@ -157,7 +165,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
     <>
       {sorts.length > 0 && <div className="ss-sort"><Dropdown trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
-        {...props} ref={table} className={[props.className, stack && 'ss-stack'].filter(Boolean).join(' ') || undefined}
+        {...props} ref={table} className={[props.className, stack && 'ss-stack', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         {...(waiting ? { loading: false, locale: { ...props.locale, emptyText: <Skeleton active title={false} paragraph={{ rows: 4, width: '100%' }} aria-label="Loading" /> } } : {})}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
@@ -165,7 +173,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
         onRow={(record, index) => {
           const own = onRow?.(record, index) ?? {};
           const open = rowOpens(record, opens);
-          return { ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
+          return { onContextMenu: menuOf, ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
         }}
       />
       {(hidden.length > 0 || (all && away.length > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}

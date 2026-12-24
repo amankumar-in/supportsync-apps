@@ -5,20 +5,25 @@
 import { scopeNow } from '../../db/scope.js';
 import { inOwnWords } from '../../platform/engine.js';
 import { usDays } from '../../lib/words.js';
-import { createPrivateKey, createSign } from 'node:crypto';
+import { createHash, createPrivateKey, createSign, randomInt } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { localParts, quietHours } from './rules.js';
-import { type EmailPref, type EventPref, userSetting } from './settings.js';
+import { type EmailPref, type EventPref, type NoticePhone, type NotifyPrefs, saveUserSetting, userSetting } from './settings.js';
+import { normalizePhone } from '../../platform/engine.js';
+import { fieldError } from '../../platform/actions.js';
+import { queueOutbox } from '../scheduling/tables.js';
+import { badRequest } from '../../lib/errors.js';
+import type { Ctx } from '../../lib/context.js';
 
-export interface NotificationEvent { key: string; label: string; group: string; description?: string; defaults: EventPref }
+export interface NotificationEvent { key: string; label: string; group: string; description?: string; /** Comes through quiet hours unless the agency decides otherwise. */ urgent?: boolean; defaults: EventPref }
 const catalog = new Map<string, NotificationEvent>();
 
 /** Modules add their own kinds of notification here so people can choose how to hear about them. */
 export function registerNotificationEvent(event: Omit<NotificationEvent, 'defaults'> & { defaults?: Partial<EventPref> }): void {
-  catalog.set(event.key, { ...event, defaults: { in_app: true, email: 'off', push: false, ...(event.defaults ?? {}) } });
+  catalog.set(event.key, { ...event, defaults: { in_app: true, email: 'off', push: false, text: 'off', ...(event.defaults ?? {}) } });
 }
 export const notificationEvents = () => [...catalog.values()];
 
@@ -26,7 +31,7 @@ registerNotificationEvent({ key: 'message.assigned', group: 'Conversations', lab
 registerNotificationEvent({ key: 'message.reply', group: 'Conversations', label: 'Someone replies in my conversation', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in a note', defaults: { email: 'daily', push: true } });
 registerNotificationEvent({ key: 'message.sla', group: 'Conversations', label: 'A reply is nearly due or overdue', defaults: { push: true } });
-registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload waits past the reply target', defaults: { push: true } });
+registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload waits past the reply target', urgent: true, defaults: { push: true } });
 registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label: 'A message I sent could not be delivered or was stopped' });
 registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'A person on my caseload stopped texts', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
@@ -44,12 +49,12 @@ export interface NotifyInput {
   event?: string; title: string; body?: string | null; link?: string | null;
   /** Shown as the icon and used by the filters in the notification list. */
   kind?: string;
-  /** Urgent notifications ignore the person's do-not-disturb hours. */
+  /** Comes through the person's quiet hours, unless the agency decided otherwise for this kind (Admin, Texting and email, Notifications to staff). */
   urgent?: boolean;
   /** Who did it, for the filter by person. Left out, it is the person whose request this is. */
   actorId?: string | null;
 }
-export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; id: string | null }
+export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; text: boolean; id: string | null }
 
 export function prefFor(events: Record<string, Partial<EventPref>>, event: string): EventPref {
   const base = catalog.get(event)?.defaults ?? catalog.get('general')!.defaults;
@@ -60,12 +65,12 @@ const appUrl = () => env.WEB_ORIGINS[0] ?? env.BETTER_AUTH_URL;
 
 /** Tells one person about something, the way they have chosen to hear about it. Never throws: a failed notification must not undo the work that caused it. */
 export async function notify(agencyId: string, userId: string | null | undefined, input: NotifyInput): Promise<NotifyResult> {
-  const nothing: NotifyResult = { inApp: false, email: 'off', push: false, id: null };
+  const nothing: NotifyResult = { inApp: false, email: 'off', push: false, text: false, id: null };
   if (!userId) return nothing;
   input = { ...input, title: usDays(input.title), ...(input.body ? { body: usDays(input.body) } : {}) };
   try {
-    const member = await query<{ email: string; timezone: string; agency: string }>(
-      `select u.email, a.timezone, a.name as agency from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+    const member = await query<{ email: string; timezone: string; agency: string; urgent_events: Record<string, boolean> | null }>(
+      `select u.email, a.timezone, a.name as agency, a.settings #> '{messaging,urgentEvents}' as urgent_events from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
     if (!member[0]) return nothing;
     input = { ...input, title: await inOwnWords(agencyId, input.title), ...(input.body ? { body: await inOwnWords(agencyId, input.body) } : {}) };
     const setting = await userSetting(agencyId, userId);
@@ -75,7 +80,8 @@ export async function notify(agencyId: string, userId: string | null | undefined
     const paused = Boolean(setting.notify.pausedUntil && new Date(setting.notify.pausedUntil) > at);
     // Do not disturb and being out of office both hold back email and browser notices; the list in the app still fills.
     const away = async () => (await (await import('../tasks/away.js')).outNow(agencyId, member[0]!.timezone, [userId])).length > 0;
-    const dnd = !input.urgent && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet || await away());
+    const urgent = member[0].urgent_events?.[event] ?? input.urgent ?? catalog.get(event)?.urgent ?? false;
+    const dnd = !urgent && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet || await away());
     let id: string | null = null;
     if (pref.in_app) {
       const rows = await query<{ id: string }>(
@@ -89,7 +95,8 @@ export async function notify(agencyId: string, userId: string | null | undefined
     }
     let pushed = false;
     if (pref.push && !dnd && setting.push_subscriptions.length) pushed = (await Promise.all(setting.push_subscriptions.map((s) => sendPush(s.endpoint)))).some(Boolean);
-    return { inApp: pref.in_app, email: pref.email, push: pushed, id };
+    const texted = pref.text === 'instant' && !dnd && await textStaff(agencyId, userId, setting.notify.phone, member[0].agency);
+    return { inApp: pref.in_app, email: pref.email, push: pushed, text: texted, id };
   } catch {
     return nothing;
   }
@@ -104,43 +111,71 @@ async function queueStaffEmail(agencyId: string, userId: string, to: string, sub
     [agencyId, to, subject, body, userId, kind, JSON.stringify({ staff: true }), now()]);
 }
 
+/** At most one text in ten minutes, however much happens: the text only says that something waits. */
+const TEXT_GAP = 10 * 60_000;
+/** A text to the person's own confirmed number. It never says what the notification is about. A number that answered STOP gets nothing. */
+async function textStaff(agencyId: string, userId: string, phone: NoticePhone | null | undefined, agency: string): Promise<boolean> {
+  if (!phone?.confirmed_at) return false; const at = now();
+  if ((await query(`select 1 from msg_optout where agency_id = $1 and channel = 'sms' and address = $2`, [agencyId, phone.number])).length) return false;
+  const [mine] = await query(`insert into msg_user_setting (agency_id, user_id, texted_at, updated_at) values ($1,$2,$3,$3) on conflict (agency_id, user_id) do update set texted_at = excluded.texted_at where msg_user_setting.texted_at is null or msg_user_setting.texted_at <= $4 returning user_id`, [agencyId, userId, at, new Date(at.getTime() - TEXT_GAP)]);
+  if (!mine) return false;
+  await queueOutbox({ agencyId, channel: 'sms', to: phone.number, body: `${agency}: you have a new notification in SupportSync.`, kind: 'notification', userId, meta: { staff: true }, at }); return true;
+}
+
+type Period = 'hourly' | 'daily' | 'weekly';
 /**
- * Summaries of what waits. Runs from the background loop. Daily goes once the person's chosen hour has passed (weekly: on Mondays);
- * hourly goes at most once an hour, and not in quiet hours. Unread notifications of the kinds they chose are counted: counts only, no details.
+ * Summaries by email and by text, each hour, each day at the person's own time, or on Mondays. Unread notifications of the kinds chosen are
+ * counted; a summary holds counts and no details. Kinds nobody changed follow their standard, so a person who never opened the settings gets theirs too.
  */
 export async function sendDigests(): Promise<number> {
-  const at = now();
-  const rows = await query<{ agency_id: string; user_id: string; notify: { events?: Record<string, Partial<EventPref>>; digestHour?: number; quietStart?: string | null; quietEnd?: string | null; pausedUntil?: string | null }; digest_sent_at: string | null; hourly_sent_at: string | null; email: string; timezone: string; agency: string }>(
-    `select s.agency_id, s.user_id, s.notify, s.digest_sent_at, s.hourly_sent_at, u.email, a.timezone, a.name as agency
-       from msg_user_setting s join membership m on m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active' join "user" u on u.id = s.user_id join agency a on a.id = s.agency_id
-      where s.notify::text like '%"hourly"%' or s.notify::text like '%"daily"%' or s.notify::text like '%"weekly"%'`);
-  let sent = 0;
+  const at = now(); let sent = 0;
+  const rows = await query<{ agency_id: string; user_id: string; notify: Partial<NotifyPrefs> | null; digest_sent_at: Date | null; hourly_sent_at: Date | null; email: string; timezone: string; agency: string }>(
+    `select m.agency_id, m.user_id, s.notify, s.digest_sent_at, s.hourly_sent_at, u.email, a.timezone, a.name as agency
+       from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id left join msg_user_setting s on s.agency_id = m.agency_id and s.user_id = m.user_id where m.status = 'active'`);
   for (const row of rows) await inAgency(row.agency_id, async () => {
-    const local = localParts(at, row.timezone); const events = row.notify.events ?? {};
-    const of = (p: EmailPref[]) => notificationEvents().filter((e) => p.includes(prefFor(events, e.key).email));
-    const send = async (wanted: NotificationEvent[], since: Date) => {
-      if (!wanted.length) return;
-      const counts = await query<{ event: string; count: number }>(
-        `select coalesce(event, 'general') as event, count(*)::int as count from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3 group by 1`, [row.agency_id, row.user_id, since]);
-      const lines = wanted.map((e) => ({ label: e.label, count: counts.filter((c) => c.event === e.key || (e.key === 'general' && !notificationEvents().some((k) => k.key === c.event))).reduce((n, c) => n + c.count, 0) })).filter((l) => l.count > 0);
-      if (!lines.length) return;
-      await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-        `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThis summary leaves out the details on purpose.`, 'digest');
-      sent += 1;
-    };
-    const quiet = Boolean(row.notify.pausedUntil && new Date(row.notify.pausedUntil) > at) || quietHours(at, row.timezone, row.notify.quietStart ?? null, row.notify.quietEnd ?? null).quiet;
-    const hourly = row.hourly_sent_at ? new Date(row.hourly_sent_at) : null;
-    if (!quiet && (!hourly || at.getTime() - hourly.getTime() >= 3600_000)) {
-      await query(`update msg_user_setting set hourly_sent_at = $3 where agency_id = $1 and user_id = $2`, [row.agency_id, row.user_id, at]);
-      await send(of(['hourly']), hourly ?? new Date(at.getTime() - 3600_000));
-    }
-    const last = row.digest_sent_at ? new Date(row.digest_sent_at) : null;
-    if (local.hour < (row.notify.digestHour ?? 8) || (last && at.getTime() - last.getTime() < 20 * 3600_000)) return;
-    await query(`update msg_user_setting set digest_sent_at = $3 where agency_id = $1 and user_id = $2`, [row.agency_id, row.user_id, at]);
-    await send(of(local.weekday === 1 ? ['daily', 'weekly'] : ['daily']), last ?? new Date(at.getTime() - 7 * 86400_000));
+    const local = localParts(at, row.timezone); const own = row.notify?.events ?? {}; const kinds = notificationEvents();
+    const daily = local.hour >= (row.notify?.digestHour ?? 8) && !(row.digest_sent_at && at.getTime() - new Date(row.digest_sent_at).getTime() < 20 * 3600_000);
+    const quiet = quietHours(at, row.timezone, row.notify?.quietStart ?? null, row.notify?.quietEnd ?? null).quiet || Boolean(row.notify?.pausedUntil && new Date(row.notify.pausedUntil) > at);
+    const hourly = !quiet && !(row.hourly_sent_at && at.getTime() - new Date(row.hourly_sent_at).getTime() < 3600_000);
+    const now_: Period[] = [...(hourly ? ['hourly' as const] : []), ...(daily ? ['daily' as const, ...(local.weekday === 1 ? ['weekly' as const] : [])] : [])];
+    const byEmail = kinds.filter((e) => now_.includes(prefFor(own, e.key).email as Period)); const byText = row.notify?.phone?.confirmed_at ? kinds.filter((e) => now_.includes(prefFor(own, e.key).text as Period)) : [];
+    if (daily) await query(`insert into msg_user_setting (agency_id, user_id, digest_sent_at, updated_at) values ($1,$2,$3,$3) on conflict (agency_id, user_id) do update set digest_sent_at = excluded.digest_sent_at`, [row.agency_id, row.user_id, at]);
+    if (!byEmail.length && !byText.length) return;
+    // Each kind counts from its own last summary: what an hourly one told is not told again by it.
+    const lastDay = row.digest_sent_at ? new Date(row.digest_sent_at) : new Date(at.getTime() - 7 * 86400_000); const lastHour = row.hourly_sent_at ? new Date(row.hourly_sent_at) : new Date(at.getTime() - 3600_000);
+    const news = await query<{ event: string; created_at: Date }>(`select coalesce(event, 'general') as event, created_at from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3`, [row.agency_id, row.user_id, new Date(Math.min(lastDay.getTime(), lastHour.getTime()))]);
+    const count = (key: string, period: string) => news.filter((n) => (n.event === key || (key === 'general' && !catalog.has(n.event))) && new Date(n.created_at) > (period === 'hourly' ? lastHour : lastDay)).length;
+    const lines = byEmail.map((e) => ({ label: e.label, count: count(e.key, prefFor(own, e.key).email) })).filter((l) => l.count > 0);
+    const texts = byText.some((e) => count(e.key, prefFor(own, e.key).text) > 0);
+    if (hourly && (lines.length || texts)) await query(`insert into msg_user_setting (agency_id, user_id, hourly_sent_at, updated_at) values ($1,$2,$3,$3) on conflict (agency_id, user_id) do update set hourly_sent_at = excluded.hourly_sent_at`, [row.agency_id, row.user_id, at]);
+    if (texts && await textStaff(row.agency_id, row.user_id, row.notify!.phone, row.agency)) sent += 1;
+    if (!lines.length) return;
+    await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
+      `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThis summary leaves out the details on purpose.`, 'digest');
+    sent += 1;
   });
   return sent;
 }
+
+// ---------- The person's own number ----------
+const CODE_MINUTES = 10; const codeHash = (agencyId: string, userId: string, number: string, code: string) => createHash('sha256').update(`${agencyId}:${userId}:${number}:${code}`).digest('hex');
+/** Sends a code to a number the person typed. At most five an hour, so that nobody uses it to bother a stranger. */
+export async function askNoticePhone(ctx: Ctx, typed: string): Promise<{ sent: true }> {
+  const number = normalizePhone(typed); if (!number || !/^\+1\d{10}$/.test(number)) throw fieldError('number', 'Enter a US mobile number with its area code.');
+  if ((await query(`select 1 from msg_optout where agency_id = $1 and channel = 'sms' and address = $2`, [ctx.agency.id, number])).length) throw fieldError('number', 'This number stopped texts from the agency. Text START to the agency’s number first.');
+  const s = await userSetting(ctx.agency.id, ctx.user.id); const at = now(); const asked = (s.notify.phone?.asked ?? []).filter((x) => at.getTime() - new Date(x).getTime() < 3600_000); if (asked.length >= 5) throw badRequest('Five codes were sent within an hour. Try again later.');
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  await saveUserSetting(ctx.agency.id, ctx.user.id, { notify: { ...s.notify, phone: { number, confirmed_at: null, code_hash: codeHash(ctx.agency.id, ctx.user.id, number, code), code_until: new Date(at.getTime() + CODE_MINUTES * 60_000).toISOString(), tries: 0, asked: [...asked, at.toISOString()] } } });
+  await queueOutbox({ agencyId: ctx.agency.id, channel: 'sms', to: number, body: `${code} is your SupportSync code. It ends in ${CODE_MINUTES} minutes.`, kind: 'staff_code', userId: ctx.user.id, meta: { staff: true, secret: true }, at }); return { sent: true };
+}
+export async function confirmNoticePhone(ctx: Ctx, code: string): Promise<{ number: string }> {
+  const s = await userSetting(ctx.agency.id, ctx.user.id); const p = s.notify.phone; const at = now();
+  if (!p?.code_hash || !p.code_until || new Date(p.code_until) < at || (p.tries ?? 0) >= 5) throw fieldError('code', 'This code has ended. Send a new one.');
+  const good = codeHash(ctx.agency.id, ctx.user.id, p.number, code.trim()) === p.code_hash;
+  await saveUserSetting(ctx.agency.id, ctx.user.id, { notify: { ...s.notify, phone: good ? { number: p.number, confirmed_at: at.toISOString() } : { ...p, tries: (p.tries ?? 0) + 1 } } });
+  if (!good) throw fieldError('code', 'The code is incorrect.'); return { number: p.number };
+}
+export async function removeNoticePhone(ctx: Ctx): Promise<{ ok: true }> { const s = await userSetting(ctx.agency.id, ctx.user.id); await saveUserSetting(ctx.agency.id, ctx.user.id, { notify: { ...s.notify, phone: null } }); return { ok: true }; }
 
 // ---------- Browser notifications (Web Push) ----------
 // Sent without a payload, so nothing about a member ever passes through a browser vendor's servers.

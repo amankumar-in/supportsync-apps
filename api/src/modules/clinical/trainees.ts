@@ -1,6 +1,8 @@
 // The Trainee role: only at an agency that turned it on, never on paper, and never on a member with a safety hold unless a named person let this
 // trainee in (CLIN-266, CLIN-270, COMP-153). What members are told about a trainee is the agency's own wording, from its lawyer.
 import { isTrainee } from '../../platform/staff-roles.js';
+import { HOLD } from '../../platform/trainee-grants.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -8,14 +10,8 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { registerDdl } from '../../platform/ddl.js';
 import { getRecord } from '../../platform/engine.js';
 import { settingsOf } from './common.js';
-
-registerDdl(
-  `create table if not exists trainee_hold_access (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, user_id text not null, reason text not null, granted_by text not null, granted_by_name text, granted_at timestamptz not null, ended_at timestamptz, ended_by text)`,
-  `create unique index if not exists trainee_hold_access_open on trainee_hold_access (agency_id, member_id, user_id) where ended_at is null`,
-);
 
 /** Turned on by the agency. Where nobody decided yet, a role that somebody already has stays usable. */
 export async function traineesOn(ctx: Ctx): Promise<boolean> {
@@ -33,7 +29,7 @@ defineAction({
   input: z.object({ member_id: z.uuid().describe('The member.') }),
   run: async (ctx, i) => {
     const member = await getRecord(ctx, 'member', i.member_id); if (!ctx.can('safety.lift_hold')) return { hold: member.safety_hold === true, may_change: false, open: [], trainees: [] };
-    const open = await query(`select a.user_id, u.name, a.reason, a.granted_by_name, a.granted_at from trainee_hold_access a join "user" u on u.id = a.user_id where a.agency_id = $1 and a.member_id = $2 and a.ended_at is null order by u.name`, [ctx.agency.id, i.member_id]);
+    const open = await query(`select a.trainee_id as user_id, u.name, a.reason, a.granted_by_name, a.granted_at, a.ends_on::text from trainee_grant a join "user" u on u.id = a.trainee_id where a.agency_id = $1 and a.member_id = $2 and a.ended_at is null and $3 = any(a.tags) and coalesce(a.ends_on, 'infinity') >= $4::date order by u.name`, [ctx.agency.id, i.member_id, HOLD, agencyToday(ctx)]);
     const trainees = await query(`select u.id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and coalesce(r.based_on, r.key) = 'trainee' and m.status = 'active' order by u.name`, [ctx.agency.id]);
     return { hold: member.safety_hold === true, may_change: true, open, trainees };
   },
@@ -45,8 +41,15 @@ defineAction({
     const member = await getRecord(ctx, 'member', i.member_id); const [who] = await query<{ name: string; key: string }>(`select u.name, coalesce(r.based_on, r.key) as key from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
     if (i.allowed) {
       if (member.safety_hold !== true) throw badRequest('This member has no safety hold.'); if (who?.key !== 'trainee') throw fieldError('user_id', 'Choose a trainee.'); if (i.reason.length < 3) throw fieldError('reason', 'Reason is required.');
-      await query(`insert into trainee_hold_access (agency_id, member_id, user_id, reason, granted_by, granted_by_name, granted_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`, [ctx.agency.id, i.member_id, i.user_id, i.reason, ctx.user.id, ctx.user.name, now()]);
-    } else await query(`update trainee_hold_access set ended_at = $4, ended_by = $5 where agency_id = $1 and member_id = $2 and user_id = $3 and ended_at is null`, [ctx.agency.id, i.member_id, i.user_id, now(), ctx.user.id]);
+      // The placement ends the access too. A grant by the supervisor of record that is open keeps its tags and its last day.
+      const today = agencyToday(ctx); const { end } = await (await import('../workforce/trainee-grants.js')).placementOf(ctx.agency.id, i.user_id, today);
+      const [open] = await query(`select 1 from trainee_grant where agency_id = $1 and member_id = $2 and trainee_id = $3 and ended_at is null and $4 = any(tags) and coalesce(ends_on, 'infinity') >= $5::date`, [ctx.agency.id, i.member_id, i.user_id, HOLD, today]);
+      if (!open) await query(`insert into trainee_grant (agency_id, trainee_id, member_id, tags, reason, starts_on, ends_on, granted_by, granted_by_name, granted_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [ctx.agency.id, i.user_id, i.member_id, [HOLD], i.reason, today, end, ctx.user.id, ctx.user.name, now()]);
+    } else {
+      // Only the safety hold closes again; tags that the supervisor granted beside it stay.
+      await query(`update trainee_grant set tags = array_remove(tags, $4) where agency_id = $1 and member_id = $2 and trainee_id = $3 and ended_at is null and $4 = any(tags) and cardinality(tags) > 1`, [ctx.agency.id, i.member_id, i.user_id, HOLD]);
+      await query(`update trainee_grant set ended_at = $5, ended_by_name = $6 where agency_id = $1 and member_id = $2 and trainee_id = $3 and ended_at is null and tags = array[$4]`, [ctx.agency.id, i.member_id, i.user_id, HOLD, now(), ctx.user.name]);
+    }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'access', object: 'member', recordId: i.member_id, recordLabel: String(member._name ?? ''), summary: `${i.allowed ? 'Let' : 'Stopped letting'} the trainee ${who?.name ?? 'who left'} open this member during the safety hold`, reason: i.reason || null, ip: ctx.ip });
     return { ok: true };
   },

@@ -56,7 +56,7 @@ describe.skipIf(!url)('reports and lists show the same records', () => {
     expect(await reported(who.cora!, 'member')).toEqual([ids.far]); expect(await reported(who.cora!, 'referral')).toEqual([ids.far_ref]);
     expect(await counted(who.ana!, 'organization')).toBeGreaterThan(0); expect((await reported(who.ana!, 'program')).length).toBe(2);
     expect(await reported(who.trainee!, 'member')).toEqual([ids.theirs]); expect(await reported(who.wideTrainee!, 'member')).not.toContain(ids.held); expect((await reported(who.wideTrainee!, 'member')).length).toBe(4);
-    await db.query(`insert into trainee_hold_access (agency_id, member_id, user_id, reason, granted_by, granted_at) values ($1, $2, $3, 'ZZTEST', $4, now())`, [agencyId, ids.held, who.trainee!.user.id, who.admin!.user.id]);
+    await db.query(`insert into trainee_grant (agency_id, member_id, trainee_id, tags, reason, starts_on, granted_by_name, granted_at) values ($1, $2, $3, array['safety_hold'], 'ZZTEST', '2026-01-01', 'ZZTEST', now())`, [agencyId, ids.held, who.trainee!.user.id]);
     expect(await reported(who.trainee!, 'member')).toEqual([ids.held, ids.theirs].sort()); expect(await listed(who.trainee!, 'member')).toEqual([ids.held, ids.theirs].sort());
   });
   it('lets a scope narrow what somebody sees and never widen it', async () => {

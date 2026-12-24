@@ -1,6 +1,7 @@
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
-import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
+import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
+import { closedNow } from './modules/platform-console/service.js';
 import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
 import { hideProgramIds, seesCodes } from './platform/program-name.js';
 import { CARRIES_AMOUNTS, hideRates, mayHoldRates } from './modules/billing/rates-hidden.js';
@@ -21,6 +22,7 @@ import { auth } from './auth/auth.js';
 import { query } from './db/client.js';
 import { across, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
+import { now } from './lib/clock.js';
 import { dropForeignCookie } from './lib/same-site.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { forbidden, HttpError, logFailure } from './lib/errors.js';
@@ -28,6 +30,7 @@ import { platformRoutes } from './platform/routes.js';
 import { validateRegistry } from './platform/registry.js';
 import { moduleRoutes } from './routes/index.js';
 import { noteRefusal, registerAuditOfRequests } from './platform/audit-requests.js';
+import { registerRequestKeys } from './platform/request-keys.js';
 import { registerHandover } from './modules/documents/handover.js';
 
 /** Addresses that work without a staff sign-in. Each finds its agency by a token or a name in the address and goes on inside it. */
@@ -64,7 +67,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   await app.register(cors, {
     delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -90,15 +93,27 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     if ((error as { code?: string }).code === '22P02' && /type uuid/.test((error as Error).message)) return reply.code(404).send({ code: 'not_found', message: errorIn(request.headers, 'This record was not found.') });
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, (error as Error).message) });
-    request.log.error(error); void noteServerError(request, error);
+    // The person sees a number that support can look up (console, System health). It names nobody.
+    const reference = newReference(); request.log.error({ err: error, reference }); void noteServerError(request, error, reference).catch(logFailure('A server error could not be noted'));
     if (env.NODE_ENV === 'test') console.error(error);
-    return reply.code(500).send({ code: 'server_error', message: errorIn(request.headers, 'Something went wrong. Please try again.') });
+    return reply.code(500).send({ code: 'server_error', message: errorIn(request.headers, 'Something went wrong. Please try again.'), reference });
   });
 
   // A sentence sent back with a finished step is answered in the page's language too.
   app.addHook('preSerialization', async (request, _reply, payload) => {
     const sentence = (payload as { message?: unknown } | null)?.message;
     return wantsSpanish(request.headers) && (payload as { ok?: unknown }).ok === true && typeof sentence === 'string' ? { ...(payload as object), message: spanishFor(sentence) ?? sentence } : payload;
+  });
+
+  // A maintenance that closes the app: the console, the status page and what other systems deliver stay open.
+  app.addHook('onRequest', async (request, reply) => {
+    if (!request.url.startsWith('/api/') || /^\/api\/(console|status|auth|messaging\/webhooks)\b/.test(request.url)) return; const m = await closedNow().catch(() => null); if (!m) return;
+    return reply.header('retry-after', String(Math.max(30, Math.ceil((new Date(m.ends_at).getTime() - now().getTime()) / 1000)))).code(503).send({ code: 'maintenance', message: 'SupportSync is closed for maintenance.', until: m.ends_at });
+  });
+  // The same change sent twice is made once. A kept answer is read again only by a sign-in that is still open.
+  registerRequestKeys(app, async (request) => {
+    const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); if (!found) { if (openWay(request.url)) return; throw new HttpError(401, 'unauthenticated', 'Sign in to continue.'); }
+    const v = await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, request.headers['x-activity-at'])); if (!v.ok) throw new HttpError(v.code === 'session_locked' ? 423 : 401, v.code, v.message);
   });
 
   // Diagnosis codes of a restricted record leave a charge or claim only for people who may read them.

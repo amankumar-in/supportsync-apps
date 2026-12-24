@@ -2,6 +2,8 @@
 // from the sign-in. When a helper helps several people, the chosen person travels in a header.
 import { API_URL } from '../config';
 import { activityHeader } from '../lib/activity';
+import { noteClosed } from '../lib/closed';
+import { once } from '../lib/once';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -31,7 +33,12 @@ async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
   return (strong || body?.code === 'prove_again') && await prover(strong) ? send() : response;
 }
 
-export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> } = {}): Promise<T> {
+type Init = { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> };
+export function papi<T>(path: string, init: Init = {}): Promise<T> {
+  const method = init.method ?? (init.json !== undefined ? 'POST' : 'GET'); if (method === 'GET' || init.form) return send<T>(path, init);
+  return once(`${method} ${path} ${place ?? ''} ${actingMember ?? ''} ${JSON.stringify(init.json ?? null)}`, (key) => send<T>(path, { ...init, headers: { ...init.headers, 'x-request-key': key } }));
+}
+async function send<T>(path: string, init: Init): Promise<T> {
   let response: Response;
   try {
     response = await sendingAgain(() => fetch(`${API_URL}${path}`, {
@@ -41,7 +48,7 @@ export async function papi<T>(path: string, init: { method?: string; json?: unkn
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
+  if (!response.ok) { noteClosed(response.status, body); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
 }
 

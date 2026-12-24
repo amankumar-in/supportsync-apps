@@ -24,7 +24,7 @@ export async function taskRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/tasks/:id/comments', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Task');
-    const body = z.object({ body: z.string().max(5000).default(''), rich: z.string().max(200_000).nullish(), files: z.array(z.uuid()).max(20).optional(), mentions: z.array(z.string().max(64)).max(20).optional() }).parse(request.body);
+    const body = z.object({ body: z.string().max(5000).default(''), rich: z.string().max(200_000).nullish(), files: z.array(z.uuid()).max(20).optional(), mentions: z.array(z.string().max(64)).max(20).optional(), parent_id: z.uuid().optional() }).parse(request.body);
     reply.code(201);
     return addComment(ctx, request.params.id, body.body, body);
   });

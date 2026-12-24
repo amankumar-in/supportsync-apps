@@ -8,6 +8,7 @@ import { setPageTitle } from '../lib/title';
 import { BrandLogo, OwnFace } from '../shell/Brand';
 import { AuthArt } from './AuthArt';
 import { setSignInLang, useSignInWords, type Lang } from './auth-words';
+import { PublicService } from '../shell/Service';
 
 const YEAR = new Date().getFullYear();
 
@@ -31,7 +32,7 @@ export function AuthLayout({ children, title, greet = false }: { children: React
           <Link to="/sign-in" className="ss-auth-logo" aria-label="SupportSync"><BrandLogo tone="auto" className="ss-auth-logo-img" /></Link>
           <Segmented<Lang> aria-label={w.language} value={lang} onChange={setSignInLang} options={[{ value: 'en', label: <span lang="en">English</span> }, { value: 'es', label: <span lang="es">Español</span> }]} />
         </div>
-        <div className="ss-auth-form-wrap">{agency && <div className="ss-auth-agency"><OwnFace logo={agency.logo} name={agency.name} named={agency.logo_named} /></div>}{children}</div>
+        <div className="ss-auth-form-wrap"><PublicService />{agency && <div className="ss-auth-agency"><OwnFace logo={agency.logo} name={agency.name} named={agency.logo_named} /></div>}{children}</div>
         <footer className="ss-auth-footer">
           <nav aria-label="SupportSync" className="ss-auth-links">
             <Link to="/security">{w.security}</Link>

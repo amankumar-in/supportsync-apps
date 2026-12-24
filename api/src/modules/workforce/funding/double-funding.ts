@@ -31,7 +31,7 @@ const reviewKey = (id: string) => `funding_flag:${id}:review`; const voidKey = (
 
 interface CheckRow {
   allocation_id: string; grant_id: string; grant_status: string; manager_id: string | null; kind: 'counts_toward' | 'charged_to'; removed_at: string | null; allows_payer_overlap: boolean | null; service_line_id: string; payer_id: string | null; line_voided_at: string | null;
-  claim_id: string | null; claim_status: string | null; claim_voided_at: string | null; paid_on: string | null; report_id: string | null; report_title: string | null; report_on: string | null;
+  claim_id: string | null; claim_status: string | null; claim_voided_at: string | null; paid_on: string | null; report_id: string | null; report_title: string | null; report_on: string | null; twin: string | null;
 }
 /** Runs the check for some or all linked services and raises, upgrades or clears flags. It never touches a claim, an allocation or a figure. */
 export async function checkDuplicateFunding(ctx: Ctx, scope: { allocationId?: string; grantId?: string; serviceLineId?: string } = {}): Promise<{ checked: number; raised: number; upgraded: number; cleared: number }> {
@@ -43,6 +43,7 @@ export async function checkDuplicateFunding(ctx: Ctx, scope: { allocationId?: st
   const rows = await query<CheckRow>(
     `select a.id as allocation_id, a.grant_id, g.status as grant_status, g.manager_id, a.kind, a.removed_at, g.allows_payer_overlap, a.service_line_id, s.payer_id, s.voided_at as line_voided_at, s.claim_id, c.status as claim_status, c.voided_at as claim_voided_at,
             case when s.paid > 0 then (select max(t.posted_on)::text from o_billing_transaction t where t.agency_id = a.agency_id and t.service_line_id = s.id and t.type = 'payment' and t.amount > 0 and t.status = 'posted' and t.deleted_at is null) end as paid_on, r.id as report_id, r.title as report_title, r.delivered_on::text as report_on
+            , case when s.payer_id is null then (select w.number from o_service_line w where w.agency_id = a.agency_id and w.id <> s.id and w.member_id = s.member_id and w.service_date = s.service_date and w.service_code = s.service_code and w.payer_id is not null and w.funding is null and w.voided_at is null and w.deleted_at is null and coalesce(w.self_pay, false) = false order by w.number limit 1) end as twin
        from o_grant_allocation a join o_grant g on g.id = a.grant_id and g.deleted_at is null join o_service_line s on s.id = a.service_line_id left join o_claim c on c.id = s.claim_id and c.deleted_at is null
        left join lateral (select d.id, d.title, d.delivered_on from o_grant_deliverable d where d.agency_id = a.agency_id and d.grant_id = a.grant_id and ${TOLD('d', 's.service_date', 'a.created_at', 'a.agency_id')} order by d.delivered_on, d.completed_at limit 1) r on true
       where ${where.join(' and ')}`, params);
@@ -51,7 +52,7 @@ export async function checkDuplicateFunding(ctx: Ctx, scope: { allocationId?: st
     const late = Boolean(row.paid_on && row.report_on && row.paid_on >= row.report_on);
     const decision = duplicateFundingDecision({
       allocationKind: row.kind, allocationRemoved: Boolean(row.removed_at), grantAllowsPayerOverlap: row.allows_payer_overlap === true, serviceVoided: Boolean(row.line_voided_at), hasPayer: Boolean(row.payer_id),
-      claim: row.claim_id ? { status: row.claim_status, voided_at: row.claim_voided_at } : null, paidAfterReport: late ? { report: String(row.report_title), sentOn: String(row.report_on), paidOn: String(row.paid_on) } : null,
+      twin: row.twin, claim: row.claim_id ? { status: row.claim_status, voided_at: row.claim_voided_at } : null, paidAfterReport: late ? { report: String(row.report_title), sentOn: String(row.report_on), paidOn: String(row.paid_on) } : null,
     });
     const [flag] = await query<RecordRow>(`select * from o_funding_flag where agency_id = $1 and allocation_id = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, row.allocation_id]);
     const report = late ? { report_id: row.report_id, paid_on: row.paid_on } : {};

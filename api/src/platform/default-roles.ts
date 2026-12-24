@@ -53,21 +53,27 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: ['portal.content', 'scheduling.reschedule', 'scheduling.cancel'] },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Outside reviewers. Reads the programs and dates that the privacy officer approved, and nothing before that.', recordAccess: 'all',
     groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: [] },
+  { key: 'executive_director', name: 'Executive Director', description: 'Follows the agency’s results, money, grants and contracts. Approves required reports. Opens no member records.', recordAccess: 'all',
+    groups: { crm: 'view', care: 'none', work: 'edit', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'edit' },
+    objects: { program: 'view', site: 'view', payer: 'view', agency_contract: 'edit', contract_duty: 'edit' }, special: ['reports.view', 'reports.build', 'reports.approve', 'data.export', 'contracts.manage', 'scheduling.reschedule', 'scheduling.cancel'] },
+  { key: 'grants_manager', name: 'Grants Manager', description: 'Keeps grants, budgets, deliverables, funding sources and contracts, and reviews possible duplicate funding. Opens no member records.', recordAccess: 'all',
+    groups: { crm: 'edit', care: 'none', work: 'edit', clinical: 'none', scheduling: 'edit', documents: 'edit', billing: 'none', compliance: 'none', workforce: 'edit', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'edit' },
+    objects: { program: 'view', site: 'view', payer: 'view' }, special: ['reports.view', 'reports.build', 'data.export', 'grants.manage', 'grants.budget', 'grants.flag_review', 'funding.manage', 'contracts.manage', 'scheduling.reschedule', 'scheduling.cancel'] },
   { key: 'outreach_marketing', name: 'Community Relations', description: 'Builds referral partnerships: organizations, contacts, leads, opportunities and campaigns. No member records.', recordAccess: 'all',
     groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build', 'resources.manage', 'partners.manage'] },
 ];
 // Every standard role that writes messages reads what is said about members, except billing: it has the billing facts it needs.
-for (const role of roleTemplates) if (role.key !== 'billing_specialist' && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
+for (const role of roleTemplates) if (!['billing_specialist', 'executive_director', 'grants_manager'].includes(role.key) && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
 
 
 /** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep
  *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of
  *  these record types shows a person only their own rows unless they manage staff. */
-export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
+export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_personal_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
 /** Everyone's own time: read only here, since the clock and the time card write it. Supervisors also see their team's, by the same records. */
 const OWN_TIME = ['time_entry.view', 'time_card.view', 'staff_time.view', 'staff_expense.view'];
-const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'nurse', 'prescriber', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
+const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'nurse', 'prescriber', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing', 'executive_director', 'grants_manager'];
 
 /** Who exports lists and opens both leads and members exports leads about a person too, unless an admin takes it away. */
 export const exportsHealth = (p: string[]): boolean => ['data.export', 'lead.view', 'member.view'].every((k) => p.includes(k));
@@ -110,4 +116,5 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 8, role: 'privacy_officer', permissions: ['report_release.view', 'report_release.create', 'report_release.edit'], why: 'The privacy officer decides on totals that leave the agency, as the second person.' },
   { version: 9, role: 'auditor', permissions: ['credentialing.read'], why: 'An auditor reads the credentialing register and changes nothing.' },
   ...roleTemplates.filter((t) => permissionsFor(t).includes('task.edit')).map((t) => ({ version: 10, role: t.key, permissions: TASK_ACTIONS, why: 'Assigning, completing and canceling a task became their own permissions; who could before still can.' })),
+  ...STAFF_ROLES.map((role) => ({ version: 10, role, permissions: ['view', 'create', 'edit'].map((a) => `staff_personal_contact.${a}`), why: 'Every staff member keeps their own home address, phone and email.' })),
 ];

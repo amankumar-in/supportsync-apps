@@ -115,5 +115,5 @@ export async function billingAgency(url: string) {
     const m = await member(); const { line } = await signedNote(m.member.id, over); const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
     return { ...m, line: line!, claim: await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' }) };
   };
-  return { engine, db, lines, claims, posting, ctx, approver, clinicianId, chwId, payer, payer2, program, contract, provider, useRoute, make, read, sql, member, signedNote, act, approvedClaim, end: () => db.pool.end() };
+  return { engine, db, lines, claims, posting, ctx, approver, clinicianId, chwId, payer, payer2, program, contract, provider, useRoute, make, read, sql, member, signedNote, findings, act, approvedClaim, end: () => db.pool.end() };
 }
