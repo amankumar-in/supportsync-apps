@@ -95,7 +95,9 @@
 .dx-preview-zoom { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .dx-preview-stage { position: relative; overflow: auto; padding: 8px 64px 16px; }
 .dx-preview-content { display: flex; justify-content: center; min-height: 100%; }
-.dx-preview-pdf { max-width: 980px; }
+.dx-preview-pdf { max-width: 980px; margin-inline: auto; }
+.dx-preview-content .ss-pdf-bar { position: sticky; top: 0; z-index: 1; }
+.dx-preview-content .ss-pdf-find { position: sticky; top: calc(var(--ss-48) - var(--ss-4)); z-index: 1; }
 .dx-preview-pdf.ss-pdf-zoom-125, .dx-preview-pdf.ss-pdf-zoom-150, .dx-preview-pdf.ss-pdf-zoom-200 { max-width: none; align-items: flex-start; }
 .dx-preview-image { display: flex; align-items: flex-start; justify-content: center; }
 .dx-preview-image img { max-width: 100%; height: auto; background: #fff; transition: transform 0.15s; }

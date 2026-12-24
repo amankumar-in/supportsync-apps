@@ -156,7 +156,7 @@ function Split({ doc, categories, onClose }: { doc: DocumentRow; categories: Arr
           </li>
         ))}
       </ol>
-      <div className="dx-split-pages">{file.data ? <PdfPages data={file.data.data} zoom={0.5} onLoaded={(p) => setPages(p.length)} /> : <Skeleton active />}</div>
+      <div className="dx-split-pages">{file.data ? <PdfPages data={file.data.data} zoom={0.5} reader={false} onLoaded={(p) => setPages(p.length)} /> : <Skeleton active />}</div>
     </Modal>
   );
 }

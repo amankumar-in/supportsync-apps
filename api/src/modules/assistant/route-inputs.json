@@ -621,6 +621,7 @@
 {"method":"DELETE","path":"/api/documents/:id/links/:object/:record"},
 {"method":"POST","path":"/api/documents/:id/redact"},
 {"method":"POST","path":"/api/documents/:id/restore"},
+{"method":"GET","path":"/api/documents/:id/text","keys":["query.reason"]},
 {"method":"GET","path":"/api/documents/:id/thumbnail"},
 {"method":"PUT","path":"/api/documents/:id/thumbnail"},
 {"method":"POST","path":"/api/documents/:id/versions"},
