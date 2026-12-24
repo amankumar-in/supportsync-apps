@@ -70,6 +70,8 @@ export interface EligibilitySettings {
   duplicateMinutes: number; timeoutSeconds: number;
   /** Automatic runs: the day of the month, the hour they start, how many days an answer spares a member the next run, checks per minute, and the hours in which a payer may be asked. */
   monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null;
+  /** What the plan must be told when a referral is closed for a member who is not eligible. Null: not confirmed. */
+  notEligibleReport: string | null;
   /** The agency's day, for a connection that changes on a date. */
   today: string; notifyIds: string[];
   /** The built-in stand-in for a payer answers only where every record is fictional. */
@@ -98,6 +100,7 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     quietKinds: Array.isArray(raw?.quietKinds) ? (raw!.quietKinds as unknown[]).map(String) : [], agingDays: Number(raw?.agingDays) >= 1 ? Number(raw!.agingDays) : 3,
     duplicateMinutes: whole(raw?.duplicateMinutes, 0, 240, 15), timeoutSeconds: whole(raw?.timeoutSeconds, 5, 60, 20), monthlyDay: whole(raw?.monthlyDay, 1, 28, 1), runHour: whole(raw?.runHour, 0, 23, 5), freshDays: whole(raw?.freshDays, 1, 31, 7), perMinute: whole(raw?.perMinute, 1, 600, 60),
     askFrom: raw?.askFrom === null || raw?.askFrom === undefined ? null : whole(raw.askFrom, 0, 23, 0), askTo: raw?.askTo === null || raw?.askTo === undefined ? null : whole(raw.askTo, 1, 24, 24),
+    notEligibleReport: typeof raw?.notEligibleReport === 'string' && raw.notEligibleReport.trim() ? raw.notEligibleReport.trim() : null,
     notifyIds: Array.isArray(raw?.notifyIds) ? (raw!.notifyIds as unknown[]).map(String) : [], today: todayIn(ctx.agency.timezone), simulatorAllowed: isFictionalOnly(ctx.agency),
   };
 }

@@ -45,7 +45,7 @@ export interface PayerOption { id: string; name: string; shortName: string | nul
 export interface RecheckRule { id: string; payerId: string; programId: string | null; every: 'none' | 'daily' | 'weekly' | 'monthly' | 'before_visit'; day: number | null; daysBefore: number | null; hour: number; intervalDays: number | null; on: boolean }
 export interface Options {
   canRun: boolean; today: string;
-  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[]; answerHours: number };
+  settings: { notEligibleReport: string | null; recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[]; answerHours: number };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];
