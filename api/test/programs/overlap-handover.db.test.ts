@@ -37,7 +37,7 @@ describe.skipIf(!url)('overlaps and handovers', () => {
     await expect(send({ handover: 'warm_handoff' })).rejects.toThrow(/Taken over by is required/);
     const taken = { taken_over_by: 'Robin ZZTEST', taken_over_at: new Date(Date.now() - 3_600_000).toISOString() }; const first: any = await send({ handover: 'crisis_escalation', ...taken }); expect(first.referral ?? first).toMatchObject({ priority: 'urgent' });
     await expect(send({ handover: 'crisis_escalation', ...taken })).rejects.toThrow(/still open/);
-    const plan = await make('payer', { name: 'CenCal Health', type: 'managed_care' }); const { planOfPayer } = await import('../../src/modules/platform-console/send-gate.js'); expect(await planOfPayer(ctx.agency, plan.id)).toBe('P06');
+    const plan = await make('payer', { name: 'CenCal Health', type: 'medi_cal_mcp' }); const { planOfPayer } = await import('../../src/modules/platform-console/send-gate.js'); expect(await planOfPayer(ctx.agency, plan.id)).toBe('P06');
     await make('coverage', { member_id: id.member, payer_id: plan.id, status: 'active' }); await expect(send({ service: 'case_management' })).rejects.toThrow(/date of birth is missing/);
     await db.query(`update o_member set date_of_birth = '2015-01-01' where id = $1`, [id.member]); const made: any = await send({ service: 'case_management' }); expect((made.referral ?? made).case_management_team).toMatch(/0 to 20/);
   });
