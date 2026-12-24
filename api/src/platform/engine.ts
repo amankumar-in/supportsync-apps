@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { keepWordsApart, withWords } from './change-words.js';
 import { featureProblem } from './features.js';
 import { readAddress, writeAddress } from './addresses.js';
 import { mayOpenTags } from './sensitive.js';
@@ -1353,7 +1354,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const nameRows = await q<{ name: string | null }>(`select ${nameExpr(def)} as name from ${table} t where t.id = $1`, [saved.id]);
     const label = nameRows[0]?.name ?? '';
     await audit(
-      { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? changes : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
+      { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? await keepWordsApart(q, ctx.agency.id, key, saved.id, changes, object.fieldMap) : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
       q,
     );
     for (const memberId of new Set(chosen)) await logChosen(ctx, memberId, key, saved.id, q);
@@ -1442,5 +1443,5 @@ export async function recordHistory(ctx: Ctx, key: string, id: string) {
     [ctx.agency.id, key, id],
   );
   // The reason typed for a change of a restricted record is kept with its words (db/tags.ts, seal_audit). Whoever got here may open them.
-  return (await withoutAddresses(ctx.agency.id, new Map([[key, object]]), lines, () => ({ object: key, id }))).map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: changesFor(ctx, object, l.changes && changes) }; });
+  return (await withoutAddresses(ctx.agency.id, new Map([[key, object]]), await withWords(ctx.agency.id, lines), () => ({ object: key, id }))).map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: changesFor(ctx, object, l.changes && changes) }; });
 }

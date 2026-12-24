@@ -1,6 +1,7 @@
 // What a reviewer needs in front of them: the item, the agency's checklist for this kind of review, and what changed since the last version
 // somebody reviewed. Precedents: "changes since last review" of a GitHub pull request, and the approval detail page of Salesforce.
 // The changes are worked out when asked for, from the versions the records keep themselves. The queue holds no copy of a member's record.
+import { withWords } from '../../platform/change-words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -52,7 +53,7 @@ async function formChanges(ctx: Ctx, item: RecordRow, since: string): Promise<Ch
 async function recordChanges(ctx: Ctx, item: RecordRow, since: string): Promise<ChangeLine[]> {
   const rows = await query<{ changes: Record<string, { from: unknown; to: unknown }> }>(`select coalesce(sealed_changes, changes) as changes from audit_log where agency_id = $1 and object = $2 and record_id = $3 and at > $4 and changes is not null order by at`, [ctx.agency.id, item.object, item.record_id, since]);
   const folded: Record<string, { from: unknown; to: unknown }> = {};
-  for (const r of rows) for (const [k, c] of Object.entries(r.changes ?? {})) if (!k.startsWith('_') && c && typeof c === 'object' && 'to' in c) folded[k] = { from: k in folded ? folded[k]!.from : c.from, to: c.to };
+  for (const r of await withWords(ctx.agency.id, rows)) for (const [k, c] of Object.entries(r.changes ?? {})) if (!k.startsWith('_') && c && typeof c === 'object' && 'to' in c) folded[k] = { from: k in folded ? folded[k]!.from : c.from, to: c.to };
   const [lines] = await changeLines(ctx, [{ object: String(item.object), record_id: String(item.record_id), changes: folded }]); return lines!.filter((l) => l.inside || l.from !== l.to);
 }
 

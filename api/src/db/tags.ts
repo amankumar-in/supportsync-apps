@@ -89,6 +89,7 @@ export const TAG_CHILDREN: Record<string, { parent: string; by: string } & Seale
 /** The same for tables that name any kind of record in two columns. */
 export const TAG_RECORDS: Record<string, { object: string; id: string } & SealedColumns> = {
   activity: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: ['meta'], lists: [] },
+  change_words: { object: 'object', id: 'record_id', text: ['from_words', 'to_words'], json: [], lists: [] },
   activity_version: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: [], lists: [] },
   activity_draft: { object: 'object', id: 'record_id', text: ['body'], json: [], lists: [] },
   doc_part: { object: 'object', id: 'record_id', text: ['plain'], json: ['doc'], lists: [] },
