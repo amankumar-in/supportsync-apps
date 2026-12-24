@@ -21,7 +21,9 @@ registerDdl(
 
 export const SWITCHES = {
   texting: ['Texting', 'Text messages are paused'], email: ['Email', 'Emails are paused'], ai: ['AI features', 'AI features are paused'], exports: ['List and report exports', 'Exports are paused'], sign_ins: ['New sign-ins', 'New sign-ins are paused'],
-  eligibility: ['Eligibility checks', 'Electronic eligibility checks are paused'], claims: ['Claims', 'Sending claims is paused'], plan_files: ['Plan files', 'Sending files to health plans is paused'], immunizations: ['Immunization registry', 'Reports to the immunization registry are paused'], read_only: ['Read-only mode', 'SupportSync is read-only for now'],
+  eligibility: ['Eligibility checks', 'Electronic eligibility checks are paused'], claims: ['Claims', 'Sending claims is paused'], plan_files: ['Plan files', 'Sending files to health plans is paused'], immunizations: ['Immunization registry', 'Reports to the immunization registry are paused'],
+  fax: ['Fax', 'Faxes are paused'], prescribing: ['Electronic prescribing', 'Electronic prescribing is paused'], calls: ['Phone calls', 'Calls from the agency line are paused'], video: ['Video visits', 'Video visits are paused'], calendars: ['Outside calendars', 'Outside calendars are paused'], webhooks: ['Webhooks', 'Webhooks are paused'],
+  identity: ['Identity checks', 'Online identity checks are paused'], seal: ['Document seals', 'Digital seals are paused'], read_only: ['Read-only mode', 'SupportSync is read-only for now'],
 } as const;
 export type SwitchKey = keyof typeof SWITCHES;
 /** The parts of AI features that can be switched off one by one. */
@@ -32,6 +34,22 @@ export const AI_FEATURES = {
 export type AiFeature = keyof typeof AI_FEATURES;
 export const FLAG_TYPES = { release: 'Release', operations: 'Operations', experiment: 'Experiment', permission: 'Permission' } as const;
 export const FLAG_SCOPES = { agency: 'Agency', cell: 'Health plan and program', role: 'Role', user: 'Person' } as const;
+/** What staff do while it is off, and who needs to know. Without `permission` everybody does. */
+export const INSTEAD: Record<SwitchKey, { say: string; permission?: string[]; to?: { label: string; path: string } }> = {
+  texting: { say: 'Texts wait and go out when it is back on. Call the member if it is urgent.', permission: ['conversation.view'] }, email: { say: 'Emails wait and go out when it is back on. Call if it is urgent.', permission: ['conversation.view'] },
+  ai: { say: 'Write notes and drafts yourself.' }, exports: { say: 'Try again when it is back on.', permission: ['data.export'] }, sign_ins: { say: 'People who are signed in can go on working.', permission: ['setup.users'] },
+  eligibility: { say: 'Check with the payer and record the result.', permission: ['eligibility.run'], to: { label: 'Eligibility', path: '/eligibility' } }, claims: { say: 'Claims stay ready. Use the payer’s portal for one that cannot wait.', permission: ['claim.view'], to: { label: 'Claims', path: '/billing/claims' } },
+  plan_files: { say: 'Files stay ready. Use the plan’s portal for one that is due.', permission: ['exchange_file.view'], to: { label: 'Plan files', path: '/exchange' } }, immunizations: { say: 'Reports wait and go out when it is back on.', permission: ['immunization.view'] },
+  fax: { say: 'Send from your fax machine and record it on the document.', permission: ['document_send.create'] }, prescribing: { say: 'Print the prescription or call the pharmacy.', permission: ['rx.prepare', 'rx.prescribe'] }, calls: { say: 'Call from your own phone and record the call.', permission: ['calendar_event.view'] },
+  video: { say: 'Hold the visit by phone or in person.', permission: ['calendar_event.view'] }, calendars: { say: 'Use the calendar in SupportSync.', permission: ['calendar_event.view'] }, webhooks: { say: 'Calls to other systems wait and go out when it is back on.', permission: ['automation.build'] },
+  identity: { say: 'Use another way to check who signs.', permission: ['document.view'] }, seal: { say: 'People can sign. Signed copies get their seal when it is back on.', permission: ['document.view'] },
+  read_only: { say: 'You can open records. Changes are not saved.' },
+};
+/** What is off for this agency now. */
+export async function offNow(agencyId: string): Promise<Array<{ key: SwitchKey; message: string }>> {
+  const keys = [...new Set((await state()).on.filter((s) => s.agency_id === null || s.agency_id === agencyId).map((s) => s.key))].filter((k) => k in SWITCHES);
+  return Promise.all(keys.map(async (key) => ({ key, message: (await switchedOff(key, agencyId))!.message })));
+}
 /** Rules that protect people. No flag, package, setting or switch may be named for one of them. */
 export const PROTECTED = ['authorization', 'audit', 'sensitive_segregation', 'minor_consent', 'out_of_state', 'safety_hold', 'confidential_address', 'part2', 'consent', 'records_request', 'break_glass', 'legal_hold', 'staff_signature'];
 

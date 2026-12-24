@@ -12,7 +12,9 @@ import { Icon } from '../../../ui/Icon';
 import { Head, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 
-interface Row { id: string; name: string; kind: string; status: string; folder: string | null; program_ids: string[] | null; role_ids: string[] | null; category: string | null; version: number; times_used: number | null; updated_at: string }
+interface Row { id: string; name: string; kind: string; status: string; folder: string | null; program_ids: string[] | null; role_ids: string[] | null; category: string | null; version: number; times_used: number | null; updated_at: string; consent_type: string | null; lawyer_approval: string | null; approved_at: string | null }
+/** Whether the agency's own wording may go to a real member. A PDF form is its publisher's wording, and a consent form is approved on its own page. */
+export const approvalOf = (t: Pick<Row, 'kind' | 'consent_type' | 'lawyer_approval' | 'approved_at'>): { tone: 'good' | 'warn'; label: string } | null => (t.kind === 'pdf_form' || t.consent_type ? null : t.approved_at || t.lawyer_approval?.trim() ? { tone: 'good', label: 'Approved' } : { tone: 'warn', label: 'Not approved' });
 export const KINDS = [{ value: 'letter', label: 'Letter' }, { value: 'packet', label: 'Packet (several pages)' }, { value: 'signable', label: 'Document to sign' }, { value: 'pdf_form', label: 'PDF form to fill in' }];
 export const STATUS: Record<string, { tone: 'good' | 'none' | 'warn'; label: string }> = { active: { tone: 'good', label: 'Active' }, draft: { tone: 'warn', label: 'Draft' }, retired: { tone: 'none', label: 'Retired' } };
 
@@ -54,11 +56,12 @@ export function TemplatesPage() {
             {folders.length > 0 && <Select allowClear placeholder="All folders" aria-label="Folder" value={folder ?? undefined} onChange={(v) => put('folder', v)} options={[...folders.map((f) => ({ value: f, label: `${f} (${count(f)})` })), ...(count(NO_FOLDER) ? [{ value: NO_FOLDER, label: `No folder (${count(NO_FOLDER)})` }] : [])]} />}
             <Select allowClear placeholder="All types" aria-label="Type" value={kind ?? undefined} onChange={(v) => put('type', v)} options={KINDS} />
           </div>
-          {!rows.length ? <Nothing title="No results" /> : <DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} cards={['Folder', 'Type', 'Status']} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={[
+          {!rows.length ? <Nothing title="No results" /> : <DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} cards={['Folder', 'Type', 'Status', 'Approval']} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={[
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             ...(folders.length ? [{ title: 'Folder', render: (_: unknown, r: Row) => r.folder }] : []),
             { title: 'Type', render: (_, r) => KINDS.find((k) => k.value === r.kind)?.label },
             { title: 'Status', render: (_, r) => <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status> },
+            ...(rows.some((r) => approvalOf(r)) ? [{ title: 'Approval', render: (_: unknown, r: Row) => { const a = approvalOf(r); return a && <Status tone={a.tone}>{a.label}</Status>; } }] : []),
             { title: 'Category', render: (_, r) => (r.category ? option('document_category', r.category)?.label : null) },
             { title: 'Shared with', render: (_, r) => sharedWith(r) },
             { title: 'Version', dataIndex: 'version', align: 'right' },

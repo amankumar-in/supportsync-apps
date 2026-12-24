@@ -15,7 +15,7 @@ import { agencyHealth, dailyChecks, evaluateAlerts, overview, startHealthJobs, w
 import { DATA, listDifference, listProcessors, removeProcessor, saveList, saveProcessor, SERVICES, type Service } from './processors.js';
 import { currentReviews, PARTS, recordReview, type Part } from './wording-review.js';
 import { correctDrill, endWindow, listDrills, listWindows, noticeFor, planWindow, recordDrill, saveOnCall, saveTarget, serviceLevels, TARGETS, type TargetKey } from './service.js';
-import { answerPrivacy, COMPONENTS, evidence, listIncidents, listNotes, markNotesSeen, notesFor, openIncident, publicStatus, saveNote, STATES, updateIncident, type Component, type State } from './operations.js';
+import { answerPrivacy, COMPONENTS, evidence, listIncidents, listNotes, releasesWithoutNote, markNotesSeen, notesFor, openIncident, publicStatus, saveNote, STATES, updateIncident, type Component, type State } from './operations.js';
 
 type P = { Params: Record<string, string>; Querystring: Record<string, string | undefined> }; const keys = <T extends object>(o: T) => Object.keys(o) as [string, ...string[]]; const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'); const words = (label: string, n: number) => z.string().trim().min(3, `${label} is required.`).max(n);
 defineAction({ name: 'list_release_notes', title: 'What’s new', effect: 'read', permission: [], description: 'What changed in the product, for the modules this agency has and this person works with, newest first.', input: z.object({}), run: async (ctx) => notesFor(ctx.agency as never, ctx.user.id, ctx.permissions) });
@@ -44,7 +44,7 @@ export async function operationsRoutes(app: FastifyInstance) {
     if (b.reviewed_on > dayIn('America/Los_Angeles', now())) throw badRequest('The day of the review cannot be later than today.');
     await recordReview({ id: o.user.id, name: o.user.name }, b); await consoleAudit(o, { action: 'wording.review', area: 'operations', summary: `Recorded that ${b.reviewer} read the Spanish of “${PARTS[b.part]}”.` }); return { ok: true };
   });
-  app.get('/api/console/release-notes', async (request) => { await requireOperator(request); return { notes: await listNotes() }; });
+  app.get('/api/console/release-notes', async (request) => { await requireOperator(request); return { notes: await listNotes(), without_note: await releasesWithoutNote() }; });
   app.post('/api/console/release-notes', async (request) => ({ id: await saveNote(await all(request, 'operations.manage'), z.object({ id: z.uuid().nullish(), title: words('Title', 200), text: words('Text', 5000), modules: z.array(z.string().max(60)).max(60).default([]), path: z.string().max(200).nullish(), publish: z.boolean().default(false) }).parse(request.body)) }));
   // Maintenance, targets, who is on call, and restore drills.
   app.get('/api/console/service', async (request) => { await all(request); return { ...(await serviceLevels()), windows: await listWindows(), drills: await listDrills() }; });

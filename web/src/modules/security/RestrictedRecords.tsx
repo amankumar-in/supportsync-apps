@@ -15,7 +15,7 @@ import { Head, Lead, Page, Side } from '../../ui/Page';
 import { act } from '../cards/data';
 import '../../styles/security.css';
 
-interface Present { present: boolean; member_id?: string; idle_minutes?: number; opening?: { id: string; ends_at: string } | null }
+interface Present { present: boolean; member_id?: string; idle_minutes?: number; bases?: Array<{ value: string; label: string }>; opening?: { id: string; ends_at: string } | null }
 interface Row { object: string; kind: string; id: string; name: string; on: string; tags: string[] }
 const text = (e: unknown, other: string) => (e instanceof ApiError ? e.message : other);
 /** Where the opened records are, and where the person stands once they are closed. */
@@ -30,7 +30,7 @@ export function RestrictedEntry({ memberId }: { memberId: string }) {
   return (
     <Side title="Restricted records">
       <Button icon={<Icon name="lock" />} onClick={() => (sameAbout(opened?.about, about) ? go(pathOf(about)) : setAsking(true))}>Open restricted records</Button>
-      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} />}
+      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} bases={q.data.bases} onClose={() => setAsking(false)} />}
     </Side>
   );
 }
@@ -50,7 +50,7 @@ export function RestrictedRecord({ object, id, title, back, other, whole }: { ob
     <Page>
       <Head title={title} back={back} />
       <Lead icon="lock" title="Give a reason to open it" actions={<Button type="primary" onClick={() => setAsking(true)}>Open record</Button>} />
-      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} onOpened={whole ? () => void client.invalidateQueries() : undefined} />}
+      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} bases={q.data.bases} onClose={() => setAsking(false)} onOpened={whole ? () => void client.invalidateQueries() : undefined} />}
     </Page>
   );
 }
@@ -58,10 +58,10 @@ export function RestrictedRecord({ object, id, title, back, other, whole }: { ob
 /** The step for a place that shows a restricted entry without its words (the calendar). The person stays where they are, and the entry fills in. */
 export function OpenHere({ about, onOpened }: { about: About; onOpened: () => void }) {
   const q = usePresent(about); const [asking, setAsking] = useState(false); if (!q.data?.present) return null;
-  return <><Button icon={<Icon name="lock" />} onClick={() => setAsking(true)}>Open restricted records</Button>{asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} onOpened={onOpened} />}</>;
+  return <><Button icon={<Icon name="lock" />} onClick={() => setAsking(true)}>Open restricted records</Button>{asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} bases={q.data.bases} onClose={() => setAsking(false)} onOpened={onOpened} />}</>;
 }
 
-function OpenDialog({ about, idle, onClose, onOpened }: { about: About; idle: number; onClose: () => void; onOpened?: () => void }) {
+function OpenDialog({ about, idle, bases, onClose, onOpened }: { about: About; idle: number; bases?: Array<{ value: string; label: string }>; onClose: () => void; onOpened?: () => void }) {
   const { picklist } = useMeta(); const go = useNavigate(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const open = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
@@ -73,6 +73,7 @@ function OpenDialog({ about, idle, onClose, onOpened }: { about: About; idle: nu
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Form form={form} layout="vertical" requiredMark={false}>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select options={(picklist('restricted_open_reason')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+        {bases && <Form.Item name="basis" label="Basis for substance use treatment records" rules={[{ required: true, message: 'Basis is required.' }]}><Select options={bases} /></Form.Item>}
         <Form.Item name="details" label="Details" rules={[{ required: true, whitespace: true, min: 10, message: 'Describe the need in at least 10 characters.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
         <Alert type="info" showIcon title={`Each opening and each record you read is logged. The records close after ${idle} minutes without use.`} />
       </Form>

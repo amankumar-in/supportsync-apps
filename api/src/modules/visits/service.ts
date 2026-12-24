@@ -7,6 +7,7 @@
 //  - people waiting are let in by staff, one at a time or all together; they never see each other
 //  - every visit ends with an outcome chosen by a person; no outcome creates a charge
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
+import { assertNotOff } from '../platform-console/switches.js';
 import { helperMay, WHY } from '../portal/visibility.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -252,7 +253,7 @@ export async function visitView(ctx: Ctx, id: string) {
 // ----- taking a seat -----
 /** Before a real member's visit, every service that carries the sound and picture must have a signed agreement on record. */
 async function mediaAllowed(agency: AgencyRow, visit: { sensitive_tags?: unknown }): Promise<void> {
-  const provider = mediaProvider();
+  await assertNotOff('video', agency.id); const provider = mediaProvider();
   if (!provider.carriesMedia) return;
   const problem = await processorProblem(agency, 'media', provider.key);
   if (problem) throw conflict(`Video visits with real members are on hold. ${problem} Use a phone visit, or contact your administrator.`);

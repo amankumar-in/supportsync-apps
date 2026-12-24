@@ -151,7 +151,7 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
     if (to.length < 10) throw badRequest('Enter the fax number with its area code.');
     const fax = faxAdapter();
     // Sent only through a connected service; without one, staff fax the printed statement themselves and this is the record of it.
-    if (fax.connected) { const { statementPdf } = await import('./member-papers.js'); const paper = await statementPdf(ctx, content, String(statement.number)); reference = (await fax.send({ agencyId: ctx.agency.id, to, fileName: paper.name, data: paper.bytes })).reference; note = `Faxed to ${to}`; }
+    if (fax.connected) { await (await import('../integrations/fax-numbers.js')).recordedFax(ctx, to, 'fax'); const { statementPdf } = await import('./member-papers.js'); const paper = await statementPdf(ctx, content, String(statement.number)); reference = (await fax.send({ agencyId: ctx.agency.id, to, fileName: paper.name, data: paper.bytes })).reference; note = `Faxed to ${to}`; }
     else { note = `Recorded as faxed to ${to} from the office fax. No fax service is connected, so SupportSync did not send it.`; reference = to; }
   }
   if (how === 'email') {

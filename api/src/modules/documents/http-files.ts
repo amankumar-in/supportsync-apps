@@ -2,6 +2,7 @@
 // trash, bulk actions, the required-document checklist, storage use and settings.
 import { settingWords } from '../../lib/words.js';
 import { placeOf } from '../../platform/sensitive.js';
+import { assertProvenLately } from '../security/signing.js';
 import { publicFormat } from '../export/export-format.js';
 import { lockedFile, startExportJobs } from '../export/agency-export.js';
 import '../export/closing-agency.js';
@@ -201,6 +202,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     if (looksOnly && (q.download || q.print)) await assertTakesAway(ctx, doc);
     // Sensitive files are opened only with a stated reason, which is kept in the audit trail.
     if (doc.sensitive && !q.reason?.trim()) throw new HttpError(428, 'reason_required', 'Enter why you’re opening this sensitive document. Your reason is recorded.');
+    if (doc.sensitive) await assertProvenLately(request);
     let file = { sha256: doc.sha256, mime: doc.mime, name: doc.name, version: doc.version };
     if (q.version && q.version !== doc.version) {
       const [old] = await query<{ sha256: string; mime: string; name: string; version: number }>(`select sha256, mime, name, version from doc_version where agency_id = $1 and document_id = $2 and version = $3`, [ctx.agency.id, doc.id, q.version]);
@@ -216,7 +218,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const name = q.neutral ? `${doc.number}${doc.extension ? `.${doc.extension}` : ''}` : file.name;
     return reply.header('content-type', file.mime).header('content-disposition', disposition(name, !q.download)).header('cache-control', 'private, no-store').header('x-document-sha256', file.sha256).header('x-document-access', looksOnly ? 'preview' : 'full').send(data);
   };
-  app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/text', async (request) => ({ text: await searchableText(await requireMember(request), request.params.id, z.string().max(300).optional().parse(request.query.reason)) }));
+  app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/text', async (request) => { const ctx = await requireMember(request); const text = await searchableText(ctx, request.params.id, z.string().max(300).optional().parse(request.query.reason)); if ((await getDocument(ctx, request.params.id, { deleted: true })).sensitive) await assertProvenLately(request); return { text }; });
   app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/content', async (request, reply) => sendContent(await requireMember(request), request, reply));
 
   app.post<{ Params: { id: string } }>('/api/documents/:id/versions', async (request, reply) => {

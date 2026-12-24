@@ -31,7 +31,7 @@ export function careTeamMembersSql(agencyParam: string, usersSql: string): strin
 }
 
 /** Record types with a case on them that everybody on the member's care team still needs: safety, coverage, permissions and the team itself. */
-const WHOLE_MEMBER = new Set(['allergy', 'medication', 'diagnosis', 'immunization', 'vital_sign', 'lab_result', 'med_order', 'prescription', 'clinical_order', 'transition_event', 'coverage', 'coverage_change', 'eligibility_check', 'consent', 'disclosure', 'care_team_member', 'legal_hold']);
+import { WHOLE_MEMBER } from './within.js';
 
 /** The ids of the cases these people work on. A case nobody leads is open to the member's own lead and backup. */
 export function casesSql(agencyParam: string, usersSql: string): string {

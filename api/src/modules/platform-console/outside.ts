@@ -4,9 +4,13 @@
 import { query } from '../../db/client.js';
 import { HttpError } from '../../lib/errors.js';
 import { processorProblem, type Service } from './processors.js';
+import { assertNotOff, type SwitchKey } from './switches.js';
 import { isFictionalOnly, platformInfo } from './tenant-info.js';
 
 export type Door = 'text' | 'email' | 'call' | 'fax' | 'plan_files' | 'claims' | 'eligibility' | 'registry' | 'webhook' | 'prescribing' | 'identity' | 'seal';
+
+/** The off switch at each door. It is asked here, so that no way of sending can forget it. */
+export const SWITCH_AT: Record<Door, SwitchKey> = { text: 'texting', email: 'email', call: 'calls', fax: 'fax', plan_files: 'plan_files', claims: 'claims', eligibility: 'eligibility', registry: 'immunizations', webhook: 'webhooks', prescribing: 'prescribing', identity: 'identity', seal: 'seal' };
 
 /** Read from the database each time: a caller may hold a row from before the agency changed. A question that fails is passed on, and nothing leaves. */
 export async function reachesOutside(agencyId: string, door: Door): Promise<boolean> {
@@ -29,6 +33,7 @@ export async function isSalesWorkspace(agencyId: string): Promise<boolean> {
 /** `vendor`: the outside company that carries it, by service and key. It must be approved in the register (processors.ts); a payer or plan that is asked directly is none. */
 export async function beforeLeaving(agencyId: string, door: Door, vendor?: { service: Service; provider: string }): Promise<void> {
   if (!(await reachesOutside(agencyId, door))) throw new HttpError(409, 'fictional', 'This agency holds fictional records only, so nothing was sent.');
+  await assertNotOff(SWITCH_AT[door], agencyId); await assertNotOff('read_only', agencyId);
   if (vendor) { const why = await vendorProblem(agencyId, vendor.service, vendor.provider); if (why) throw new HttpError(409, 'service_not_approved', `Nothing was sent. ${why}`); }
 }
 export async function vendorProblem(agencyId: string, service: Service, provider: string): Promise<string | null> {

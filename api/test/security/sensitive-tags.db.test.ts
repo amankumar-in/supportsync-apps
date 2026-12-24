@@ -15,7 +15,7 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
   const make = async (object: string, data: Record<string, unknown>) => (await engine.createRecord(sys, object, data, { system: true, skipHooks: true })).id;
   const note = (more: Record<string, unknown> = {}) => make('note', { member_id: member, episode_id: episode, type: 'care_coordination', status: 'draft', narrative: `${MARK} narrative`, author_id: people.ana!.id, service_date: '2026-01-02', ...more });
   const mode = async (on: boolean) => { const { settings } = (await call('officer', 'GET', '/api/compliance/settings')).b; return call('officer', 'PUT', '/api/compliance/settings', { ...settings, part2_mode: on }); };
-  const REASON = { reason: '', details: 'Needed for the visit this afternoon.' };
+  const REASON = { basis: 'program', reason: '', details: 'Needed for the visit this afternoon.' };
   const open = async (who: string) => { const r = await act(who, 'open_restricted_records', { member_id: member, ...REASON }); return r; };
 
   beforeAll(async () => {

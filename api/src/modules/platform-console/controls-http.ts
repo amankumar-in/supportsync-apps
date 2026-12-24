@@ -1,5 +1,7 @@
 // What the console controls for one agency or for all: single modules, a change of package before it is made, off switches, flags, the
 // payers that stand for a health plan, and the owner's go-ahead for real sending.
+import { specialPermissions } from '../../platform/permissions.js';
+import { allObjects } from '../../platform/registry.js';
 import { agencyDomains, prepareDomain, present } from '../messaging/own-domain.js';
 import { gatesOf } from './gates.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -12,7 +14,7 @@ import { badRequest, notFound } from '../../lib/errors.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { confirmOperator, requireConfirmed } from './confirm.js';
 import { capabilityList, catalogEntry, entitlementsOf, MODULE_CATALOG } from './entitlements.js';
-import { holding, STATUSES } from './holdings.js';
+import { STATUSES, holding, moduleOfObject, moduleOfPermission } from './holdings.js';
 import { planById, PLANS, programByKey } from './registry.js';
 import { planOfPayer } from './send-gate.js';
 import { AI_FEATURES, archiveFlag, FLAG_SCOPES, FLAG_TYPES, listFlags, listSwitches, saveFlag, setSwitch, SWITCHES, type AiFeature, type SwitchKey } from './switches.js';
@@ -68,7 +70,11 @@ export async function controlRoutes(app: FastifyInstance) {
   // ---- what the agency's administrator sees ----
   app.get('/api/package', async (request) => {
     const ctx = await requireMember(request); const a = ctx.agency; const e = entitlementsOf(a); const [pack] = e?.packageKey ? await query<{ name: string }>(`select name from pc_package where key = $1 order by version desc limit 1`, [e.packageKey]) : []; const next = (a.settings.entitlements as { next?: { from: string; packageKey?: string; modules: Record<string, { on: boolean }> } } | undefined)?.next; const nextOn = next && next.from > dayIn(a.timezone) ? next : null;
-    return { package: pack?.name ?? (e?.packageKey === 'full' ? 'Full platform' : null), status: a.status, status_label: STATUSES[a.status as keyof typeof STATUSES] ?? a.status, reason: platformInfo(a).suspendedReason, next: nextOn ? { from: nextOn.from, ends: MODULE_CATALOG.filter((m) => m.scope === 'tenant' && e?.modules[m.key]?.on && !nextOn.modules[m.key]?.on).map((m) => m.name) } : null, may_ask: ctx.can('setup.agency'), modules: capabilityList(a).filter((m) => MODULE_CATALOG.find((x) => x.key === m.key)!.scope === 'tenant').map((m) => ({ key: m.key, name: m.name, description: MODULE_CATALOG.find((x) => x.key === m.key)!.description, always: m.reason === 'never_gated', state: holding(a, m.key), ends: e?.modules[m.key]?.to ?? null, open: [] })), endings: await query(`select module, ended_on, open from pc_ending where agency_id = $1 order by ended_on desc`, [a.id]) };
+    const all = allObjects().map((x) => x.key); const roles = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where agency_id = $1 order by name`, [a.id]);
+    // A role sees a module when it may open a record type of it or holds one of its special permissions. A part that no permission opens is for everybody.
+    const opens = roles.map((r) => ({ id: r.id, name: r.name, everything: r.permissions.includes('*'), parts: new Set(r.permissions.map(moduleOfPermission)) })); const guarded = new Set([...all.map(moduleOfObject), ...specialPermissions.map((p) => moduleOfPermission(p.key))]);
+    const rolesOf = (key: string) => (guarded.has(key) ? opens.filter((r) => r.everything || r.parts.has(key)).map((r) => ({ id: r.id, name: r.name })) : null);
+    return { package: pack?.name ?? (e?.packageKey === 'full' ? 'Full platform' : null), status: a.status, status_label: STATUSES[a.status as keyof typeof STATUSES] ?? a.status, reason: platformInfo(a).suspendedReason, next: nextOn ? { from: nextOn.from, ends: MODULE_CATALOG.filter((m) => m.scope === 'tenant' && e?.modules[m.key]?.on && !nextOn.modules[m.key]?.on).map((m) => m.name) } : null, may_ask: ctx.can('setup.agency'), modules: capabilityList(a).filter((m) => MODULE_CATALOG.find((x) => x.key === m.key)!.scope === 'tenant').map((m) => ({ key: m.key, name: m.name, description: MODULE_CATALOG.find((x) => x.key === m.key)!.description, always: m.reason === 'never_gated', state: holding(a, m.key), starts: e?.modules[m.key]?.from ?? null, roles: rolesOf(m.key), ends: e?.modules[m.key]?.to ?? null, open: [] })), endings: await query(`select module, ended_on, open from pc_ending where agency_id = $1 order by ended_on desc`, [a.id]) };
   });
   app.post('/api/package/ask', async (request) => { const ctx = await requireMember(request); const { assertCan } = await import('../../lib/context.js'); assertCan(ctx, 'setup.agency'); const b = z.object({ text: z.string().trim().min(3, 'What you need is required.').max(2000) }).parse(request.body); await (await import('./setup-requests.js')).askSupportSync(ctx, { area: 'package', page: '/setup/package', title: 'Change of the package', text: b.text }); return { ok: true }; });
 }

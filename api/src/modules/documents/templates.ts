@@ -3,7 +3,7 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { canonical } from './chain.js';
@@ -11,6 +11,7 @@ import { createDocument, createDocumentFromBuffer, getDocument, logAccess, today
 import { internal } from './internal.js';
 import { buildMergeData, type MergeSubject } from './merge.js';
 import { formSets } from '../planforms/maps.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
@@ -62,12 +63,21 @@ const subjectLinks = (subject: MergeSubject) => [
   ...(subject.memberId && subject.object !== 'member' ? [{ object: 'member', recordId: subject.memberId }] : []),
 ];
 
+/** The agency's own wording goes to a real member only after an administrator approved it (PLAT-250). A lawyer's reference may stand beside the approval; an earlier one counts as approval. In a demo and for
+ *  made-up people nothing is held. A health plan's or the state's own form is their wording; a consent form has its own approval (consents/forms.ts). A letter about no member, such as one to an organization, is not held. */
+export async function assertWordingApproved(ctx: Ctx, template: { id: string; name: string; kind: unknown; language?: unknown; consent_type?: unknown; approved_at?: unknown; lawyer_approval?: unknown }, about: { memberId?: string | null; episodeId?: string | null }): Promise<void> {
+  if (template.kind === 'pdf_form' || template.consent_type || isFictionalOnly(ctx.agency) || template.approved_at || String(template.lawyer_approval ?? '').trim()) return;
+  const [member] = about.memberId || about.episodeId ? await query<{ first_name: string | null; last_name: string | null }>(`select m.first_name, m.last_name from o_member m where m.agency_id = $1 and m.id = coalesce($2::uuid, (select e.member_id from o_episode e where e.agency_id = $1 and e.id = $3::uuid))`, [ctx.agency.id, about.memberId ?? null, about.episodeId ?? null]) : [];
+  if (member ? /\bZZTEST\b/.test(`${member.first_name ?? ''} ${member.last_name ?? ''}`) : template.kind !== 'signable') return;
+  const can = ctx.can('setup.customize'); throw Object.assign(new HttpError(409, 'template_not_approved', `“${template.name}” is not approved for real members yet.${can ? '' : ' An administrator approves it.'}`), { details: { template_id: template.id, name: template.name, language: template.language ?? 'English', can_approve: can } });
+}
+
 export async function generateLetter(ctx: Ctx, templateId: string, input: GenerateInput): Promise<{ document: DocumentRow; missing: string[] }> {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
   const template = await getTemplate(ctx, templateId);
   if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
-  await assertOffered(ctx, template, input);
+  await assertOffered(ctx, template, input); await assertWordingApproved(ctx, template, input);
   const { pdf, text, missing } = await renderLetter(ctx, template, input, input.withoutHeld);
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {

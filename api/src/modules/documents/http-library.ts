@@ -1,5 +1,6 @@
 // Routes of the library that carry bytes or serve people outside: uploads in parts, scans, thumbnails, previews,
 // redaction, cover sheets, the test intake door, and the public pages. User tasks without bytes are actions.
+import { assertProvenLately } from '../security/signing.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -103,6 +104,7 @@ export async function libraryRoutes(app: FastifyInstance) {
     const q = z.object({ reason: z.string().max(300).optional() }).parse(request.query);
     const doc = await getDocument(ctx, id.parse(request.params).id);
     if (doc.sensitive && !q.reason?.trim()) throw Object.assign(new Error('Enter why you’re opening this sensitive document. Your reason is recorded.'), { statusCode: 428 });
+    if (doc.sensitive) await assertProvenLately(request);
     const html = await officeView(doc.mime, await readBlob(ctx.agency.id, doc.sha256));
     await logAccess(ctx, doc, 'view', 'Opened as a preview', q.reason?.trim());
     return { html };

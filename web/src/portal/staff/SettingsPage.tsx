@@ -141,7 +141,7 @@ export function MemberAppSettingsPage() {
           </> },
           { key: 'helpers', label: 'Family and helpers', forceRender: true, children: <>
           <Section title="Family and helper access">
-          <Form.Item name="two_people" valuePropName="checked" extra="The person who checks the proof cannot approve the access."><Checkbox>A second person approves each helper’s access</Checkbox></Form.Item>
+          <Form.Item name="two_people" valuePropName="checked" extra="A second person approves each helper’s access. Without this, one person may do both while nobody else who can approve is on duty. The audit log says so."><Checkbox>Always wait for the second person</Checkbox></Form.Item>
           <Form.Item name="grant_reminder_days" label={unsure('Remind staff before access ends')} rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
           <div className="pa-two">
             {([['parent_guardian_of_minor', 'Proof accepted from a parent or guardian'], ['conservator', 'Proof accepted from a conservator'], ['court_order', 'Proof accepted for a court order'], ['member_choice', 'Proof accepted when the member chooses']] as const).map(([key, label]) => <Form.Item key={key} name={['proof_policy', key]} label={label}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} placeholder="Proof policy not set" /></Form.Item>)}

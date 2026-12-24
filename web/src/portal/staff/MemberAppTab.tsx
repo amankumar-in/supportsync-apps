@@ -81,7 +81,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const [link, setLink] = useState<{ url: string; emailed: boolean; texted?: boolean; notTexted?: string[]; expires: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null } | null>(null);
   // One form per dialog: a shared one carried the last dialog's answers into the next.
   const [code, setCode] = useState<string | null>(null);
-  const [codeForm] = Form.useForm();
+  const [codeForm] = Form.useForm(); const danger = Form.useWatch('danger', codeForm);
   const [inviteForm] = Form.useForm();
   const [grantForm] = Form.useForm();
   const [todoForm] = Form.useForm();
@@ -282,10 +282,10 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       </Modal>
 
       <Modal open={dialog?.kind === 'code'} title={dialog?.kind === 'code' ? `Sign-in code for ${dialog.name}` : ''} okText="Show code" footer={code ? <Button type="primary" onClick={() => setDialog(null)}>Done</Button> : undefined} confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void codeForm.validateFields().then(async (values: { identity_method: string }) => {
+        onOk={() => void codeForm.validateFields().then(async (values: { identity_method: string; danger?: boolean; no_notice?: string }) => {
           // Not through run(): that closes the dialog, and the code has to stay on screen to be read out.
           setBusy(true); setProblem(null);
-          try { setCode((await api<{ code: string }>(`/api/members/${id}/portal/recovery-code`, { json: { account_id: (dialog as { accountId: string }).accountId, identity_method: values.identity_method } })).code); }
+          try { setCode((await api<{ code: string }>(`/api/members/${id}/portal/recovery-code`, { json: { account_id: (dialog as { accountId: string }).accountId, identity_method: values.identity_method, no_notice: values.danger ? values.no_notice : null } })).code); }
           catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
         }).catch(() => undefined)}>
         {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
@@ -297,7 +297,9 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         ) : (
           <Form form={codeForm} layout="vertical" requiredMark="optional">
             <Typography.Paragraph type="secondary">Only after you’ve checked who they are. They need to select “Forgot your password?” first.</Typography.Paragraph>
-            <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
+            <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).filter(([value]) => !d.member.safety_hold || value === 'photo_id').map(([value, label]) => ({ value, label }))} /></Form.Item>
+            <Form.Item name="danger" valuePropName="checked" extra="They get a text or email that a code was given."><Checkbox>Do not send this notice. It could put them in danger.</Checkbox></Form.Item>
+            {danger && <Form.Item name="no_notice" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input maxLength={500} /></Form.Item>}
           </Form>
         )}
       </Modal>

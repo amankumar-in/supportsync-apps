@@ -111,6 +111,7 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), user_id text not null, agency_id uuid not null references agency(id) on delete cascade,
      code_hash text not null, channel text not null, created_by text, identity_method text, created_at timestamptz not null,
      expires_at timestamptz not null, attempts integer not null default 0, used_at timestamptz)`,
+  `alter table portal_recovery add column if not exists no_notice text`,
   `create index if not exists portal_recovery_user_idx on portal_recovery (user_id, created_at desc)`,
   `create table if not exists portal_event (
      id bigserial primary key, agency_id uuid not null references agency(id) on delete cascade, member_id uuid, account_id uuid, actor_kind text not null,

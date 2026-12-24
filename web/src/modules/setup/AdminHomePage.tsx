@@ -6,7 +6,7 @@ import { Tabs } from 'antd';
 import { useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
-import { isAdmin } from '../../shell/nav';
+import { isAdmin, seesSetup } from '../../shell/nav';
 import '../../styles/setup.css';
 import { Head, Page } from '../../ui/Page';
 import { AllSettings } from './home/AllSettings';
@@ -16,9 +16,10 @@ import { SetupSteps, type StepsAnswer } from './home/SetupSteps';
 
 const TABS = ['steps', 'settings', 'items', 'requests'];
 export function AdminHomePage() {
-  const { can, meta } = useMeta(); const [params, setParams] = useSearchParams(); const allowed = isAdmin(can);
-  const steps = useQuery({ queryKey: ['setup-steps'], queryFn: () => act<StepsAnswer>('show_setup_steps'), enabled: allowed });
+  const { can, meta } = useMeta(); const [params, setParams] = useSearchParams(); const allowed = isAdmin(can); const setsUp = seesSetup(can);
+  const steps = useQuery({ queryKey: ['setup-steps'], queryFn: () => act<StepsAnswer>('show_setup_steps'), enabled: setsUp });
   if (!allowed) return <Stopped kind="refused" title="Only administrators can open Admin" to={{ path: '/settings/profile', label: 'Your settings' }} />;
+  if (!setsUp) return <Page><Head title="Admin" about={meta.agency.name} tab="Admin" /><AllSettings /></Page>;
   const open = steps.data ? steps.data.total - steps.data.done : 0; const asked = params.get('tab'); const tab = asked && TABS.includes(asked) ? asked : steps.data && !open ? 'settings' : 'steps';
   return <Page>
     <Head title="Admin" about={meta.agency.name} tab="Admin" />

@@ -14,6 +14,8 @@ import { count, usDay } from '../lib/words.js';
 import { auditorClause } from './auditor-scope.js';
 import { recordLimitSql } from './record-limits.js';
 import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
+import { reasonFor } from './opening-reason.js';
+import { endedClause, withinClause, withinSays } from './within.js';
 import { myQueuesSql } from './queue-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
@@ -466,7 +468,7 @@ export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?
   const others = `(${alias}.${f} is null or ${alias}.${f} <> all(${sql.p(ctx.ownMembers)}::uuid[]))`; return reach ? `(${reach} and ${others})` : others;
 }
 function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
-  const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
+  const reaches = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access); const sees = reaches === 'within' && !(def && ctx.within && withinSays(def, ctx.within)) ? 'all' : reaches;
   if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
   if (!asIf && ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
   // Asked first without parameters: one that no part of the statement uses makes the database refuse the question.
@@ -483,14 +485,20 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
   // Whose caseload counts as mine: me, or everyone on my team.
   const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
   const care = def && linked ? careTeamClause(def, alias, agency, users) : null;
+  // What somebody wrote while they cared for a member closes for them when that ends (within.ts).
+  const ended = def && !asIf && linked ? endedClause(def, alias, agency, me, `agency_day(${agency}, '${now().toISOString()}'::timestamptz)`) : null;
+  const mine = `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`; const named = ended ? `((${mine}) and not coalesce(${ended}, false))` : mine;
   // A record of nobody belongs to every team, but it is not what a person means by "my team's records".
   const own = team
-    ? `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})`
-    : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
+    ? `${asIf ? '' : `${alias}.owner_id is null or `}${named} or ${alias}.owner_id in (${users}${ended ? ` and user_id <> ${me}` : ''})`
+    : named;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   // A CRM record that waits in a queue of mine is mine to see and accept.
   const queue = def && !asIf && def.key !== 'task' && def.fields.some((f) => f.key === 'queue_id' && f.type === 'lookup' && f.ref === 'task_queue') ? `${alias}.queue_id in ${myQueuesSql(agency || sql.p(ctx.agency.id), me)}` : null;
-  const reach = `(${own}${care ? ` or ${care}` : ''}${queue ? ` or (${alias}.owner_id is null and ${queue})` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  // Held to some programs and sites: what is theirs by name stays, and of the rest only what belongs there.
+  const theirs = team && ctx.within && def && !asIf && withinSays(def, ctx.within) ? [named, careTeamClause(def, alias, agency, `select ${me}::text`), emergency] : null;
+  const wide = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''}${queue ? ` or (${alias}.owner_id is null and ${queue})` : ''}${sees === 'within' ? ` or (${withinClause(def!, alias, ctx.within!, ctx.agency.id, (v) => sql.p(v))})` : ''})`;
+  const reach = theirs ? `(${theirs.filter(Boolean).join(' or ')} or (${wide} and (${withinClause(def!, alias, ctx.within!, ctx.agency.id, (v) => sql.p(v))})))` : wide;
   // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
   if (asIf) return reach;
   const held = isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, agency || sql.p(ctx.agency.id), me, sql.p(agencyToday(ctx))) : null;
@@ -786,9 +794,10 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (restricted) where.push(restricted);
   const rows = await query(`select t.*, ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${tableOf(object.base)} t where ${where.join(' and ')}`, sql.params);
   if (!rows[0]) throw notFound(object.label);
+  const why = options.audit && !options.system && object.base.restrictedField && rows[0][object.base.restrictedField] === true && !rows[0].sensitive_tags ? await reasonFor(ctx, key, rows[0]) : null;
   const [record] = await present(ctx, object, rows, options.system, true, options.shown);
   if (options.audit && object.phi) {
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, ...(why ? { reason: why } : {}), action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return record!;
 }

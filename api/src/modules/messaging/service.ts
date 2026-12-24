@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { withinClause } from '../../platform/within.js';
 import { an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { apiBaseUrl, publicBaseUrl } from '../scheduling/access.js';
@@ -91,6 +92,8 @@ export function visibleSql(ctx: Ctx, params: unknown[]): string {
     params.push(ctx.membership.team_id);
     return `${kept ? `${kept} and ` : ''}${open} and (${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
   }
+  // Held to some programs and sites: beside their own, the conversations about members there.
+  if (reachOf(ctx, 'conversation') === 'within' && ctx.within && ctx.can('member.view')) return `${kept ? `${kept} and ` : ''}${open} and (${mine} or (t.member_id is not null and ${withinClause(getObject('conversation')!, 't', ctx.within, ctx.agency.id, (v) => `$${params.push(v)}`)}))`;
   return `${kept ? `${kept} and ` : ''}${open} and ${mine}`;
 }
 

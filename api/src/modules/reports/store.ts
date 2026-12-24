@@ -1,6 +1,7 @@
 // Tables and saved items of the reporting module: reports, their versions, folders, dashboards,
 // favorites, recently opened items, schedules, run history and settings. Every query is limited to
 // one agency. Reports and dashboards are private to their owner unless shared.
+import { WITHIN_SQL } from '../../platform/within.js';
 import { hasRole } from '../../platform/by-role.js';
 import { roleOfRow, rolesOfRow } from '../../lib/context.js';
 import { MORE_ROLES, OWN_MEMBERS } from '../../platform/staff-roles.js';
@@ -349,7 +350,7 @@ export async function touchRecent(ctx: Ctx, kind: 'report' | 'dashboard', id: st
 /** The access a person has in an agency, built the same way as for a signed-in request. Null when they are no longer active there. */
 export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx | null> {
   const rows = await query<Record<string, unknown>>(
-    `select u.id as u_id, u.name as u_name, u.email as u_email, m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences, r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, ${MORE_ROLES}, ${OWN_MEMBERS}, row_to_json(a) as agency
+    `select u.id as u_id, u.name as u_name, u.email as u_email, m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences, r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, ${MORE_ROLES}, ${OWN_MEMBERS}, ${WITHIN_SQL}, row_to_json(a) as agency
        from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and (m.access_ends_on is null or m.access_ends_on >= agency_day(m.agency_id, now())) limit 1`,
     [agencyId, userId],
@@ -364,7 +365,7 @@ export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx 
     user: { id: row.u_id as string, name: row.u_name as string, email: row.u_email as string },
     agency,
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
-    role: roleOfRow(row, all), ownMembers: (row.own_members ?? []) as string[],
+    role: roleOfRow(row, all), ownMembers: (row.own_members ?? []) as string[], within: (row.within ?? null) as Ctx['within'],
     permissions, withheld,
     can: (permission) => permissions.has(permission),
     ip: 'scheduled',

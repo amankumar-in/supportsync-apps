@@ -1,5 +1,5 @@
 // Release notes: a draft, then published to the agencies that hold the module. Precedent: Intercom news.
-import { Button, Drawer, Form, Input, Select, Space, Typography } from 'antd';
+import { Alert, Button, Drawer, Form, Input, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
@@ -11,11 +11,11 @@ import { Icon } from '../../ui/Icon';
 
 interface Note { id: string; title: string; text: string; modules: string[]; path: string | null; state: 'draft' | 'published'; published_at: string | null; published_by_name: string | null; updated_at: string }
 export function ReleaseNotesPage() {
-  const query = useConsole<{ notes: Note[] }>(['release-notes'], '/api/console/release-notes'); const may = useOperator().data?.keys.includes('operations.manage') ?? false; const modules = (useOptions().data?.modules ?? []).filter((m) => m.scope === 'tenant'); const [open, setOpen] = useState<Note | 'new' | null>(null);
+  const query = useConsole<{ notes: Note[]; without_note: Array<{ release: string; first_at: string }> }>(['release-notes'], '/api/console/release-notes'); const may = useOperator().data?.keys.includes('operations.manage') ?? false; const modules = (useOptions().data?.modules ?? []).filter((m) => m.scope === 'tenant'); const [open, setOpen] = useState<Note | 'new' | null>(null);
   return (
     <Page>
       <PageHead title="Release notes" actions={may ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>New note</Button> : undefined} />
-      <QueryState query={query}>{(d) => <DataTable<Note> cards={['State', 'Published', 'For']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={may ? { run: setOpen } : null} dataSource={d.notes} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No release notes' }} columns={[{ title: 'Note', render: (_, n) => <strong>{n.title}</strong> }, { title: 'For', render: (_, n) => (n.modules.length ? n.modules.map((m) => modules.find((x) => x.key === m)?.name ?? m).join(', ') : 'All agencies') }, { title: 'State', render: (_, n) => <Tag tone={n.state === 'published' ? 'good' : 'none'}>{n.state === 'published' ? 'Published' : 'Draft'}</Tag> }, { title: 'Published', render: (_, n) => <>{formatDateTime(n.published_at)}<div><Typography.Text type="secondary">{n.published_by_name}</Typography.Text></div></> }]} />}</QueryState>
+      <QueryState query={query}>{(d) => <>{d.without_note.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={d.without_note.length === 1 ? 'A release has no release note' : `${d.without_note.length} releases have no release note`} description={`${d.without_note.slice(0, 5).map((r) => `${r.release}, ${formatDateTime(r.first_at)}`).join('; ')}. Publish a note about what changed for staff.`} />}<DataTable<Note> cards={['State', 'Published', 'For']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={may ? { run: setOpen } : null} dataSource={d.notes} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No release notes' }} columns={[{ title: 'Note', render: (_, n) => <strong>{n.title}</strong> }, { title: 'For', render: (_, n) => (n.modules.length ? n.modules.map((m) => modules.find((x) => x.key === m)?.name ?? m).join(', ') : 'All agencies') }, { title: 'State', render: (_, n) => <Tag tone={n.state === 'published' ? 'good' : 'none'}>{n.state === 'published' ? 'Published' : 'Draft'}</Tag> }, { title: 'Published', render: (_, n) => <>{formatDateTime(n.published_at)}<div><Typography.Text type="secondary">{n.published_by_name}</Typography.Text></div></> }]} /></>}</QueryState>
       {open && <NoteDrawer key={open === 'new' ? 'new' : open.id} note={open === 'new' ? null : open} modules={modules} onClose={() => setOpen(null)} />}
     </Page>
   );

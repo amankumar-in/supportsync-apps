@@ -12,6 +12,11 @@ const face = (a: AgencyRow) => ({ name: a.name, phone: a.phone ?? null, branding
 const code = z.string().trim().min(6, 'Code is required.').max(10); const email = z.email('Enter an email address.').max(254);
 const tokenOf = (r: FastifyRequest) => z.string().max(100).parse(String(r.headers['x-partner-session'] ?? '')); const idOf = (r: FastifyRequest) => z.uuid().parse((r.params as { id: string }).id);
 
+/** The signed-in person of a partner. The request remembers them, so that a refusal has a name in the audit trail. */
+async function partnerOf(r: FastifyRequest) {
+  const found = await sessionOf(tokenOf(r)); r.outsider = { agencyId: found.agency.id, id: found.session.id, name: found.session.name, kind: 'partner page' }; return found;
+}
+
 export async function partnerRoutes(app: FastifyInstance): Promise<void> {
   const link = (r: FastifyRequest) => linkByToken(z.string().max(100).parse((r.params as { token: string }).token)); const page = (r: FastifyRequest) => agencyOfPage(z.string().max(100).parse((r.params as { slug: string }).slug));
   app.get('/api/public/partner/link/:token', async (r) => { const { link: l, agency } = await link(r); return { agency: face(agency), sent_to: masked(l.to_address), expires_at: l.expires_at }; });
@@ -27,10 +32,10 @@ export async function partnerRoutes(app: FastifyInstance): Promise<void> {
     const agency = await page(r); const b = z.object({ email, code }).parse(r.body); const user = await userByEmail(agency.id, b.email); await useCode(agency.id, `user:${user?.id ?? 'nobody'}`, b.code);
     return { token: await startSession(agency, { user: user!, name: user!.name, email: user!.email }, r.ip) };
   });
-  app.get('/api/public/partner/home', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return { agency: face(agency), me: await usersOf(agency.id, session), received: await receivedBy(agency, session), sent: await sentBy(agency, session), takes: session.partner_user_id !== null && (await programsForPartners(agency)).length > 0 }; });
-  app.get('/api/public/partner/new', async (r) => { const { agency } = await sessionOf(tokenOf(r)); return { programs: await programsForPartners(agency), languages: (await picklistOptions(agency.id, 'language')).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })), consent: sendingWords(agency) }; });
-  app.post('/api/public/partner/referrals', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return sendReferral(agency, session, sendInput.parse(r.body), { ip: r.ip, userAgent: r.headers['user-agent'] }); });
-  app.get('/api/public/partner/referrals/:id', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return { agency: face(agency), referral: await showReferral(agency, session, idOf(r), r.ip) }; });
-  app.post('/api/public/partner/referrals/:id/answer', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return answerReferral(agency, session, idOf(r), answerInput.parse(r.body)); });
+  app.get('/api/public/partner/home', async (r) => { const { session, agency } = await partnerOf(r); return { agency: face(agency), me: await usersOf(agency.id, session), received: await receivedBy(agency, session), sent: await sentBy(agency, session), takes: session.partner_user_id !== null && (await programsForPartners(agency)).length > 0 }; });
+  app.get('/api/public/partner/new', async (r) => { const { agency } = await partnerOf(r); return { programs: await programsForPartners(agency), languages: (await picklistOptions(agency.id, 'language')).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })), consent: sendingWords(agency) }; });
+  app.post('/api/public/partner/referrals', async (r) => { const { session, agency } = await partnerOf(r); return sendReferral(agency, session, sendInput.parse(r.body), { ip: r.ip, userAgent: r.headers['user-agent'] }); });
+  app.get('/api/public/partner/referrals/:id', async (r) => { const { session, agency } = await partnerOf(r); return { agency: face(agency), referral: await showReferral(agency, session, idOf(r), r.ip) }; });
+  app.post('/api/public/partner/referrals/:id/answer', async (r) => { const { session, agency } = await partnerOf(r); return answerReferral(agency, session, idOf(r), answerInput.parse(r.body)); });
   app.post('/api/public/partner/leave', async (r) => { await endSession(tokenOf(r)); return { ok: true }; });
 }

@@ -58,6 +58,11 @@ export async function publicStatus() {
 
 // ---------- Release notes ----------
 
+registerDdl(`create table if not exists pc_release (release text primary key, first_at timestamptz not null)`);
+/** Every version that ran is kept with the day it first ran. */
+export const noteRelease = (release: string | null) => (release ? query(`insert into pc_release (release, first_at) values ($1, $2) on conflict do nothing`, [release, now()]) : Promise.resolve([]));
+/** Versions that ran for longer than `hours` and that no published note is about: a note covers every version that started before it was published (PLAT-206). */
+export const releasesWithoutNote = (hours = 0) => query<{ release: string; first_at: Date }>(`select release, first_at from pc_release where first_at <= $1 and first_at > coalesce((select max(published_at) from pc_release_note where state = 'published'), '-infinity') order by first_at desc limit 50`, [new Date(now().getTime() - hours * 3_600_000)]);
 export const listNotes = () => query(`select * from pc_release_note order by state = 'published', coalesce(published_at, updated_at) desc limit 300`);
 export async function saveNote(o: Operator, i: { id?: string | null; title: string; text: string; modules: string[]; path?: string | null; publish: boolean }): Promise<string> {
   for (const m of i.modules) if (!catalogEntry(m)) throw badRequest('Choose modules from the list.'); if (i.path && !/^\/[a-z0-9/_-]*(\?[a-z0-9=&_-]*)?$/i.test(i.path)) throw badRequest('Page: enter an app address, such as /calendar.'); const [old] = i.id ? await query<{ state: string }>(`select state from pc_release_note where id = $1`, [i.id]) : []; if (i.id && !old) throw notFound('Release note'); const at = now(); const publish = i.publish || old?.state === 'published';

@@ -1,6 +1,8 @@
 // The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
+import { hold, registerHeldSender } from '../integrations/held.js';
+import { switchedOff } from '../platform-console/switches.js';
 import { publicHttps, resolvesPublicly } from '../../lib/public-address.js';
 import { an } from '../../lib/words.js';
 import { supervisorFor } from '../workforce/supervisor.js';
@@ -24,7 +26,7 @@ import { destinationFor } from './destinations.js';
 import { accessRefusal, type NamedAccess } from './rule-access.js';
 import { forbiddenIn, keepsRecords, noticeFields } from './rule-safety.js';
 import { notify as notifyPerson, registerNotificationEvent } from '../messaging/notify.js';
-import { ifMissing, HttpError } from '../../lib/errors.js';
+import { badRequest, ifMissing, HttpError } from '../../lib/errors.js';
 import { fieldName, lengthWords, valueName, workflowName } from './words.js';
 
 registerNotificationEvent({ key: 'automation.notice', group: 'Automation', label: 'An automation rule or workflow tells me something', defaults: { push: true } });
@@ -205,6 +207,13 @@ async function webhookSecret(agencyId: string, userId: string): Promise<string> 
   return secret;
 }
 
+/** A call that waited while webhooks were off. */
+registerHeldSender('call_destination', async (agencyId, input) => {
+  if (!(await reachesOutside(agencyId, 'webhook'))) throw badRequest('This agency holds fictional records only.'); const payload = String(input.payload);
+  const response = await fetch(String(input.url), { method: 'POST', headers: { 'content-type': 'application/json', 'x-supportsync-signature': signPayload(await webhookSecret(agencyId, String(input.by)), payload, now()) }, body: payload, signal: AbortSignal.timeout(8000), redirect: 'error' }).catch(() => null);
+  if (!response?.ok) throw badRequest(`${String(input.name)} ${response ? 'did not take the call' : 'could not be reached'}.`);
+});
+
 /** The signature header: t=<unix seconds>,v1=<HMAC-SHA256 of "t.body" with the agency's webhook secret>. */
 export function signPayload(secret: string, body: string, at: Date): string {
   const t = Math.floor(at.getTime() / 1000);
@@ -360,6 +369,8 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
       if (dryRun) return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) as Record<string, unknown> });
       if (!(await reachesOutside(agencyId, 'webhook'))) return { ...base, status: 'skipped', detail: `This agency holds fictional records only, so ${url.host} was not called.` };
+      const off = await switchedOff('webhooks', agencyId) ?? await switchedOff('read_only', agencyId);
+      if (off) { await hold({ agencyId, userId: '', userName: actionEnv.source.label }, { key: 'webhooks', action: 'call_destination', input: { url: found.to.url, name: found.to.name, payload, by: ctx.user.id }, what: `Call to ${found.to.name}` }); return done(`${off.message} The call to ${found.to.name} waits and goes out when webhooks are back on.`, { waiting: true }); }
       const signature = signPayload(await webhookSecret(agencyId, ctx.user.id), payload, now());
       try {
         const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-supportsync-signature': signature }, body: payload, signal: AbortSignal.timeout(8000), redirect: 'error' });

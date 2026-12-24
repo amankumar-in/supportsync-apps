@@ -2,6 +2,7 @@
 import { restrictedHeader } from '../../lib/restricted';
 import { API_URL } from '../../config';
 import { activeAgency, api, ApiError } from '../../lib/api';
+import { confirmIdentity } from '../../lib/identity';
 
 export interface DocumentRow {
   id: string; number: string; name: string; folder_id: string | null; folder_path?: string | null; category: string | null; description: string | null; tags: string[] | null; sensitive: boolean | null;
@@ -56,6 +57,8 @@ export async function fetchBytes(path: string, init: RequestInit = {}): Promise<
   catch { throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    // A sensitive document asks who is there when nobody proved it in the last 15 minutes.
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchBytes(path, init); throw new ApiError(403, 'not_signed', 'Not opened.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Document could not be opened.');
   }
   const header = response.headers.get('content-disposition') ?? '';
