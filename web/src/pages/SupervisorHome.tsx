@@ -32,8 +32,10 @@ export function SupervisorHome() {
   if (q.error || !q.data) return <Nothing title="Dashboard could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;
   /** Work that waits is listed only where there is some. */
-  const waiting = (items: Line[]) => { const some = items.filter((t) => (t.n ?? d.counts[t.key] ?? 0) > 0); return some.length ? lines(some) : <p className="dy-none">None</p>; };
-  const lines = (items: Line[]) => (
+  // Every list of counts: a row that says 0 is left out, so the rows with work are not lost among them.
+  const waiting = (items: Line[]) => { const some = items.filter((t) => (t.n ?? d.counts[t.key] ?? 0) > 0); return some.length ? rows(some) : <p className="dy-none">None</p>; };
+  const lines = waiting;
+  const rows = (items: Line[]) => (
     <ul className="hm-counts">
       {items.map((t) => {
         const n = t.n ?? d.counts[t.key] ?? 0; const tone = n ? (t.late ? 'is-late' : undefined) : 'is-none'; const text = <><span>{t.label}</span><b>{n}</b></>;
