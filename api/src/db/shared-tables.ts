@@ -31,6 +31,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pf_map: ['everyone', 'What each box of a form is filled from'],
   pf_memory: ['everyone', 'Labels a plan uses on its forms'],
   pf_log: ['ways', 'Changes to the library of forms'],
+  exchange_layout_edition: ['everyone', 'Editions of the state’s layouts for plan files'],
+  exchange_value_list: ['everyone', 'Code lists the state names in its layouts for plan files'],
   mig_template: ['everyone', 'Field matching for a prior system, without data'],
 
   platform_admin: ['ways', 'Operators'],

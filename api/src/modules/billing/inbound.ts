@@ -123,7 +123,7 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
   return { results, exceptions };
 }
 
-export type EdiKind = 'ta1' | '999' | '277ca' | '835';
+export type EdiKind = 'ta1' | '999' | '277ca' | '277' | '835';
 export interface Ta1 { control: string; code: string; note: string }
 /** The payer's answer about the envelope of a file (TA1). It comes alone in an interchange, without a transaction set. */
 export function parseTa1(text: string): Ta1[] {
@@ -153,14 +153,16 @@ export function detectKind(text: string): EdiKind {
   const set = parseX12(text).sets[0]!;
   if (set.id === '999') return '999';
   if (set.id === '835') return '835';
-  if (set.id === '277') return '277ca';
-  throw badRequest(`This file is a ${set.id} transaction. Acknowledgments (TA1 and 999), claim acknowledgments (277CA) and remittances (835) can be imported here.`);
+  // The same transaction number carries two things: the acknowledgment of a claim (005010X214) and the answer to a status request (005010X212).
+  if (set.id === '277') return /005010X212/.test(text.slice(0, 1200)) ? '277' : '277ca';
+  throw badRequest(`This file is a ${set.id} transaction. Acknowledgments (TA1 and 999), claim acknowledgments (277CA), claim status answers (277) and remittances (835) can be imported here.`);
 }
 
 /** Imports a payer file: keeps it, reads it and applies what it says. */
 export async function importEdi(ctx: Ctx, content: string, options: { fileName?: string | null; payerId?: string | null; post?: boolean } = {}): Promise<{ file: RecordRow; kind: EdiKind; summary: Row }> {
   const text = content.replace(/^\uFEFF/, '').trim();
   if (!text) throw badRequest('The file is empty.');
+  if (/(?:^|[~\n])\s*ST.271\b/.test(text)) throw badRequest('This is an eligibility answer. Add it on its batch under Eligibility, Batches.');
   let kind: EdiKind;
   try { kind = detectKind(text); } catch (error) { throw badRequest((error as Error).message); }
   const hash = sha256(text);
@@ -175,6 +177,9 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
     const applied = await apply999(ctx, parse999(text));
     exceptions = applied.exceptions.length + applied.results.filter((r) => !r.accepted).length;
     summary = { ...applied, accepted: applied.results.filter((r) => r.accepted).length, rejected: applied.results.filter((r) => !r.accepted).length };
+  } else if (kind === '277') {
+    const applied = await (await import('./status-inquiry.js')).apply277Answer(ctx, text); const bad = applied.results.filter((r) => !r.accepted).length;
+    exceptions = applied.exceptions.length + bad; summary = { ...applied, accepted: applied.results.length - bad, rejected: bad };
   } else if (kind === '277ca') {
     const applied = await apply277(ctx, parse277CA(text));
     exceptions = applied.exceptions.length + applied.results.filter((r) => !r.accepted).length;
@@ -191,6 +196,6 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
   }
   const batchIds = [...new Set(((summary.results ?? []) as Row[]).map((r) => r.batchId).filter(Boolean).map(String))]; for (const id of batchIds) await countAnswers(ctx, id);
   const file = await create(ctx, 'edi_file', { batch_ids: batchIds, kind, file_name: options.fileName ?? null, file_sha256: hash, content: text, received_at: now().toISOString(), imported_by: ctx.user.id, summary, exception_count: exceptions, result: exceptions ? `${exceptions} ${exceptions === 1 ? 'item needs' : 'items need'} attention` : 'Applied with nothing to follow up' });
-  await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === 'ta1' ? 'an envelope acknowledgment (TA1)' : kind === '999' ? 'a file acknowledgment (999)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
+  await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === 'ta1' ? 'an envelope acknowledgment (TA1)' : kind === '999' ? 'a file acknowledgment (999)' : kind === '277' ? 'a claim status answer (277)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
   return { file, kind, summary };
 }

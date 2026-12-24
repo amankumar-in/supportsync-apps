@@ -70,19 +70,21 @@ export function ChargeStepDialog({ step, charges, finding, onClose, onDone }: { 
         <Form.Item noStyle dependencies={['why']}>{() => <Form.Item name="note" label="Comments" rules={/^other$/i.test(String(form.getFieldValue('why') ?? '')) ? [required('Comments')] : undefined}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={200} /></Form.Item>}</Form.Item></>}
     </FormDialog>
   );
-  if (step === 'accept') return <AcceptDialog charges={charges} finding={finding ?? null} onClose={onClose} onSave={(code, reason) => go('accept_charge_checks', { code, reason }, 'accepted')} />;
+  if (step === 'accept') return <AcceptDialog charges={charges} finding={finding ?? null} onClose={onClose} onSave={(code, reason, basis) => go('accept_charge_checks', { code, reason, ...(basis ? { basis } : {}) }, 'accepted')} />;
   return <ChangeDialog n={n} onClose={onClose} onSave={(v) => go('correct_charges', v, 'corrected')} />;
 }
 
-function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]; finding: Finding | null; onClose: () => void; onSave: (code: string, reason: string) => Promise<void> }) {
+function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]; finding: Finding | null; onClose: () => void; onSave: (code: string, reason: string, basis?: string) => Promise<void> }) {
   // The checks that a person may accept, with how many of the chosen charges each one holds.
   const found = new Map<string, { message: string; n: number }>();
   for (const c of charges) for (const f of blocking(c)) if (f.overridable) found.set(f.code, { message: f.message, n: (found.get(f.code)?.n ?? 0) + 1 });
   const list = [...found].map(([value, x]) => ({ value, label: x.message, note: charges.length > 1 ? count(x.n, 'charge') : undefined }));
   return (
-    <FormDialog<{ code: string; reason: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the chosen charges is held by a check that a person may accept.')} disabled={!finding && !list.length}
-      initial={{ code: finding?.code ?? list[0]?.value }} onClose={onClose} onSave={(v) => onSave(finding?.code ?? v.code, v.reason.trim())}>
+    <FormDialog<{ code: string; reason: string; basis?: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the chosen charges is held by a check that a person may accept.')} disabled={!finding && !list.length}
+      initial={{ code: finding?.code ?? list[0]?.value }} onClose={onClose} onSave={(v) => onSave(finding?.code ?? v.code, v.reason.trim(), v.basis?.trim())}>
       {!finding && list.length > 0 && <Form.Item name="code" label="Check"><Choose options={list} /></Form.Item>}
+      {(finding || list.length > 0) && <Form.Item noStyle dependencies={['code']}>{(form) => (finding?.code ?? form.getFieldValue('code')) === 'no_authorization'
+        ? <Form.Item name="basis" label="Payer rule or answer" rules={[{ required: true, min: 10, message: 'Enter the payer rule or answer.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item> : null}</Form.Item>}
       {(finding || list.length > 0) && <ReasonField label="Why it is right" />}
     </FormDialog>
   );

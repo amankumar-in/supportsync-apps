@@ -180,7 +180,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
   const NAMES_NOBODY: Record<string, string> = {
       '/api/workforce/rosters/file': 'staff who are enrolled with a payer, no member',
     '/api/calendar/recurrence/preview': 'Dates only', '/api/reports/schedules/preview': 'Dates only', '/api/billing/units/preview': 'Units and money for minutes that were sent along', '/api/dashboards/period-text': 'Dates only', '/api/billing/payment-plans/consent-text': 'Wording for amounts and dates that were sent along', '/api/clinical/consents/ascmi-form': 'Which edition of a form fits three answers',
-    '/api/billing/edi/parse': 'Only the text that was pasted', '/api/eligibility/parse': 'Only the text that was pasted', '/api/reports/schedules/recipients': 'Staff who may not open the report', '/api/meds/directions': 'Words for the dose that was sent along', '/api/crm/lead-forms/test': 'Only the answers that were sent along',
+    '/api/billing/edi/parse': 'Only the text that was pasted', '/api/eligibility/parse': 'Only the text that was pasted', '/api/reports/schedules/recipients': 'Staff who may not open the report', '/api/meds/directions': 'Words for the dose that was sent along', '/api/crm/lead-forms/test': 'Only the answers that were sent along', '/api/exchange/recognize': 'The plan and kind of a file name that was sent along',
   };
   it('shows nothing about the member in any list, whichever way it is asked', async () => {
     const { allObjects } = await import('../../src/platform/registry.js'); const { allActions } = await import('../../src/platform/actions.js'); const { oneOfEach } = await import('./one-of-each.js');

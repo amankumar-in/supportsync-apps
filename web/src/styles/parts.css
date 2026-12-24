@@ -37,7 +37,7 @@
 .pg-block h2, .pg-section > header h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; color: var(--ss-ink); }
 .pg-block h2 { font-size: var(--ss-text-body); }
 .pg-section { margin-top: var(--ss-32); }
-.pg-main > .pg-section:first-child, .ss-page-head + .pg-section { margin-top: 0; }
+.pg-main > .pg-section:first-child, .ss-page-head + .pg-section, .ant-tabs + .pg-section, .ant-tabs + * > .pg-section:first-child { margin-top: 0; }
 .pg-count { display: inline-block; margin-inline-start: var(--ss-8); padding: 0 6px; border-radius: 4px; background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .pg-count.is-fresh { background: var(--ss-coral-soft); color: var(--ss-coral-text); }
 .pg-count.is-late { background: var(--ss-bad-bg); color: var(--ss-bad); }

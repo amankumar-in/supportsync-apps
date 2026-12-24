@@ -29,6 +29,8 @@ describe.skipIf(!url)('browser error reports', () => {
     expect(response.statusCode).toBe(204);
     const rows = await db.query<{ kind: string; path: string; release: string; user_agent: string; agency_id: string | null }>(`select kind, path, release, user_agent, agency_id from client_error`);
     expect(rows).toEqual([{ kind: 'render', path: '/members/abc', release: 'abc123', user_agent: 'TestBrowser/1', agency_id: null }]);
+    const open = await app.inject({ method: 'POST', url: '/api/client-errors', payload: { kind: 'render', message: 'x', path: '/referral/taHYMFGM_oSNjD6PRF7qDpp2wER9q38F' } }); expect(open.statusCode).toBe(204);
+    expect((await db.query<{ path: string }>(`delete from client_error where message = 'x' returning path`))[0]!.path).toBe('/referral/:link'); // The address of a public link opens something.
   });
 
   it('refuses a report that is too long or of an unknown kind', async () => {

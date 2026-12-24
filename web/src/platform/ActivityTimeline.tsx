@@ -37,7 +37,7 @@ const TYPES: Array<{ value: string; label: string; many: string; icon: IconName;
 const CRM = ['lead', 'contact', 'organization', 'opportunity'];
 /** One icon per kind of related record, so the list can be scanned. */
 const RELATED_ICON: Record<string, IconName> = {
-  task: 'tasks', consent: 'shield', note: 'note', eligibility_check: 'shield', outreach_attempt: 'phone', assignment: 'person', authorization: 'assessment', referral_out: 'referrals', signature_request: 'signature',
+  task: 'tasks', consent: 'shield', note: 'note', eligibility_check: 'shield', outreach_attempt: 'phone', assignment: 'person', authorization: 'assessment', referral_out: 'referrals', resource_share: 'referrals', signature_request: 'signature',
   form_response: 'assessment', care_plan: 'assessment', transition_event: 'swap', calendar_event: 'calendar', service_line: 'billing', claim: 'billing', document: 'file', message: 'chat',
 };
 /** How many stand in the column before "Show all". */

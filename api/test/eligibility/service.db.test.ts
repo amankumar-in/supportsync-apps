@@ -61,7 +61,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     const m = await member('05');
     const result = await service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2026-12-20' }, noSleep);
     expect(result.duplicate).toBe(false);
-    expect(result.check).toMatchObject({ status: 'active', active: true, method: 'simulator', plan_name: 'CENCAL HEALTH MEDI-CAL', aid_code: 'M1', county_code: '42', pcp: 'PAT ZZTESTPCP', run_by: ctx.user.id, attempts: 1, subscriber_id_sent: m.cin, has_changes: false });
+    expect(result.check).toMatchObject({ status: 'active', active: true, method: 'simulator', plan_name: 'CenCal Health Medi-Cal', aid_code: 'M1', county_code: '42', pcp: 'PAT ZZTESTPCP', run_by: ctx.user.id, attempts: 1, subscriber_id_sent: m.cin, has_changes: false });
     expect(String(result.check.number)).toMatch(/^ELG-\d{6}$/);
     expect(String(result.check.request_x12)).toMatch(/^ISA\*/);
     expect(String(result.check.request_x12)).toContain(`NM1*IL*1*${String(m.member.last_name).toUpperCase()}*ALEX****MI*${m.cin}~`);
@@ -69,7 +69,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(String(result.check.request_x12)).toContain('DTP*291*D8*20261220~');
     expect(String(result.check.response_x12)).toContain('ST*271*');
     expect(String(result.check.trace_number)).toBe(String(result.check.number));
-    expect(result.summary).toMatchObject({ status: 'active', managedCarePlan: 'CENCAL HEALTH' });
+    expect(result.summary).toMatchObject({ status: 'active', managedCarePlan: 'CenCal Health' });
     expect((result.check.parsed as { kind: string }).kind).toBe('271');
     expect(result.taskId).toBeNull();
     const coverage = await coverageNow(m.coverage.id);
@@ -116,7 +116,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(String(task.description)).toContain('Coverage was active at the last check and is not active now');
     const notes = await db.query<{ user_id: string; kind: string; link: string }>(`select user_id, kind, link from notification where agency_id = $1 and user_id = $2 and link like '/eligibility/changes/%'`, [ctx.agency.id, careManagerId]);
     expect(notes).toMatchObject([{ user_id: careManagerId, kind: 'eligibility' }]);
-    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Not active');
+    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Inactive');
     // Checking again with the same answer changes nothing and does not add a second task.
     const same = await service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2026-12-20', force: true }, noSleep);
     expect(same.changes).toEqual([]);
@@ -211,6 +211,21 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     await service.processBatch(ctx, batch.id, noSleep); const done = await read(batch.id); expect(done.done).toBe(done.total); expect((done.items as any[]).find((i) => i.member_id === m.member.id).state).toBe('done');
   }, 60_000);
 
+  it('holds new checks while a payer’s system is down, runs them in order when it answers, and never over a record made by hand', async () => {
+    const down = await make('payer', { name: 'ZZTEST Down Plan', type: 'medi_cal_mcp', status: 'active', payer_id: 'ZZDOWN', eligibility_payer_id: 'ZZDOWN', edi_receiver_id: 'ZZDOWN', eligibility_alert_after: 2 });
+    const quiet = await member('95', { payerId: down.id });
+    for (let i = 0; i < 2; i += 1) await service.runCheck(ctx, { memberId: quiet.member.id, force: true }, noSleep);
+    const first = await member('05', { payerId: down.id }); const second = await member('00', { payerId: down.id });
+    const a = (await service.runCheck(ctx, { memberId: first.member.id }, noSleep)).check; const b = (await service.runCheck(ctx, { memberId: second.member.id }, noSleep)).check;
+    expect([a.status, b.status]).toEqual(['queued', 'queued']); expect(a.request_x12 ?? null).toBeNull();
+    await service.recordManualCheck(ctx, { memberId: second.member.id, payerId: down.id, result: 'active', source: 'phone', evidenceNote: 'ZZTEST called the plan' });
+    expect(await service.runQueuedChecks(noSleep, { agencyIds: [ctx.agency.id] })).toBe(2);
+    const read = (id: string) => engine.getRecord(ctx, 'eligibility_check', id, { system: true });
+    expect(await read(a.id)).toMatchObject({ status: 'active', method: 'simulator' });
+    expect(await read(b.id)).toMatchObject({ status: 'inactive' });
+    expect((await coverageNow(second.coverage.id)).last_check_id).not.toBe(b.id);
+  });
+
   it('runs a batch with a result for every member', async () => {
     const members = [await member('05'), await member('00'), await member('04'), await member('95'), await member('06', { payerId: manualPayer.id })];
     const batch = await service.createBatch(ctx, { kind: 'members', memberIds: members.map((m) => m.member.id), serviceDate: '2026-12-20' }, { start: false }, noSleep);
@@ -273,5 +288,20 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(Number(finished.done)).toBe(Number(finished.total));
     const automatic = await db.query<{ run_by: string | null; run_reason: string }>(`select run_by, run_reason from o_eligibility_check where batch_id = $1 limit 1`, [batches[0]!.id]);
     expect(automatic[0]).toEqual({ run_by: null, run_reason: 'monthly' });
+  }, 120_000);
+
+  it('runs a payer rule once on its day, for that payer’s members only, and not before its hour', async () => {
+    const rules = [{ id: 'rule-1', payerId: payer.id, programId: null, every: 'weekly', day: 1, hour: 6, on: true }];
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{eligibility}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify({ recheckRules: rules })]);
+    const only = { agencyIds: [ctx.agency.id], start: false };
+    engine.invalidateAgencySetup(ctx.agency.id);
+    // 1 March 2027 is a Monday; 09:00 UTC is before 6 in the morning anywhere in the country, 20:00 UTC is after it.
+    expect(await service.runRecheckRules(new Date('2027-03-01T09:00:00Z'), noSleep, only)).toHaveLength(0);
+    const [id] = await service.runRecheckRules(new Date('2027-03-01T20:00:00Z'), noSleep, only);
+    expect(await service.runRecheckRules(new Date('2027-03-01T21:00:00Z'), noSleep, only)).toHaveLength(0);
+    const items = (await engine.getRecord(ctx, 'eligibility_batch', id!, { system: true })).items as Array<{ member_id: string }>;
+    const theirs = await db.query<{ member_id: string }>(`select distinct member_id from o_coverage where agency_id = $1 and payer_id = $2`, [ctx.agency.id, payer.id]);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => theirs.some((t) => t.member_id === i.member_id))).toBe(true);
   }, 120_000);
 });

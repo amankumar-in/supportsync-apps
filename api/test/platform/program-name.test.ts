@@ -11,9 +11,10 @@ const ALONE: Record<string, [places: number, why: string]> = {
   'modules/meds/record.ts': [1, 'counts of a medication cabinet, of no member'], 'modules/visits/recordings.ts': [1, 'how much storage recordings take, without a member'], 'modules/portal/settings.ts': [1, 'choices in the settings'], 'modules/visits/actions.ts': [1, 'choices in the settings'], 'modules/reports/service.ts': [2, 'the filter a person chose themselves'],
   'modules/programs/case-work.ts': [1, 'the programs a case can move to'], 'modules/programs/rules.ts': [1, 'the rules of a program'], 'modules/casework/supervisor.ts': [1, 'the choices of a filter; the database counts no tagged case for them'],
   'routes/exchange.ts': [1, 'choices in the settings'], 'routes/meds.ts': [2, 'which programs give medication'], 'routes/reports.ts': [1, 'choices of a filter'], 'modules/scheduling/events.ts': [1, 'read with its tag; presentInstance names it with mayNameProgram'],
-  'modules/intake/web-referral.ts': [1, 'the programs an agency chose to name on its public referral form, before there is any member'],
+  'modules/intake/web-referral.ts': [1, 'the programs an agency chose to name on its public referral form, before there is any member'], 'modules/partners/incoming.ts': [1, 'the programs an agency chose to name on its partner page, before there is any member'],
   'modules/exchange/outbound.ts': [1, 'the file a health plan is owed, which names the program to the plan'],
-  'modules/compliance/program.ts': [1, 'the programs a staff member works in'], 'modules/platform-console/support-access.ts': [2, 'the program an Operator may see, named by the agency; no member'],
+  'routes/eligibility.ts': [1, 'choices in the eligibility settings'], 'modules/compliance/program.ts': [1, 'the programs a staff member works in, of no member'],
+  'modules/platform-console/support-access.ts': [2, 'the one program a support access is limited to, of no member'],
   'modules/workforce/service.ts': [1, 'the program a training is required for, of no member'],
   'modules/security/telling-words.ts': [1, 'compares words with the names and gives back only the tag'],
 };

@@ -163,7 +163,7 @@ list('submission_status', 'Submission status', [c('drafted', 'Prepared'), c('tra
 list('remit_status', 'Remittance status', [c('new', 'New', 'blue'), c('posting', 'Being posted', 'gold'), c('posted', 'Posted, awaiting deposit', 'cyan'), c('reconciled', 'Reconciled', 'green', true), c('variance', 'Does not match deposit', 'red')], true);
 list('remit_source', 'Remittance source', [c('835', 'Electronic remittance (835)'), c('manual', 'Entered by hand'), c('import', 'Imported file'), c('roster', 'Payment roster')], true);
 list('work_item_type', 'Work item type', [c('rejection', 'Rejection'), c('denial', 'Denial'), c('underpayment', 'Underpayment'), c('dispute', 'Dispute'), c('appeal', 'Appeal'), c('overpayment', 'Overpayment'), c('no_response', 'No response from payer')]);
-list('work_item_status', 'Work item status', [c('open', 'Open', 'blue'), c('working', 'Being worked', 'gold'), c('resubmitted', 'Corrected and resent', 'cyan'), c('appealed', 'Appealed', 'orange'), c('resolved', 'Resolved', 'green', true), c('written_off', 'Written off', 'default', true)]);
+list('work_item_status', 'Work item status', [c('open', 'Open', 'blue'), c('working', 'In progress', 'gold'), c('resubmitted', 'Corrected and resent', 'cyan'), c('appealed', 'Appealed', 'orange'), c('resolved', 'Resolved', 'green', true), c('written_off', 'Written off', 'default', true)]);
 list('eligibility_window', 'An eligibility check covers', [c('service_date', 'The dates the payer answered for'), c('same_day', 'The day it was asked about'), c('same_month', 'The whole month')], true);
 list('enrollment_state', 'Enrollment', ['Requested', 'Approved', 'Rejected']);
 list('denial_root_cause', 'Root cause', ['Eligibility', 'Authorization', 'Coding', 'Duplicate', 'Timely filing', 'Missing information', 'Provider enrollment', 'Coordination of benefits', 'Medical necessity', 'Payer error', 'Other']);
@@ -172,7 +172,8 @@ list('payment_batch_from', 'From', [c('payer', 'Payer'), c('member', 'Member')],
 list('payment_method', 'Payment method', ['Electronic funds transfer', 'Check', 'Card', 'Cash', 'Other']);
 
 // Electronic data interchange (docs/research/edi-direct-connections.md): direct connections first, clearinghouses optional.
-list('edi_route', 'Submission method', [c('sftp', 'Direct: secure file transfer with the payer'), c('core', 'Direct: real-time HTTPS (CAQH CORE)'), c('stedi', 'Stedi clearinghouse (optional)'), c('availity', 'Availity clearinghouse (optional)'), c('manual', 'Payer portal (manual)')], true);
+list('edi_upload_way', 'Upload method', [c('file', 'The file itself (PUT)'), c('form', 'A form with a file field (POST)')], true);
+list('edi_route', 'Submission method', [c('sftp', 'Direct: secure file transfer with the payer'), c('ftps', 'Direct: encrypted FTP (FTPS)'), c('https', 'Direct: upload over HTTPS'), c('core', 'Direct: real-time HTTPS (CAQH CORE)'), c('stedi', 'Stedi clearinghouse (optional)'), c('availity', 'Availity clearinghouse (optional)'), c('manual', 'Payer portal (manual)')], true);
 list('edi_transaction', 'Transaction', [c('270', 'Eligibility (270/271)'), c('276', 'Claim status (276/277)'), c('278', 'Authorization (278)'), c('837p', 'Professional claims (837P)'), c('837i', 'Institutional claims (837I)'), c('ack', 'Acknowledgments (999, 277CA)'), c('835', 'Payments (835)'), c('834', 'Enrollment (834)'), c('mif', 'Member Information File'), c('rtf', 'Return file and outreach tracker')], true);
 list('x12_id_qualifier', 'ID type', [c('ZZ', 'ZZ Mutually defined'), c('30', '30 Federal tax ID'), c('01', '01 DUNS'), c('XX', 'XX NPI (GS only)')], true);
 list('x12_usage', 'Usage', [c('T', 'Test'), c('P', 'Production')], true);

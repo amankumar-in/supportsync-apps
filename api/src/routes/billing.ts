@@ -14,6 +14,7 @@ import '../modules/billing/prebill-coverage.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as papers from '../modules/billing/member-papers.js';
+import { costEstimate } from '../modules/billing/estimate.js';
 import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -187,6 +188,8 @@ export async function billingRoutes(app: FastifyInstance) {
     return mb.closeTill(await requireMember(request), { day: body.day, counted: body.counted, explanation: body.explanation, siteId: body.site_id });
   });
 
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/estimate/pdf', async (request, reply) => { const ctx = await requireMember(request);
+    return paper(reply, ctx, await papers.estimatePdf(ctx, await costEstimate(ctx, params(request))), 'member', params(request)); });
   // ----- Member statements and superbills -----
   app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/statement-preview', async (request) => {
     const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query);
@@ -385,8 +388,8 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/override', async (request) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ code: z.string().max(60), reason }).parse(request.body);
-    return { charge: await claims.acceptCheck(ctx, params(request), body.code, body.reason) };
+    const body = z.object({ code: z.string().max(60), reason, basis: z.string().max(500).optional() }).parse(request.body);
+    return { charge: await claims.acceptCheck(ctx, params(request), body.code, body.reason, body.basis) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/non-billable', async (request) => {
@@ -747,7 +750,7 @@ export async function billingRoutes(app: FastifyInstance) {
   /** Any file sent to or received from a payer, exactly as it was. */
   app.get<{ Params: { source: string; id: string } }>('/api/billing/payer-files/:source/:id', async (request, reply) => {
     const ctx = await member(request, 'claim.view');
-    const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in']).parse(request.params.source), id.parse(request.params.id));
+    const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in', 'eligibility_file']).parse(request.params.source), id.parse(request.params.id));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: (f.text.match(/NM1\*(IL|QC)\*/g) ?? []).length, object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.-]/g, '_')}"`).header('X-File-SHA256', String(f.sha256 ?? '')).send(f.text);
   });
@@ -785,7 +788,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = ediBody.parse(request.body);
     try {
       const kind = detectKind(body.content);
-      return { kind, parsed: kind === '999' ? parse999(body.content).map((a) => ({ ...a, sets: a.sets.map((s) => ({ ...s, message: [...s.reasons, ...s.errors.map(describe999Error)].join(' ') })) })) : kind === '277ca' ? parse277CA(body.content) : kind === 'ta1' ? parseTa1(body.content) : parse835(body.content) };
+      return { kind, parsed: kind === '999' ? parse999(body.content).map((a) => ({ ...a, sets: a.sets.map((s) => ({ ...s, message: [...s.reasons, ...s.errors.map(describe999Error)].join(' ') })) })) : kind === '277ca' || kind === '277' ? parse277CA(body.content) : kind === 'ta1' ? parseTa1(body.content) : parse835(body.content) };
     } catch (error) { throw badRequest((error as Error).message); }
   });
 

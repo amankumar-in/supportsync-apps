@@ -3,8 +3,8 @@ import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { cadenceText, expectedDates, lastBusinessDay, nthBusinessDay } from '../../src/modules/exchange/calendar.js';
 import { transformIn, transformOut } from '../../src/modules/exchange/transforms.js';
-import { cencalStarter, checkProfile, dateFromStatewide, dateToStatewide, fileNameFor, headerSlots, mapTable, readPlanFile, statewideDefault, statewideToIso, toCells, writePlanFile, type Profile } from '../../src/modules/exchange/packaging.js';
-import { allFiles, codeLists, col, columnsOf, FILE_KINDS, type FileKind } from '../../src/modules/exchange/schema.js';
+import { blankPlan, matchName, readTemplate, recognizeName, samplePlan, templatesToAskFor, cencalStarter, checkProfile, dateFromStatewide, dateToStatewide, fileNameFor, headerSlots, mapTable, readPlanFile, statewideDefault, statewideToIso, toCells, writePlanFile, type Profile } from '../../src/modules/exchange/packaging.js';
+import { allFiles, codeLists, codesOf, col, columnsOf, FILE_KINDS, type FileKind } from '../../src/modules/exchange/schema.js';
 import { parseCsv, readTable, writeCsv } from '../../src/modules/exchange/table.js';
 import { conditionText, validateRows } from '../../src/modules/exchange/validate.js';
 import { baseRow, sampleRows } from './samples.js';
@@ -43,7 +43,7 @@ describe('validator', () => {
   it('reports a missing required value with its row and column', () => {
     const row = baseRow('MIF');
     delete row[col('MIF', 'Member Last Name')];
-    expect(errors('MIF', [baseRow('MIF'), row])).toMatchObject([{ row: 1, column: 'MIF.T1.04', code: 'required' }]);
+    expect(errors('MIF', [baseRow('MIF'), row])).toMatchObject([{ row: 1, column: 'MIF.T1.04', code: 'required', page: columnsOf('MIF').find((c) => c.id === 'MIF.T1.04')!.page }]); expect(columnsOf('MIF').every((c) => c.page)).toBe(true);
   });
   it('requires the skilled nursing facility only for nursing facility residents', () => {
     const row = baseRow('MIF');
@@ -142,13 +142,20 @@ describe('plan packaging', () => {
     expect(checkProfile(dropped)[0]).toContain('may not drop');
     const twice = zz(); twice.files.MIF!.order = [...twice.files.MIF!.order!, 'MIF.T1.01'];
     expect(checkProfile(twice).join(' ')).toContain('listed twice');
-    // A proposed column may stand while the setup is unconfirmed (files are practice copies); a confirmed setup refuses it.
+    // A column that nobody agreed to is refused. Only one the product proposes may stand, while the setup is unconfirmed.
     const extra = zz(); extra.files.MIF!.extraColumns = [{ header: 'Region', mutuallyAgreed: false }];
-    expect(checkProfile(extra)).toEqual([]);
+    expect(checkProfile(extra).join(' ')).toContain('not marked as agreed');
+    extra.files.MIF!.extraColumns = [{ header: 'Region', mutuallyAgreed: false, proposed: true }]; expect(checkProfile(extra)).toEqual([]);
     extra.status = 'confirmed'; extra.confirmationRef = 'ZZTEST email';
     expect(checkProfile(extra).join(' ')).toContain('not marked as agreed');
     const sameHeader = zz(); sameHeader.files.MIF!.rename = { 'MIF.T1.03': 'Name', 'MIF.T1.04': 'Name' };
     expect(checkProfile(sameHeader).join(' ')).toContain('same header');
+  });
+  it('holds a code the plan does not take, accepts the codes it adds, and puts nothing in their place', () => {
+    const column = columnsOf('ECM_RTF').find((c) => c.codes && c.requirement !== 'Yes')!; const code = codesOf(column.codes!, 'ECM_RTF')[0]!.code; const row = { [column.id]: code }; const about = (plan: Parameters<typeof validateRows>[2]) => validateRows('ECM_RTF', [row], plan).filter((p) => p.column === column.id && p.level === 'error');
+    expect(about({})).toEqual([]); expect(about({ plan: { refusedCodes: { [column.id]: [code] } } })).toMatchObject([{ code: 'plan_code', message: expect.stringContaining('The plan does not take') }]); expect(row[column.id]).toBe(code);
+    expect(validateRows('ECM_RTF', [{ [column.id]: 'ZZ9' }]).some((p) => p.column === column.id && p.code === 'code')).toBe(true); expect(validateRows('ECM_RTF', [{ [column.id]: 'ZZ9' }], { plan: { extraCodes: { [column.id]: [{ code: 'ZZ9', meaning: 'ZZTEST' }] } } }).some((p) => p.column === column.id && p.code === 'code')).toBe(false);
+    const p = cencalStarter(); p.files.ECM_RTF!.refusedCodes = { [column.id]: ['ZZ9'] }; expect(checkProfile(p).join(' ')).toContain('has no state code ZZ9'); p.files.ECM_RTF!.refusedCodes = { [column.id]: [code] }; p.files.ECM_RTF!.extraCodes = { [column.id]: [{ code, meaning: 'ZZTEST' }] }; expect(checkProfile(p).join(' ')).toContain('already has the code');
   });
   it('a confirmed profile needs a note of where it was confirmed, and one for each extra column', () => {
     const p = zz(); p.status = 'confirmed'; p.files.ECM_RTF!.extraColumns![0]!.agreementRef = '';
@@ -218,6 +225,39 @@ describe('plan packaging', () => {
     const mapped = mapTable(statewideDefault(), 'MIF', { headers: [label, "member's managed care plan"], rows: [['1', 'ZZTEST Plan']] });
     expect(mapped.rows[0]).toEqual({ 'MIF.T1.36': '1', 'MIF.T4.04': 'ZZTEST Plan' });
   });
+  it('writes text files the way the plan asks: quotes, line ends and character set, and reads them back', async () => {
+    const rows = [['Name', 'City'], ['Muñoz', 'Los Ángeles']];
+    expect(writeCsv(rows, ',', { quoting: 'all', lineEnding: 'lf' }).toString()).toBe('"Name","City"\n"Muñoz","Los Ángeles"\n');
+    const windows = writeCsv(rows, ',', { encoding: 'windows-1252' }); expect(windows.includes(Buffer.from([0xf1]))).toBe(true);
+    expect(await readTable(windows, 'a.csv')).toMatchObject({ rows: [['Muñoz', 'Los Ángeles']], encoding: 'windows-1252' });
+    expect([...writeCsv(rows, ',', { encoding: 'utf-8-bom' }).subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); expect((await readTable(writeCsv(rows, ',', { encoding: 'utf-8-bom' }), 'a.csv')).headers[0]).toBe('Name');
+    expect(() => writeCsv([['Łukasz']], ',', { encoding: 'windows-1252' })).toThrow(/has no “Ł”/);
+  });
+  it('adds the empty tabs of other files to a workbook when the plan wants them', async () => {
+    const { buffer } = await writePlanFile(samplePlan(), 'ECM_RTF', sampleRows('ECM_RTF')); const book = new ExcelJS.Workbook(); await book.xlsx.load(buffer as unknown as ArrayBuffer);
+    expect(book.worksheets.map((w) => [w.name, w.actualRowCount])).toEqual([['Return', sampleRows('ECM_RTF').length + 1], ['Outreach', 1]]);
+    const csv = zz(); csv.files.ECM_RTF!.headerTabs = ['OUTREACH']; expect(checkProfile(csv).join(' ')).toContain('need an Excel workbook');
+  });
+  it('the sample plan and a blank setup follow the rules, and the sample is never a real plan', () => {
+    expect(checkProfile(samplePlan())).toEqual([]); expect(samplePlan().status).toBe('fictional'); expect(checkProfile(blankPlan())).toEqual([]); expect(Object.values(blankPlan().files).some((f) => f!.enabled || f!.fileName || f!.cadences!.length)).toBe(false);
+  });
+  it('knows a file by its name: the plan’s monthly and weekly member files, whatever the case or spaces', () => {
+    const plan = cencalStarter();
+    expect(recognizeName(plan, 'MIF_1234567893_ZZTEST COMMUNITY CARE_W_06122026_06122026093000.csv')).toMatchObject({ kind: 'MIF', cadence: { scope: 'additions' }, period: '2026-06-12' });
+    expect(recognizeName(plan, 'mif_1234567893_ZZTESTCOMMUNITYCARE_M_062026_06012026093000.CSV')).toMatchObject({ kind: 'MIF', cadence: { scope: 'full' }, period: '2026-06-01' });
+    expect(recognizeName(plan, 'PRACTICE_PRTF_1234567893_ZZTEST_062026_06302026.csv')).toMatchObject({ kind: 'ECM_RTF' }); expect(recognizeName(plan, 'members june.csv')).toBeNull();
+    expect(matchName('A.B_{NPI}.csv', 'AxB_1234567893.csv')).toBeNull();
+    const wrong = zz(); wrong.files.MIF!.fileName = 'MIF_{REGION}.csv'; expect(checkProfile(wrong).join(' ')).toContain('{REGION}');
+  });
+  it('asks for a new template where the published one is older than the closed loop columns', () => {
+    expect(templatesToAskFor(cencalStarter()).map((x) => x.kind)).toEqual(['ECM_RTF']); const done = cencalStarter(); done.status = 'confirmed'; expect(templatesToAskFor(done)).toEqual([]);
+  });
+  it('reads a plan’s template: its own headers and order, what it adds and what it lacks', () => {
+    const cols = columnsOf('OUTREACH'); const t = readTemplate('OUTREACH', { headers: ['Region', cols[1]!.label, 'member client index number', cols[2]!.label.toLowerCase()], rows: [] });
+    expect(t.unknown).toEqual([{ header: 'Region', position: 'start' }]); expect(t.packaging.order!.slice(0, 2)).toEqual([cols[1]!.id, cols[0]!.id]); expect(t.packaging.rename![cols[0]!.id]).toBe('member client index number');
+    expect(t.missing.map((m) => m.label)).toContain('Outreach Attempt Method');
+    const old = columnsOf('ECM_RTF').map((c) => c.label).filter((l) => !/Referral Status|Loop Closure/.test(l)); expect(readTemplate('ECM_RTF', { headers: old, rows: [] })).toMatchObject({ loopMissing: true, unknown: [] });
+  });
   it('refuses workbooks with macros and old .xls files', async () => {
     await expect(readTable(Buffer.from('PK\u0003\u0004 xl/vbaProject.bin'), 'file.xlsx')).rejects.toThrow(/macros/);
     await expect(readTable(Buffer.from('x'), 'file.xls')).rejects.toThrow(/\.xls/);
@@ -253,6 +293,13 @@ describe('calendar of expected files', () => {
     expect(fridays.map((e) => e.due)).toEqual(['2026-01-02', '2026-01-09', '2026-01-16', '2026-01-23', '2026-01-30']);
     expect(expectedDates({ every: 'two_weeks', due: { kind: 'weekday', weekday: 5 } }, '2026-01-01', '2026-01-31').map((e) => e.due)).toEqual(['2026-01-02', '2026-01-16', '2026-01-30']);
     expect(expectedDates({ every: 'as_agreed', due: { kind: 'weekday', weekday: 5 } }, '2026-01-01', '2026-12-31')).toEqual([]);
+  });
+  it('lists quarterly files, and moves business days by the plan’s own holidays', () => {
+    const quarter = { every: 'quarter', quarterMonth: 1, due: { kind: 'day_of_month', day: 15 }, reports: 'previous_month' } as const;
+    expect(expectedDates(quarter, '2026-01-01', '2026-12-31').map((e) => [e.due, e.periodStart, e.periodEnd])).toEqual([['2026-01-15', '2025-10-01', '2025-12-31'], ['2026-04-15', '2026-01-01', '2026-03-31'], ['2026-07-15', '2026-04-01', '2026-06-30'], ['2026-10-15', '2026-07-01', '2026-09-30']]);
+    expect(cadenceText(quarter)).toBe('Every quarter, in its first month, by the 15th, covering the quarter before');
+    expect(expectedDates({ every: 'month', due: { kind: 'business_day', n: 1 } }, '2026-01-01', '2026-01-31', ['2026-01-01']).map((e) => e.due)).toEqual(['2026-01-02']);
+    const p = cencalStarter(); p.files.MIF!.cadences = [{ every: 'quarter', due: { kind: 'day_of_month', day: 15 } }]; expect(checkProfile(p).join(' ')).toContain('month of the quarter');
   });
   it('says the timing in words', () => {
     expect(cadenceText({ every: 'month', due: { kind: 'business_day', n: 1 } })).toBe('Every month, on the 1st business day');

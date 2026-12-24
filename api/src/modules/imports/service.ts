@@ -208,7 +208,7 @@ export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'iss
     candidates = found.filter((x) => !own.has(x.id) && (open.has(x.id) || identifies(x.reasons))).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name: open.has(cid) ? name : `A ${type.label.toLowerCase()} you cannot open`, reasons }));
   }
   try {
-    const changes = await type.check(ctx, id, data, b.options, reasonOf(b, r.n)); const changed = Object.keys(changes);
+    const changes = await type.check(ctx, id, data, b.options, reasonOf(b, r.n)); const changed = Object.keys(changes); for (const x of (await type.notes?.(ctx, data)) ?? []) issues.push({ ...x, column: b.mapping.find((m) => m.field === x.field)?.column ?? null, level: 'warning' });
     if (id && !changed.length) return { state: 'same', issues, candidates, record_id: id, changed, data };
     return { state: !id && candidates.length && r.decision?.do !== 'create' ? 'duplicate' : id ? 'update' : 'create', issues, candidates, record_id: id, changed: id ? changed : [], data };
   } catch (error) {
@@ -317,7 +317,7 @@ export async function saveRow(w: Work, r: Row): Promise<void> {
   await query(`update import_row set state = 'working' where batch_id = $1 and n = $2`, [b.id, r.n]);
   const p = await planRow(w, r); if (p.state !== 'create' && p.state !== 'update') { await done(p.state === 'same' ? 'unchanged' : p.state === 'skip' ? 'skipped' : 'failed', { issues: p.state === 'duplicate' && !p.issues.length ? [{ field: null, column: null, message: 'A possible duplicate was added after the check.', level: 'error' }] : p.issues, record_id: p.record_id }); return; }
   try {
-    const before = p.record_id ? await beforeOf(b, p.record_id, p.changed) : null; const saved = await type.save(ctx, p.record_id, p.data, b.options, reasonOf(b, r.n)); const target = type.key === 'staff' ? {} : await beforeOf(b, saved.id, p.record_id ? p.changed : Object.keys(p.data));
+    const before = p.record_id ? await beforeOf(b, p.record_id, p.changed) : null; const saved = await type.save(ctx, p.record_id, p.data, { ...b.options, file: b.file_name }, reasonOf(b, r.n)); const target = type.key === 'staff' ? {} : await beforeOf(b, saved.id, p.record_id ? p.changed : Object.keys(p.data));
     await done(p.record_id ? 'updated' : 'created', { record_id: saved.id, changed: p.record_id ? p.changed : [], before: before ?? undefined, saved: target });
   } catch (error) { await done('failed', { issues: issuesOf(w, error), record_id: p.record_id }); }
 }

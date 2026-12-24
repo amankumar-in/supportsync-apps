@@ -11,7 +11,7 @@
    "edition": "v1.3 Dec 2024",
    "direction": "inbound",
    "directionAsPrinted": "MCP -> ECM Provider",
-   "cadenceAsPrinted": "Tables 1+4 within 10 business days of authorization; Tables 1-4 at least monthly",
+   "cadenceAsPrinted": "Within 10 business days of an authorization, and at least monthly",
    "columns": [
     {
      "id": "MIF.T1.01",
@@ -1057,7 +1057,7 @@
    "edition": "v1.3 Dec 2024",
    "direction": "outbound",
    "directionAsPrinted": "ECM Provider -> MCP",
-   "cadenceAsPrinted": "at least monthly (effective July 1, 2025)",
+   "cadenceAsPrinted": "At least monthly",
    "columns": [
     {
      "id": "ECM_RTF.T5.01",
@@ -1575,7 +1575,7 @@
    "edition": "v1.3 Dec 2024",
    "direction": "outbound",
    "directionAsPrinted": "ECM Provider -> MCP",
-   "cadenceAsPrinted": "mutually agreed; one row per outreach attempt",
+   "cadenceAsPrinted": "As agreed with the plan, one row for each outreach attempt",
    "columns": [
     {
      "id": "OUTREACH.T8.01",
@@ -1631,7 +1631,7 @@
    "edition": "Jan 2026",
    "direction": "inbound",
    "directionAsPrinted": "MCP -> CS Provider",
-   "cadenceAsPrinted": "at least bi-weekly (every other week or every ten business days); cumulative 18 months; one row per service",
+   "cadenceAsPrinted": "At least every two weeks, one row for each service, covering 18 months",
    "columns": [
     {
      "id": "CS_AUTH.T1.01",
@@ -2226,7 +2226,7 @@
    "edition": "Jan 2026",
    "direction": "outbound",
    "directionAsPrinted": "CS Provider -> MCP",
-   "cadenceAsPrinted": "at least monthly; one row per service",
+   "cadenceAsPrinted": "At least monthly, one row for each service",
    "columns": [
     {
      "id": "CS_RTF.T4.01",
@@ -2695,12 +2695,12 @@
  ],
  "formats": {
   "text": {
-   "description": "free text",
+   "description": "Text",
    "pattern": null,
    "allowed": null
   },
   "cin": {
-   "description": "Medi-Cal CIN (length/pattern not stated in SC03/SC04; only non-blank is checked)",
+   "description": "Medi-Cal ID (CIN)",
    "pattern": null,
    "allowed": null
   },
@@ -2710,57 +2710,57 @@
    "allowed": null
   },
   "date_or_zero": {
-   "description": "MM/DD/YYYY, or \"00/00/0000\" if unknown",
+   "description": "MM/DD/YYYY, or 00/00/0000 when not known",
    "pattern": "^((0[1-9]|1[0-2])/(0[1-9]|[12]\\d|3[01])/\\d{4}|00/00/0000)$",
    "allowed": null
   },
   "date_numeric_or_slash": {
-   "description": "MM/DD/YYYY (header) or MMDDYYYY (footnote example)",
+   "description": "MM/DD/YYYY or MMDDYYYY",
    "pattern": "^(0[1-9]|1[0-2])/?(0[1-9]|[12]\\d|3[01])/?\\d{4}$",
    "allowed": null
   },
   "period": {
-   "description": "MM/DD/YYYY.MM/DD/YYYY",
+   "description": "MM/DD/YYYY.MM/DD/YYYY (first and last day)",
    "pattern": "^\\d{2}/\\d{2}/\\d{4}\\.\\d{2}/\\d{2}/\\d{4}$",
    "allowed": null
   },
   "phone10": {
-   "description": "numbers only, 10 digits",
+   "description": "10 digits",
    "pattern": "^\\d{10}$",
    "allowed": null
   },
   "phone10_or_zero": {
-   "description": "numbers only, 10 digits, or \"0000000000\" if not available",
+   "description": "10 digits, or 0000000000 when there is none",
    "pattern": "^\\d{10}$",
    "allowed": null
   },
   "phone_digits": {
-   "description": "numbers only, no dashes",
+   "description": "Digits only",
    "pattern": "^\\d+$",
    "allowed": null
   },
   "ext6": {
-   "description": "numbers only, up to 6 digits",
+   "description": "Up to 6 digits",
    "pattern": "^\\d{1,6}$",
    "allowed": null
   },
   "zip": {
-   "description": "5-digit zip, \"99999\" if homeless and none available",
+   "description": "5 digits, or 99999 for a homeless member without a ZIP code",
    "pattern": "^\\d{5}$",
    "allowed": null
   },
   "npi": {
-   "description": "10-digit NPI (federal NPI standard)",
+   "description": "NPI, 10 digits",
    "pattern": "^\\d{10}$",
    "allowed": null
   },
   "int": {
-   "description": "whole number >= 0",
+   "description": "Whole number",
    "pattern": "^\\d+$",
    "allowed": null
   },
   "ind10": {
-   "description": "\"1\" yes / \"0\" no or unknown",
+   "description": "1 yes, 0 no or not known",
    "pattern": null,
    "allowed": [
     "1",
@@ -2768,7 +2768,7 @@
    ]
   },
   "ind10na": {
-   "description": "\"1\" yes / \"0\" no / \"NA\" unassessed",
+   "description": "1 yes, 0 no, NA not assessed",
    "pattern": null,
    "allowed": [
     "1",
@@ -2777,7 +2777,7 @@
    ]
   },
   "ind1": {
-   "description": "\"1\" = yes (blank otherwise)",
+   "description": "1 yes, blank for no",
    "pattern": null,
    "allowed": [
     "1",
@@ -2785,27 +2785,27 @@
    ]
   },
   "code834": {
-   "description": "Medi-Cal 834 language value (list not stored here)",
+   "description": "Language code of the Medi-Cal enrollment file (834)",
    "pattern": null,
    "allowed": null
   },
   "code_encounter": {
-   "description": "DHCS encounter-data code (list not stored here)",
+   "description": "DHCS encounter data code",
    "pattern": null,
    "allowed": null
   },
   "text250": {
-   "description": "free text, max 250 characters",
+   "description": "Text, up to 250 characters",
    "pattern": "^.{0,250}$",
    "allowed": null
   },
   "name_lft": {
-   "description": "\"Last name, first name, title\" separated by commas",
+   "description": "Last name, first name, title",
    "pattern": null,
    "allowed": null
   },
   "email": {
-   "description": "email address",
+   "description": "Email address",
    "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
    "allowed": null
   }

@@ -10,6 +10,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { benefitCodes, followUpActions, rejectReasons, serviceTypes } from '../eligibility/codes.js';
 import { MODIFIERS } from './modifiers.js';
 import { CARC, CLAIM_STATUS, CLAIM_STATUS_CATEGORY, PLACE_OF_SERVICE, RARC } from './reference.js';
 
@@ -23,15 +24,19 @@ registerDdl(
   `create index if not exists code_set_edition_lookup on code_set_edition (agency_id, code_set, effective_from desc)`,
 );
 
-export interface CodeSet { key: string; label: string; about: string; builtIn: Record<string, string> | null; license?: string; pattern: RegExp }
+export interface CodeSet { key: string; label: string; about: string; builtIn: Record<string, string> | null; license?: string; pattern: RegExp; /** The reader works from the built-in list, so an agency looks at it and cannot load another. */ fixed?: true }
 const UB_LICENSE = 'The UB-04 codes are licensed by the American Hospital Association for the National Uniform Billing Committee. Record the agency’s license before loading them.';
 export const CODE_SETS: CodeSet[] = [
   { key: 'carc', label: 'Claim adjustment reason codes (CARC)', about: 'Why a payer paid less than billed.', builtIn: CARC, pattern: /^[A-Z]?\d{1,3}$/ },
   { key: 'rarc', label: 'Remittance advice remark codes (RARC)', about: 'Extra detail a payer adds to a reason code.', builtIn: RARC, pattern: /^[A-Z]{1,2}\d{1,4}$/ },
   { key: 'claim_status', label: 'Claim status codes', about: 'What a payer says about a claim it has received.', builtIn: CLAIM_STATUS, pattern: /^\d{1,4}$/ },
   { key: 'claim_status_category', label: 'Claim status category codes', about: 'The broad result of an acknowledgment.', builtIn: CLAIM_STATUS_CATEGORY, pattern: /^[A-Z]\d{1,2}[A-Z]?$/ },
-  { key: 'medi_cal_aid', label: 'Medi-Cal aid codes', about: 'The program a member is covered under, as the state answers it. Meanings are not confirmed until a table is loaded.', builtIn: null, pattern: /^[0-9A-Z]{1,2}$/ },
+  { key: 'medi_cal_aid', label: 'Medi-Cal aid codes', about: 'The program a member is covered under, as the state reports it. Meanings are not confirmed until a table is loaded.', builtIn: null, pattern: /^[0-9A-Z]{1,2}$/ },
   { key: 'medi_cal_ohc', label: 'State other health coverage codes', about: 'What the state says about other insurance. Meanings are not confirmed until a table is loaded.', builtIn: null, pattern: /^[0-9A-Z]$/ },
+  { key: 'eligibility_service_type', label: 'Eligibility service type codes', about: 'What a coverage question asks about, and what an answer covers.', builtIn: serviceTypes, fixed: true, pattern: /^[A-Z0-9]{1,2}$/ },
+  { key: 'eligibility_benefit', label: 'Eligibility benefit codes', about: 'What a line of an answer says: active, not active, a copay or a limit.', builtIn: benefitCodes, fixed: true, pattern: /^[A-Z0-9]{1,2}$/ },
+  { key: 'eligibility_rejection', label: 'Eligibility rejection reason codes', about: 'Why a payer did not answer a coverage question.', builtIn: Object.fromEntries(Object.entries(rejectReasons).map(([code, r]) => [code, r.meaning])), fixed: true, pattern: /^[A-Z0-9]{1,2}$/ },
+  { key: 'eligibility_follow_up', label: 'Eligibility follow-up codes', about: 'What a payer says to do after a rejection.', builtIn: followUpActions, fixed: true, pattern: /^[A-Z]$/ },
   { key: 'place_of_service', label: 'Place of service codes', about: 'Where the service took place.', builtIn: PLACE_OF_SERVICE, pattern: /^\d{2}$/ },
   { key: 'modifier', label: 'Modifiers', about: 'Two-character additions to a procedure code.', builtIn: MODIFIERS, pattern: /^[A-Z0-9]{2}$/ },
   { key: 'type_of_bill', label: 'Type of bill codes', about: 'Institutional claims: the kind of facility and bill.', builtIn: null, license: UB_LICENSE, pattern: /^0\d{2}[0-9A-Z]$/ },
@@ -107,7 +112,7 @@ export async function listCodeSets(ctx: Ctx) {
     sets: CODE_SETS.map((s) => {
       const mine = editions.filter((e) => e.code_set === s.key);
       const current = mine.find((e) => e.effective_from <= today) ?? null;
-      return { key: s.key, label: s.label, about: s.about, license: s.license ?? null, built_in: s.builtIn ? Object.keys(s.builtIn).length : 0,
+      return { key: s.key, label: s.label, about: s.about, fixed: Boolean(s.fixed), license: s.license ?? null, built_in: s.builtIn ? Object.keys(s.builtIn).length : 0,
         in_force: current ? { edition: current.edition, effective_from: current.effective_from, rows: current.row_count } : s.builtIn ? { edition: 'Built into SupportSync', effective_from: null, rows: Object.keys(s.builtIn).length } : null,
         editions: mine.map((e) => ({ ...e, loaded_at: e.loaded_at.toISOString(), starts_later: e.effective_from > today })) };
     }),
@@ -154,6 +159,7 @@ export function parseCodeTable(setKey: string, text: string): { rows: ParsedRow[
 export async function loadEdition(ctx: Ctx, input: EditionInput, options: { preview?: boolean } = {}) {
   if (!(ctx.can('service_code.create') || ctx.can('setup.agency'))) throw forbidden('Your role does not allow you to load code tables.');
   const set = setOf(input.set);
+  if (set.fixed) throw badRequest('This list is part of SupportSync and is updated with it.');
   const edition = input.edition.trim();
   if (edition.length < 2) throw badRequest('Name the edition, for example “2027 annual update” or “July 2027 release”.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom)) throw badRequest('Enter the date this edition takes effect.');

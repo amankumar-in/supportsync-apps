@@ -1018,14 +1018,17 @@ export async function checkTypedUnits(ctx: Ctx, lineId: string): Promise<RecordR
 }
 
 /** A person with billing rights accepts a check (for example "these were two separate contacts") and gives the reason. */
-export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string): Promise<RecordRow> {
+export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string, basis?: string): Promise<RecordRow> {
+  // A charge goes out without an authorization only on the plan's own word, recorded beside the reason (ELIG-236).
+  const allows = code === 'no_authorization' ? String(basis ?? '').trim() : '';
+  if (code === 'no_authorization' && allows.length < 10) throw badRequest('Record the plan rule or the plan’s answer that allows this charge without an authorization.');
   if (!overridableCodes.includes(code)) throw badRequest('This check cannot be accepted by hand. Fix what it names instead.');
   const line = await get(ctx, 'service_line', lineId);
   const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
   if (claim && (claim.status !== 'draft' || code !== 'units_changed')) throw badRequest('This charge is already on a claim.');
   const overrides = Array.isArray(line.overrides) ? [...(line.overrides as Row[])] : [];
-  if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason });
-  await update(ctx, 'service_line', lineId, { overrides }, reason);
+  if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason: allows ? `${reason} Allowed by: ${allows}` : reason });
+  await update(ctx, 'service_line', lineId, { overrides, ...(allows ? { auth_release: allows.slice(0, 250) } : {}) }, reason);
   return claim ? checkTypedUnits(ctx, lineId) : recheckLine(ctx, lineId);
 }
 

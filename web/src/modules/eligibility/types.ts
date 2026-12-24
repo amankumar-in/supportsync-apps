@@ -34,7 +34,7 @@ export interface Check extends RecordRow {
   pcp: string | null; other_coverage: string | null; medicare: boolean | null; trace_number: string | null;
   reject_code: string | null; reject_reason: string | null; reject_fix: string | null; request_x12?: string | null; response_x12?: string | null;
   changes: Change[] | null; has_changes: boolean | null; change_summary: string | null; previous_check_id: string | null; task_id: string | null; batch_id: string | null;
-  run_by: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
+  run_by: string | null; scheduled_by?: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
   evidence_note: string | null; evidence_reference: string | null; evidence_document_id?: string | null; corrects_id?: string | null; correction_reason?: string | null; replaced_by_id?: string | null;
   status_label?: string; payer_name?: string | null; run_by_name?: string | null;
 }
@@ -42,12 +42,14 @@ export interface Check extends RecordRow {
 export interface CheckResult { check: Check; statusLabel: string; summary: Summary | null; changes: Change[]; duplicate?: boolean; taskId?: string | null; previous?: Check | null }
 
 export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null; steps?: { lines: string[]; source: string } | null }
+export interface RecheckRule { id: string; payerId: string; programId: string | null; every: 'none' | 'daily' | 'weekly' | 'monthly' | 'before_visit'; day: number | null; daysBefore: number | null; hour: number; intervalDays: number | null; on: boolean }
 export interface Options {
   canRun: boolean; today: string;
   settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[] };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];
+  programs: Array<{ id: string; name: string }>; rules: RecheckRule[];
   simulator: { notice: string; guide: Array<{ scenario: string; label: string; memberIdEnding: string; lastNameContains: string }> } | null;
 }
 export interface Overview { recheckDays: number; coverages: number; verified: number; not_verified: number; never_checked: number; problems: number; changes_30_days: number; unanswered_7_days: number; open_changes: number }
