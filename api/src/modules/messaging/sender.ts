@@ -12,6 +12,7 @@ import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { reachesOutside, vendorProblem } from '../platform-console/outside.js';
+import { startDueWording } from './template-tools.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
 import { vendorMissing } from '../platform-console/tenant-info.js';
@@ -254,7 +255,7 @@ export const recordMailNotice = (ids: string[], status: 'delivered' | 'failed', 
 /** Wakes snoozed conversations, warns before a reply is late, closes long-quiet conversations when the agency asks for that. */
 export async function housekeeping(): Promise<void> {
   const at = now();
-  await askApprovals();
+  await askApprovals(); await startDueWording();
   const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string; unanswered: boolean }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject, (last_inbound_at is null or last_inbound_at < last_message_at) as unanswered`, [at]);
   for (const t of woke) await inAgency(t.agency_id, async () => {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);

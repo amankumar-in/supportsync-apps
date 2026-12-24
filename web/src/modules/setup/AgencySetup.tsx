@@ -2,7 +2,7 @@
 // Precedent: Salesforce Setup, "Company Information"; the letterhead of Docusign; the contrast check of the Material theme builder.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, ColorPicker, ConfigProvider, Form, Input, Segmented, Select, Skeleton, Upload } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
 import { api, ApiError } from '../../lib/api';
@@ -12,6 +12,7 @@ import { BRAND_CHOICES, buildTheme } from '../../theme';
 import { Icon } from '../../ui/Icon';
 import { Columns, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { PdfPages } from '../documents/PdfPages';
+import { EmailSheet } from '../messaging/EmailSheet';
 
 interface Place { street?: string; unit?: string; city?: string; state?: string; zip?: string }
 interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null; second_color: string | null; icon_url: string | null; sign_in_url: string | null; email_header: string | null }
@@ -90,7 +91,7 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="print_line" label="Line under the name"><Input maxLength={200} placeholder={data.print_line || 'Address, phone and fax'} /></Form.Item>
           <Form.Item name="print_footer" label="Footer"><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} showCount /></Form.Item>
         </Section>
-        <Section title="Emails" extra={<Link to="/messages/setup?tab=rules">Notice under every email</Link>}>
+        <Section title="Emails" extra={<Link to="/setup/messaging?tab=rules">Notice under every email</Link>}>
           <Form.Item name="email_header" label="Line under the name"><Input maxLength={120} /></Form.Item>
         </Section>
         <Section title="Web pages">
@@ -106,14 +107,6 @@ const Picture = ({ url, what, busy, onFile, onRemove }: { url: string | null; wh
   <Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={busy} beforeUpload={(f) => { onFile(f as unknown as File); return false; }}><Button loading={busy}>{url ? `Replace ${what}` : `Upload ${what}`}</Button></Upload>{url && <Button type="text" onClick={onRemove}>Remove</Button>}</div>;
 
 const Address = ({ name, url }: { name: string; url: string }) => { const { message } = App.useApp(); return <div className="ap-address"><span>{name}</span><a href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a><Button type="text" icon={<Icon name="copy" />} aria-label={`Copy the ${name.toLowerCase()} address`} onClick={() => void navigator.clipboard.writeText(url).then(() => message.success('Address copied'))} /></div>; };
-
-/** The email at the width of a mail program, made smaller as a whole to fit, like the letter. Nothing in it can run: the frame allows no scripts. */
-const MAIL = 640;
-function EmailSheet({ html }: { html: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = box.current!; const fit = () => el.style.setProperty('--ap-fit', String(Math.min(1, el.clientWidth / MAIL))); const seen = new ResizeObserver(fit); seen.observe(el); fit(); return () => seen.disconnect(); }, []);
-  return <div ref={box} className="ap-mail"><iframe title="Sample email" sandbox="allow-same-origin" srcDoc={html} /></div>;
-}
 
 /** A real letter and a real email made by the server from what is typed now. */
 function Preview({ values, data }: { values: Omit<Values, 'other_mailing'>; data: Data }) {

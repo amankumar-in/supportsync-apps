@@ -1002,6 +1002,7 @@
 {"method":"POST","path":"/api/messaging/opt-out","body":{"type":"object","properties":{"channel":{"type":"string","enum":["sms","email"]},"address":{"type":"string","maxLength":200},"optedOut":{"type":"boolean"},"method":{"description":"How the person said it. Needed for an opt-out.","type":"string","enum":["voice","in_person","app","writing"]}},"required":["channel","address","optedOut"]}},
 {"method":"GET","path":"/api/messaging/people","query":{"type":"object","properties":{"q":{"default":"","type":"string","maxLength":100}}}},
 {"method":"GET","path":"/api/messaging/presence"},
+{"method":"GET","path":"/api/messaging/push-words"},
 {"method":"POST","path":"/api/messaging/push/subscribe","body":{"type":"object","properties":{"endpoint":{"type":"string","maxLength":1000,"format":"uri"},"keys":{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{"type":"string"}}},"required":["endpoint"]}},
 {"method":"POST","path":"/api/messaging/push/unsubscribe","body":{"type":"object","properties":{"endpoint":{"type":"string","maxLength":1000}}}},
 {"method":"GET","path":"/api/messaging/rules"},

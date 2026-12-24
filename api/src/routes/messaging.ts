@@ -24,7 +24,7 @@ import { cleanDoc, docText, readEmailHtml } from '../modules/messaging/rich-text
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
-import { enterAgency } from '../db/scope.js';
+import { across, enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
@@ -35,6 +35,7 @@ import { lookupSearch, visibleIds } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature, validZeptoSignature, zeptoNotices } from '../modules/messaging/adapters.js';
 import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
+import { pushWords, USUAL_PUSH } from '../modules/messaging/template-tools.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
 import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
@@ -297,6 +298,10 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
 
   // ----- Templates -----
+  app.get('/api/messaging/push-words', async (request) => { const ctx = await requireMember(request);
+    // The browser's helper cannot say which agency it is for. Somebody who works at two gets the usual words, so that neither agency is named for the other.
+    const [{ n }] = await across('sign-in', () => query<{ n: number }>(`select count(*)::int as n from membership where user_id = $1 and status = 'active'`, [ctx.user.id])) as [{ n: number }];
+    return n > 1 ? USUAL_PUSH : pushWords(ctx.agency.id, ctx.user.id); });
   app.post('/api/messaging/templates/render', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'message_template.view');

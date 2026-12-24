@@ -2,29 +2,32 @@
 // person decides, so that reminders and rules never stop because somebody corrected a word. Nothing here is changed afterwards: a version is approved, returned, replaced or retired.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { usDay } from '../../lib/words.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { APPOINTMENT_WORDS, USE_KEY, type AppointmentUse } from '../scheduling/member-words.js';
 import { notify } from './notify.js';
 import { langOf, type Purpose, moneyIn } from './rules.js';
 import { messagingSettings } from './settings.js';
+import { wordingRefusal } from './template-tools.js';
 import { lengthProblem, longestText, offersIn } from './wording.js';
 
-export type VersionState = 'waiting' | 'approved' | 'returned' | 'replaced' | 'retired';
+export type VersionState = 'waiting' | 'scheduled' | 'approved' | 'returned' | 'replaced' | 'retired';
 export interface VersionRow {
   id: string; template_id: string; number: number; state: VersionState; subject: string | null; body: string; purpose: Purpose; written_by: string | null; written_by_name: string | null; written_at: string;
-  decided_by: string | null; decided_by_name: string | null; decided_at: string | null; note: string | null; translator_name: string | null; translator_qualification: string | null; counsel_name: string | null; offers_checked: string[]; longest: number | null;
+  decided_by: string | null; decided_by_name: string | null; decided_at: string | null; note: string | null; translator_name: string | null; translator_qualification: string | null; counsel_name: string | null; offers_checked: string[]; longest: number | null; /** The first day of wording approved for later. */ starts_on: string | null;
 }
 type Sql = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
 /** Wording that leaves by text or email, and every translation, needs a named person's approval. A saved reply inside the secure inbox does not. */
-export const needsApproval = (t: Record<string, unknown>): boolean => Boolean(t.variant_of_id) || (['sms', 'email', 'any'].includes(String(t.channel)));
+export const needsApproval = (t: Record<string, unknown>): boolean => Boolean(t.variant_of_id) || (['sms', 'email', 'any', 'push'].includes(String(t.channel)));
 
-const COLUMNS = `v.*, w.name as written_by_name, d.name as decided_by_name`;
+const COLUMNS = `v.*, to_char(v.starts_on, 'YYYY-MM-DD') as starts_on, w.name as written_by_name, d.name as decided_by_name`;
 const FROM = `msg_template_version v left join "user" w on w.id = v.written_by left join "user" d on d.id = v.decided_by`;
 export const versionsOf = (agencyId: string, templateId: string) => query<VersionRow>(`select ${COLUMNS} from ${FROM} where v.agency_id = $1 and v.template_id = $2 order by v.number desc`, [agencyId, templateId]);
 
@@ -58,7 +61,14 @@ const MAY = ['setup.customize', 'compliance.manage'];
 export const mayApprove = (ctx: Ctx): boolean => MAY.some((p) => ctx.can(p));
 const others = (agencyId: string, not: string) => query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and held_permissions(m.agency_id, m.user_id) && $3::text[] order by m.created_at limit 20`, [agencyId, not, MAY]);
 
-export interface Decision { template_id: string; decision: 'approve' | 'return' | 'withdraw'; note?: string | null; offers_checked?: boolean; translator_name?: string | null; translator_qualification?: string | null; counsel_name?: string | null }
+export interface Decision { template_id: string; decision: 'approve' | 'return' | 'withdraw'; note?: string | null; offers_checked?: boolean; translator_name?: string | null; translator_qualification?: string | null; counsel_name?: string | null; /** The first day of the new wording; empty for now. */ starts_on?: string | null }
+/** Approved wording becomes the wording in use; what was in use before stays in the history. */
+export async function putInUse(ctx: Ctx, versionId: string): Promise<void> {
+  const [v] = await query<VersionRow>(`select * from msg_template_version where id = $1 and agency_id = $2 and state in ('waiting', 'scheduled')`, [versionId, ctx.agency.id]); if (!v) return;
+  await query(`update msg_template_version set state = 'replaced' where template_id = $1 and state in ('approved', 'scheduled') and id <> $2`, [v.template_id, v.id]);
+  await query(`update msg_template_version set state = 'approved' where id = $1`, [v.id]);
+  await updateRecord(ctx, 'message_template', v.template_id, { subject: v.subject, body: v.body, purpose: v.purpose, approved: true, approved_by: v.decided_by }, { system: true, reason: v.note ?? undefined });
+}
 export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true }> {
   if (!mayApprove(ctx)) throw forbidden('Only an administrator or the privacy officer may approve message templates.');
   const t = await getRecord(ctx, 'message_template', i.template_id, { system: true }); if (!t) throw notFound('Template');
@@ -66,7 +76,7 @@ export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true 
   const log = (summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'message_template', recordId: t.id, recordLabel: String(t.name), summary, reason: note, ip: ctx.ip });
   if (i.decision === 'withdraw') {
     if (t.approved !== true) throw conflict('This template is not approved.'); await keepCurrent(query, ctx.agency.id, t);
-    await query(`update msg_template_version set state = 'retired', note = coalesce($2, note) where template_id = $1 and state = 'approved'`, [t.id, note]);
+    await query(`update msg_template_version set state = 'retired', note = coalesce($2, note) where template_id = $1 and state in ('approved', 'scheduled')`, [t.id, note]);
     await query(`update o_message_template set approved = false, approved_by = null, updated_at = $2 where id = $1`, [t.id, at]); await log('Withdrew approval of the template'); return { ok: true };
   }
   if (i.decision === 'return') {
@@ -87,11 +97,12 @@ export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true 
   const counsel = i.counsel_name?.trim() || null; if (t.used_for === 'text_warning' && !counsel) throw fieldError('counsel_name', 'Reviewed by counsel is required.');
   const longest = ['sms', 'any'].includes(String(t.channel)) ? longestText(words.body, words.purpose, { name: settings.displayName, phone: settings.helpPhone, link: settings.secureLink }, lang).length : null;
   const long = longest !== null && t.channel === 'sms' ? lengthProblem(longest, settings.maxSmsLength) : null; if (long) throw fieldError('body', long);
+  const refused = wordingRefusal({ channel: String(t.channel), language }, { subject: words.subject, body: words.body, purpose: words.purpose as Purpose }, ctx.agency); if (refused) throw fieldError('body', refused);
+  const later = i.starts_on && i.starts_on > agencyToday(ctx) ? i.starts_on : null;
   if (!waiting) await propose(query, ctx.agency.id, t.id, { subject: words.subject, body: words.body, purpose: words.purpose }, words.written_by);
-  await query(`update msg_template_version set state = 'replaced' where template_id = $1 and state = 'approved'`, [t.id]);
-  await query(`update msg_template_version set state = 'approved', decided_by = $2, decided_at = $3, note = $4, translator_name = $5, translator_qualification = $6, counsel_name = $7, offers_checked = $8, longest = $9 where template_id = $1 and state = 'waiting'`, [t.id, ctx.user.id, at, note, translator, qualification, counsel, JSON.stringify(offers), longest]);
-  await updateRecord(ctx, 'message_template', t.id, { subject: words.subject, body: words.body, purpose: words.purpose, approved: true, approved_by: ctx.user.id }, { system: true, reason: note ?? undefined });
-  await log('Approved the wording of the template');
+  const [set] = await query<{ id: string }>(`update msg_template_version set decided_by = $2, decided_at = $3, note = $4, translator_name = $5, translator_qualification = $6, counsel_name = $7, offers_checked = $8, longest = $9, starts_on = $10 where template_id = $1 and state = 'waiting' returning id`, [t.id, ctx.user.id, at, note, translator, qualification, counsel, JSON.stringify(offers), longest, later ?? agencyToday(ctx)]);
+  if (later) { await query(`update msg_template_version set state = 'replaced' where template_id = $1 and state = 'scheduled'`, [t.id]); await query(`update msg_template_version set state = 'scheduled' where id = $1`, [set!.id]); await log(`Approved the wording of the template from ${usDay(later)}`); }
+  else { await putInUse(ctx, set!.id); await log('Approved the wording of the template'); }
   if (words.written_by && words.written_by !== ctx.user.id) await notify(ctx.agency.id, words.written_by, { event: 'template.decided', title: `Your wording for “${t.name}” was approved`, link: `/messages/templates?t=${t.id}`, kind: 'message' });
   return { ok: true };
 }
@@ -125,6 +136,7 @@ defineAction({
     template_id, decision: z.enum(['approve', 'return', 'withdraw']).describe('approve, return to the writer, or withdraw the approval.'), note: z.string().max(1000).nullable().optional().describe('What has to change, or why.'),
     offers_checked: z.boolean().optional().describe('The approver checked wording that offers something of value against the rules on gifts to Medi-Cal members.'), translator_name: z.string().max(160).nullable().optional().describe('Name of the person who translated it. Needed for every language other than English.'),
     translator_qualification: z.string().max(200).nullable().optional().describe('Their qualification, for example ATA certified.'), counsel_name: z.string().max(160).nullable().optional().describe('The lawyer who approved the words. Needed for the warning about unencrypted texts.'),
+    starts_on: z.iso.date().nullable().optional().describe('The first day of the new wording (YYYY-MM-DD). Until then the earlier wording stays in use. Leave empty for now.'),
   }),
   run: (ctx, i) => decideTemplate(ctx, i),
 });
