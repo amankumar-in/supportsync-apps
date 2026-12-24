@@ -42,7 +42,7 @@ registerDdl(`create table if not exists claim_box (id uuid primary key default g
   `create index if not exists claim_box_payer on claim_box (agency_id, payer_id)`);
 export interface BoxRule { id: string; payer_id: string; claim_type: 'professional' | 'institutional'; payer_order: 'any' | 'P' | 'S' | 'T'; box: string; source: Source; fixed: string | null; qualifier: string | null; needed: boolean; from: string; to: string | null }
 const SOURCES = {
-  authorization: 'Authorization number', referral: 'Payer’s referral number', staff_number: 'Staff member’s number with the payer', agency_number: 'Agency’s number with the payer', billing_taxonomy: 'Taxonomy code of the billing provider', staff_taxonomy: 'Taxonomy code of the staff member',
+  authorization: 'Authorization number', referral: 'Payer’s referral number', staff_number: 'Staff member’s payer ID', agency_number: 'Agency’s payer ID', billing_taxonomy: 'Taxonomy code of the billing provider', staff_taxonomy: 'Taxonomy code of the staff member',
   member_number: 'Member ID', group_number: 'Group number', note: 'Note on the claim', fixed: 'Fixed text', nothing: 'Nothing, the box stays empty',
 } as const;
 type Source = keyof typeof SOURCES;

@@ -37,10 +37,10 @@ const StepBox = memo(function StepBox({ data, selected }: NodeProps<StepNode>) {
       <Handle type="target" position={Position.Left} className="wfb-handle" />
       <div className="wfb-node-title"><Icon name={KIND_ICON[step.kind]} label={KIND_WORDS[step.kind]} /><span className="wfb-node-text">{step.title}</span></div>
       <div className="wfb-node-meta">
-        <span className="wfb-node-role">{role ?? (step.informational ? 'Only shown' : 'Unassigned')}</span>
+        <span className="wfb-node-role">{role ?? (step.informational ? 'Reference only' : 'Unassigned')}</span>
         {step.deadline && <Icon name="late" label="Has a deadline" />}
         {flagged && <Icon name="warning" label="Not confirmed" className="wfb-node-flag" />}
-        {exits.length > 0 && <Icon name="next" label={`Goes on in another phase: ${exits.join(', ')}`} />}
+        {exits.length > 0 && <Icon name="next" label={`Continues in another phase: ${exits.join(', ')}`} />}
       </div>
       <Handle type="source" position={Position.Right} className="wfb-handle" />
     </div>
@@ -200,9 +200,9 @@ export function FlowCanvas({ phase, found, onPhase }: { phase: string | null; fo
       )}
       <div className="wfb-legend">
         {(Object.keys(KIND_WORDS) as StepDef['kind'][]).map((kind) => <span key={kind}><Icon name={KIND_ICON[kind]} />{KIND_WORDS[kind]}</span>)}
-        <span><Icon name="warning" className="wfb-node-flag" />Not confirmed</span><span><i className="is-loop" />Goes back</span><span><i className="is-ref" />Only refers to</span>
+        <span><Icon name="warning" className="wfb-node-flag" />Not confirmed</span><span><i className="is-loop" />Goes back</span><span><i className="is-ref" />Reference</span>
       </div>
-      {exits.length > 0 && <p className="wfb-exits">Goes on in {exits.map((key, i) => { const p = body.phases.find((x) => x.key === key); return p && <span key={key}>{i > 0 && ', '}<button type="button" className="wf-link-button" onClick={() => onPhase(key)}>{p.n}. {p.title}</button></span>; })}</p>}
+      {exits.length > 0 && <p className="wfb-exits">Continues in {exits.map((key, i) => { const p = body.phases.find((x) => x.key === key); return p && <span key={key}>{i > 0 && ', '}<button type="button" className="wf-link-button" onClick={() => onPhase(key)}>{p.n}. {p.title}</button></span>; })}</p>}
       <BranchModal target={branch} onClose={() => setBranch(null)} />
     </div>
   );

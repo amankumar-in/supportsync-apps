@@ -74,7 +74,7 @@ function Editor({ role, from, newLocks, catalog, roles }: { role: Role | null; f
       </>} />
       <Columns side={<>
         {role && <People role={role} onMove={() => setMoving(true)} />}
-        {why.length > 0 && <Side title="Limits of this role"><ul className="rl-why">{why.map((w) => <li key={w}>{w}</li>)}</ul></Side>}
+        {why.length > 0 && <Side title="Not available to this role"><ul className="rl-why">{why.map((w) => <li key={w}>{w}</li>)}</ul></Side>}
       </>}>
         <Form layout="vertical" component="div" disabled={closed}>
           <Form.Item label="Name" required><Input value={draft.name} maxLength={80} aria-label="Name" onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Form.Item>

@@ -23,7 +23,7 @@ export function Services({ programId }: { programId: string }) {
   const q = useQuery({ queryKey: ['program', programId, 'services'], queryFn: () => act<View>('show_program_services', { program_id: programId }) }); const d = q.data;
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
   if (q.error || !d) return <Nothing title="Services could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
-  if (!d.choices.length) return <Nothing title="No services to set up">This type of program is a single service.</Nothing>;
+  if (!d.choices.length) return <Nothing title="No services to set up">This type of program has only one service.</Nothing>;
   const add = d.can_edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add service</Button>;
   return (
     <>

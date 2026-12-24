@@ -26,7 +26,7 @@ function List({ rows }: { rows: StepDef[] }) {
       { title: 'Step', key: 'title', width: '26%', render: (_, s) => <b>{s.title}</b> },
       { title: 'Phase', key: 'phase', width: '20%', render: (_, s) => { const p = phases.get(s.phase); return p ? `${p.n}. ${p.title}` : <Status tone="bad">No phase</Status>; } },
       { title: 'Type', key: 'kind', width: 110, render: (_, s) => KIND_WORDS[s.kind] },
-      { title: 'Responsible', key: 'who', render: (_, s) => s.roleLabel ?? roles.get(s.role ?? '') ?? <span className="wfb-quiet">{s.informational ? 'Only shown' : 'Nobody'}</span> },
+      { title: 'Responsible', key: 'who', render: (_, s) => s.roleLabel ?? roles.get(s.role ?? '') ?? <span className="wfb-quiet">{s.informational ? 'Reference only' : 'Unassigned'}</span> },
       { title: 'Deadline', key: 'due', render: (_, s) => due(s) },
       { title: 'Next', key: 'next', responsive: ['xl'], render: (_, s) => (s.next.length === 1 ? titles.get(s.next[0]!.to) ?? 'A step that no longer exists' : s.next.length ? `${s.next.length} ways on` : <span className="wfb-quiet">{s.ends === 'instance' ? 'The workflow ends' : s.ends === 'phase' ? 'The phase ends' : 'Nothing'}</span>) },
       { title: 'Source', key: 'source', render: (_, s) => <>{sourceWords(s.source.labels)}{!s.source.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</> },

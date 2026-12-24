@@ -31,7 +31,7 @@ function useCodeSearch() { const [search, setSearch] = useState(''); const q = u
 /** Payer reason codes, each shown with its official meaning. */
 function CodeList({ id, value = [], onChange }: { id?: string; value?: string[]; onChange?: (next: string[]) => void }) {
   const find = useCodeSearch(); const meaning = useMeanings(value.length > 0);
-  return <><Select id={id} mode="multiple" className="ss-full" value={value} placeholder="Code or words" onChange={onChange} showSearch={{ filterOption: false, onSearch: find.onSearch }} loading={find.busy} notFoundContent={find.busy ? 'Searching…' : 'No codes match'} options={find.codes} optionLabelProp="value" />
+  return <><Select id={id} mode="multiple" className="ss-full" value={value} placeholder="Code or description" onChange={onChange} showSearch={{ filterOption: false, onSearch: find.onSearch }} loading={find.busy} notFoundContent={find.busy ? 'Searching…' : 'No codes match'} options={find.codes} optionLabelProp="value" />
     {value.length > 0 && <ul className="bl-code-words">{value.map((c) => <li key={c}><b className="bl-code">{c}</b> {meaning.get(c)}</li>)}</ul>}</>;
 }
 /** The agency's own denial cause for chosen reason codes, used before the standard grouping (BILL-200). */
@@ -79,7 +79,7 @@ function SinglePerson({ exception, canEdit }: { exception: SinglePersonException
         {canEdit && e.status === 'requested' && (e.requestedBy === meta.user.id ? <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request taken back')}>Take back</Button> : <>{can('billing.approve_setup') && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button>}<Button size="small" type="text" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request refused')}>Refuse</Button></>)}
         {canEdit && e.status === 'on' && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Exception turned off')}>Turn off</Button>}
       </span>
-      <span className="bl-under">{e.status === 'off' ? 'Write-offs, refunds, returned overpayments, setup changes and reopening a month need two people.' : `Asked by ${by(e.requestedByName)}, ${e.status === 'on' ? `approved by ${by(e.approvedByName)}, ${formatDateTime(e.approvedAt)}` : formatDateTime(e.requestedAt)}. ${e.reason ?? ''}`}</span>
+      <span className="bl-under">{e.status === 'off' ? 'Write-offs, refunds, returned overpayments, setup changes and reopening a month always need a second person.' : `Asked by ${by(e.requestedByName)}, ${e.status === 'on' ? `approved by ${by(e.approvedByName)}, ${formatDateTime(e.approvedAt)}` : formatDateTime(e.requestedAt)}. ${e.reason ?? ''}`}</span>
       {canEdit && <Notice of={[nobody]} />}<ReasonModal request={asking} onClose={() => setAsking(null)} />
     </span>
   );
