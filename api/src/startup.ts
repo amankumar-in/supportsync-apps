@@ -28,7 +28,8 @@ import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
 import { ensureFirstOperator } from './modules/platform-console/first-operator.js';
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
-import { grantFromServer } from './modules/platform-console/server-operator.js';
+import { grantFromServer, removeFromServer } from './modules/platform-console/server-operator.js';
+import { demoHoursFromServer } from './modules/platform-console/server-demo-hours.js';
 import { clearAutoClose } from './modules/messaging/settings.js';
 import { moveNumbers } from './modules/messaging/numbers.js';
 import { moveReminderWords } from './modules/scheduling/member-words.js';
@@ -87,6 +88,8 @@ export const START_STEPS: StartStep[] = [
   { key: 'supervision_hours', failed: 'Signed supervision sessions could not be added to the hours', run: countSignedSessions },
   { key: 'first_operator', failed: 'The first Operator could not be set', run: ensureFirstOperator },
   { key: 'server_operator', failed: 'The Operator of the server setting could not be added', run: grantFromServer },
+  { key: 'server_operator_removal', failed: 'The Operator of the server setting could not be removed', run: removeFromServer },
+  { key: 'server_demo_hours', failed: 'The demo hours of the server setting could not be set', run: demoHoursFromServer },
   { key: 'demo_page', failed: 'The demo booking page could not be translated', run: translateDemoPage },
   { key: 'portal_requests', failed: 'Records requests from the member website could not be moved', run: adoptPortalRequests },
   { key: 'retention_schedule', failed: 'The retention schedule could not be made', run: () => ensureRetention() },
@@ -103,7 +106,7 @@ export interface StartFailure { key: string; failed: string; error: unknown }
 export async function runStartSteps(log: { error: (o: unknown, m: string) => void; info?: (m: string) => void }, steps: StartStep[] = START_STEPS, waitForAll = false): Promise<StartFailure[]> {
   const failures: StartFailure[] = [];
   const one = async (s: StartStep) => {
-    let error: unknown = null; try { const said = await s.run(); if (s.key === 'server_operator' && said !== 'none') log.info?.(`OPERATOR_GRANT: ${String(said)}`); } catch (e) { error = e ?? new Error('Unknown'); }
+    let error: unknown = null; try { const said = await s.run(); const setting = { server_operator: 'OPERATOR_GRANT', server_operator_removal: 'OPERATOR_REMOVE', server_demo_hours: 'DEMO_HOURS' }[s.key]; if (setting && said !== 'none') log.info?.(`${setting}: ${String(said)}`); } catch (e) { error = e ?? new Error('Unknown'); }
     if (error) { failures.push({ key: s.key, failed: s.failed, error }); log.error(error, s.failed); }
     await query(`insert into pc_check (name, agency_id, ok, n, detail, at) values ($1, null, $2, null, $3, $4) on conflict (name, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid)) do update set ok = excluded.ok, detail = excluded.detail, at = excluded.at`,
       [`start:${s.key}`, !error, error ? s.failed : null, now()]).catch((e: unknown) => log.error(e, `The result of the start step ${s.key} could not be kept`));
