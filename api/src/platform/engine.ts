@@ -11,7 +11,9 @@ import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { auditorClause } from './auditor-scope.js';
+import { recordLimitSql } from './record-limits.js';
 import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
+import { myQueuesSql } from './queue-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -453,7 +455,10 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 /** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
 export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
-  const reach = reachSql(ctx, sql, def, alias, asIf); if (!ctx.ownMembers?.length || !def) return reach;
+  let reach = reachSql(ctx, sql, def, alias, asIf);
+  // An administrator's limit on whose leads and referrals a person sees holds whatever the role reaches.
+  if (!asIf && !ctx.support && !ctx.auditor && (def?.key === 'lead' || def?.key === 'referral')) { const limit = recordLimitSql(def.key, alias, sql.p(ctx.user.id)); reach = reach ? `(${reach} and ${limit})` : limit; }
+  if (!ctx.ownMembers?.length || !def) return reach;
   // Nobody opens their own record, or that of a person they act for, with their staff sign-in, whatever their role.
   const f = def.key === 'member' ? 'id' : def.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; if (!f) return reach;
   const others = `(${alias}.${f} is null or ${alias}.${f} <> all(${sql.p(ctx.ownMembers)}::uuid[]))`; return reach ? `(${reach} and ${others})` : others;
@@ -481,7 +486,9 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
     ? `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})`
     : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
-  const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  // A CRM record that waits in a queue of mine is mine to see and accept.
+  const queue = def && !asIf && def.key !== 'task' && def.fields.some((f) => f.key === 'queue_id' && f.type === 'lookup' && f.ref === 'task_queue') ? `${alias}.queue_id in ${myQueuesSql(agency || sql.p(ctx.agency.id), me)}` : null;
+  const reach = `(${own}${care ? ` or ${care}` : ''}${queue ? ` or (${alias}.owner_id is null and ${queue})` : ''}${emergency ? ` or ${emergency}` : ''})`;
   // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
   if (asIf) return reach;
   const held = isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, agency || sql.p(ctx.agency.id), me, sql.p(agencyToday(ctx))) : null;

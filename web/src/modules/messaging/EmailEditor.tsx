@@ -7,6 +7,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import { Button, Dropdown, Input, Modal, Popover } from 'antd';
+import { SnippetKeys } from '../../platform/snippets';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Tool } from '../../ui/document/Editor';
 import { messageExtensions } from '../../ui/document/schema';
@@ -60,7 +61,7 @@ export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEd
   const last = useRef(doc);
   const [extensions] = useState(() => {
     const base = messageExtensions(placeholder); const has = new Set(base.map((x) => x.name));
-    return [...base, ...(onPicture ? [Picture] : []), Heading.configure({ levels: [2, 3] }), TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }), ...(has.has('tableKit') ? [] : [TableKit])];
+    return [...base, SnippetKeys, ...(onPicture ? [Picture] : []), Heading.configure({ levels: [2, 3] }), TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }), ...(has.has('tableKit') ? [] : [TableKit])];
   });
   const editor = useEditor({
     extensions, content: doc ?? docOf(''), editable: !readOnly, autofocus: autoFocus ? 'end' : false, immediatelyRender: true,

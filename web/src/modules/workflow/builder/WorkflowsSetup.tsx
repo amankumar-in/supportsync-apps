@@ -16,6 +16,7 @@ import type { DefinitionRow, TemplateSummary, WorkflowBody } from '../types';
 import { exportWorkflow, readWorkflowFile, unconfirmCopy, type ImportFile } from './files';
 import { errorText, useDefinitions, useRefreshWorkflows, useTemplates, type Detail } from './model';
 import { WorkflowSettings } from './Settings';
+import { AskAdmin } from '../../../platform/denied';
 
 const DefinitionEditor = lazy(() => import('./DefinitionEditor').then((m) => ({ default: m.DefinitionEditor })));
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -137,6 +138,6 @@ function Home() {
 
 export function WorkflowsSetup() {
   const { can } = useMeta();
-  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page"><AskAdmin /></Nothing></Page>;
   return <Suspense fallback={<Page><Head title="Workflows" /><Skeleton active paragraph={{ rows: 8 }} /></Page>}><Routes><Route index element={<Home />} /><Route path=":id" element={<DefinitionEditor />} /><Route path="*" element={<Home />} /></Routes></Suspense>;
 }

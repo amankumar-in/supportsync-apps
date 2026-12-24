@@ -484,6 +484,13 @@ describe.skipIf(!url)('member app journey', () => {
     // A ride or an interpreter for one visit is one task for staff, however often it is asked.
     for (const ask of ['ride', 'interpreter', 'ride']) expect((await call('POST', `/api/portal/appointments/${later}/ask`, member, { ask, note: 'ZZTEST front door' })).statusCode).toBe(200);
     expect((await db.query<{ subject: string }>(`select subject from o_task where source_key like $1 order by subject`, [`visit_help:${later}:%`])).map((t) => t.subject)).toEqual(['Arrange an interpreter for an appointment', 'Arrange transportation for an appointment']);
+    // Asking to change it twice is one task too, and what was said the second time is on it.
+    for (const note of ['ZZTEST after lunch', 'ZZTEST or on Friday']) expect((await call('POST', `/api/portal/appointments/${later}/ask`, member, { ask: 'change', note })).json().message).toBe('Your care team will contact you to change it.');
+    const asked = await db.query<{ id: string }>(`select id from o_task where source_key like $1`, [`visit_ask:${later}:change%`]);
+    expect(asked).toHaveLength(1);
+    const words = (await call('GET', `/api/o/task/${asked[0]!.id}`, staff)).body;
+    expect(words).toContain('ZZTEST after lunch');
+    expect(words).toContain('ZZTEST or on Friday');
     // Asking for an appointment makes one task for staff and puts nothing on the calendar.
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');

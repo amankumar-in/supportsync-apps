@@ -17,6 +17,7 @@ import { AddressInput } from './AddressInput';
 import { FileInput } from './FileInput';
 import { InPlace } from './in-place';
 import { ListInput } from './ListInput';
+import { StreetInput } from './StreetInput';
 import { ZoneSelect } from '../modules/calendar/shared';
 import { hasShape, Typed } from './Typed';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
@@ -205,6 +206,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'phone': return <Typed {...(p as object)} kind="phone" inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} value={props.value as string} onChange={(v) => props.onChange?.(v)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder={field.placeholder ?? 'https://'} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
+      if (field.type === 'text' && /(^|_)street$/.test(field.key)) return <StreetInput {...(p as object)} field={field.key} maxLength={field.maxLength} value={props.value} onChange={(v) => props.onChange?.(v)} />;
       return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format) ?? field.pattern?.replace(/9/g, '0')} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
   }
 }

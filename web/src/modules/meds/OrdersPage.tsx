@@ -13,6 +13,7 @@ import { Head, MoreActions, Nothing, Page } from '../../ui/Page';
 import { OrderDrawer } from './OrderDrawer';
 import { Late, MedStatus, problem } from './parts';
 import { labelOf } from './types';
+import { AskAdmin } from '../../platform/denied';
 
 type Row = RecordRow & { flag: string | null };
 interface Data { rows: Row[]; counts: Record<string, number> | null; unmatched: number | null; can_create: boolean }
@@ -42,7 +43,7 @@ export function OrdersPage() {
   const q = useQuery({ queryKey: ['orders', 'list', list, mine, find], queryFn: () => api<Data>(`/api/orders?${new URLSearchParams({ tab: list, mine: String(mine), ...(find ? { search: find } : {}) })}`), placeholderData: (old) => old });
   const unmatched = useQuery({ queryKey: ['orders', 'unmatched'], queryFn: () => api<{ rows: Unmatched[] }>('/api/orders/unmatched'), enabled: tab === 'unmatched' });
   const [last, setLast] = useState<Record<string, number>>({}); const counts: Record<string, number> = { ...(q.data?.counts ?? last), ...(q.data?.unmatched != null ? { unmatched: q.data.unmatched } : last.unmatched ? { unmatched: last.unmatched } : {}) };
-  if (q.error && !q.data) { const refused = (q.error as { status?: number }).status === 403; return <Page><Head title="Orders and results" /><Nothing title={refused ? 'Your role can’t open orders' : 'Orders could not be loaded'} action={refused ? undefined : <Button onClick={() => void q.refetch()}>Try again</Button>}>{refused ? 'An administrator can change what your role allows.' : problem(q.error, 'Check the connection and try again.')}</Nothing></Page>; }
+  if (q.error && !q.data) { const refused = (q.error as { status?: number }).status === 403; return <Page><Head title="Orders and results" /><Nothing title={refused ? 'Your role can’t open orders' : 'Orders could not be loaded'} action={refused ? undefined : <Button onClick={() => void q.refetch()}>Try again</Button>}>{refused ? <AskAdmin /> : problem(q.error, 'Check the connection and try again.')}</Nothing></Page>; }
   const links = [...(can('setup.agency') || can('meds.manage') ? [{ key: 'settings', label: <Link to="/admin/medications">Order settings</Link> }] : []), ...(inbox ? [{ key: 'outside', label: <Link to="/clinical/outside-records">Outside records</Link> }] : [])];
   const change = (k: string) => { setLast(counts); setParams(k === 'open' ? {} : { tab: k }, { replace: true }); };
   return (

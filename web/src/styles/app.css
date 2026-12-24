@@ -241,10 +241,10 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 @media (hover: none) { .ss-activity-actions { opacity: 1; } }
 .at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
 .at-start { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
-.at-start .at-open { flex: 1; margin: 0; white-space: nowrap; }
+.at-start .at-open { flex: 1; min-width: 0; margin: 0; white-space: nowrap; }
 .at-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .at-note { display: grid; gap: var(--ss-8); margin: var(--ss-8) 0 var(--ss-24); }
-.at-draft { overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.at-draft { min-width: 0; overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .at-files { display: grid; gap: var(--ss-4); margin: var(--ss-4) 0; padding: 0; list-style: none; }
 .at-files li { display: flex; align-items: center; gap: var(--ss-8); min-width: 0; }
 .at-files li > :nth-child(2) { min-width: 0; overflow-wrap: anywhere; }

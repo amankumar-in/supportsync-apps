@@ -13,6 +13,7 @@ import { sharedRecords } from '../modules/portal/shared.js';
 import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
 import { earlierTime, openOffers, takeOffer } from '../modules/portal/waitlist.js';
+import { referInput, referSomeone } from '../modules/portal/refer.js';
 import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
 import { portalAddCard, portalBilling, portalPay, portalPlan, portalPlanCheck, portalReceiptPdf, portalStartPlan, portalStatement, portalStatementPdf, portalStopPlan, portalSuperbill } from '../modules/billing/portal-billing.js';
 import type { Paper } from '../modules/billing/member-papers.js';
@@ -298,6 +299,8 @@ export async function portalRoutes(app: FastifyInstance) {
     unsafe_to_text: z.boolean().optional(), safe_number: z.string().max(30).nullable().optional(), discreet: z.boolean().optional(), app_language: z.string().max(5).optional(),
     notices: z.partialRecord(z.enum(['todo', 'appointment', 'message', 'document', 'bill']), z.object({ text: z.boolean().optional(), email: z.boolean().optional() })).optional(),
   }).passthrough().parse(request.body) as portal.PrefsInput));
+
+  app.post('/api/portal/refer', async (request) => referSomeone(await portal.requireView(request), referInput.parse(request.body)));
 
   app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
   app.post('/api/portal/records-requests', async (request) => rights.askForRecords(await portal.requireView(request),

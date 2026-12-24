@@ -3,7 +3,7 @@
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { checkOpportunity } from '../modules/crm/pipelines.js';
-import { myQueuesSql } from '../modules/crm/queues.js';
+import { myQueuesSql, waitInQueue } from '../modules/crm/queues.js';
 import { ownLead } from '../modules/intake/restricted.js';
 import { crmSettings, responseHours } from '../modules/crm/settings.js';
 import { defineObject } from '../platform/registry.js';
@@ -40,9 +40,10 @@ defineObject({
     num('visit_every_days', 'Visit every (days)', { min: 1, max: 730 }),
     pick('referral_volume', 'Referrals, last 12 months', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral, month', { readOnly: true }),
     area('notes', 'Notes'), tags('tags', 'Tags'),
+    ref('queue_id', 'Queue', 'task_queue'), datetime('queued_at', 'In queue since', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'status', 'relationships', 'tier', 'parent_id', 'owner_id'] },
+    { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'status', 'relationships', 'tier', 'parent_id', 'owner_id', 'queue_id'] },
     { key: 'contact', label: 'Contact details', columns: 2, fields: ['phone', 'fax', 'email', 'website', ...addressKeys(), 'county', 'service_area'] },
     { key: 'partner', label: 'Partnership', columns: 2, fields: ['programs', 'baa_on_file', 'baa_expires', 'mou_on_file', 'mou_expires', 'visit_every_days', 'last_contact_date', 'next_follow_up', 'referral_volume'] },
     { key: 'ids', label: 'Identifiers', columns: 2, fields: ['npi', 'tax_id'] },
@@ -53,13 +54,13 @@ defineObject({
     { object: 'resource', field: 'organization_id', label: 'Programs' },
     { object: 'contact', field: 'organization_id', label: 'Contacts' }, { object: 'calendar_event', field: 'organization_id', label: 'Meetings' },
     { object: 'opportunity', field: 'organization_id' },
-    { object: 'referral', field: 'source_organization_id', label: 'Inbound referrals' },
     { object: 'organization', field: 'parent_id', label: 'Branches' },
     { object: 'crm_request', field: 'organization_id', label: 'Requests' }, { object: 'crm_gift', field: 'organization_id', label: 'Gifts' },
     { object: 'task', field: 'organization_id' }, { object: 'referral_out', field: 'organization_id', label: 'Outbound referrals' }, { object: 'member', field: 'pcp_organization_id', label: 'Members (primary care)' },
   ],
   outOfUse: { field: 'status', values: ['inactive'] },
   defaultSort: { field: 'name', dir: 'asc' },
+  hooks: { beforeSave: async (_ctx, next, existing) => waitInQueue(next, existing) },
 });
 
 defineObject({
@@ -79,18 +80,20 @@ defineObject({
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     area('notes', 'Notes'), tags('tags', 'Tags'),
     pick('status', 'Status', 'active_status', { default: 'active' }),
+    ref('queue_id', 'Queue', 'task_queue'), datetime('queued_at', 'In queue since', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Person', columns: 2, fields: ['first_name', 'last_name', 'type', 'job_title', 'role', 'organization_id', 'organization_since', 'department', 'npi', 'is_primary', 'status', 'owner_id'] },
+    { key: 'main', label: 'Person', columns: 2, fields: ['first_name', 'last_name', 'type', 'job_title', 'role', 'organization_id', 'organization_since', 'department', 'npi', 'is_primary', 'status', 'owner_id', 'queue_id'] },
     { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'extension', 'mobile', 'fax', 'email', 'preferred_contact', 'language', 'best_time', 'contact_instructions'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_to_contact', 'sms_ok', 'email_opt_out', 'ok_voicemail', 'ok_mail', 'consent_method', 'consent_on', 'consent_by', 'do_not_contact'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['last_contact_date', 'next_follow_up', 'birthday', 'linkedin'] },
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
   listColumns: ['first_name', 'last_name', 'job_title', 'organization_id', 'phone', 'email', 'next_follow_up', 'owner_id'],
-  related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'calendar_event', field: 'contact_id', label: 'Meetings' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
+  // The people a partner referred are care records: a partner record carries their number only, never a list (SCRM-075).
+  related: [{ object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'calendar_event', field: 'contact_id', label: 'Meetings' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
   defaultSort: { field: 'last_name', dir: 'asc' },
-  hooks: { beforeSave: async (ctx, next, existing) => { await stampConsent(ctx, next, existing); if (next.organization_id && existing && next.organization_id !== existing.organization_id && next.organization_since === undefined) next.organization_since = await dayOf(ctx); } },
+  hooks: { beforeSave: async (ctx, next, existing) => { waitInQueue(next, existing); await stampConsent(ctx, next, existing); if (next.organization_id && existing && next.organization_id !== existing.organization_id && next.organization_since === undefined) next.organization_since = await dayOf(ctx); } },
 });
 
 /** Someone who writes for an organization, and gives nothing that only a member has, is a partner inquiry. */
@@ -160,8 +163,10 @@ defineObject({
       if (closes && !(next.lost_reason ?? existing?.lost_reason)) throw fieldError('lost_reason', 'Closed reason is required.');
       if (next.status !== undefined && next.status !== existing?.status) next.closed_on = closes ? await dayOf(ctx) : null;
       if (!existing && !next.type) next.type = leadType(next);
-      // In a queue it waits without an owner. Taking it out of the queue, or giving it to someone, is a choice of its own.
-      if (next.queue_id !== undefined && (next.queue_id || null) !== (existing?.queue_id ?? null)) { next.queued_at = next.queue_id ? now().toISOString() : null; if (next.queue_id && (next.owner_id === undefined || !existing)) next.owner_id = null; }
+      waitInQueue(next, existing);
+      // The source and its detail are never blank (SCRM-015): each way a lead arrives names its own, and one typed in says so.
+      if (!existing && !next.source_detail) next.source_detail = ctx.system ? 'Added automatically' : 'Entered by hand';
+      if (existing && next.source_detail !== undefined && !next.source_detail && !ctx.system) throw fieldError('source_detail', 'Source detail is required.');
       await stampConsent(ctx, next, existing);
       await ownLead(ctx, next, existing);
       if (next.other_ecm === 'reviewed' && existing?.other_ecm !== 'reviewed' && !ctx.system) {
@@ -194,15 +199,16 @@ defineObject({
     pick('lost_reason', 'Lost reason', 'lost_reason', { visibleWhen: { field: 'result', in: ['lost'] } }), pick('result', 'Result', 'stage_result', { readOnly: true }),
     text('competitors', 'Competitors'),
     area('description', 'Description'), tags('tags', 'Tags'),
+    ref('queue_id', 'Queue', 'task_queue'), datetime('queued_at', 'In queue since', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Opportunity', columns: 2, fields: ['number', 'name', 'organization_id', 'contact_id', 'pipeline', 'type', 'stage', 'owner_id'] },
+    { key: 'main', label: 'Opportunity', columns: 2, fields: ['number', 'name', 'organization_id', 'contact_id', 'pipeline', 'type', 'stage', 'owner_id', 'queue_id'] },
     { key: 'value', label: 'Value and timing', columns: 2, fields: ['amount', 'probability', 'forecast', 'expected_members', 'close_date', 'start_date', 'program_id', 'campaign_id'] },
     { key: 'next', label: 'Next step', columns: 2, fields: ['next_step', 'next_step_date', 'lost_reason', 'competitors'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'tags'] },
   ],
   related: [{ object: 'task', field: 'opportunity_id' }, { object: 'crm_request', field: 'opportunity_id', label: 'Requests' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Meetings' }],
-  hooks: { beforeSave: (ctx, next, existing) => checkOpportunity(ctx, next, existing) },
+  hooks: { beforeSave: async (ctx, next, existing) => { waitInQueue(next, existing); await checkOpportunity(ctx, next, existing); } },
   listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'owner_id'],
 });
 

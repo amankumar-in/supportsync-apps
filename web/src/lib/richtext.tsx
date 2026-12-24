@@ -6,6 +6,7 @@ import { BoldOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, Strike
 import { Button, Input, Popover, Space, Tooltip } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
 import { findRecords } from './lookup';
+import { snippetAt } from '../platform/snippets';
 
 const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'P', 'DIV', 'UL', 'OL', 'LI', 'A', 'SPAN', 'BLOCKQUOTE', 'CODE', 'PRE', 'H3', 'H4', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TD', 'TH', 'IMG']);
 /** A mention is kept as the ID of a person or record; a record's name is filled in for each reader (TASK-009). */
@@ -16,6 +17,15 @@ const SAFE_URL = /^(https?:|mailto:|tel:)/i;
 const APP_PATH = /^\/(?!api\/|[/\\])/;
 
 /** Keeps only the allowed tags, and on links only a safe address. Works in the browser. */
+/** A saved snippet typed as #name in a formatted box goes in where it was typed (SCRM-149). */
+function snippetTyped(): boolean {
+  const caret = window.getSelection(); const node = caret?.anchorNode; if (!caret || node?.nodeType !== Node.TEXT_NODE) return false;
+  const found = snippetAt((node.textContent ?? '').slice(0, caret.anchorOffset)); if (!found) return false;
+  caret.setBaseAndExtent(node, found.from, node, caret.anchorOffset);
+  // The box hears this as typing of its own, so it is saved like any other words.
+  document.execCommand('insertText', false, found.text); return true;
+}
+
 export function sanitizeHtml(html: string | null | undefined): string {
   if (!html) return '';
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
@@ -236,7 +246,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
         contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} data-empty={empty ? 'true' : undefined}
         className={`ss-rte-body ss-richtext ss-rte-rows-${Math.min(Math.max(minRows, 2), 10)}`}
         aria-controls={found.length ? listId : undefined} aria-activedescendant={found.length ? `${listId}-${pick}` : undefined}
-        onInput={(e) => { const typing = (e.nativeEvent as InputEvent).inputType === 'insertText'; if (typing) shorthand(); emit(); look(); }} onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) look(); }} onBlur={() => { emit(); setAt(null); }}
+        onInput={(e) => { if (snippetTyped()) return; const typing = (e.nativeEvent as InputEvent).inputType === 'insertText'; if (typing) shorthand(); emit(); look(); }} onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) look(); }} onBlur={() => { emit(); setAt(null); }}
         onKeyDown={(e) => {
           if (found.length && !e.nativeEvent.isComposing && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) {
             e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') setAt(null); else if (e.key === 'ArrowDown') setPick((pick + 1) % found.length); else if (e.key === 'ArrowUp') setPick((pick + found.length - 1) % found.length); else take(found[pick]);
