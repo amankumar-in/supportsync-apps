@@ -6,7 +6,9 @@
 .nt-bar > .nt-search { width: var(--ss-card); max-width: 100%; }
 .nt-more-filters { display: grid; gap: var(--ss-8); width: var(--ss-card); max-width: calc(100vw - var(--ss-48) - var(--ss-16)); }
 .nt-form { max-width: var(--ss-panel-wide); }
+.nt-provider { margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
 .nt-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--ss-side), 100%), 1fr)); gap: 0 var(--ss-16); }
+.cp-parts.ant-checkbox-group { display: grid; gap: var(--ss-8); }
 .nt-text { white-space: pre-wrap; }
 .nt-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 600px) {

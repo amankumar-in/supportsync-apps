@@ -352,7 +352,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const others = lastEmail ? await othersOn(ctx.agency, lastEmail.cc, lastEmail.from_address) : [];
   const drafts = await query<{ id: string; user_id: string; user_name: string; shared: boolean; content: unknown; version: number; updated_at: Date }>(`select d.id, d.user_id, u.name as user_name, d.shared, d.content, d.version, d.updated_at from msg_draft d join "user" u on u.id = d.user_id where d.thread_id = $1 and (d.user_id = $2 or d.shared) order by d.updated_at desc`, [id, ctx.user.id]);
   const [about] = !primary && thread.member_id ? await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where id = $1`, [thread.member_id]) : [];
-  const helper = primary?.kind === 'helper' && primary.ref_id ? await loadPerson(ctx.agency.id, 'member_contact', primary.ref_id) : null;
+  const helper = primary?.kind === 'helper' && primary.ref_id ? await loadPerson(ctx.agency.id, 'member_contact', primary.ref_id) : primary?.ref_object === 'care_team_member' && primary.ref_id ? await loadPerson(ctx.agency.id, 'care_team_member', primary.ref_id) : null;
   return { care_warning: await careWarning(ctx, helper), about_member: about?.name ?? null, sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
 }
 
@@ -525,7 +525,7 @@ export async function addParticipant(agencyId: string, threadId: string, input: 
   throw badRequest('Choose who the conversation is with.');
 }
 
-export interface NewThread { subject?: string; person?: NewParticipant | null; memberId?: string | null; linked?: { object: string; id: string } | null; queueId?: string | null; assigneeId?: string | null; category?: string | null; priority?: string | null; sensitive?: boolean; tags?: string[] }
+export interface NewThread { subject?: string; person?: NewParticipant | null; memberId?: string | null; linked?: { object: string; id: string } | null; queueId?: string | null; assigneeId?: string | null; category?: string | null; priority?: string | null; sensitive?: boolean; tags?: string[]; /** The sender ran the may-share check for exactly what is sent. */ shareChecked?: boolean }
 
 /** The sensitive tags of a record that a conversation is about to be linked to. The person has opened it, or it is not found. */
 async function tagsOfLinked(ctx: Ctx, object: string, id: string, memberId: string | null | undefined): Promise<string[]> {
@@ -569,6 +569,8 @@ export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRo
   if (input.person?.object && !person) throw notFound('Person');
   // Opening the person's record through the engine applies the usual access rules to it.
   if (person) await getRecord(ctx, person.object, person.id);
+  // An outside care team member hears about the member only when that may be shared. A summary asked for its own kinds of information already.
+  if (person?.object === 'care_team_member' && !input.shareChecked) { const no = await careWarning(ctx, person); if (no) throw badRequest(`This message cannot be sent. ${no}`); }
   const memberId = input.memberId ?? person?.memberId ?? (input.linked?.object === 'member' ? input.linked.id : null);
   if (!person && memberId) await getRecord(ctx, 'member', memberId);
   const linked = input.linked ?? (person && person.object !== 'member' ? { object: person.object, id: person.id } : null);
@@ -712,8 +714,9 @@ export async function renderFor(agency: AgencyRow, templates: TemplateRow[], tem
 const NO_COPIES = { copies: [] as Copy[], problems: [] as string[] };
 
 /** The files of a message, read from the store and never from what the screen says about them: each belongs to this conversation or was just attached by this person. */
-/** What staff are told before they write to a family member or helper about care, or null when care may be discussed. */
+/** What staff are told before they write to a family member, a helper or an outside care team member about care, or null when care may be discussed. */
 async function careWarning(ctx: Ctx, person: Pick<Person, 'object' | 'id' | 'memberId'> | null): Promise<string | null> {
+  if (person?.object === 'care_team_member') return (await import('../clinical/care-team-contact.js')).careTeamProblem(ctx, person.id);
   if (person?.object !== 'member_contact' || !person.memberId) return null;
   const { mayBeTold } = await import('../portal/service.js');
   const told = (await mayBeTold(ctx, person.memberId)).get(person.id);

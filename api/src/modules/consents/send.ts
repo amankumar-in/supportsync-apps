@@ -4,6 +4,7 @@
 import { programNameSql } from '../../platform/program-name.js';
 import { OWN_SUD_CONSENT, underOwnAge } from '../documents/minor-rules.js';
 import { NOBODY_WORDS, nobodyMaySign } from './hold-task.js';
+import { expectedConsents } from './policy.js';
 import { keptBasis } from '../documents/basis.js';
 import { relationWords } from '../documents/relation.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
@@ -76,7 +77,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
         where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ${OPEN} and r.keys->>'kind' = 'consent_form' order by r.sent_at, (r.keys->>'packet_position')::int`, [ctx.agency.id, memberId]),
     query<{ id: string; number: string; a: boolean | null; b: boolean | null; j: boolean | null }>(`select id, number, ab133_managed_care as a, ab133_bh_services as b, ab133_ji_prerelease as j from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' order by created_at desc`, [ctx.agency.id, memberId]),
   ]);
-  const waiting = asked.map(({ payload, ...r }) => ({ ...r, recipient: payload?.release?.recipient_name ?? null })); const list = settingsOf(ctx).consentChecklist; const out = [];
+  const waiting = asked.map(({ payload, ...r }) => ({ ...r, recipient: payload?.release?.recipient_name ?? null })); const list = await expectedConsents(ctx, memberId); const out = [];
   for (const form of forms) {
     if (form.key === 'ascmi_revocation' || !form.active || form.consent_type === 'electronic_records') continue;
     const types = [...new Set([...form.questions.flatMap((q) => (q.consent_type ? [q.consent_type] : [])), ...(form.questions.some((q) => q.consent_type) ? [] : [form.consent_type])])];
@@ -96,6 +97,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
 export interface SendInput {
   member_id: string; forms: string[]; signers?: SignerRef[]; language?: FormLanguage | null; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Criteria | null; release?: ReleaseInput | null; message?: string | null;
   /** A young child and a sharing form: does the child get substance use treatment? */ child_treatment?: boolean | null;
+  /** No text, email or call goes out: the member did not agree to be contacted that way. The form still waits for them. */ quiet?: boolean;
 }
 export async function sendConsents(ctx: Ctx, input: SendInput) {
   const options = await consentOptions(ctx, input.member_id); const member = await getRecord(ctx, 'member', input.member_id);
@@ -163,7 +165,7 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   let link: string | null = null; let delivered = false;
   for (const [index, request] of requests.entries()) {
     // One message for the whole set: each finished document opens the next.
-    const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 } : input.delivery === 'paper' ? { paper: true } : { inPerson: true });
+    const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 || input.quiet === true } : input.delivery === 'paper' ? { paper: true } : { inPerson: true });
     if (index === 0 && input.delivery === 'send') { link = sent.links[0]?.url ?? null; delivered = Boolean(sent.links[0]?.delivered); }
   }
   // The member's own paper is a restricted record: no helper finds it among the member's documents.

@@ -16,10 +16,10 @@ const number = (v: unknown) => { const n = Number(String(v ?? '').replace(/,/g, 
 /** Fields compared for each kind. A field the sender left empty never counts as a difference. */
 const FIELDS: Partial<Record<Entry['kind'], string[]>> = {
   problem: ['status', 'onset_date', 'resolved_date', 'code'], medication: ['dose', 'route', 'frequency', 'status', 'prescriber', 'start_date', 'stop_date'], allergy: ['reaction', 'severity', 'status', 'type'], immunization: ['given_on', 'lot_number', 'status'],
-  procedure: ['happened_on', 'provider'], family: ['age_at_onset', 'deceased'], social: ['status', 'detail'],
+  goal: ['target_date'], procedure: ['happened_on', 'provider'], family: ['age_at_onset', 'deceased'], social: ['status', 'detail'],
   result: ['value', 'unit', 'reference_range', 'flag', 'result_status'], vital: ['height_in', 'weight_lb', 'systolic', 'diastolic', 'pulse', 'respirations', 'temperature_f', 'oxygen_saturation', 'pain'], team: ['role', 'organization_name', 'phone', 'npi'], stay: ['discharge_date', 'disposition', 'reason', 'diagnosis_code'],
 };
-const DATES = ['onset_date', 'resolved_date', 'start_date', 'stop_date', 'given_on', 'discharge_date', 'happened_on'];
+const DATES = ['onset_date', 'resolved_date', 'start_date', 'stop_date', 'given_on', 'discharge_date', 'happened_on', 'target_date'];
 const UNSAID = ['unknown', 'other'];
 
 function sameValue(field: string, ours: unknown, theirs: unknown): boolean {
@@ -43,6 +43,7 @@ export function findMatch(e: Entry, chart: ChartRow[]): ChartRow | null {
     case 'procedure': return chart.find((r) => r.kind === 'procedure' && plain(r.name) === plain(d.name) && (!day(r.happened_on) || !d.happened_on || day(r.happened_on) === d.happened_on)) ?? null;
     case 'family': return chart.find((r) => r.kind === 'family' && plain(r.name) === plain(d.name) && r.relationship === d.relationship) ?? null;
     case 'social': return chart.find((r) => r.kind === 'social' && plain(r.name) === plain(d.name)) ?? null;
+    case 'goal': return chart.find((r) => plain(r.goal) === plain(d.goal)) ?? null;
     default: return null;
   }
 }

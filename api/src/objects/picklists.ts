@@ -126,6 +126,8 @@ list('auth_evidence', 'Evidence source', [c('portal', 'Plan portal'), c('letter'
 list('auth_flag_state', 'Status', [c('open', 'Open', 'gold'), c('linked', 'Linked', 'green', true), c('cleared', 'Cleared', 'default', true)], true);
 list('auth_flag_why', 'Reason', [c('none', 'No authorization', 'red'), c('dates', 'Outside the dates', 'orange'), c('units', 'Units used up', 'orange'), c('pending', 'Request with the plan', 'blue')], true);
 list('auth_flag_basis', 'Basis', [c('plan_rule', 'Plan rule'), c('plan_answer', 'Plan’s answer'), c('not_billed', 'Not billed')], true);
+/** Where the member stands when services end. An agency changes this list. */
+list('episode_disposition', 'Disposition', [c('completed', 'Completed, no further services'), c('transferred', 'Transferred to another provider'), c('lower_care', 'Moved to a lower level of care'), c('higher_care', 'Moved to a higher level of care'), c('referred', 'Referred to other services'), c('left', 'Left before completion'), c('no_contact', 'Lost to contact'), c('moved', 'Moved away'), c('custody', 'In custody'), c('deceased', 'Deceased'), c('other', 'Other')]);
 list('closure_reason', 'Reason services ended', [
   c('1', '1 Member met care plan goals'), c('2', '2 Member is ready to transition to a lower level of care'), c('3', '3 Member no longer wishes to receive services'),
   c('4', '4 Unable to connect after multiple attempts'), c('5', '5 Member is incarcerated'), c('6', '6 Member declined to participate'),

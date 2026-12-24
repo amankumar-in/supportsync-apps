@@ -16,6 +16,8 @@ const ASCMI_TITLE = 'Authorization to Share Confidential Member Information';
 export const STATE_FORMS = ['ascmi_ab133', 'ascmi_non_ab133', 'ascmi_revocation'] as const;
 export type StateForm = (typeof STATE_FORMS)[number];
 export const isStateForm = (key: string): key is StateForm => (STATE_FORMS as readonly string[]).includes(key);
+/** The editions the product started with. A later one is new to every agency, which approves it before anybody signs it; consents keep the edition they were signed on (CLIN-185). */
+export const FIRST_EDITIONS: Record<StateForm, string> = { ascmi_ab133: 'Revised 08/2025, Version 2.0', ascmi_non_ab133: 'New 08/2025, Version 2.0', ascmi_revocation: 'New 08/2025' };
 export const stateFormNumber = (key: StateForm) => (key === 'ascmi_revocation' ? ascmiRevocationForm : ascmiForms[key]);
 
 export function stateEntries(key: StateForm): Entry[] {

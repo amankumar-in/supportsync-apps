@@ -1,12 +1,12 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
-import { reachOf } from './staff-roles.js';
+import { reachOf, isTrainee } from './staff-roles.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
-import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
+import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -431,7 +431,9 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
 export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
-  if (sees === 'all' || (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))))) return null;
+  if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
+  // Somebody in training stays away from a member with a safety hold also where the agency lets them open every member.
+  if (sees === 'all') return isTrainee(ctx) && def && careTeamClause(def, alias, '$0', 'select null') !== null ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
   if (ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `${alias}.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);
   const team = sees === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
@@ -448,7 +450,8 @@ export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?
     : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
-  return def?.key === 'referral' && !asIf ? `(${reach} and ${programOfReferralSql(alias, me)})` : reach;
+  const held = isTrainee(ctx) && def && linked ? traineeHoldClause(def, alias, agency, me) : null;
+  const limits = [held, def?.key === 'referral' && !asIf ? programOfReferralSql(alias, me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {

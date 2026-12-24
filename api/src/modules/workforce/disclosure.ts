@@ -1,6 +1,7 @@
 // A member is told that somebody is a trainee before that trainee works with them (WORK-150), and may prefer not to
 // (WORK-154). Until the answer is on file the trainee cannot write a note about the member; a member who prefers
 // someone else is reassigned by the supervisor. Followed: the consent-before-first-session rule of supervised practice.
+import { isTrainee as inTraining } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, getRecord } from '../../platform/engine.js';
@@ -16,7 +17,7 @@ registerDdl(`create table if not exists trainee_disclosure (agency_id uuid not n
   answer text not null, disclosed_on date not null, recorded_by text not null, recorded_at timestamptz not null, primary key (agency_id, member_id, user_id))`);
 
 const key = (memberId: string, userId: string) => `trainee_disclosure:${memberId}:${userId}`;
-const isTrainee = async (agencyId: string, userId: string) => (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and r.key = 'trainee'`, [agencyId, userId])).length > 0;
+const isTrainee = async (agencyId: string, userId: string) => (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and coalesce(r.based_on, r.key) = 'trainee'`, [agencyId, userId])).length > 0;
 const answerOf = async (agencyId: string, memberId: string, userId: string) => (await query<{ answer: string; disclosed_on: string }>(`select answer, to_char(disclosed_on, 'YYYY-MM-DD') as disclosed_on from trainee_disclosure where agency_id = $1 and member_id = $2 and user_id = $3`, [agencyId, memberId, userId]))[0] ?? null;
 const supervisorsOf = async (agencyId: string, userId: string) => (await query<{ id: string }>(`select supervisor_id as id from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and deleted_at is null order by is_primary desc nulls last, start_date desc limit 1`, [agencyId, userId]))[0]?.id ?? null;
 
@@ -47,7 +48,7 @@ defineAction({
   input: z.object({ member_id: z.string().uuid().describe('The member.') }),
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
-    return { needed: ctx.role.key === 'trainee', record: ctx.role.key === 'trainee' ? await answerOf(ctx.agency.id, i.member_id, ctx.user.id) : null };
+    return { needed: inTraining(ctx), record: inTraining(ctx) ? await answerOf(ctx.agency.id, i.member_id, ctx.user.id) : null };
   },
 });
 

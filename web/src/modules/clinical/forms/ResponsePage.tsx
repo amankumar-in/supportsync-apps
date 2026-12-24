@@ -286,14 +286,22 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...(correctable && !correcting ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
     ...(maySign && step !== 'sign' ? [{ key: 'sign', label: 'Sign form', onClick: sign }] : []),
     ...(screening && !r.override && can('notes.sign') ? [{ key: 'override', label: 'Override result', onClick: () => setOverriding(true) }] : []),
-    { key: 'pdf', label: 'Download PDF', onClick: () => void download(`/api/forms/responses/${r.id}/pdf`).catch((e: unknown) => void message.error(errorText(e))) },
-    { key: 'print', label: 'Print', onClick: () => void navigate(`/forms/responses/${r.id}/print`) },
+    ...(can('feature.print') ? [{ key: 'pdf', label: 'Download PDF', onClick: () => void download(`/api/forms/responses/${r.id}/pdf`).catch((e: unknown) => void message.error(errorText(e))) },
+    { key: 'print', label: 'Print', onClick: () => void navigate(`/forms/responses/${r.id}/print`) }] : []),
     ...(['signed', 'amended'].includes(r.status) && !pendingReview && can('form_response.edit') ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
     ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', label: 'Amend form', onClick: () => void amend() }] : []),
     ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
     ...sensitive.items, { key: 'history', label: 'Audit trail', onClick: () => void navigate(`/o/form_response/${r.id}`) },
     ...(!['signed', 'amended'].includes(r.status) && extra.signature_status !== 'signed' && can('form_response.delete') ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete response', danger: true, onClick: () => void remove() }] : []),
   ];
+
+  // A finished safety or crisis plan can stand on the member website once the member said yes.
+  const plan = ['safety_plan', 'crisis_plan'].includes(r.form_key) && r.status !== 'draft' && !practice; const sharedOn = (r as { shared_to_member_at?: string | null }).shared_to_member_at ?? null;
+  const share = async (on: boolean) => { await modal.confirm({
+    title: on ? 'Share this plan on the member website?' : 'Take this plan off the member website?', content: on ? 'The member said yes to seeing it there. Helpers see it only when they were given access.' : 'The member no longer sees it there.', okText: on ? 'The member agreed, share' : 'Take off',
+    onOk: async () => { try { await runAction('share_plan_with_member', { response_id: r.id, share: on, member_agreed: on }); patched({ shared_to_member_at: on ? new Date().toISOString() : null }); } catch (e) { void message.error(errorText(e)); } },
+  }); };
+  if (plan && can('form_response.edit')) menu.unshift({ key: 'share', label: sharedOn ? 'Take off member website' : 'Share with member', onClick: () => void share(!sharedOn) });
 
   const alerts = evaluation?.alerts ?? []; const grave = alerts.filter((a) => a.severity === 'critical' || a.severity === 'high'); const mild = alerts.filter((a) => !grave.includes(a));
   const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
@@ -340,6 +348,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       : SOURCES.find((x) => x.value === extra.answer_source)?.label ?? 'Not recorded'],
     def.languages.length < 2 && ['Language', r.language === 'es' ? 'Spanish' : 'English'],
     Boolean(r.prior_response_id) && ['Earlier response', <Link key="p" to={`/forms/responses/${String(r.prior_response_id)}`}>Open the earlier one</Link>],
+    Boolean((r as { shared_to_member_at?: string | null }).shared_to_member_at) && ['Member website', `Shared ${formatDateTime((r as { shared_to_member_at?: string }).shared_to_member_at!)}`],
     Boolean(r.link_expires_at) && ['Member link', r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}`],
   ];
   const source = def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null;

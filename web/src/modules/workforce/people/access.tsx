@@ -21,7 +21,7 @@ interface Access {
   invitation: { id: string; token: string; expires_at: string; created_at: string; invited_by: string | null; expired: boolean } | null;
 }
 
-export const useRoles = () => useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; name: string }> }>('/api/setup/roles') });
+export const useRoles = () => useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; name: string; /** False: a role the agency has not turned on. */ in_use?: boolean }> }>('/api/setup/roles') });
 
 /** After a change to who has access: staff lists, and the names, roles and teams every picker uses. */
 export function useAccessRefresh() {
@@ -108,7 +108,7 @@ export function AccessTab({ userId }: { userId: string }) {
           </Space>
         ) },
         { key: 'role', label: 'Role', children: a.can_change_role ? (
-          <Select aria-label="Role" className="wf-access-field" value={a.role_id} loading={busy === 'role' || roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).map((r) => ({ value: r.id, label: r.name }))}
+          <Select aria-label="Role" className="wf-access-field" value={a.role_id} loading={busy === 'role' || roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.in_use !== false || r.id === a.role_id).map((r) => ({ value: r.id, label: r.name }))}
             onChange={(roleId: string) => modal.confirm({ title: `Change role to ${roles.data?.roles.find((r) => r.id === roleId)?.name}?`, content: `What ${a.name} can view and change follows the new role from their next page.`, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') })} />
         ) : <>{a.role_name} <Typography.Text type="secondary">Requires permission to manage roles</Typography.Text></> },
         ...(held.data ? [{ key: 'more', label: 'Additional roles', children: (

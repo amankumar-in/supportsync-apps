@@ -9,6 +9,7 @@ import { Link } from 'react-router';
 import { listRecords } from '../../../lib/records';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { useConsentOptions } from '../../consents/data';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
 import { Facts, usePickLabel } from '../shared';
@@ -18,13 +19,13 @@ type Criteria = Partial<Record<'managed_care' | 'bh_services' | 'ji_prerelease',
 interface Draft {
   kind: 'ascmi' | 'other' | null; type: string | null; criteria: Criteria; explained: boolean; choices: Record<string, string>; contact_choice: string | null; contact_phone: string;
   categories: string[]; recipient_name: string; recipient_organization_id: string | null; purpose: string; expires_on: string | null; expiry_event: string; title: string;
-  child_treatment: boolean | null; signers: string[]; signer_name: string; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; method: string | null;
+  child_treatment: boolean | null; signers: string[]; signer_name: string; signer_relationship: string | null; signer_contact_id: string | null; determined_by: string | null; method: string | null;
   signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null; signature_request_id: string | null; document_id: string | null;
 }
 const blank = (today: string, type?: string | null): Draft => ({
   kind: type ? (isAscmiType(type) ? 'ascmi' : 'other') : null, type: type && !isAscmiType(type) ? type : null, criteria: {}, explained: false, choices: {}, contact_choice: null, contact_phone: '',
   categories: [], recipient_name: '', recipient_organization_id: null, purpose: '', expires_on: null, expiry_event: '', title: '',
-  child_treatment: null, signers: [], signer_name: '', signer_relationship: null, legal_rep_authority: false, determined_by: null, method: null, signed_on: today, received_on: null,
+  child_treatment: null, signers: [], signer_name: '', signer_relationship: null, signer_contact_id: null, determined_by: null, method: null, signed_on: today, received_on: null,
   document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null, signature_request_id: null, document_id: null,
 });
 const STEPS = ['Form', 'Review with signer', 'Choices', 'Signature', 'Review'];
@@ -81,6 +82,9 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
   }, [open, draft.kind, criteriaKey]);
 
   const ascmi = draft.kind === 'ascmi';
+  // Somebody who signs for an adult is chosen from the member's own contacts, with an authority that was checked.
+  const forAdult = !panel.member.minor && draft.signers.includes('representative') && !draft.signers.includes('member');
+  const people = useConsentOptions(panel.member.id, open && forAdult).data?.signers.filter((s) => s.kind === 'helper') ?? [];
   const release = draft.type === 'release_of_information';
   const otherTypes = (picklist('consent_type')?.options ?? []).filter((o) => !isAscmiType(o.value) && o.active !== false);
   const verbalAllowed = Boolean(panel.verbal?.ok) && !(ascmi && draft.choices.SUD_PART2 === 'Yes');
@@ -111,8 +115,8 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     if (at === 3) {
       if (!draft.signers.length) out.push('Signed by is required.');
       if (ascmi && panel.member.under_own_age && draft.child_treatment === null) out.push('Say whether this child gets substance use treatment.');
-      if (!draft.signer_name.trim()) out.push('Signer name is required.');
-      if (draft.signers.includes('representative') && !draft.signer_relationship) out.push('Relationship to member is required.');
+      if (forAdult) { if (!draft.signer_contact_id) out.push('Choose who signed for the member.'); } else if (!draft.signer_name.trim()) out.push('Signer name is required.');
+      if (!forAdult && draft.signers.includes('representative') && !draft.signer_relationship) out.push('Relationship to member is required.');
       if (ascmi && !draft.determined_by) out.push('Signer determined by is required.');
       if (!draft.method) out.push('Signature method is required.');
       if (draft.method === 'electronic' && !draft.signature_request_id) out.push('Select a completed signature request.');
@@ -141,7 +145,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         ...(release ? { categories: draft.categories, recipient_name: draft.recipient_name.trim() || null, recipient_organization_id: draft.recipient_organization_id, purpose: draft.purpose.trim() || null } : {}),
         ...(!ascmi ? { expires_on: draft.expires_on, expiry_event: draft.expiry_event.trim() || null } : {}),
         child_treatment: ascmi && panel.member.under_own_age ? draft.child_treatment : null, signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null,
-        legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
+        signer_contact_id: forAdult ? draft.signer_contact_id : null, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
         document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
       });
       message.success('Consent recorded');
@@ -301,15 +305,17 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                   </Form.Item>
                 )}
                 <Form.Item label={'Signed by'} required>
-                  <Checkbox.Group value={draft.signers} onChange={(v) => set({ signers: v as string[] })} options={(picklist('consent_signer')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+                  <Checkbox.Group value={draft.signers} onChange={(v) => set({ signers: v as string[], signer_contact_id: null, ...(draft.signer_contact_id ? { signer_name: '', signer_relationship: null } : {}) })} options={(picklist('consent_signer')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
-                <div className="clc-form-grid">
+                {forAdult ? (people.some((s) => !s.blocked)
+                  ? <Form.Item label="Signed for the member by" required htmlFor="clc-signer-contact"><Select id="clc-signer-contact" value={draft.signer_contact_id ?? undefined} onChange={(v) => { const s = people.find((x) => x.contact_id === v); set({ signer_contact_id: v, signer_name: s?.name ?? '', signer_relationship: s?.relationship ?? null }); }} options={people.map((s) => ({ value: s.contact_id!, disabled: Boolean(s.blocked), label: `${s.name}${s.blocked ? `: ${s.blocked}` : ''}` }))} /></Form.Item>
+                  : <Alert className="ss-gap-bottom" type="warning" showIcon title="Nobody on file may sign for this member" description={people.length ? people.map((s) => `${s.name}: ${s.blocked}`).join(' ') : 'Add the person under Family and helpers, with the document that gives them authority, and have it checked.'} />)
+                : <div className="clc-form-grid">
                   <Form.Item label={'Signer name'} required htmlFor="clc-signer-name"><Input id="clc-signer-name" autoComplete="off" maxLength={200} value={draft.signer_name} onChange={(e) => set({ signer_name: e.target.value })} /></Form.Item>
                   {draft.signers.includes('representative') && (
                     <Form.Item label="Relationship to member" required htmlFor="clc-signer-rel"><PicklistInput id="clc-signer-rel" picklist="relationship" value={draft.signer_relationship ?? undefined} onChange={(v) => set({ signer_relationship: v as string | null })} /></Form.Item>
                   )}
-                </div>
-                {draft.signers.includes('representative') && <Form.Item><Checkbox checked={draft.legal_rep_authority} onChange={(e) => set({ legal_rep_authority: e.target.checked })}>Legal authority on file</Checkbox></Form.Item>}
+                </div>}
                 <div className="clc-form-grid">
                   <Form.Item label="Signer determined by" required={ascmi} htmlFor="clc-determined-by"><UserInput id="clc-determined-by" value={draft.determined_by ?? undefined} onChange={(v) => set({ determined_by: v as string | null })} /></Form.Item>
                   <Form.Item label="Date signed" required htmlFor="clc-signed-on"><DateInput id="clc-signed-on" value={draft.signed_on ?? undefined} onChange={(v) => set({ signed_on: v })} /></Form.Item>
