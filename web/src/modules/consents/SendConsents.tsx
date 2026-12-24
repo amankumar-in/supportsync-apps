@@ -101,7 +101,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
               <Checkbox key={f.key} value={f.key} disabled={(Boolean(f.waiting) && !severalAtOnce(f)) || !usable(f)}>
                 <span className="cn-form-row"><strong>{f.name}</strong>{f.number && <Typography.Text type="secondary">{f.number}</Typography.Text>}{f.default_release && <Tag variant="outlined">Default release</Tag>}{f.on_file && <Tag color="green" variant="outlined">On file</Tag>}{f.waiting && <Tag color="blue" variant="outlined">Waiting for signature</Tag>}</span>
                 {!usable(f) && <Typography.Text type="secondary" className="cn-sub">{f.languages.english.blanks.length
-                  ? <>Missing: {f.languages.english.blanks.join(', ')}. {can('setup.customize') ? <Link to={`/admin/consent-forms/${f.key}`}>Fill it in</Link> : 'An administrator fills this in.'}</>
+                  ? <>Missing: {f.languages.english.blanks.join(', ')}. {can('setup.customize') ? <Link to={`/admin/consent-forms/${f.key}?fill=english`}>Fill it in</Link> : 'An administrator fills this in.'}</>
                   : shortly(f)}</Typography.Text>}
               </Checkbox>
             ))}

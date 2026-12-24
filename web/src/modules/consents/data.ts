@@ -8,9 +8,10 @@ export type WordingStatus = 'missing' | 'draft' | 'changed' | 'approved';
 export interface Question { key: string; text: string; answers: string[]; yes: number; consent_type?: string | null }
 export interface Wording { status: WordingStatus; source: string | null; translator_name: string | null; translator_qualification: string | null; publication: string | null; approved_by: string | null; approved_on: string | null }
 interface FormFacts { key: string; state: boolean; name: string; number: string | null; edition: string | null; consent_type: string; valid_months: number | null; active: boolean; version: number | null; verbal_allowed: boolean; wording_source: string | null; questions: Question[]; check_answer: number | null }
-export interface FormRow extends FormFacts { wording: Record<FormLanguage, Wording & { blanks: string[] }> }
+export interface FormRow extends FormFacts { ready: boolean; wording: Record<FormLanguage, Wording & { blanks: string[] }> }
 export interface Entry { key: string; label: string; text: string; long?: boolean }
-export interface FormView { form: FormFacts & { entries: Entry[]; wording: Record<FormLanguage, Wording & { texts: Record<string, string> }> }; blanks: Record<FormLanguage, string[]> }
+export interface Blank { blank: string; label: string; date: boolean; line: string; start: string; known: boolean }
+export interface FormView { form: FormFacts & { entries: Entry[]; wording: Record<FormLanguage, Wording & { texts: Record<string, string> }> }; blanks: Record<FormLanguage, Blank[]> }
 
 export const useForms = () => useQuery({ queryKey: ['consent-forms'], queryFn: () => act<{ forms: FormRow[]; starters: string[] }>('list_consent_forms', {}) });
 export const useForm1 = (key: string) => useQuery({ queryKey: ['consent-forms', key], queryFn: () => act<FormView>('get_consent_form', { form_key: key }) });

@@ -58,7 +58,7 @@ function Forms({ query }: { query: ReturnType<typeof useForms> }) {
         { title: 'English', key: 'english', render: (_, f) => <WordingTag form={f} language="english" /> },
         { title: 'Spanish', key: 'spanish', render: (_, f) => <WordingTag form={f} language="spanish" /> },
         { title: 'Consent ends after', key: 'months', render: (_, f) => (f.key === 'ascmi_revocation' ? '' : f.consent_type === 'release_of_information' ? 'Set on each release' : f.valid_months ? (f.valid_months === 12 ? '1 year' : `${f.valid_months} months`) : 'No end date') },
-        { title: 'Status', key: 'active', render: (_, f) => (!f.active ? 'Not in use' : f.wording.english.status === 'approved' && !f.wording.english.blanks.length ? 'In use' : 'Not ready') },
+        { title: 'Status', key: 'active', render: (_, f) => (!f.active ? 'Not in use' : f.ready ? 'In use' : 'Not ready') },
       ] as ColumnsType<FormRow>).filter((c) => !phone || ['Form', 'English', 'Spanish'].includes(String(c.title)))} />
   );
 }
