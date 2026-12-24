@@ -14,7 +14,7 @@ export function ApproveTemplate({ template: t, draft = false, onClose }: { templ
     {problem && <p className="dx-problem" role="alert">{problem}</p>}
     {t.can_approve ? <><p>“{t.name}” can be used with real members once you approve its wording. Your name and today’s date are recorded.</p>
       <Form form={form} layout="vertical">
-        <Form.Item name="lawyer_approval" label="Lawyer’s reference (optional)"><Input maxLength={300} placeholder="Name, date" /></Form.Item>
+        <Form.Item name="lawyer_approval" label="Lawyer’s reference"><Input maxLength={300} placeholder="Name, date" /></Form.Item>
         {translated && <Form.Item name="translator_review" label="Translation reviewed by" rules={[{ required: true, whitespace: true, message: 'Enter who reviewed the translation.' }]}><Input maxLength={300} placeholder="Name, date" /></Form.Item>}
       </Form></> : <p>An administrator must approve “{t.name}” before it can be used with real members.</p>}
   </Modal>;

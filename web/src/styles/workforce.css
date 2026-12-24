@@ -74,8 +74,10 @@
 .wf-progress .ant-progress { flex: 1 1 90px; }
 .wf-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .wf-full { width: 100%; }
-.wf-access { max-width: 760px; overflow-wrap: anywhere; }
+.wf-access { max-width: 760px; }
+.wf-access .ant-descriptions-view .ant-descriptions-row > td.ant-descriptions-item-content, .wf-access td.ant-descriptions-item-content > * { overflow-wrap: anywhere; word-break: normal; min-width: 0; }
 .wf-access-field { width: 280px; max-width: 100%; }
+@media (max-width: 640px) { .wf-access-field, .wf-access .ant-picker { width: 100%; max-width: 212px; min-width: 0; } .wf-access .ant-space-item { min-width: 0; } }
 @media (max-width: 640px) { .wf-form-grid { grid-template-columns: 1fr; } }
 
 .wf-quiet { margin: 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
