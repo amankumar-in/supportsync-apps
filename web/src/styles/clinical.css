@@ -206,3 +206,9 @@
 .clb-tr-row p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .clb-tr-head { display: none; } .clb-tr-row { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); } }
 .clb-uses { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ss-8); }
+/* The titles of an answer grid stay in view while its rows scroll: from the fourth question on, the circles had no names.
+   A wide screen only; a narrow one shows each question as a card with its answers named (cl-grid-stack). */
+@media (min-width: 900px) {
+  .cl-grid-wrap { overflow: visible; }
+  .cl-grid thead th { position: sticky; top: var(--cl-grid-top, 0px); z-index: 2; background: var(--ant-color-bg-layout); }
+}

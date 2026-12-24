@@ -12,6 +12,8 @@
 .rs-jump-row em { flex: none; color: var(--ant-color-text-secondary); font-style: normal; }
 .rs-unsaved { color: var(--ss-warn); font-weight: 600; }
 .rs-protocol { display: block; white-space: pre-wrap; }
+.rs-crisis { max-width: 420px; white-space: pre-wrap; }
+.rs-crisis p { margin: 0 0 var(--ss-8); }
 
 .rs-paper { min-width: 0; padding: 56px 64px; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: 0 1px 3px color-mix(in srgb, var(--ss-ink) 8%, transparent); }
 .rs-letter > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--ss-16); margin: 0 0 var(--ss-16); padding-bottom: var(--ss-8); border-bottom: 2px solid var(--ss-ink); color: var(--ss-ink); }
@@ -117,3 +119,6 @@
 .rs-measure p, .rs-risk { margin: 0 0 var(--ss-8); }
 .rs-codes { max-width: calc(100vw - 32px); }
 .rs-codes .ant-select-item-option-content { white-space: normal; }
+/* Under the bar that stays on screen. */
+.rs-paper { --cl-grid-top: calc(var(--ss-top) + 44px); }
+@media (min-width: 900px) { .rs-paper .cl-grid thead th { background: var(--ant-color-bg-container); } }

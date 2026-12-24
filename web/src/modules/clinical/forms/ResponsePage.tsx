@@ -7,7 +7,7 @@ import { LanguageChoice } from '../LanguageChoice';
 import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, Select, Skeleton, Space } from 'antd';
+import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Popover, Radio, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { belongsTo } from '../../../lib/belongs';
@@ -306,7 +306,13 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
 
   const alerts = evaluation?.alerts ?? []; const grave = alerts.filter((a) => a.severity === 'critical' || a.severity === 'high'); const mild = alerts.filter((a) => !grave.includes(a));
   const openFollowUp = view.followUps?.find((t) => !['done', 'cancelled'].includes(t.status)) ?? null;
-  const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
+  // A task for a self-harm answer or a crisis stop is made when the answer is saved; the others when the form is completed.
+  const follow = (a: { task?: unknown; flag?: string | null; severity?: string }) => (a.task && r.status === 'draft' && a.flag !== 'suicide_risk' && a.severity !== 'critical' ? 'A follow-up task is made when the form is completed.' : undefined);
+  // The same warning stands in the bar that stays on screen and opens by itself when the answer is given: the question may be far below the top of the page.
+  const crisis = grave.find((a) => a.flag === 'suicide_risk')?.message ?? (evaluation?.stop?.outcome === 'crisis' ? evaluation.stop.message : null);
+  const protocol = view.crisisProtocol ?? 'Your agency has not recorded one. 988 Suicide and Crisis Lifeline: call or text 988, at any hour. In immediate danger: call 911.';
+  const [crisisShown, setCrisisShown] = useState(false); const hadCrisis = useRef(Boolean(crisis));
+  useEffect(() => { if (crisis && !hadCrisis.current) setCrisisShown(true); hadCrisis.current = Boolean(crisis); }, [crisis]);
   const penSituation = usePenSituation(pen, meta.user.id);
   const notices: Array<Situation | null | false | undefined | ''> = [
     proposedSituation(written.size),
@@ -332,6 +338,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <div className={`rs-bar${needed.length && showErrors ? ' is-bad' : ''}`} role="status">
       {locked ? <><Icon name="lock" /><span>{locked}</span></> : <>
         <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
+        {crisis && <Popover open={crisisShown} onOpenChange={setCrisisShown} trigger="click" placement="bottomLeft" title={crisis} content={<div className="rs-crisis"><p><b>Crisis protocol: </b>{protocol}</p>{openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link> : null}</div>}><Button size="small" danger type="primary">Safety: crisis protocol</Button></Popover>}
         {correcting && <b>Correcting answers</b>}
         {drafting && needed.length > 0 && <b>{missing === needed.length ? `${needed.length} required ${needed.length === 1 ? 'answer is' : 'answers are'} missing` : `${answers_(needed.length)} to correct or add`}</b>}
         <span className="rs-count">{done} of {total} answered</span>

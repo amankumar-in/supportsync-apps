@@ -452,7 +452,9 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
     history.push({ at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current });
   }
   const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
-  return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluateResponse(ctx, def, next, facts, response.language));
+  const evaluation = evaluateResponse(ctx, def, next, facts, response.language);
+  await raiseFollowUps(ctx, saved, evaluation, ctx.user.id, true);
+  return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluation);
 }
 /** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */
 const givenOn = (ctx: Ctx, def: FormDefinition, answers: Answers): { administered_on?: string } => { const f = allFields(def).find((x) => x.key === 'assessment_date' && x.type === 'date'); const d = f ? toDay(answers[f.key]) : null; return d && d <= todayOf(ctx) ? { administered_on: d } : {}; };
@@ -485,20 +487,28 @@ async function inRole(ctx: Ctx, roleKey: string, episodeId: string | null): Prom
 }
 
 /** The follow-up tasks and supervisor notice a form's rules ask for. Raised once, when the answers arrive. */
-export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
+export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string, onlyCrisis = false) {
+  // An answer about self-harm, or a stop for a crisis, does not wait for the form to be completed: the worker may stop half way,
+  // and then nobody would be asked to follow up. Its task is made when the answer is saved; the task's key keeps it to one.
+  if (onlyCrisis) evaluation = { ...evaluation, alerts: evaluation.alerts.filter((a) => a.flag === 'suicide_risk' || a.severity === 'critical'), stop: evaluation.stop?.outcome === 'crisis' ? evaluation.stop : null } as FormEvaluation;
+  if (onlyCrisis && !evaluation.alerts.some((a) => a.task) && !evaluation.stop?.task) return [];
   const practice = response.practice_mode === true;
   const episodeId = response.episode_id as string | null;
   const items = [
     ...evaluation.alerts.filter((a) => a.task).map((a) => ({ key: a.key, task: a.task!, severity: a.severity, urgent: flagged(a.severity, a.notifySupervisor) })),
     ...(evaluation.stop?.task ? [{ key: `stop_${evaluation.stop.key}`, task: evaluation.stop.task, severity: evaluation.stop.severity, urgent: flagged(evaluation.stop.severity ?? 'none') }] : []),
   ];
-  const tasks: RecordRow[] = [];
-  if (!practice) await needsFrom(ctx, response, evaluation.alerts);
+  const tasks: RecordRow[] = []; const fresh: typeof items = [];
+  if (!practice && !onlyCrisis) await needsFrom(ctx, response, evaluation.alerts);
   const role = settingsOf(ctx).flagTaskRoles[String(response.form_key)];
   const named = role ? await inRole(ctx, role, episodeId) : null;
   for (const item of items) {
     // In practice mode no referral task is created. Safety follow-ups are still raised: a person said something that needs a response.
     if (practice && item.severity !== 'critical') continue;
+    // Asked for once: a task made when the answer was saved is not made again at each later save or when the form is completed.
+    const [had] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, `form_response:${String(response.id)}:${item.key}`]);
+    if (had) continue;
+    fresh.push(item);
     const assignee = item.urgent && named ? named : await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
     tasks.push(await createTask(ctx, {
       subject: tr(item.task.subject), priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
@@ -506,8 +516,8 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
       description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, source: 'Form result', source_key: `form_response:${response.id}:${item.key}`,
     }));
   }
-  if (items.some((i) => i.urgent && (!practice || i.severity === 'critical'))) {
-    await notify(ctx, await supervisorOf(ctx, authorId, episodeId), 'A completed form needs your attention', 'A screening or assessment raised a flag. Open your work list to see it.', '/forms/responses');
+  if (fresh.some((i) => i.urgent && (!practice || i.severity === 'critical'))) {
+    await notify(ctx, await supervisorOf(ctx, authorId, episodeId), onlyCrisis ? 'A form needs your attention' : 'A completed form needs your attention', 'A screening or assessment raised a flag. Open your work list to see it.', '/forms/responses');
   }
   return tasks;
 }
