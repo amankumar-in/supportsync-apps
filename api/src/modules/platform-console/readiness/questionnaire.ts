@@ -185,6 +185,12 @@ export async function assignQuestion(agencyId: string, questionId: string, assig
   const assignments = { ...(meta.assignments ?? {}) };
   if (assignee?.name.trim()) assignments[questionId] = { name: assignee.name.trim(), email: assignee.email?.trim() || null }; else delete assignments[questionId];
   await query(`update pc_questionnaire set assignments = $2, updated_at = $3 where agency_id = $1`, [agencyId, JSON.stringify(assignments), now()]);
+  // The colleague is sent the questionnaire's secure link, once for each address a question is given to (CONS-056). The email names no answer and no member.
+  const to = assignee?.name.trim() ? assignee.email?.trim().toLowerCase() : null;
+  if (to && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) && meta.token && meta.assignments?.[questionId]?.email?.toLowerCase() !== to) {
+    const { queueOutbox } = await import('../../scheduling/tables.js'); const { publicBaseUrl } = await import('../../scheduling/access.js');
+    await queueOutbox({ agencyId, channel: 'email', to, kind: 'onboarding', meta: { staff: true }, at: now(), subject: 'A question for you in your SupportSync setup questionnaire', body: `${who.name} gave you a question in the setup questionnaire.\n\nOpen it: ${publicBaseUrl()}/questionnaire/${meta.token}` });
+  }
   await recordChange(who.actor, { action: 'questionnaire.assign', area: 'readiness', agencyId, target: questionId, summary: `Onboarding question ${questionId} ${assignee?.name.trim() ? 'assigned to a colleague' : 'unassigned'} by ${who.name}.` }, who.via === 'agency');
 }
 

@@ -513,6 +513,7 @@
 {"method":"POST","path":"/api/console/company"},
 {"method":"POST","path":"/api/console/confirm"},
 {"method":"GET","path":"/api/console/controls"},
+{"method":"GET","path":"/api/console/controls/holdings"},
 {"method":"POST","path":"/api/console/flags"},
 {"method":"DELETE","path":"/api/console/flags/:key"},
 {"method":"PUT","path":"/api/console/flags/:key"},
