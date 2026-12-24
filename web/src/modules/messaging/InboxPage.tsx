@@ -1,5 +1,6 @@
 // The shared inbox: views on the left, conversations in the middle, the open conversation on the
 // right. On a phone one pane shows at a time, with a back button.
+import { Stopped } from '../../platform/Stopped';
 import { DateInput } from '../../platform/FieldInput';
 import {
   CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
@@ -186,7 +187,7 @@ export function InboxPage() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (!allowed) return <Result status="403" title="You don’t have access to the inbox" subTitle="Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (!allowed) return <Stopped kind="refused" title="You do not have access to the inbox" />;
   if (bootError) return <Result status="warning" title="Could not load the inbox" subTitle={errorText(bootError)} extra={<Button onClick={() => void refresh()}>Retry</Button>} />;
 
   const counts = boot?.counts; const countOf = (v: Shown) => (!COUNTED.includes(v) ? 0 : v === 'drafts' ? drafts.data?.drafts.length ?? 0 : counts?.[v] ?? 0);

@@ -76,7 +76,7 @@ export function RecordForm(props: Props) {
   return (
     <Drawer
       title={inner ? `New ${at.label.toLowerCase()}` : props.title ?? (props.record ? `Edit ${def.label.toLowerCase()}` : `New ${def.label.toLowerCase()}`)}
-      open={props.open} onClose={() => close.current()} size="large" className="ss-form-drawer" destroyOnHidden mask={{ closable: !dirty && !inner }} afterOpenChange={(o) => { if (!o) { setInner(null); setDirty(false); } }}
+      open={props.open} onClose={() => close.current()} size="large" className="ss-form-drawer ss-asks" destroyOnHidden mask={{ closable: !dirty && !inner }} afterOpenChange={(o) => { if (!o) { setInner(null); setDirty(false); } }}
       footer={<div ref={setFoot} />}
     >
       <InPlace.Provider value={inner ? null : (object, words, done) => setInner({ object, done, defaults: nameAs(getObject(object)!, words) })}>

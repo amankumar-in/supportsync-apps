@@ -163,6 +163,10 @@ th.ls-wide, td.ls-wide { min-width: 14rem; }
 th.ls-own, td.ls-own { min-width: 9rem; }
 .ss-list :not(.ss-stack) td.ls-text { min-width: 10rem; }
 /* The edge of a column that can be moved. */
+/* Widths set by hand: a longer text ends in dots at the edge of its column. */
+.ss-set .ant-table-tbody > tr:not(.ls-group) > td:not(.ss-cell-actions, .ant-table-selection-column) { overflow: hidden; text-overflow: ellipsis; }
+.ss-set .ant-table-tbody :is(.ls-name, .ls-next, .rd-value) { min-width: 0; max-width: 100%; }
+.ss-set .ant-table-tbody :is(.ls-name, .ls-next) > *, .ss-set .ant-table-tbody .rd-value > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ls-edge { position: absolute; z-index: 1; inset-block: 0; inset-inline-end: 0; width: var(--ss-8); cursor: col-resize; touch-action: none; }
 .ls-edge::after { content: ''; position: absolute; inset-block: 25%; inset-inline-end: 0; width: 2px; background: var(--ant-color-border); opacity: 0; }
 th:hover > .ls-edge::after { opacity: 1; }
@@ -427,9 +431,16 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   /* A dialog rises from the bottom of a phone. */
   .ant-modal-wrap:not(.ss-keep) .ant-modal { position: fixed; inset: auto 0 0; top: auto !important; width: 100% !important; max-width: 100%; margin: 0; padding: 0; }
   .ant-modal-wrap:not(.ss-keep) .ant-modal .ant-modal-container { max-height: 92dvh; overflow-y: auto; border-radius: 12px 12px 0 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  /* A dialog that is filled in takes the whole screen, its buttons at the bottom; a short question stays a sheet. */
+  .ant-modal-wrap:not(.ss-keep) .ant-modal:has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) { inset: 0; height: 100dvh; }
+  .ant-modal-wrap:not(.ss-keep) .ant-modal:has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) .ant-modal-container { display: flex; flex-direction: column; height: 100dvh; max-height: none; border-radius: 0; box-sizing: border-box; }
+  .ant-modal:has(.ant-modal-body :is(input, textarea)):not(.ant-modal-confirm) .ant-modal-body { flex: 1; min-height: 0; overflow-y: auto; }
   .ant-modal .ant-modal-footer { display: flex; gap: var(--ss-8); }
   .ant-modal .ant-modal-footer .ant-btn { flex: 1; margin: 0 !important; }
 }
+
+/* One dialog at a time: a question that comes up over a dialog (discard changes, confirm it is you) stands alone, and the dialog is back when it is answered. */
+.ant-modal-root:has(~ .ant-modal-root > .ant-modal-wrap:not([style*='display: none'])) { visibility: hidden; }
 
 /* Result pages (not found, no access, could not load): original contour drawings instead of the library's stock art. */
 .ant-result .ant-result-image { width: 280px; max-width: 100%; height: 187px; background: center / contain no-repeat; }
@@ -573,13 +584,14 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-picker-dropdown .ant-picker-now-btn, .ant-picker-dropdown .ant-picker-today-btn { font-weight: 600; }
 .ant-picker .ant-picker-suffix { color: var(--ant-color-text-tertiary); }
 
+.ss-contents { display: contents; }
 .ss-card-title { display: none; }
 .ss-stack .ss-card-title { display: block; margin-bottom: 2px; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-text); }
 /* The card already carries the member's name as its title. */
 .ss-stack .ss-card-repeat { display: none; }
 .ss-stack .ss-has-card-title .ss-row-link { font-weight: 500; font-size: var(--ss-text-small); }
 /* A row of a record list shows the name and the first facts; the full record is one tap away. */
-.ss-list .ss-stack tbody > tr > td[data-place='value']:nth-child(n+9) { display: none; }
+.ss-list .ss-stack tbody > tr > td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] { display: none; }
 
 /* Date picker, our layout: the month as a heading on the left, all navigation grouped on the right,
    single-letter weekday row, generous day squares, today marked with a coral dot, and a full-width Today button. */
@@ -663,6 +675,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* Everything pressed on a phone is at least 32 pixels: the clear mark in a field and the month arrows of the calendar (design rules §10). */
 @media (max-width: 600px) {
   .ant-picker .ant-picker-clear, .ant-select .ant-select-clear { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ss-32); min-height: var(--ss-32); }
+  .ant-select .ant-select-clear { margin-top: calc(var(--ss-32) / -2); }
   .ant-picker-dropdown .ant-picker-header > button { width: var(--ss-32); height: var(--ss-32); min-width: var(--ss-32); }
   .ant-switch:not(.ant-switch-small) { height: var(--ss-32); line-height: var(--ss-32); min-width: calc(var(--ss-48) + var(--ss-16)); }
   .ant-switch:not(.ant-switch-small) .ant-switch-handle { width: calc(var(--ss-32) - var(--ss-4)); height: calc(var(--ss-32) - var(--ss-4)); }

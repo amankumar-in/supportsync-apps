@@ -1,5 +1,5 @@
 import { LoadFailures } from './load-failures';
-import { setDisplayTimeZone } from './format';
+import { setDisplayTimeZone, setOwnTimeZone } from './format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { api, ApiError } from './api';
@@ -36,8 +36,8 @@ export function useMetaQuery() {
 }
 
 export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNode }) {
-  // Every formatted date-time follows the agency's time zone, not the browser's.
-  setDisplayTimeZone(meta.agency.timezone);
+  // Every formatted date-time follows the agency's time zone, or the one this person chose under Settings, Region. Never the browser's.
+  setDisplayTimeZone(meta.agency.timezone); setOwnTimeZone(ownZone(meta));
   const client = useQueryClient();
   const refresh = useCallback(async () => { await client.invalidateQueries({ queryKey: ['meta'] }); }, [client]);
   const value = useMemo<MetaContextValue>(() => {
@@ -64,6 +64,9 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
   return <MetaContext.Provider value={value}>{children}<LoadFailures /></MetaContext.Provider>;
 }
 
+const ownZone = (meta: Meta) => (meta.membership.preferences?.calendar as { time_zone?: string | null } | undefined)?.time_zone ?? null;
+/** The zone in which times are shown and typed: the person's own, or the agency's. */
+export const useClockZone = (): string => { const meta = useContext(MetaContext)?.meta; const agency = useAgencyZone(); return (meta && ownZone(meta)) || agency; };
 /** For a part that also stands on a page without a sign-in, where there is no agency to ask. */
 export const useAgencyZone = (): string => useContext(MetaContext)?.meta.agency.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 

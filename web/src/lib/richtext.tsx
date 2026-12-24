@@ -98,6 +98,7 @@ function ToolButton({ title, icon, disabled, act }: { title: string; icon: React
 
 /** What the full editor offers beyond a note: headings, checklist, code, table and pictures filed on the record. */
 export interface FullTools { upload?: (file: File) => Promise<string> }
+const MARKS: Array<[RegExp, 'b' | 'i' | 's' | 'code']> = [[/(?:^|\s)\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, 'b'], [/(?:^|\s)~~([^~\s](?:[^~]*[^~\s])?)~~$/, 's'], [/(?:^|\s)`([^`]+)`$/, 'code'], [/(?:^|\s)\*([^*\s](?:[^*]*[^*\s])?)\*$/, 'i'], [/(?:^|\s)_([^_\s](?:[^_]*[^_\s])?)_$/, 'i']];
 const fits = (label: string, word: string) => { const l = label.toLowerCase(); return l.startsWith(word) || l.split(/\s+/).some((p) => p.startsWith(word)); };
 
 /**
@@ -138,7 +139,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
   const emit = () => {
     const el = ref.current;
     if (!el) return;
-    const html = sanitizeHtml(el.innerHTML);
+    const html = sanitizeHtml(el.innerHTML.replace(/\u200b/g, ''));
     last.current = html;
     setEmpty(!htmlToText(html) && !/<li/i.test(html));
     onChange?.(html);
@@ -149,6 +150,26 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
     // current browser supports these commands.
     document.execCommand(command, false, arg);
     emit();
+  };
+  /** The usual shorthand, as in the document editor: "- ", "1. ", "[] ", "# " and "> " at the start of a line; **bold**, *italic*, ~~struck~~ and `code` around words. */
+  const shorthand = (): boolean => {
+    const sel = window.getSelection(); const node = sel?.anchorNode; if (!sel?.isCollapsed || !node || node.nodeType !== Node.TEXT_NODE || !ref.current?.contains(node) || (node.parentElement?.closest('pre, code'))) return false;
+    const before = (node.textContent ?? '').slice(0, sel.anchorOffset).replace(/\u00a0/g, ' '); const choose = (from: number, to: number) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); sel.removeAllRanges(); sel.addRange(r); };
+    const first = !node.previousSibling || (node.previousSibling as Element).tagName === 'BR'; const line = first && !node.parentElement?.closest('li') ? /^(-|\*|1\.|\[ ?\]|#{1,3}|>) $/.exec(before) : null;
+    if (line) {
+      const sign = line[1]!; if ((sign[0] === '#' || sign[0] === '[') && !full) return false;
+      choose(0, before.length); document.execCommand('delete');
+      if (sign === '-' || sign === '*') document.execCommand('insertUnorderedList'); else if (sign === '1.') document.execCommand('insertOrderedList'); else if (sign[0] === '[') checklist(); else document.execCommand('formatBlock', false, sign === '>' ? 'blockquote' : 'h3');
+      return true;
+    }
+    for (const [rule, mark] of MARKS) {
+      const m = rule.exec(before); if (!m) continue; const words = m[1]!; const from = before.length - m[0].length + (/^\s/.test(m[0]) ? 1 : 0);
+      choose(from, before.length); const safe = words.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      // The next letter is typed outside the mark.
+      document.execCommand('insertHTML', false, `<${mark}>${safe}</${mark}>\u200b`); const now = window.getSelection(); const at = now?.anchorNode; if (at?.parentElement?.closest(mark)) document.execCommand({ b: 'bold', i: 'italic', s: 'strikeThrough', code: 'removeFormat' }[mark]);
+      return true;
+    }
+    return false;
   };
   /** The list the cursor stands in. */
   const listHere = () => { const node = window.getSelection()?.anchorNode; return (node instanceof Element ? node : node?.parentElement)?.closest('ul') ?? null; };
@@ -202,7 +223,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
         contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} data-empty={empty ? 'true' : undefined}
         className={`ss-rte-body ss-richtext ss-rte-rows-${Math.min(Math.max(minRows, 2), 10)}`}
         aria-controls={found.length ? listId : undefined} aria-activedescendant={found.length ? `${listId}-${pick}` : undefined}
-        onInput={() => { emit(); look(); }} onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) look(); }} onBlur={() => { emit(); setAt(null); }}
+        onInput={(e) => { const typing = (e.nativeEvent as InputEvent).inputType === 'insertText'; if (typing) shorthand(); emit(); look(); }} onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) look(); }} onBlur={() => { emit(); setAt(null); }}
         onKeyDown={(e) => {
           if (found.length && !e.nativeEvent.isComposing && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) {
             e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') setAt(null); else if (e.key === 'ArrowDown') setPick((pick + 1) % found.length); else if (e.key === 'ArrowUp') setPick((pick + found.length - 1) % found.length); else take(found[pick]);

@@ -1,8 +1,9 @@
 // Picklists: every list with the record types that offer it, and one page for each with its values in order. Precedent: Salesforce Setup, "Picklist Value Sets"
 // (active and inactive values, colors, where a value is used), with the order changed by dragging as in HubSpot's property options.
+import { Stopped } from '../../platform/Stopped';
 import { Icon } from '../../ui/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, Result, Select, Skeleton, Space, Tabs, Tag, type FormInstance } from 'antd';
+import { App, Button, Drawer, Form, Input, Select, Skeleton, Space, Tabs, Tag, type FormInstance } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
@@ -52,7 +53,7 @@ export function ListsSetup() {
 export function ListSetup() {
   const { key = '' } = useParams(); const { refresh } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [panel, setPanel] = useState<Value | 'new' | null>(null); const [problem, setProblem] = useState<string | null>(null); const [order, setOrder] = useState<string[] | null>(null); const [moving, setMoving] = useState<Value | null>(null);
   const query = useQuery({ queryKey: ['picklist', key], queryFn: () => act<ListData>('get_picklist', { key }) }); const d = query.data;
-  if (query.error) return <Result status="404" title={(query.error as Error).message || 'Picklist not found'} extra={<Link to="/setup/lists"><Button type="primary">Picklists</Button></Link>} />;
+  if (query.error) return <Stopped error={query.error} onRetry={() => void query.refetch()} to={{ path: '/setup/lists', label: 'Picklists' }} />;
   if (!d) return <Page><Skeleton active /></Page>;
   if (d.stages) return <Navigate to={d.stages} replace />;
   const reload = () => Promise.all([query.refetch(), refresh()]);

@@ -96,7 +96,7 @@ function fitted<T>(columns: Columns<T>): Columns<T> {
 /** For a phone: every cell carries the name of its column (styles/app.css, `.ss-stack`). */
 /** Column titles in the agency's own words, after the layout has found its columns by their standard titles. */
 const named = <T,>(columns: Columns<T> | undefined) => columns?.map((c) => (typeof c.title === 'string' && w(c.title) !== c.title ? { ...c, title: w(c.title) } : c));
-const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length : i; }; const [head, ...rest] = columns; return (head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : []).map((column, i) => {
+const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; return (head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : []).map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
   return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : name ? 'value' : 'act' }) } as Columns<T>[number];
 }); };
@@ -146,7 +146,8 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
     const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || phone) return undefined;
     const look = () => { const wide = box.scrollWidth - box.clientWidth > 2; setSlides(wide); if (wide) { box.tabIndex = 0; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Table, scrolls sideways'); } else if (box.tabIndex === 0) { box.removeAttribute('tabindex'); box.removeAttribute('role'); box.removeAttribute('aria-label'); } };
     look(); const watch = new ResizeObserver(look); watch.observe(box); const inner = box.firstElementChild; if (inner) watch.observe(inner); return () => watch.disconnect();
-  }, [phone, titles]);
+    // Widths set by hand draw another table, which is watched anew.
+  }, [phone, titles, Boolean(set), !props.dataSource?.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // A right click opens the row's own menu. On a link, on a field and on chosen text the browser keeps its menu.
   const menuOf = (event: MouseEvent<HTMLElement>) => { const at = event.target as Element; if (!event.currentTarget.contains(at) || at.closest('a, input, textarea, [contenteditable="true"]') || selectingText(event.currentTarget)) return; const own = [...event.currentTarget.querySelectorAll<HTMLElement>('.ss-cell-actions button, td:last-child .ant-dropdown-trigger, button[aria-label^="Actions"], button[aria-label^="More"]')].at(-1); if (!own) return; event.preventDefault(); own.click(); own.focus(); };
   const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);
@@ -180,7 +181,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
     <>
       {sorts.length > 0 && <div className="ss-sort"><Dropdown trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
-        {...props} ref={table} className={[props.className, stack && 'ss-stack', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        {...props} ref={table} className={[props.className, stack && 'ss-stack', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}

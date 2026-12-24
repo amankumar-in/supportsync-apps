@@ -1,9 +1,10 @@
 // Admin › Security: the agency's password and session policy, whether two-step verification is required,
 // who has it on, the sign-in history of every attempt, and signing a person out everywhere or resetting
 // their two-step verification.
+import { Stopped } from '../../platform/Stopped';
 import { LogoutOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Result, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
 import { useState } from 'react';
 import { api } from '../../lib/api';
@@ -26,7 +27,7 @@ const device = (ua: string | null) => {
 
 export function AdminSecurityPage() {
   const { can } = useMeta();
-  if (!can('setup.customize') && !can('setup.users')) return <div className="ss-page"><Result status="403" title="Access denied" /></div>;
+  if (!can('setup.customize') && !can('setup.users')) return <Stopped kind="refused" />;
   return (
     <div className="ss-page">
       <header className="ss-page-head">

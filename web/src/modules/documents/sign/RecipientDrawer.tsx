@@ -34,7 +34,7 @@ export function RecipientDrawer({ value, detail, identity, onClose, onSave }: { 
         {person && role !== 'in_person' && role !== 'copy' && <Form.Item label="Identity check" name="identity"><Select allowClear placeholder={`Same as the request (${identity})`} options={[{ value: 'none', label: 'The private link is enough' }, ...(value.kind === 'member' ? [{ value: 'dob_phone', label: 'Date of birth and last 4 phone digits' }] : []), { value: 'code', label: 'One-time code' }]} /></Form.Item>}
         {role !== 'copy' && <Form.Item label="Message" name="message" extra="Shown on their signing page. No health information."><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
         {parts.length > 1 && <Form.Item label="Documents they see" name="sees" rules={[{ validator: (_, v: number[]) => (v?.length ? Promise.resolve() : Promise.reject(new Error('Choose at least one document.'))) }]}><Checkbox.Group className="sg-stack" options={parts.map((p, i) => ({ value: i, label: p.name }))} /></Form.Item>}
-        {person && role !== 'copy' && <Form.Item label="Attachments they must add" name="wanted" extra="Type a name and press Enter."><Select mode="tags" open={false} suffixIcon={null} maxCount={5} /></Form.Item>}
+        {person && role !== 'copy' && <Form.Item label="Attachments they must add" name="wanted" extra="Type a name and press Enter."><Select mode="tags" open={false} suffix={null} maxCount={5} /></Form.Item>}
       </Form>
     </Drawer>
   );

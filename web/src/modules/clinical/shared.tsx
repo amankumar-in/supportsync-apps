@@ -1,8 +1,8 @@
 // Small building blocks shared by every clinical screen. Styling is in styles/clinical.css (classes start "cl-").
-import { MAY_BE_DELETED, useAskAdmin } from '../../platform/denied';
+import { Stopped } from '../../platform/Stopped';
 import { Icon } from '../../ui/Icon';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Input, Result, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Empty, Input, Skeleton, Tag, Typography } from 'antd';
 import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -42,12 +42,9 @@ export function Loadable<T>({ query, children, rows = 6, isEmpty, empty }: { que
   return <>{children(query.data)}</>;
 }
 export function LoadError({ error, onRetry, page }: { error: unknown; onRetry?: () => void; page?: boolean }) {
-  const askAdmin = useAskAdmin();
   const status = error instanceof ApiError ? error.status : 0;
   const message = errorText(error, 'Could not load this page.');
-  if (page) {
-    return <Result status={status === 403 ? '403' : status === 404 ? '404' : 'warning'} title={status === 403 ? 'Access denied' : status === 404 ? 'Not found' : 'Could not load'} subTitle={status === 403 ? `${message} ${askAdmin}` : status === 404 ? MAY_BE_DELETED : message} extra={onRetry && status !== 403 && status !== 404 ? <Button type="primary" onClick={onRetry}>Retry</Button> : undefined} />;
-  }
+  if (page) return <Stopped error={error} onRetry={onRetry} />;
   return <Alert type={status === 403 ? 'warning' : 'error'} showIcon title={message} action={onRetry ? <Button size="small" onClick={onRetry}>Retry</Button> : undefined} />;
 }
 export function Blank({ children, action }: { children: ReactNode; action?: ReactNode }) {

@@ -38,6 +38,9 @@ import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, Sta
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 
+// Kept on the home screen of a phone, the member website opens at its own first page, under its own name.
+document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/my.webmanifest');
+
 const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
 

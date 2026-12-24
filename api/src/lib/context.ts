@@ -23,6 +23,9 @@ import { forbidden, HttpError, unauthenticated } from './errors.js';
 declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; device?: string | null; /** The approval of an outside auditor: each page and list of theirs is an entry. */ auditor?: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
+/** What the device's own clock said when it sent a change. The server's time decides; this one stands beside it in the audit trail. */
+const deviceTime = (request: FastifyRequest): Date | null => { const at = new Date(String(request.headers['x-device-time'] ?? '')); return Number.isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 400 * 86_400_000 ? null : at; };
+
 export interface AgencyRow {
   id: string; name: string; slug: string; legal_name: string | null; npi: string | null; tax_id: string | null;
   timezone: string; phone: string | null; address: Record<string, string> | null;
@@ -81,7 +84,7 @@ export const sessionMark = (id: string): string => createHash('sha256').update(i
 export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   const ctx = await across('sign-in', () => memberOf(request));
   // From here on the database shows this request nothing but this agency.
-  enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, ...(ctx.support ? { support: ctx.support.name } : {}) });
+  enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, clock: deviceTime(request), ...(ctx.support ? { support: ctx.support.name } : {}) });
   // Tagged records stay closed unless this request names what the person opened with a reason.
   if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
   return ctx;

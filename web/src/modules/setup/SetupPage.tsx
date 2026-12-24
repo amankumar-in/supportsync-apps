@@ -1,5 +1,5 @@
-import { Button, Result } from 'antd';
-import { Link, Navigate, Route, Routes } from 'react-router';
+import { Stopped } from '../../platform/Stopped';
+import { Navigate, Route, Routes } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { AgencySetup } from './AgencySetup';
 import { AuditTrail } from './AuditTrail';
@@ -13,7 +13,7 @@ import { TeamsSetup } from './TeamsSetup';
 
 function Guard({ permission, children }: { permission: string; children: React.ReactNode }) {
   const { can } = useMeta();
-  if (!can(permission)) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (!can(permission)) return <Stopped kind="refused" />;
   return <>{children}</>;
 }
 

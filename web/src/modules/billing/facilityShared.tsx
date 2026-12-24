@@ -52,7 +52,7 @@ export const HourInput = ({ value, onChange, id, disabled }: Control<string | nu
 
 /** Several short codes, typed one after another. */
 export const CodeTags = ({ value, onChange, id, disabled, placeholder }: Control<string[]> & { placeholder?: string }) => (
-  <Select id={id} disabled={disabled} mode="tags" open={false} suffixIcon={null} tokenSeparators={[' ', ',']} className="bl-mono" placeholder={placeholder} value={value ?? []} onChange={(v: string[]) => onChange?.(v.map((x) => x.trim().toUpperCase()).filter(Boolean))} />
+  <Select id={id} disabled={disabled} mode="tags" open={false} suffix={null} tokenSeparators={[' ', ',']} className="bl-mono" placeholder={placeholder} value={value ?? []} onChange={(v: string[]) => onChange?.(v.map((x) => x.trim().toUpperCase()).filter(Boolean))} />
 );
 
 /** A provider: someone on staff, or a person outside the agency by name and NPI. */

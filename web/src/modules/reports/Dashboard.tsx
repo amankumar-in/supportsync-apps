@@ -78,18 +78,24 @@ function WidgetBody({ widget, reading, onDrill }: { widget: WidgetSpec; reading:
 
 /** A widget opened large: the chart, the figures under it, and the way to its report. */
 function LargeWidget({ widget, title, reading, onClose, onDrill }: { widget: WidgetSpec; title: ReactNode; reading: Reading; onClose: () => void; onDrill: (target: DrillTarget, source: Source) => void }) {
-  const { definition, run, result: r, type, error } = useWidget(widget, reading, true); const drill = r?.suppressed || r?.totalsOnly ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget)); const note = r ? scopeNote(r.notApplied) : '';
+  const { definition, run, result: r, type, error } = useWidget(widget, reading, true); const phone = !Grid.useBreakpoint().md; const drill = r?.suppressed || r?.totalsOnly ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget)); const note = r ? scopeNote(r.notApplied) : '';
   return (
     <Drawer open onClose={onClose} size={960} title={title} extra={<span className="rp-ways"><QueueLink object={definition?.object} />{widget.reportId && !reading.board?.run_as && <Link to={`/reports/${widget.reportId}`}>Open report</Link>}</span>}>
       {error ? <Nothing title="Could not load" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{error.message}</Nothing> : !r || !definition ? <Skeleton active /> : r.missing ? <MissingModule result={r} /> : (
         <>
-          {type !== 'table' && type !== 'pivot' && type !== 'heatmap' && <ReportVisual result={r} definition={definition} type={type} height={360} onDrill={drill} />}
+          {/* A chart needs the width of a tablet; a phone reads the same figures as a table. */}{(!phone || r.rowGroups.length + r.colGroups.length === 0) && type !== 'table' && type !== 'pivot' && type !== 'heatmap' && <ReportVisual result={r} definition={definition} type={type} height={360} onDrill={drill} />}
           {r.rowGroups.length + r.colGroups.length > 0 && <Section title="Figures"><SummaryTable result={r} definition={definition} heat={type === 'heatmap'} onDrill={drill} /></Section>}
           <NotShownNote result={r} />{note && <p className="ss-widget-note">{note}</p>}
         </>
       )}
     </Drawer>
   );
+}
+
+/** One figure in the list a phone shows: its name, how it stands, and the records behind it one press away. */
+function CountRow({ widget, title, reading, onDrill, more }: { widget: WidgetSpec; title: ReactNode; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void; more: ReactNode }) {
+  const { definition, run, result, error } = useWidget(widget, reading); const target = !result || result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
+  return <li><span>{title}</span><div>{error ? <Button size="small" onClick={() => void run.refetch()}>Try again</Button> : !result || !definition ? <Skeleton.Button active size="small" /> : result.missing ? <em>{result.missing.message}</em> : <ReportVisual result={result} definition={definition} type="metric" height={40} onDrill={target} />}</div>{more}</li>;
 }
 
 function WidgetTitle({ widget, reading }: { widget: WidgetSpec; reading: Reading }) {
@@ -173,6 +179,11 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
       {dashboard.run_as && <p className="rp-one">Everybody sees the numbers of {dashboard.run_as_name ?? 'one person'}.</p>}
       <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} />{!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}</div>
       {!widgets.length ? <Nothing title="No widgets yet" action={dashboard.canChange && !editing && <Button onClick={() => { edit(); setAdding({ widget: null }); }}>Add widget</Button>} />
+        : phone && !editing ? <div className="ss-dash-stack">
+          {widgets.some((w) => w.kind === 'metric') && <ul className="rp-counts">{widgets.filter((w) => w.kind === 'metric').map((w) => <CountRow key={w.id} widget={w} title={<WidgetTitle widget={w} reading={reading} />} reading={reading} onDrill={(target, source) => setDrill({ target, source })} more={<MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={menuOf(w)} />} />)}</ul>}
+          {widgets.filter((w) => !['metric', 'report'].includes(w.kind)).map((w) => <div key={w.id} className="ss-dash-stack-item is-figure">{tile(w)}</div>)}
+          {widgets.some((w) => w.kind === 'report') && <Section title="Reports"><ul className="rp-counts">{widgets.filter((w) => w.kind === 'report').map((w) => <li key={w.id}><button type="button" className="rp-counts-open" onClick={() => setLarge(w)}><WidgetTitle widget={w} reading={reading} /><Icon name="right" size={16} /></button></li>)}</ul></Section>}
+        </div>
         : phone ? <div className="ss-dash-stack">{widgets.map((w) => <div key={w.id} className={`ss-dash-stack-item ss-dash-h-${Math.min(w.h, 8)}${w.kind === 'metric' ? ' is-figure' : ''}`}>{tile(w)}</div>)}</div> : (
           <div ref={containerRef} className="ss-dash-grid">
             {mounted && (

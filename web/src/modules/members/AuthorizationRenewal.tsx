@@ -136,7 +136,7 @@ export function AuthorizationReminders({ days, percent, onClose }: { days: numbe
     <Modal open title="Reminders" okText="Save reminders" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" initialValues={{ days: days.map(String), percent }} onFinish={(v) => void save(v as { days: string[]; percent: number })}>
-        <Form.Item name="days" label="Days before an authorization ends" extra="Your agency’s own reminders. They are not deadlines of the plan or DHCS." rules={[{ required: true, message: 'Enter at least one number of days.' }]}><Select mode="tags" tokenSeparators={[',', ' ']} open={false} suffixIcon={null} /></Form.Item>
+        <Form.Item name="days" label="Days before an authorization ends" extra="Your agency’s own reminders. They are not deadlines of the plan or DHCS." rules={[{ required: true, message: 'Enter at least one number of days.' }]}><Select mode="tags" tokenSeparators={[',', ' ']} open={false} suffix={null} /></Form.Item>
         <Form.Item name="percent" label="Warn when units used reach" rules={[{ required: true, message: 'Percent is required.' }]}><InputNumber min={50} max={100} precision={0} suffix="%" className="ss-full" /></Form.Item>
       </Form>
     </Modal>

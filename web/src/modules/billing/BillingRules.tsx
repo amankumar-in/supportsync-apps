@@ -78,7 +78,7 @@ function ConditionRow({ value, onChange, onRemove, names, booking }: { value?: C
       <Select aria-label="What to look at" value={c.field} showSearch={searchBox(fields.length)} onChange={(field: Field) => put({ field, op: opsFor(field).some((o) => o.value === c.op) ? c.op : 'is', values: [] })} options={fields} />
       <Select aria-label="How to compare" value={c.op} onChange={(op: Op) => put({ op, values: needsValue(op) ? c.values : [] })} options={opsFor(c.field)} />
       {!needsValue(c.op) ? <span /> : kind === 'number' ? <InputNumber aria-label="Value" className="ss-full" min={0} value={c.values[0] ? Number(c.values[0]) : null} onChange={(v) => put({ values: v === null ? [] : [String(v)] })} />
-        : kind === 'codes' ? <Select aria-label="Codes" mode="tags" open={false} suffixIcon={null} className="bl-mono" tokenSeparators={[' ', ',']} value={c.values} onChange={(v: string[]) => put({ values: v.map((x) => x.toUpperCase()) })} placeholder={c.field === 'diagnosis' ? 'F1* or Z59.01' : c.field === 'modifier' ? 'U1' : 'G9012'} />
+        : kind === 'codes' ? <Select aria-label="Codes" mode="tags" open={false} suffix={null} className="bl-mono" tokenSeparators={[' ', ',']} value={c.values} onChange={(v: string[]) => put({ values: v.map((x) => x.toUpperCase()) })} placeholder={c.field === 'diagnosis' ? 'F1* or Z59.01' : c.field === 'modifier' ? 'U1' : 'G9012'} />
           : <Select aria-label="Any of" mode="multiple" popupMatchSelectWidth={false} showSearch={searchBox(options.length)} value={c.values} onChange={(v: string[]) => put({ values: v })} options={options} placeholder="Any of" />}
       {onRemove ? <Button type="text" icon={<Icon name="trash" />} aria-label="Remove condition" onClick={onRemove} /> : <span />}
     </div>

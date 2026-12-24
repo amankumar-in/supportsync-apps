@@ -1,4 +1,5 @@
 import { API_URL } from '../config';
+import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
@@ -32,7 +33,7 @@ export class ApiError extends Error {
 
 function headers(json: boolean, extra?: HeadersInit): HeadersInit {
   const agencyId = activeAgency.get();
-  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...extra };
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...(json ? { 'x-device-time': new Date().toISOString() } : {}), ...extra };
 }
 
 const OWN_401 = ['wrong_password', 'password_needed', 'identity_required'];
@@ -112,12 +113,17 @@ export async function download(path: string, json?: unknown): Promise<void> {
 export const fileBytes = async (path: string, json?: unknown): Promise<ArrayBuffer> => (await fileOf(path, json)).blob.arrayBuffer();
 /** A file from the server, with its name. */
 async function fileOf(path: string, json?: unknown): Promise<{ blob: Blob; name: string }> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
+  const way = new AbortController(); const over = waitFor(() => way.abort());
+  try { return await fetchFile(path, json, way.signal); }
+  catch (e) { if (way.signal.aborted) throw new ApiError(0, 'canceled', 'Canceled. No file was downloaded.'); throw e instanceof ApiError ? e : new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); } finally { over(); }
+}
+async function fetchFile(path: string, json: unknown, signal: AbortSignal): Promise<{ blob: Blob; name: string }> {
+  const response = await fetch(`${API_URL}${path}`, { signal, credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fileOf(path, json); }
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fetchFile(path, json, signal); }
     // A file that names people is handed out after the person confirmed who they are, like a signature.
-    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fileOf(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json, signal); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
   }
   const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download';

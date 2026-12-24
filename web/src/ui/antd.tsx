@@ -8,8 +8,11 @@
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
-import { App as Whole, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { App as Whole, Drawer as Side, Modal as Box, type DrawerProps, type ModalProps, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+// 8. A dialog or panel in which something was typed and not saved asks before Escape, the cross or a press beside it closes it. A screen that asks by itself is asked once.
+
+import { SAVED } from '../lib/refresh';
 
 export * from 'antd';
 
@@ -71,15 +74,18 @@ export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList
 
 /** 6. What went wrong stays on the page until the person has closed it: it goes to the line under the top bar (ui/Notices.tsx), each sentence once. What went well passes by itself. */
 function useOneApp(): ReturnType<typeof Whole.useApp> {
-  const app = Whole.useApp(); const { message, notification } = app;
+  const app = Whole.useApp(); const { message, modal, notification } = app;
   return useMemo(() => {
     const error = ((said: unknown, ...rest: unknown[]) => {
       const content = typeof said === 'object' && said !== null && 'content' in said ? (said as { content: ReactNode }).content : (said as ReactNode); if (isValidElement(content) && rest.length) return (message.error as (...a: unknown[]) => unknown)(said, ...rest);
       const key = typeof said === 'object' && said !== null && 'key' in said && (said as { key?: string }).key ? String((said as { key?: string }).key) : `error-${String(typeof content === 'string' ? content : '')}`;
       notification.error({ key, title: content, duration: 0, role: 'alert' }); return Object.assign(() => notification.destroy(key), { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
     }) as unknown as typeof message.error;
-    return { ...app, message: { ...message, error } };
-  }, [app, message, notification]);
+    // Enter never deletes: the button that cannot be taken back is not the one in focus.
+    // The person has just said that it may go, so a screen that asks the same does not ask again.
+    const confirm: typeof modal.confirm = (config) => { if (!letGo) return modal.confirm(config.okButtonProps?.danger && !config.autoFocusButton ? { ...config, autoFocusButton: 'cancel' } : config); void config.onOk?.(); return Object.assign(Promise.resolve(true), { destroy: () => undefined, update: () => undefined }) as unknown as ReturnType<typeof modal.confirm>; };
+    return { ...app, message: { ...message, error }, modal: { ...modal, confirm } };
+  }, [app, message, modal, notification]);
 }
 export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
 
@@ -93,3 +99,31 @@ export const InputNumber = OneNumber as unknown as typeof Numbers;
 
 const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
 export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;
+
+/** 8. Whether something was typed here since the last save. Fields that only search count for nothing. */
+let letGo = false;
+const TYPED = "form :is(input:not([type='search'], [role='combobox'], [readonly]), textarea, [contenteditable='true']), textarea, [contenteditable='true']";
+function useTyped(open: boolean | undefined) {
+  const typed = useRef(false); const { modal } = Whole.useApp();
+  useEffect(() => { typed.current = false; if (!open) return undefined; const saved = () => { typed.current = false; }; window.addEventListener(SAVED, saved); return () => window.removeEventListener(SAVED, saved); }, [open]);
+  const note = (e: { target: EventTarget; nativeEvent: Event }) => { const at = e.target as HTMLElement; if (e.nativeEvent.isTrusted && at.matches?.(TYPED) && !/^search/i.test(at.getAttribute('placeholder') ?? '')) typed.current = true; };
+  const ask = (close: () => void) => {
+    if (!typed.current) { close(); return; } const spanish = document.documentElement.lang === 'es';
+    void modal.confirm({ title: spanish ? '¿Descartar lo que escribió?' : 'Discard what you typed?', content: spanish ? 'No está guardado.' : 'It is not saved.', okText: spanish ? 'Descartar' : 'Discard', cancelText: spanish ? 'Seguir escribiendo' : 'Keep editing', okButtonProps: { danger: true }, onOk: () => { typed.current = false; letGo = true; try { close(); } finally { letGo = false; } } });
+  };
+  return { note, ask };
+}
+/** These keep what is typed by themselves, or ask in their own way. */
+const OWN_WAY = /ss-asks/;
+function OneModal(props: ModalProps): ReactElement {
+  const { note, ask } = useTyped(props.open); const { children, onCancel } = props;
+  // The button "Cancel" says what it does; Escape, the cross and a press beside the dialog happen by mistake.
+  const cancel: ModalProps['onCancel'] = onCancel && ((e) => { const button = (e.target as HTMLElement | null)?.closest?.('.ant-modal-footer'); if (button || OWN_WAY.test(props.className ?? '')) onCancel(e); else ask(() => onCancel(e)); });
+  return <Box {...props} onCancel={cancel}><div className="ss-contents" onInputCapture={note}>{children}</div></Box>;
+}
+export const Modal = Object.assign(OneModal, Box) as unknown as typeof Box;
+function OneDrawer(props: DrawerProps): ReactElement {
+  const { note, ask } = useTyped(props.open); const { children, onClose } = props;
+  return <Side {...props} onClose={onClose && ((e) => (OWN_WAY.test(`${props.className ?? ''} ${props.rootClassName ?? ''}`) ? onClose(e) : ask(() => onClose(e))))}><div className="ss-contents" onInputCapture={note}>{children}</div></Side>;
+}
+export const Drawer = Object.assign(OneDrawer, Side) as unknown as typeof Side;
