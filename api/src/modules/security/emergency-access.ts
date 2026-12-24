@@ -1,6 +1,7 @@
 // Emergency access: a staff member opens the record of one member outside their caseload for 24 hours, with a reason.
 // Their supervisor and the privacy officer are told at once, and a supervisor reviews each use within one business day.
 // Precedent: Epic Break-the-Glass. Rule: 45 CFR 164.312(a)(2)(ii). It never opens restricted records the role may not see.
+import { matchKey } from '../../db/tags.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -41,8 +42,8 @@ defineAction({
     if (!i.number && !i.last_name) throw fieldError('last_name', 'Last name is required.');
     if (!i.number && !i.date_of_birth) throw fieldError('date_of_birth', 'Date of birth is required.');
     const rows = await query<{ id: string; number: string; name: string; date_of_birth: string }>(
-      `select id, number, concat_ws(' ', first_name, last_name) as name, date_of_birth::text from o_member where agency_id = $1 and deleted_at is null and ${i.number ? '(upper(cin) = upper($2) or upper(number) = upper($2))' : 'lower(last_name) = lower($2) and date_of_birth = $3::date'} limit 5`,
-      i.number ? [ctx.agency.id, i.number] : [ctx.agency.id, i.last_name, i.date_of_birth]);
+      `select id, number, concat_ws(' ', first_name, last_name) as name, date_of_birth::text from o_member where agency_id = $1 and deleted_at is null and ${i.number ? '(cin__match = $3 or upper(number) = upper($2))' : 'lower(last_name) = lower($2) and date_of_birth = $3::date'} limit 5`,
+      i.number ? [ctx.agency.id, i.number, matchKey(ctx.agency.id, 'cin', i.number)] : [ctx.agency.id, i.last_name, i.date_of_birth]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'search', object: 'member', summary: `Searched for emergency access (${rows.length} found)`, ip: ctx.ip, userAgent: ctx.userAgent });
     const open = await visibleIds(ctx, 'member', rows.map((r) => r.id));
     return { members: rows.map((r) => ({ ...r, already_open: open.has(r.id) })) };

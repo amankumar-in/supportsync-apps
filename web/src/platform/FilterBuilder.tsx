@@ -11,6 +11,9 @@ export const OPS: Record<string, Array<{ value: FilterOp; label: string }>> = {
   date: [{ value: 'relative', label: 'is in' }, { value: 'eq', label: 'is on' }, { value: 'lt', label: 'is before' }, { value: 'gt', label: 'is after' }, { value: 'between', label: 'is between' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
   choice: [{ value: 'in', label: 'is any of' }, { value: 'not_in', label: 'is none of' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
   boolean: [{ value: 'eq', label: 'is' }],
+  // Stored encrypted: a number is found by the whole number, a file by whether it is there.
+  whole: [{ value: 'eq', label: 'equals' }, { value: 'ne', label: 'does not equal' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
+  kept: [{ value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
 };
 
 export const RELATIVE_DATES = [
@@ -21,6 +24,7 @@ export const RELATIVE_DATES = [
 ] as const;
 
 export function opKind(field: FieldDef): keyof typeof OPS {
+  if (field.sealed) return field.sealed === true ? 'whole' : 'kept';
   if (['number', 'currency', 'percent'].includes(field.type)) return 'number';
   if (field.type === 'date' || field.type === 'datetime') return 'date';
   if (['picklist', 'multipicklist', 'lookup', 'user', 'tags'].includes(field.type)) return 'choice';

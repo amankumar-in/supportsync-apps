@@ -1,7 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
-import { matchKey, sealValue, tagKeyReady } from '../db/tags.js';
+import { matchKey, tagKeyReady } from '../db/tags.js';
 import { withWords } from './audit-words.js';
 import { readAddress, writeAddress } from './addresses.js';
 import { mayOpenTags } from './sensitive.js';
@@ -20,6 +20,7 @@ import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { isUuid, personId, refusal } from '../lib/context.js';
+import { isText, mayBeNumber, sealedAs, sealedFilter } from './sealed-fields.js';
 import { apartRows, apartSql, withoutAddresses } from './confidential-address.js';
 import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { holdsMember, isCompanyAgency } from '../modules/platform-console/holdings.js';
@@ -239,8 +240,12 @@ async function closedCases(agencyId: string, object: { fields: FieldDef[] }, row
 export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
-function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
-  if (field.sealed) throw badRequest(`“${field.label}” is stored encrypted, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
+function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't', whole = false): string {
+  const col = asked(ctx, object, field, system, alias);
+  if (field.sealed && !whole) throw badRequest(`“${field.label}” is stored encrypted, so ${object.plural.toLowerCase()} cannot be sorted or counted by it.`);
+  return col;
+}
+function asked(ctx: Ctx, object: ResolvedObject, field: FieldDef, system: boolean, alias: string): string {
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
@@ -259,11 +264,11 @@ function namePart(def: ObjectDef, key: string, alias: string): string {
   return `${col}::text`;
 }
 /** SQL for a record's display name. */
-export function nameExpr(def: ObjectDef, alias = 't'): string {
+export function nameExpr(def: ObjectDef, alias = 't', /** Without its parts that are stored encrypted: for a search, and for a line that is kept elsewhere. */ plain = false): string {
   if (def.nameTemplate) {
     const parts = def.nameTemplate.split(/(\{[a-z0-9_]+\})/).filter(Boolean).map((part) => {
       const match = /^\{([a-z0-9_]+)\}$/.exec(part);
-      return match ? `coalesce(${namePart(def, match[1]!, alias)}, '')` : `'${part.replace(/'/g, "''")}'`;
+      return match && plain && def.fields.some((f) => f.key === match[1] && f.sealed) ? `''` : match ? `coalesce(${namePart(def, match[1]!, alias)}, '')` : `'${part.replace(/'/g, "''")}'`;
     });
     return `nullif(btrim(concat(${parts.join(', ')}), ' ,-·'), '')`;
   }
@@ -366,7 +371,7 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
     const found = added.sql(`${sql.p(ids)}::${added.values ? 'text' : 'uuid'}[]`, `${sql.p(ctx.agency.id)}::uuid`, object.key); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
   }
   const field = fieldFor(object, filter.field);
-  const col = askable(ctx, object, field, system, alias);
+  const col = askable(ctx, object, field, system, alias, true); if (field.sealed) return sealedFilter(field, ctx.agency.id, filter, col, `${alias}."${field.key}__match"`, (v) => sql.p(v));
   const isArray = field.type === 'multipicklist' || field.type === 'tags';
   const isText = ['text', 'textarea', 'richtext', 'email', 'phone', 'url', 'autonumber', 'picklist', 'user'].includes(field.type);
   let value = filter.value;
@@ -532,9 +537,9 @@ const BORN = /^(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(\d{4})-(\d{2})-(\d{2}))$/;
 /** Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
  *  Words in quotes stand together. A phone number is found however it is written, and a date of birth as it is written on a card (03/14/1961). */
 function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<ListOptions, 'memberToo' | 'how'>, sql: Sql): string[] {
-  const open = object.fields.filter((f) => !f.sensitive); const searched = open.filter((f) => f.searchable);
-  const fields = searched.map((f) => `${f.apart ? programColumn(ctx, object, f) : columnExpr(f)}::text`); fields.push(nameExpr(object.base));
-  if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r')} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
+  const open = object.fields.filter((f) => !f.sensitive); const searched = open.filter((f) => f.searchable && !f.sealed); const numbers = open.filter((f) => f.searchable && f.sealed === true);
+  const fields = searched.map((f) => `${f.apart ? programColumn(ctx, object, f) : columnExpr(f)}::text`); fields.push(nameExpr(object.base, 't', true));
+  if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r', true)} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
   const phones = open.filter((f) => f.type === 'phone' && !f.custom && (f.searchable || f.key === 'phone')).map((f) => `regexp_replace(coalesce(${columnExpr(f)}, ''), '\\D', '', 'g')`);
   const people = open.filter((f) => ['first_name', 'last_name', 'preferred_name', 'person_first_name', 'person_last_name'].includes(f.key)).map((f) => ({ first: f.key !== 'last_name' && f.key !== 'person_last_name', col: `lower(coalesce(${columnExpr(f)}, ''))` }));
   const birth = open.find((f) => f.key === 'date_of_birth');
@@ -544,6 +549,7 @@ function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<Lis
   const words = [...phrases.filter(Boolean), ...(whole ? [rest.trim()] : rest.split(/[\s,]+/).filter(Boolean))].slice(0, 8);
   return words.map((word) => {
     const like = sql.p(`%${escapeLike(word)}%`); const any = fields.map((f) => `${f} ilike ${like}`); const born = birth ? BORN.exec(word) : null;
+    if (mayBeNumber(word)) any.push(...numbers.map((f) => `t."${f.key}__match" = ${sql.p(matchKey(ctx.agency.id, f.key, word))}`));
     if (born) any.push(`to_char(${columnExpr(birth!)}, 'YYYY-MM-DD') = ${sql.p(born[4] ? word : `${born[3]}-${born[1]!.padStart(2, '0')}-${born[2]!.padStart(2, '0')}`)}`);
     if (whole && word === rest.trim() && phones.length) { const d = sql.p(`%${whole}%`); any.push(...phones.map((f) => `${f} like ${d}`)); }
     if (options.how && /^[\p{L}'’-]{3,}$/u.test(word)) {
@@ -552,7 +558,7 @@ function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<Lis
         if (called.length) { const c = sql.p(called); any.push(...people.filter((f) => f.first).map((f) => `${partsOf(f.col)} && ${c}::text[]`)); }
         const one = sql.p(low); any.push(...people.map((f) => `exists (select 1 from unnest(${partsOf(f.col)}) w where w <> '' and dmetaphone(w) = dmetaphone(${one}::text))`));
         if (options.how === 'near') any.push(...people.map((f) => `similarity(${f.col}, ${one}::text) > 0.35`));
-      } else if (options.how === 'near') any.push(`word_similarity(${sql.p(low)}::text, lower(${nameExpr(object.base)})) > 0.45`);
+      } else if (options.how === 'near') any.push(`word_similarity(${sql.p(low)}::text, lower(${nameExpr(object.base, 't', true)})) > 0.45`);
     }
     return `(${any.join(' or ')})`;
   });
@@ -593,7 +599,7 @@ function orderBy(ctx: Ctx, object: ResolvedObject, key: string, lists: ListOrder
   const field = fieldFor(object, key);
   if (field.type === 'lookup' && field.ref) {
     const ref = getObject(field.ref);
-    if (ref) return [`(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(ctx, object, field)})`];
+    if (ref) return [`(select ${nameExpr(ref, 'r', true)} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(ctx, object, field)})`];
   }
   const values = field.type === 'picklist' ? lists.get(field.picklist!) : undefined;
   if (values?.length) { const col = askable(ctx, object, field, system); return [`case when ${col} is null then null else coalesce(array_position(array[${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')}]::text[], ${col}::text), ${values.length + 1}) end`, col]; }
@@ -1250,7 +1256,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       if (field.unique && !empty) {
         // Two people who save the same value at the same moment take turns, so that the second one is told.
         await q(`select pg_advisory_xact_lock(hashtext($1))`, [`unique:${ctx.agency.id}:${key}:${field.key}:${String(value)}`]);
-        const dup = await q(`select 1 from ${table} t where t.agency_id = $1 and t.deleted_at is null and ${columnExpr(field)}::text = $2 ${id ? 'and t.id <> $3' : ''} limit 1`, id ? [ctx.agency.id, String(value), id] : [ctx.agency.id, String(value)]);
+        const dup = await q(`select 1 from ${table} t where t.agency_id = $1 and t.deleted_at is null and ${field.sealed ? `t."${field.key}__match"` : `${columnExpr(field)}::text`} = $2 ${id ? 'and t.id <> $3' : ''} limit 1`, id ? [ctx.agency.id, field.sealed ? matchKey(ctx.agency.id, field.key, String(value)) : String(value), id] : [ctx.agency.id, field.sealed ? matchKey(ctx.agency.id, field.key, String(value)) : String(value)]);
         if (dup.length) { issues.push({ path: field.key, message: `${field.label}: another ${object.label.toLowerCase()} already has this value.` }); continue; }
       }
       if (field.custom) { custom[field.key] = value; customChanged = true; } else columns[field.key] = value;
@@ -1296,15 +1302,19 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
 
     for (const f of object.fields) if (f.sealed && f.key in columns) {
       if (columns[f.key] && !tagKeyReady()) throw badRequest(`${f.label} cannot be stored, because encryption is not set up on this server.`);
-      columns[`${f.key}__match`] = columns[f.key] ? matchKey(ctx.agency.id, f.key, String(columns[f.key])) : null;
+      if (f.sealed === true) columns[`${f.key}__match`] = columns[f.key] ? matchKey(ctx.agency.id, f.key, String(columns[f.key])) : null;
     }
+    // An address that is confidential is stored encrypted as well, from the save that makes it so until the one that ends it.
+    const own = object.fields.filter((f) => f.apart && !f.custom && isText(f)); const hidden = own.length > 0 && (await apartRows(ctx.agency.id, object, [{ ...existing, ...columns }])).size > 0; const was = own.length > 0 && existing !== null && (await apartRows(ctx.agency.id, object, [existing])).size > 0;
+    if (existing && was !== hidden) for (const f of own) if (!(f.key in columns) && existing[f.key]) columns[f.key] = existing[f.key];
+    const stored = (k: string) => { const f = object.fieldMap.get(k); return hidden && f && own.includes(f) ? sealedAs(ctx.agency.id, f, columns[k]) : jsonParam(ctx.agency.id, object, k, columns[k]); };
     const at = now();
     let saved: RecordRow;
     if (!existing) {
       if (def.numberPrefix) columns.number = await nextNumber(q, ctx.agency.id, def);
       const keys = Object.keys(columns);
       const params: unknown[] = [ctx.agency.id, JSON.stringify(custom), at, ctx.user.id];
-      const placeholders = keys.map((k) => { params.push(jsonParam(ctx.agency.id, object, k, columns[k])); return `$${params.length}`; });
+      const placeholders = keys.map((k) => { params.push(stored(k)); return `$${params.length}`; });
       const rows = await q<RecordRow>(
         `insert into ${table} (agency_id, custom, created_at, created_by, updated_at, updated_by${keys.map((k) => `, "${k}"`).join('')})
          values ($1, $2, $3, $4, $3, $4${placeholders.map((p) => `, ${p}`).join('')}) returning *`,
@@ -1315,13 +1325,13 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const keys = Object.keys(columns);
       if (!keys.length && !customChanged) return { saved: existing, existing, changes: {}, changed: false };
       const params: unknown[] = [id, ctx.agency.id, at, ctx.user.id];
-      const sets = keys.map((k) => { params.push(jsonParam(ctx.agency.id, object, k, columns[k])); return `"${k}" = $${params.length}`; });
+      const sets = keys.map((k) => { params.push(stored(k)); return `"${k}" = $${params.length}`; });
       if (customChanged) { params.push(JSON.stringify(custom)); sets.push(`custom = $${params.length}`); }
       const rows = await q<RecordRow>(`update ${table} set updated_at = $3, updated_by = $4, ${sets.join(', ')} where id = $1 and agency_id = $2 returning *`, params);
       saved = rows[0]!;
     }
 
-    const nameRows = await q<{ name: string | null }>(`select ${nameExpr(def)} as name from ${table} t where t.id = $1`, [saved.id]);
+    const nameRows = await q<{ name: string | null }>(`select ${nameExpr(def, 't', true)} as name from ${table} t where t.id = $1`, [saved.id]);
     const label = nameRows[0]?.name ?? '';
     await audit(
       { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? changes : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
@@ -1354,7 +1364,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
 
 function jsonParam(agencyId: string, object: ResolvedObject, key: string, value: unknown): unknown {
   const field = object.fieldMap.get(key);
-  if (field?.sealed && typeof value === 'string' && value) return sealValue(agencyId, value);
+  if (field?.sealed) return sealedAs(agencyId, field, value);
   return field?.type === 'json' && value !== null ? JSON.stringify(value) : value;
 }
 
@@ -1370,7 +1380,7 @@ export async function checkRecord(ctx: Ctx, key: string, id: string | null, inpu
 export async function fieldProblem(ctx: Ctx, key: string, path: string, value: unknown, id: string | null): Promise<string | null> {
   const object = fieldsFor(ctx, await resolveObject(ctx.agency.id, key), true); const field = object.fieldMap.get(path); if (!field || field.readOnly || field.sql || field.type === 'json' || !seesField(ctx, field, true)) return null;
   const issues: FieldIssue[] = []; const clean = await coerce(ctx, object, field, value ?? null, issues, undefined, query); if (issues.length) return issues[0]!.message;
-  if (field.unique && clean !== null && clean !== undefined && clean !== '') { const dup = await query(`select 1 from ${tableOf(object.base)} t where t.agency_id = $1 and t.deleted_at is null and ${columnExpr(field)}::text = $2 and ($3::uuid is null or t.id <> $3::uuid) limit 1`, [ctx.agency.id, String(clean), id]); if (dup.length) return `${field.label}: another ${object.label.toLowerCase()} already has this value.`; }
+  if (field.unique && clean !== null && clean !== undefined && clean !== '') { const dup = await query(`select 1 from ${tableOf(object.base)} t where t.agency_id = $1 and t.deleted_at is null and ${field.sealed ? `t."${field.key}__match"` : `${columnExpr(field)}::text`} = $2 and ($3::uuid is null or t.id <> $3::uuid) limit 1`, [ctx.agency.id, String(clean), id]); if (dup.length) return `${field.label}: another ${object.label.toLowerCase()} already has this value.`; }
   return null;
 }
 

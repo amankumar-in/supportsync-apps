@@ -61,7 +61,7 @@ export const memberListFields: FieldDef[] = [
     and (cv.end_date is null or cv.end_date >= ${todaySql(m)}) order by cv.effective_date desc nulls last, cv.created_at desc limit 1)`),
   worked(text('programs', 'Programs'), (m) => openCases(m, `string_agg(distinct ${programNameSql('mp', 'me.member_id', 'me')}, ', ')`, 'join o_program mp on mp.agency_id = me.agency_id and mp.id = me.program_id')),
   // The extra fields of an advanced search (MEMB-003): a plan's member number, and the people around the member.
-  worked(text('policy_numbers', 'Policy or plan number'), (m) => `(select string_agg(distinct pn.member_number_text, ', ') from o_coverage pn where pn.agency_id = ${m}.agency_id and pn.member_id = ${m}.id and pn.deleted_at is null)`),
+  worked(text('policy_numbers', 'Policy or plan number'), (m) => `(select string_agg(pn.member_number_text, ', ') from (select distinct on (pn.member_number_text__match) pn.member_number_text from o_coverage pn where pn.agency_id = ${m}.agency_id and pn.member_id = ${m}.id and pn.deleted_at is null and pn.member_number_text is not null) pn)`),
   worked(text('family_names', 'Family or helper'), (m) => `(select string_agg(fc.first_name || ' ' || fc.last_name, ', ' order by fc.last_name) from o_member_contact fc where fc.agency_id = ${m}.agency_id and fc.member_id = ${m}.id and fc.deleted_at is null)`),
   worked(text('attempts_by_method', 'Outreach attempts'), (m) => openCases(m, `nullif(string_agg(${attemptsByMethodSql('me')}, '; '), '')`)),
   worked(text('case_stages', 'Case stage'), (m) => openCases(m, "string_agg(distinct initcap(coalesce(me.stage, 'referral')), ', ')")),

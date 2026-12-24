@@ -14,7 +14,7 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   /** The application's own account, for a host where the owner may not make one (db/accounts.ts). Usually empty. */
   /** Connections of the application account. A save needs one and never a second, so one is enough for the product to work (test/platform/one-connection.db.test.ts). */
-  DATABASE_POOL: z.coerce.number().int().min(1).max(100).default(10),
+  DATABASE_POOL: z.coerce.number().int().min(1).max(100).default(20),
   DATABASE_APP_URL: z.string().min(1).optional(),
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
   /** Only at the start after the one above was replaced (auth/secret-change.ts). */

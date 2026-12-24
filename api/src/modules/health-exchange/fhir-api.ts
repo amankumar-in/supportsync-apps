@@ -2,6 +2,7 @@
 //   a member's app: what the member sees in the member app (shared results only); a helper gets no restricted entries;
 //   a staff app: exactly what that staff member's role shows; a partner's system: only what the member's consents allow
 //   for that partner, and each member read is on the disclosure list once a day.
+import { matchKey } from '../../db/tags.js';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -160,7 +161,7 @@ async function searchPatients(c: Caller, p: Params): Promise<Resource[]> {
   const id = p.identifier?.[0]?.split('|').pop()?.trim(); const flat = (v?: string[]) => v?.[0]?.trim().toLowerCase();
   if (!p._id && !id && !((p.family || p.name) && p.birthdate)) throw new FhirError(400, 'required', 'Search with an identifier, or with a name and birth date.');
   const values: unknown[] = [c.agency.id]; const add = (v: unknown) => `$${values.push(v)}`; const where = ['agency_id = $1', 'deleted_at is null'];
-  if (p._id) where.push(`id = any(${add(p._id.flatMap((v) => v.split(',')).filter(isUuid))}::uuid[])`); if (id) where.push(`(upper(number) = upper(${add(id)}) or upper(cin) = upper($${values.length}))`); if (p.birthdate) where.push(`date_of_birth = ${add(p.birthdate[0]!.replace(/^eq/, ''))}::date`);
+  if (p._id) where.push(`id = any(${add(p._id.flatMap((v) => v.split(',')).filter(isUuid))}::uuid[])`); if (id) where.push(`(upper(number) = upper(${add(id)}) or cin__match = ${add(matchKey(c.agency.id, 'cin', id))})`); if (p.birthdate) where.push(`date_of_birth = ${add(p.birthdate[0]!.replace(/^eq/, ''))}::date`);
   if (p.birthdate && !/^(eq)?\d{4}-\d{2}-\d{2}$/.test(p.birthdate[0]!)) throw new FhirError(400, 'value', 'Enter the full birth date.');
   if (p.family) where.push(`starts_with(lower(last_name), ${add(flat(p.family))})`); if (p.given) where.push(`starts_with(lower(first_name), ${add(flat(p.given))})`); if (p.name) where.push(`(starts_with(lower(last_name), ${add(flat(p.name))}) or starts_with(lower(first_name), $${values.length}) or lower(first_name || ' ' || last_name) = $${values.length})`);
   if (p.gender) where.push(`sex_at_birth = ${add(({ female: 'F', male: 'M' } as Record<string, string>)[p.gender[0]!] ?? 'U')}`);

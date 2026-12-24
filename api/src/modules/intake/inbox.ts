@@ -1,3 +1,4 @@
+import { matchKey } from '../../db/tags.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
 // The shared referral inbox (research CM-S03, CM-010; flow steps a_inbox, b_ident, b_elem, b_assign in
@@ -54,24 +55,24 @@ async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Ar
   const out = new Map<string, Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>>();
   const open = rows.filter((r) => isOpen(r.status));
   if (!open.length) return out;
-  const cins = open.map((r) => String(r.person_cin ?? '').toUpperCase()).filter(Boolean);
+  const cins = open.map((r) => String(r.person_cin ?? '').toUpperCase()).filter(Boolean); const cinKeys = (field: string) => cins.map((c) => matchKey(ctx.agency.id, field, c));
   const keys = open.filter((r) => r.person_last_name && r.person_dob).map((r) => `${String(r.person_last_name).toLowerCase()}|${String(r.person_dob).slice(0, 10)}`);
   // Somebody who has a restricted referral open also hears of another one to such a program about the same person. For an ordinary referral nothing is said.
   const closed = open.some((r) => r.sensitive_tags) ? (await restrictedReferrals(ctx)).filter((c) => isOpen(c.status)) : [];
   const [refs, members] = await Promise.all([
     query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null; member_id: string | null; service: string | null }>(
-      `select id, number, service_key as service, person_first_name as first, person_last_name as last, upper(person_cin) as cin, to_char(person_dob, 'YYYY-MM-DD') as dob, member_id from o_referral
-        where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and (upper(person_cin) = any($3::text[]) or lower(person_last_name) || '|' || to_char(person_dob, 'YYYY-MM-DD') = any($4::text[]))`,
-      [ctx.agency.id, CLOSED, cins, keys]),
+      `select id, number, service_key as service, person_first_name as first, person_last_name as last, person_cin as cin, to_char(person_dob, 'YYYY-MM-DD') as dob, member_id from o_referral
+        where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and (person_cin__match = any($3::text[]) or lower(person_last_name) || '|' || to_char(person_dob, 'YYYY-MM-DD') = any($4::text[]))`,
+      [ctx.agency.id, CLOSED, cinKeys('person_cin'), keys]),
     query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null }>(
-      `select id, number, first_name as first, last_name as last, upper(cin) as cin, to_char(date_of_birth, 'YYYY-MM-DD') as dob from o_member
-        where agency_id = $1 and deleted_at is null and (upper(cin) = any($2::text[]) or lower(last_name) || '|' || to_char(date_of_birth, 'YYYY-MM-DD') = any($3::text[]))`,
-      [ctx.agency.id, cins, keys]),
+      `select id, number, first_name as first, last_name as last, cin, to_char(date_of_birth, 'YYYY-MM-DD') as dob from o_member
+        where agency_id = $1 and deleted_at is null and (cin__match = any($2::text[]) or lower(last_name) || '|' || to_char(date_of_birth, 'YYYY-MM-DD') = any($3::text[]))`,
+      [ctx.agency.id, cinKeys('cin'), keys]),
   ]);
   for (const r of open) {
     const cin = String(r.person_cin ?? '').toUpperCase();
     const key = r.person_last_name && r.person_dob ? `${String(r.person_last_name).toLowerCase()}|${String(r.person_dob).slice(0, 10)}` : null;
-    const why = (c: string | null, d: string | null, l: string | null) => (cin && c === cin ? 'Same Medi-Cal ID' : key && `${String(l ?? '').toLowerCase()}|${d}` === key ? 'Same last name and birth date' : null);
+    const why = (c: string | null, d: string | null, l: string | null) => (cin && c?.toUpperCase() === cin ? 'Same Medi-Cal ID' : key && `${String(l ?? '').toLowerCase()}|${d}` === key ? 'Same last name and birth date' : null);
     const found: Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }> = [];
     for (const o of refs) {
       // Two services asked for in one request are two referrals, not one twice.

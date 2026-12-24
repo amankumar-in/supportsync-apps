@@ -1,6 +1,7 @@
 // Choosing a member from outside the caseload. A picker shows a person only the members they may open. Four kinds of work must find somebody else's member, and each is named here with who may do it,
 // what they must type and on which records the choice may be saved. The answer holds a name, a record number and a date of birth, enough to tell two people apart. Every such search is in the audit log.
 // Work that is not here needs no exception: assigning staff picks staff, and moving a caseload, merging duplicates and moving a charge are done by roles that see all members.
+import { matchKey } from '../db/tags.js';
 import { reachOf } from './staff-roles.js';
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
@@ -55,7 +56,7 @@ export async function findBeyond(ctx: Ctx, key: PurposeKey, q: string, not: Set<
   if (!beyondHint(ctx, key)) return [];
   const text = q.trim(); const known = details(text); const name = PURPOSES[key].byName && text.replace(/[^\p{L}]/gu, '').length >= 3 ? text.split(/[\s,]+/).filter(Boolean).slice(0, 6) : null; if (text.length < 3) return [];
   const found = (await lookupSearch(ctx, 'member', '', 10, [], false, { where: (p) => {
-    const ways = [`upper(t.number) = upper(${p(text)})`, `upper(t.cin) = upper(${p(text)})`];
+    const ways = [`upper(t.number) = upper(${p(text)})`, `t.cin__match = ${p(matchKey(ctx.agency.id, 'cin', text))}`];
     if (known) ways.push(`(t.date_of_birth = ${p(known.born)}::date and lower(${p(known.last)}) in (lower(t.last_name), lower(t.first_name || ' ' || t.last_name), lower(t.last_name || ' ' || t.first_name)))`);
     if (name) ways.push(`(${name.map((w) => { const v = p(`%${like(w)}%`); return `(t.first_name ilike ${v} or t.last_name ilike ${v} or t.preferred_name ilike ${v})`; }).join(' and ')})`);
     return `(${ways.join(' or ')})`;

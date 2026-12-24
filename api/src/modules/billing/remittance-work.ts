@@ -1,6 +1,7 @@
 // Work on payments beyond one remittance: corrections on a line, payment rosters by member and month (BILL-169), the search of what was posted and its
 // printed history (BILL-184, BILL-190), and the first payer's decision that goes with a paper claim to the next payer (BILL-195).
 // Precedent: posting by claim, the payment ledger and capitation rosters in athenaCollector and Tebra.
+import { matchKey } from '../../db/tags.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -69,12 +70,14 @@ export async function caseloadNotPaid(ctx: Ctx, payerId: string, months: string[
   return list.filter((r) => r.paid <= 0.004 && !paid.has(`${r.member_id}|${r.month}`)).map((r) => ({ member_id: r.member_id, member: r.member, month: r.month, charge_id: r.charge_id ?? null, charge: r.charge ?? null, expected: r.expected ?? null, why: !r.charge_id ? 'No charge for this month' : !r.claim_id ? 'The charge is not on a claim yet' : 'Not on the roster' }));
 }
 
+/** Where a member's number may stand, the coverage first. */
+const IDS = ['member_number_text', 'cin'];
 async function matchRoster(ctx: Ctx, payerId: string, list: RosterRow[]) {
   const ids = [...new Set(list.map((r) => r.id))]; const months = [...new Set(list.map((r) => r.month))].sort();
   const people = await query<{ key: string; member_id: string; member: string }>(`select distinct on (key) key, member_id, member from (
-      select upper(regexp_replace(c.member_number_text, '[\\s-]', '', 'g')) as key, m.id as member_id, concat_ws(', ', m.last_name, m.first_name) as member, 1 as o from o_coverage c join o_member m on m.id = c.member_id and m.deleted_at is null where c.agency_id = $1 and c.payer_id = $2 and c.deleted_at is null and c.member_number_text is not null
-      union all select upper(m.cin), m.id, concat_ws(', ', m.last_name, m.first_name), 2 from o_member m where m.agency_id = $1 and m.deleted_at is null and m.cin is not null) x where key = any($3::text[]) order by key, o`, [ctx.agency.id, payerId, ids]);
-  const by = new Map(people.map((p) => [p.key, p])); const members = [...new Set(people.map((p) => p.member_id))];
+      select c.member_number_text__match as key, m.id as member_id, concat_ws(', ', m.last_name, m.first_name) as member, 1 as o from o_coverage c join o_member m on m.id = c.member_id and m.deleted_at is null where c.agency_id = $1 and c.payer_id = $2 and c.deleted_at is null and c.member_number_text is not null
+      union all select m.cin__match, m.id, concat_ws(', ', m.last_name, m.first_name), 2 from o_member m where m.agency_id = $1 and m.deleted_at is null and m.cin is not null) x where key = any($3::text[]) order by key, o`, [ctx.agency.id, payerId, ids.flatMap((v) => IDS.map((f) => matchKey(ctx.agency.id, f, v)))]);
+  const found = new Map(people.map((p) => [p.key, p])); const by = new Map(ids.flatMap((v) => { const p = IDS.map((f) => found.get(matchKey(ctx.agency.id, f, v))).find(Boolean); return p ? [[v, p] as const] : []; })); const members = [...new Set(people.map((p) => p.member_id))];
   const charges = await query<Row>(`select l.id, l.number, l.member_id, l.claim_id, k.number as claim, k.status as claim_status, to_char(l.service_date, 'YYYY-MM') as month, l.charge::float as charge, l.expected::float as expected, coalesce(l.paid, 0)::float as paid from o_service_line l left join o_claim k on k.id = l.claim_id
      where ${CARRIES} and l.member_id = any($3::uuid[]) and to_char(l.service_date, 'YYYY-MM') = any($4::text[]) order by l.service_date`, [ctx.agency.id, payerId, members, months]);
   const load = await caseloadNotPaid(ctx, payerId, months); const onLoad = new Set([...load.map((x) => `${x.member_id}|${x.month}`), ...charges.map((c) => `${c.member_id}|${c.month}`)]);
