@@ -68,7 +68,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // The agency's own name for a part stands in place of ours.
   const named: Record<string, string> = { '/my/messages': 'messages', '/my/care-plan': 'care_plan', '/my/health': 'health', '/my/insurance': 'coverage', '/my/bills': 'billing' };
   const home = useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home'), refetchInterval: 60_000 }).data;
-  const waiting: Record<string, number> = { '/my': home ? home.todos.length + home.toSign.length + home.forms.length + home.visitsToAnswer : 0, '/my/messages': home?.unread ?? 0 };
+  const waiting: Record<string, number> = { '/my': home ? home.todos.length + home.toSign.length + home.forms.length + (home.visitsToAnswer ? 1 : 0) : 0, '/my/messages': home?.unread ?? 0 };
   const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label, count: waiting[x.to] ?? 0 }));
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   useBrand(me.agency?.color); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
