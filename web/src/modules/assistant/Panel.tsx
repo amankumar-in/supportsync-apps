@@ -95,7 +95,7 @@ function History({ list, onOpen, onChanged }: { list: Overview['conversations'];
     let name = c.title;
     modal.confirm({ title: 'Rename conversation', icon: null, okText: 'Save', content: <Input defaultValue={c.title} maxLength={120} aria-label="Name" onChange={(e) => { name = e.target.value; }} />, onOk: async () => { try { await api(`/api/assistant/conversations/${c.id}`, { method: 'PATCH', json: { title: name } }); onChanged(); } catch (e) { void message.error(said(e)); throw e; } } });
   };
-  const remove = (c: { id: string; title: string }) => modal.confirm({ title: 'Delete this conversation?', content: 'You will no longer see it. What was done in the app stays, and so does the record of it.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/assistant/conversations/${c.id}`, { method: 'DELETE' }); onChanged(c.id); } catch (e) { void message.error(said(e)); } } });
+  const remove = (c: { id: string; title: string }) => modal.confirm({ title: 'Delete this conversation?', content: 'The conversation will be removed from your list. Changes made in the app and their history are kept.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/assistant/conversations/${c.id}`, { method: 'DELETE' }); onChanged(c.id); } catch (e) { void message.error(said(e)); } } });
   if (!list.length) return <p className="as-none">No conversations</p>;
   return (
     <ul className="as-history">{list.map((c) => (
@@ -145,7 +145,7 @@ function Composer({ chat, dictation, asking }: { chat: Chat; dictation: boolean;
     <div className="as-foot">
       <div className="as-box">
         {files.length > 0 && <div className="as-files">{files.map((f) => <Tag key={f.key} closable onClose={() => setFiles((all) => all.filter((x) => x.key !== f.key))} icon={f.id ? <PaperClipOutlined /> : <LoadingOutlined />}>{f.name}</Tag>)}</div>}
-        <Input.TextArea ref={box as never} variant="borderless" autoSize={{ minRows: 2, maxRows: 8 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to the assistant" placeholder={listening ? 'Listening' : asking ? 'Type an answer' : 'Ask a question or say what to do'}
+        <Input.TextArea ref={box as never} variant="borderless" autoSize={{ minRows: 2, maxRows: 8 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to the assistant" placeholder={listening ? 'Listening' : asking ? 'Type an answer' : 'Ask a question or give an instruction'}
           onPressEnter={(e) => { if (!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="as-tools">
           <input ref={chooser} type="file" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
