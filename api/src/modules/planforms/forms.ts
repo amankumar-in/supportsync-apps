@@ -26,7 +26,7 @@ import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
 import { blankTasks } from '../clinical/assessment-tasks.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
-import { choicesOf, familyOf, ONE_OF, syncChoices } from './choice.js';
+import { choicesOf, ONE_OF, syncChoices } from './choice.js';
 import { BY_HAND, blanksOf, HAND_KINDS, isByHand, viewByHand } from './hand.js';
 import { internal } from './internal.js';
 import { ruleFor } from '../programs/rules.js';

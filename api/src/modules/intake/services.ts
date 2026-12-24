@@ -7,7 +7,7 @@ import { conflict } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
-import { openTags } from '../../platform/sensitive.js';
+import { openTags } from '../../db/scope.js';
 import { planService } from '../programs/services-list.js';
 
 const COPIED = ['direction', 'urgency', 'program_id', 'payer_id', 'received_at', 'referral_date', 'origin', 'arrived_by', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_kind', 'referrer_contracted', 'referral_type',

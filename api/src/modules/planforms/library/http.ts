@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { badRequest, conflict } from '../../../lib/errors.js';
 import { requireOperator } from '../../platform-console/access.js';
 import { PLANS, PROGRAMS } from '../../platform-console/registry.js';
+import { getPicklist } from '../../../platform/registry.js';
+import { PLAN_SERVICES } from '../../programs/services-list.js';
 import { RECORD_FIELDS } from './fields.js';
 import { ELEMENTS } from './matcher.js';
 import { freshLibrary, mapsOf, syncBuiltIn, template, templateBytes } from './store.js';
