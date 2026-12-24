@@ -33,7 +33,7 @@ describe.skipIf(!url)('overlaps and handovers', () => {
     await db.query(`update o_service_line set end_time = '10:15' where id = $1`, [b.id]); expect((await list())[0].billing).toBeNull();
   });
   it('sends a handover once, says who took over, and holds case management until the age is known', async () => {
-    const send = (more: Record<string, unknown>) => out.createReferralOut(ctx, { member_id: id.member, service: 'food', reason: 'ZZTEST need', organization_name: 'ZZTEST Pantry', priority: 'normal', sent_on: `${month}-11`, route: 'phone', follow_up_owner_id: ctx.user.id, shared_categories: [], ...more } as any);
+    const send = (more: Record<string, unknown>) => out.createReferralOut(ctx, { member_id: id.member, service: 'food_assistance', reason: 'ZZTEST need', organization_name: 'ZZTEST Pantry', priority: 'normal', sent_on: `${month}-11`, route: 'phone', follow_up_owner_id: ctx.user.id, shared_categories: [], ...more } as any);
     await expect(send({ handover: 'warm_handoff' })).rejects.toThrow(/Taken over by is required/);
     const taken = { taken_over_by: 'Robin ZZTEST', taken_over_at: new Date(Date.now() - 3_600_000).toISOString() }; const first: any = await send({ handover: 'crisis_escalation', ...taken }); expect(first.referral ?? first).toMatchObject({ priority: 'urgent' });
     await expect(send({ handover: 'crisis_escalation', ...taken })).rejects.toThrow(/still open/);

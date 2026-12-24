@@ -107,16 +107,21 @@ export interface QuestionnaireView {
   assignments: QuestionnaireRow['assignments']; scorecard: Scorecard; compliance: ReturnType<typeof deriveCompliance>; zeroCount: ZeroCountSetting; goLiveApprover: string | null;
 }
 
+/** The plans a question must be answered for: those of the agency's own plan and program list, and those ticked for which no program is chosen yet (PROG-260). */
+async function plansOf(agencyId: string, selected: string[]): Promise<string[]> {
+  const cells = new Set((await query<{ plan_id: string }>(`select distinct plan_id from pc_cell where agency_id = $1`, [agencyId])).map((c) => c.plan_id)); return PLANS.map((p) => p.id).filter((id) => cells.has(id) || selected.includes(id));
+}
+
 export async function loadQuestionnaire(agencyId: string): Promise<QuestionnaireView> {
-  const [meta, questions, answers, zeroCount] = await Promise.all([row(agencyId), getQuestions(), currentAnswers(agencyId), zeroCountSetting()]);
+  const [meta, questions, answers, zeroCount] = await Promise.all([row(agencyId), getQuestions(), currentAnswers(agencyId), zeroCountSetting()]); const plans = await plansOf(agencyId, meta.selected_plans);
   // Answers to a question that was later removed stay in the history but are left out of the score.
   const known = new Set(questions.map((q) => q.id));
   const values: Answers = Object.fromEntries([...answers.values()].filter((a) => known.has(a.questionId)).map((a) => [a.questionId, a.value]));
   const q30 = values.Q30;
   return {
-    agencyId, questions, sections: [...new Set(questions.map((q) => q.section))], selectedPlans: meta.selected_plans, assignments: meta.assignments ?? {},
+    agencyId, questions, sections: [...new Set(questions.map((q) => q.section))], selectedPlans: plans, assignments: meta.assignments ?? {},
     answers: Object.fromEntries([...answers.values()].filter((a) => known.has(a.questionId)).map((a) => [a.questionId, a])),
-    scorecard: score(questions, values, meta.selected_plans), compliance: deriveCompliance(values, { zeroCountTurnsOn: zeroCount.value }), zeroCount,
+    scorecard: score(questions, values, plans), compliance: deriveCompliance(values, { zeroCountTurnsOn: zeroCount.value }), zeroCount,
     goLiveApprover: typeof q30 === 'string' && q30.trim() ? q30.trim() : null,
   };
 }
@@ -135,9 +140,9 @@ export async function saveAnswer(agencyId: string, questionId: string, value: un
   if (!who.name.trim()) throw badRequest('Give your name so the answer shows who gave it.');
   const problem = answerProblem(question, value);
   if (problem) throw badRequest(`${questionId}: ${problem}`);
-  const meta = await row(agencyId);
+  const plans = await plansOf(agencyId, (await row(agencyId)).selected_plans);
   if (question.type === 'per_plan' && value && typeof value === 'object') {
-    const outside = Object.keys(value).filter((id) => !meta.selected_plans.includes(id));
+    const outside = Object.keys(value).filter((id) => !plans.includes(id));
     if (outside.length) throw badRequest(`${planById(outside[0]!)?.shortName ?? outside[0]} is not one of the health plans selected for this agency. Select it first.`);
     for (const planId of Object.keys(value)) {
       const bad = (perPlanEntry(value, planId)?.programs ?? []).filter((key) => !PROGRAMS.some((p) => p.key === key));
@@ -158,6 +163,7 @@ export async function setSelectedPlans(agencyId: string, plans: string[], who: R
   if (unknown.length) throw badRequest(`"${unknown[0]}" is not a health plan in the plan list (P01 to P24).`);
   const meta = await row(agencyId);
   const next = PLANS.map((p) => p.id).filter((id) => plans.includes(id));
+  const kept = (await plansOf(agencyId, [])).filter((id) => !next.includes(id)); if (kept.length) throw badRequest(`${planById(kept[0]!)!.shortName} stays selected: your agency already works with this health plan.`);
   if (JSON.stringify(next) === JSON.stringify(meta.selected_plans)) return;
   await query(`update pc_questionnaire set selected_plans = $2, updated_at = $3 where agency_id = $1`, [agencyId, next, now()]);
   const names = next.map((id) => planById(id)!.shortName).join(', ') || 'none';
@@ -207,7 +213,7 @@ export async function applyAnswers(agencyId: string, who: Respondent): Promise<v
   if (JSON.stringify(compliance) !== JSON.stringify(info.compliance) || JSON.stringify(facts) !== JSON.stringify(info.planningFacts)) await patchPlatformInfo(agencyId, { compliance, planningFacts: facts });
 
   const operator = who.via === 'operator' ? (who.actor as Operator) : null;
-  for (const cell of cellsFromSelections(view.selectedPlans, values.Q09)) await openCell({ agencyId, planId: cell.planId, program: cell.program, operator });
+  for (const cell of cellsFromSelections((await row(agencyId)).selected_plans, values.Q09)) await openCell({ agencyId, planId: cell.planId, program: cell.program, operator });
 
   for (const cell of await cellRows(`where c.agency_id = $1`, [agencyId])) {
     for (const [questionId, factKey] of Object.entries(PER_PLAN_FACT)) {

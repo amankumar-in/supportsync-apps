@@ -62,7 +62,28 @@ export function approvalGaps(route: RecordRow): string[] {
   return gaps;
 }
 
-const view = (route: RecordRow) => ({ ...route, gaps: route.status === 'approved' ? [] : approvalGaps(route), electronic: ELECTRONIC.includes(route.route_type as RouteType) });
+export const ROUTE_STAGE_LABEL = { research: 'Research', evidence: 'Evidence review', mapping: 'Mapping', test: 'Test with made-up data', acceptance: 'Payer acceptance', active: 'Activated' } as const;
+export type RouteStage = keyof typeof ROUTE_STAGE_LABEL;
+/** The steps a kind of route goes through. A person's own way of sending has no identifiers to map and no file to test. */
+export const stagesOf = (type: unknown): RouteStage[] => (ELECTRONIC.includes(type as RouteType) ? ['research', 'evidence', 'mapping', 'test', 'acceptance', 'active'] : ['research', 'evidence', 'acceptance', 'active']);
+/** How far a route is (PROG-256): the first step whose proof is not complete. Nobody types it, so it cannot run ahead of the proof. */
+export function stageOf(route: RecordRow): RouteStage {
+  if (route.status === 'approved') return 'active';
+  const said = (k: string) => Boolean(String(route[k] ?? '').trim()); const done = (route.onboarding ?? {}) as Onboarding; const ticked = (...keys: string[]) => keys.every((k) => done[k]?.done);
+  if (!ELECTRONIC.includes(route.route_type as RouteType)) return approvalGaps(route).length === 0 ? 'acceptance' : route.owner_user_id || said('acceptance_evidence') || said('confirmation_reference') || said('destination') || (Array.isArray(route.portal_users) && route.portal_users.length) ? 'evidence' : 'research';
+  if (!said('enrollment_evidence') && !said('agreement_reference') && !Object.values(done).some((d) => d.done)) return 'research';
+  if (!said('enrollment_evidence') || !said('agreement_reference') || !ticked('agreement_signed', 'agent_authorized')) return 'evidence';
+  if (!said('payer_identifiers') || !ticked('identifiers_issued')) return 'mapping';
+  return !said('test_evidence') || !ticked('test_passed') ? 'test' : 'acceptance';
+}
+interface StageEntry { stage: RouteStage; at: string; by: string | null }
+/** Every change of a route goes through here, so that the step it is at and the day it got there are always on record. */
+function put(ctx: Ctx, route: RecordRow, patch: Record<string, unknown>, reason: string) {
+  const stage = stageOf({ ...route, ...patch } as RecordRow); const log = Array.isArray(route.stage_log) ? (route.stage_log as StageEntry[]) : [];
+  return update(ctx, 'billing_route', String(route.id), { ...patch, ...(stage === route.stage ? {} : { stage, stage_log: [...log, { stage, at: now().toISOString(), by: ctx.user.id }].slice(-60) }) }, reason);
+}
+
+const view = (route: RecordRow) => ({ ...route, stage: stageOf(route), stages: stagesOf(route.route_type), gaps: route.status === 'approved' ? [] : approvalGaps(route), electronic: ELECTRONIC.includes(route.route_type as RouteType) });
 
 /** Every payer gets an entry for each kind of transaction, not approved, from what the payer record already says. Nothing is approved for anyone. */
 export async function ensureRoutes(ctx: Ctx): Promise<number> {
@@ -109,7 +130,7 @@ export async function saveRoute(ctx: Ctx, id: string, input: Record<string, unkn
   if (material) await rememberRoute(ctx, route);
   if (material) Object.assign(patch, { prepared_by: ctx.user.id, ...(route.status === 'approved' ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'Changed after approval: approve it again.' } : {}) });
   else if (!route.prepared_by) patch.prepared_by = ctx.user.id;
-  return view(await update(ctx, 'billing_route', id, patch, material && route.status === 'approved' ? 'Route changed after approval' : 'Route saved'));
+  return view(await put(ctx, route, patch, material && route.status === 'approved' ? 'Route changed after approval' : 'Route saved'));
 }
 
 /** Ticks or unticks one onboarding step with its date and where the proof is kept. */
@@ -123,7 +144,7 @@ export async function setOnboardingStep(ctx: Ctx, id: string, input: { key: stri
   const onboarding = { ...((route.onboarding ?? {}) as Onboarding), [step.key]: { done: input.done, on: input.done ? input.on ?? agencyToday(ctx) : null, reference: input.done ? String(input.reference).trim().slice(0, 300) : null, by: input.done ? ctx.user.id : null } };
   const undone = !input.done && route.status === 'approved' && step.required;
   if (undone) await rememberRoute(ctx, route);
-  return view(await update(ctx, 'billing_route', id, { onboarding, prepared_by: ctx.user.id, ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was taken back.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
+  return view(await put(ctx, route, { onboarding, prepared_by: ctx.user.id, ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was taken back.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
 }
 
 /** Approves a route. An electronic route needs its evidence and every required onboarding step; where the agency asks for two people, the approver did not prepare it. */
@@ -137,7 +158,7 @@ export async function approveRoute(ctx: Ctx, id: string) {
   if (ELECTRONIC.includes(route.route_type as RouteType) && twoPeopleRequired(ctx) && route.prepared_by === ctx.user.id) throw forbidden('You prepared this route’s evidence, so someone else approves it.');
   const [clash] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status = 'approved' and t.id <> $4`, [route.payer_id, route.transaction, id], 'limit 1');
   if (clash) throw conflict(`${clash.number} is already the approved route for this payer and transaction. Suspend or retire it first.`);
-  return view(await update(ctx, 'billing_route', id, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), status_reason: null }, 'Route approved'));
+  return view(await put(ctx, route, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), status_reason: null }, 'Route approved'));
 }
 
 export async function setRouteStatus(ctx: Ctx, id: string, status: 'suspended' | 'retired' | 'draft', reason: string) {
@@ -146,7 +167,7 @@ export async function setRouteStatus(ctx: Ctx, id: string, status: 'suspended' |
   const route = await get(ctx, 'billing_route', id);
   if (route.status === 'retired') throw conflict('This route is retired.');
   await rememberRoute(ctx, route);
-  return view(await update(ctx, 'billing_route', id, { status, status_reason: status === 'draft' ? null : reason.trim().slice(0, 300), ...(status !== 'draft' ? {} : { approved_by: null, approved_at: null }) }, `Route ${status === 'draft' ? 'reopened' : status}`));
+  return view(await put(ctx, route, { status, status_reason: status === 'draft' ? null : reason.trim().slice(0, 300), ...(status !== 'draft' ? {} : { approved_by: null, approved_at: null }) }, `Route ${status === 'draft' ? 'reopened' : status}`));
 }
 
 export async function addRoute(ctx: Ctx, input: { payer_id: string; transaction: Transaction; route_type: RouteType }) {
@@ -171,7 +192,11 @@ export async function requireRoute(ctx: Ctx, payerId: string, transaction: Trans
   const [payer] = await query<{ name: string }>(`select coalesce(short_name, name) as name from o_payer where id = $1 and agency_id = $2`, [payerId, ctx.agency.id]);
   const route = await approvedRoute(ctx, payerId, transaction);
   const what = `${payer?.name ?? 'this payer'}, ${label('route_transaction', transaction)}`;
-  if (!route) throw badRequest(`No approved route is on the register for ${what}. Open Billing setup, Routes, complete that entry and have it approved.`);
+  if (!route) {
+    const [open] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status in ('draft', 'suspended')`, [payerId, transaction], 'order by t.created_at desc limit 1') as unknown as RecordRow[];
+    const at = !open ? '' : open.status === 'suspended' ? ` ${open.number} is suspended.` : ` ${open.number} is at the step “${ROUTE_STAGE_LABEL[stageOf(open)]}”.`;
+    throw badRequest(`No approved route is on the register for ${what}.${at} Open Billing setup, Routes, complete that entry and have it approved.`);
+  }
   if (kinds && !kinds.includes(route.route_type as RouteType)) throw badRequest(`The approved route for ${what} is “${label('route_type', route.route_type)}” (${route.number}), which does not cover this way of sending. Change the route on the register, or send it the approved way.`);
   return route;
 }

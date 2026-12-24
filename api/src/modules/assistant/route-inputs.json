@@ -1269,6 +1269,7 @@
 {"method":"POST","path":"/api/readiness/cells/:cell/approve","body":{"type":"object","properties":{"name":{"type":"string","maxLength":120}},"required":["name"]}},
 {"method":"POST","path":"/api/readiness/cells/:cell/checks/:item","body":{"type":"object","properties":{"evidenceRef":{"type":"string","maxLength":300}},"required":["evidenceRef"]}},
 {"method":"PUT","path":"/api/readiness/cells/:cell/facts/:fact"},
+{"method":"GET","path":"/api/readiness/export"},
 {"method":"POST","path":"/api/readiness/legal/:key","body":{"type":"object","properties":{"version":{"type":"string","maxLength":40},"approvedOn":{"type":"string","maxLength":10},"lawyerName":{"anyOf":[{"type":"string","maxLength":200},{"type":"null"}]},"reference":{"anyOf":[{"type":"string","maxLength":200},{"type":"null"}]}},"required":["version","approvedOn"]}},
 {"method":"POST","path":"/api/readiness/requests","body":{"type":"object","properties":{"planId":{"type":"string"},"program":{"type":"string"},"note":{"anyOf":[{"type":"string","maxLength":1000},{"type":"null"}]}},"required":["planId","program"]}},
 {"method":"POST","path":"/api/release-notes/seen"},

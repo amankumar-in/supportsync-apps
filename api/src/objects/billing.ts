@@ -567,6 +567,8 @@ defineObject({
 definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)'), o('plan_forms', 'Plan forms')], true);
 definePicklist('route_type', 'Submission method', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('fax', 'Fax'), o('secure_email', 'Secure email'), o('phone', 'Phone'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
 definePicklist('printed_form', 'Claim printed by software', [o('not_confirmed', 'Not confirmed', 'orange'), o('accepted', 'Accepted'), o('original_only', 'Original red form only')], true);
+// The way of a route to its first real use (PROG-256). It is worked out from what is recorded and kept with its dates; only an activated route sends.
+definePicklist('route_stage', 'Step', [o('research', 'Research', 'default'), o('evidence', 'Evidence review', 'blue'), o('mapping', 'Mapping', 'blue'), o('test', 'Test with made-up data', 'blue'), o('acceptance', 'Payer acceptance', 'gold'), o('active', 'Activated', 'green')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
 defineObject({
   key: 'billing_route', label: 'Route', plural: 'Route register', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
@@ -581,6 +583,7 @@ defineObject({
     text('acceptance_evidence', 'Plan’s written confirmation', { maxLength: 500, help: 'Where the plan’s letter or email is kept that says it accepts invoices from this agency for this program.' }), json('invoice_template', 'Plan invoice template', { readOnly: true }),
     pick('printed_form', 'Claim printed by software', 'printed_form', { default: 'not_confirmed' }), text('signature_wording', 'Wording in the signature boxes', { maxLength: 60 }),
     text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
+    pick('stage', 'Step', 'route_stage', { default: 'research', readOnly: true }), json('stage_log', 'Steps so far', { readOnly: true }),
     json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
     datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Status reason', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
   ],

@@ -574,7 +574,8 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     if (result.action === 'unchanged') result.action = 'updated';
     return result;
   }
-  const windowDays = Number(a.payer.ack_window_days ?? 0);
+  // A due date needs the plan's own document. Without it the referral arrives with none, and the plan's setup page says what is missing (PROG-011).
+  const windowDays = isFictionalOnly(a.ctx.agency) || String(a.payer.ack_window_ref ?? '').trim() ? Number(a.payer.ack_window_days ?? 0) : 0;
   const acknowledgeBy = windowDays > 0 ? new Date(new Date(`${a.today}T00:00:00Z`).getTime() + windowDays * 86_400_000).toISOString().slice(0, 10) : null;
   const address = [v(M('Member Residential Address')), v(M('Member Residential City')), v(M('Member Residential Zip Code'))].filter(Boolean).join(', ');
   const referrerPhone = v(M('Referring Individual Phone Number'));

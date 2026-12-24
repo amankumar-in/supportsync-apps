@@ -33,7 +33,8 @@ import { isMinor } from '../intake/elements.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
 import { closeReview, closeTask, createTask, openReview } from '../clinical/common.js';
 import { recordConsent } from '../clinical/consents.js';
-import { builtInSets, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
+import { planOfPayer } from '../platform-console/send-gate.js';
+import { builtInSets, foreignForms, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { ruleFindings } from './form-rules.js';
 import { boxName, cleanLabel, dayWritten, inWords, writeDay } from './names.js';
 import { formByMap, freshLibrary, requirementOf } from './library/store.js';
@@ -254,8 +255,12 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   };
 }
 
-/** The plan's rule on language editions, when it is on file. */
-async function editionProblem(ctx: Ctx, subject: Subject, form: FormDef): Promise<string | null> { if (!subject.episode || form.language.includes('English')) return null; const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'form_language', subject.today); return rule?.value === 'english' ? 'The plan takes the English edition of its forms.' : null; }
+/** The plan's rule on language editions. Until the plan has said which it takes, only the English edition is used for a real member (PROG-011). */
+async function editionProblem(ctx: Ctx, subject: Subject, form: FormDef): Promise<string | null> {
+  if (!practice(ctx) && form.kind !== 'consent' && subject.payer && subject.sets.some((s) => s.planId && s.forms.includes(form)) && foreignForms(subject.payer, await planOfPayer(ctx.agency, String(subject.payer.id)))) return `${String(subject.payer.name)} has not confirmed that it takes another plan’s forms. Record its written confirmation on the payer.`;
+  if (!subject.episode || form.language.includes('English')) return null; const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'form_language', subject.today); if (rule?.value === 'english') return 'The plan takes the English edition of its forms.';
+  return rule && !rule.value && form.kind !== 'consent' && !practice(ctx) ? 'The plan has not said which language editions it takes. Use the English edition, or record the plan’s answer in the program’s rules.' : null;
+}
 
 /** Opens the working draft of a form for a case, making it when there is none. */
 export async function start(ctx: Ctx, input: { formId: string; memberId?: string | null; referralId?: string | null; episodeId?: string | null }) {
