@@ -438,24 +438,25 @@ export async function handleAutomationEvent(event: { type: 'created' | 'updated'
 }
 
 /** Tries a rule on a chosen record without changing anything, and says what would happen. */
-export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordId: string, rule?: RuleRow): Promise<RunOutcome & { triggerNote: string }> {
+export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordId: string, rule?: RuleRow): Promise<RunOutcome & { triggerNote: string; unseen: string[] }> {
   const system = systemCtxFor(ctx.agency);
-  // The person testing must be allowed to see the record themselves.
-  await getRecord(ctx, object, recordId);
-  const record = await getRecord(system, object, recordId, { system: true });
+  // The person testing must be allowed to see the record themselves, and the test reads what they may read: a hidden field or a closed record tells nothing here either (CUST-005).
+  const record = await getRecord(ctx, object, recordId); const whole = await getRecord(system, object, recordId, { system: true }); const used = JSON.stringify(body); const def = getObject(object);
+  const unseen = (def?.fields ?? []).filter((f) => new RegExp(`[".]${f.key}\\b`).test(used) && JSON.stringify(whole[f.key] ?? null) !== JSON.stringify(record[f.key] ?? null)).map((f) => f.label);
   const stand: RuleRow = rule ? { ...rule, body } : { id: '00000000-0000-0000-0000-000000000000', agency_id: ctx.agency.id, name: 'Unsaved rule', description: null, object, category: 'automation', enabled: false, version: 0, body, seed_key: null, run_count: 0, last_run_at: null, last_status: null, created_at: now(), updated_at: now() };
   const options = evalOptions(system, ctx.user.id);
-  const { scope, relatedObjects } = await recordScope(system, object, record, body);
+  const { scope, relatedObjects } = await recordScope(system, object, record, body, undefined, ctx);
+  for (const f of def?.fields ?? []) if (f.type === 'lookup' && f.key.endsWith('_id') && whole[f.key] && f.key.slice(0, -3) in scope.related! && !scope.related![f.key.slice(0, -3)]) unseen.push(f.label);
   const conditions = explain(body.conditions, scope, options);
   const conditionsMet = evaluate(body.conditions, scope, options);
   const triggerNote = (await Promise.all([body.trigger, ...(body.more ?? [])].map((t) => describeTrigger(ctx.agency.id, t, object)))).join(', or ');
-  if (!conditionsMet && !body.otherwise?.length) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote };
+  if (!conditionsMet && !body.otherwise?.length) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote, unseen: [...new Set(unseen)] };
   const setup = await agencySetup(ctx.agency.id);
   const use = conditionsMet ? stand : asOtherwise(stand); const own = await envOf(use, system, { triggerType: 'test', triggeredBy: ctx.user.id });
   const env: ActionEnv = { ...own, object, record: { ...record }, scope, options, calendar: setup.calendar, timezone: ctx.agency.timezone, dryRun: true, triggeringUserId: ctx.user.id, relatedObjects, source: { kind: 'automation', key: `rule:${stand.id}`, label: `Automation rule “${stand.name}”` } };
   const outcome = await executeActions(use.body.actions, env);
   const runId = rule ? await logRun(stand, recordId, { triggerType: 'test', dryRun: true, triggeredBy: ctx.user.id }, 'dry_run', outcome.results) : null;
-  return { runId, status: 'dry_run', conditionsMet, conditions, results: outcome.results, triggerNote };
+  return { runId, status: 'dry_run', conditionsMet, conditions, results: outcome.results, triggerNote, unseen: [...new Set(unseen)] };
 }
 
 export async function describeTrigger(agencyId: string, trigger: Trigger, object: string): Promise<string> {

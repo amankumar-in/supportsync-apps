@@ -43,12 +43,13 @@ import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/eng
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
-import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
+import { accessDiff, accessNow, applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
 import '../modules/setup/picklist-actions.js';
 import '../modules/setup/agency-actions.js';
+import '../modules/setup/paper.js';
 import '../modules/setup/names.js';
 import { keepLogo, logoFile } from '../modules/setup/brand.js';
 import { limitTries } from '../lib/tries.js';
@@ -65,7 +66,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const { settings } = z.object({ settings: z.record(z.string(), z.unknown()) }).parse(request.body);
     // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
     // Areas with their own rules for turning on keep their settings behind their own routes.
-    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'taskRolesKept', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'taskRolesKept', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact', 'paper']) delete settings[key];
     if (Object.keys(settings).length) await applyAgency(ctx, 'profile', { settings }, { source: 'change' });
     return { ok: true };
   });
@@ -163,7 +164,7 @@ export async function setupRoutes(app: FastifyInstance) {
       phone: z.string().max(30).nullable().optional(), languages: z.array(z.string()).optional(), staffClassification: z.enum(['clinical', 'non_clinical']).nullable().optional(),
     }).parse(request.body);
     const [target] = await query<{ id: string; user_id: string; email: string; role_id: string; status: string; team_id: string | null; npi: string | null }>(`select m.id, m.user_id, u.email, m.role_id, m.status, m.team_id, m.npi from staff_account m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!target) throw notFound('Staff member');
+    if (!target) throw notFound('Staff member'); const was = await accessNow(ctx, target.user_id);
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const [role] = await query<{ key: string; based_on: string | null }>(`select key, based_on from role where id = $1 and agency_id = $2 and retired_at is null`, [body.roleId, ctx.agency.id]);
@@ -192,7 +193,8 @@ export async function setupRoutes(app: FastifyInstance) {
     }
     // Charges held only because this person's staff type was missing are checked again now that it is known.
     if (body.staffClassification !== undefined || (body.npi !== undefined && body.npi !== target.npi)) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, summary: `Changed a person’s access: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    const changes = accessDiff(was, await accessNow(ctx, target.user_id));
+    if (Object.keys(changes).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, recordLabel: was.Name ?? undefined, summary: `Changed a person’s access: ${Object.keys(changes).map((k) => k.toLowerCase()).join(', ')}`, changes, ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true };
   });
 
@@ -245,7 +247,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!role) throw notFound('Role');
     if (role.system) throw badRequest('Standard roles cannot be deleted. You can change what they allow.');
     const used = await query(`select 1 from membership where role_id = $1 union all select 1 from staff_role where role_id = $1 limit 1`, [request.params.id]);
-    if (used.length) throw badRequest('People still have this role. Move them to another role first.');
+    if (used.length) { const [h] = await query<{ names: string }>(`select string_agg(distinct u.name, ', ') as names from "user" u where u.id in (select user_id from membership where role_id = $1 union select user_id from staff_role where role_id = $1)`, [request.params.id]); throw new HttpError(409, 'role_in_use', `These people still have this role: ${h!.names}. Move them to another role first.`); }
     await query(`delete from invitation where role_id = $1`, [request.params.id]);
     const before = await roleNow(ctx, request.params.id);
     // Somebody had it once: it is put away and keeps its name in the history.
@@ -294,7 +296,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const key = request.params.key;
     const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(); const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), icon: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
       outcome: z.enum(['won', 'lost']).nullable().optional(), probability: z.number().min(0).max(100).nullable().optional(), forecast: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).nullable().optional(), required: z.array(z.string().max(80)).max(20).optional(), roles: z.array(z.string().max(80)).max(20).optional(),
-      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional(), start_date: DAY, end_date: DAY, dated: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
+      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), moves_to: z.array(z.string().max(80)).max(300).optional(), in_stage: z.string().max(80).nullable().optional(), reverse: z.string().max(120).optional(), start_date: DAY, end_date: DAY, dated: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
     const options = body.options.map((o) => {
       const value = o.value || slug(o.label);

@@ -1,6 +1,7 @@
 // The agency's whole record as files: every record type as a spreadsheet, the documents, and health records as FHIR. Asked for
 // by one person, approved by another, made in the background, and gone after seven days. The bulk FHIR export that a
 // connected system asks for uses the same line. Precedent: Salesforce Data Export; HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
+import { htmlWords } from '../../lib/safe-html.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { closedTags, inAgency, openTags } from '../../db/scope.js';
@@ -76,6 +77,7 @@ async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportF
         const f = o.fieldMap.get(c.key); const v = (r as Record<string, unknown>)[c.key]; if (c.as === 'name') return (r._labels as Record<string, string> | undefined)?.[c.key] ?? '';
         if (f?.apart && apart.has(r)) return v === null || v === undefined || v === '' ? '' : 'Confidential';
         if (f?.type === 'picklist') return v === null || v === undefined ? '' : lists.get(f.picklist!)?.get(String(v)) ?? v;
+        if (f?.type === 'richtext' && f.custom && typeof v === 'string') return htmlWords(v);
         return f?.type === 'multipicklist' ? ((v as string[] | null) ?? []).map((x) => lists.get(f.picklist!)?.get(x) ?? x).join('; ') : v;
       }));
       if (records.length < PAGE) break;

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Presence } from './Presence';
 import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
@@ -10,6 +11,10 @@ import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import type { FieldDef, RecordRow } from '../lib/types';
+
+const RichText = lazy(() => import('../lib/richtext').then((m) => ({ default: m.RichTextView })));
+/** The words of a formatted text, for a line of a list. */
+const plainOf = (html: string): string => new DOMParser().parseFromString(html.replace(/<(\/(p|li|h\d|div)|br\s*\/?)>/gi, '$& '), 'text/html').body.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 
 export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : object === 'resource' ? `/directory/${id}` : object === 'resource_share' ? `/directory/shared/${id}` : `/o/${object}/${id}`);
 
@@ -63,8 +68,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return notes.length ? <span>{link} <span className="ss-phone-note">{notes.join(', ')}</span></span> : link;
     }
     case 'url': return <a href={String(value)} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{String(value).replace(/^https?:\/\//, '')}</a>;
-    case 'textarea':
     case 'richtext':
+      if (field.custom) return compact ? <Typography.Text ellipsis className="ss-cell-text">{plainOf(String(value))}</Typography.Text> : <Suspense fallback={<div className="ss-longtext">{plainOf(String(value))}</div>}><RichText html={String(value)} /></Suspense>;
+      return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <div className="ss-longtext">{String(value)}</div>;
+    case 'textarea':
+      if (field.display === 'address' && compact) return <Typography.Text ellipsis className="ss-cell-text">{String(value).replace(/\n/g, ', ')}</Typography.Text>;
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <div className="ss-longtext">{String(value)}</div>;
     case 'json':
       if (field.listOf) return <ListNames listOf={field.listOf} value={value} />;

@@ -7,7 +7,7 @@ import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday, youngerThan, zoned } from '../lib/format';
 import { useSaveRecord } from '../lib/records';
-import { resultOf } from '../lib/pipeline';
+import { inStage, resultOf } from '../lib/pipeline';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { AddressNote } from './AddressNote';
 import { FieldInput } from './FieldInput';
@@ -48,7 +48,7 @@ export function editableFields(def: ObjectDef, creating: boolean): Map<string, F
 }
 
 export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, notice, focus }: Props) {
-  const { object: getObject, meta, option } = useMeta();
+  const { object: getObject, meta, option, picklist } = useMeta();
   const def = getObject(object)!;
   const { message, modal } = App.useApp();
   const [form] = Form.useForm();
@@ -159,7 +159,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const visible = (field: FieldDef) => (!field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field))) && (!field.underAge || youngerThan(values?.[field.underAge.field], field.underAge.years));
   // A list whose choices go with another answer: it waits for that answer, and a choice that no longer fits is taken out.
   const goesWith = (field: FieldDef): { among?: string[] | null; first?: string } => {
-    const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
+    const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) { const fits = field.picklist ? inStage(picklist(field.picklist)?.options, values?.stage ?? record?.stage) : null; return fits ? { among: fits } : {}; }
     const at = values?.[parent.key]; return at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   };
   /** The day of the record: some values of a list belong to a time. */
@@ -188,7 +188,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
             rules={needed(field) ? [{ required: true, message: isRequired(field.label) }] : undefined}
-            extra={record?._masked?.includes(field.key) && field.apart ? 'Confidential. It is changed on the member’s page.' : record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
+            extra={record?._masked?.includes(field.key) && field.apart ? 'Confidential. It is changed on the member’s page.' : record?._masked?.includes(field.key) ? (field.kind || field.display === 'masked' ? 'Not shown here. Blank keeps the current value.' : 'Hidden for your role. Blank keeps the current value.') : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
           >
             <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>

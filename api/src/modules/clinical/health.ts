@@ -27,7 +27,8 @@ export async function icd10Status(_ctx: Ctx) {
 }
 export async function searchIcd10(ctx: Ctx, q: string, limit = 25) {
   if (q.trim().length < 2) return { results: [] };
-  return { results: await searchCodes(q, todayOf(ctx), Math.min(limit, 100)) };
+  const { hiddenCodes, DIAGNOSES } = await import('../billing/code-dates.js'); const hidden = await hiddenCodes(ctx.agency.id, DIAGNOSES);
+  return { results: (await searchCodes(q, todayOf(ctx), Math.min(limit, 100) + hidden.size)).filter((c) => !hidden.has(c.code)).slice(0, Math.min(limit, 100)) };
 }
 /** Looks a code up as of today: whether it exists, may be billed, and if not, why. */
 export async function checkIcd10(ctx: Ctx, code: string): Promise<{ code: string; known: boolean; billable: boolean; description: string | null; problem: string | null }> {

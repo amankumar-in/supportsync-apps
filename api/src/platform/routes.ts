@@ -2,6 +2,7 @@
 import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
+import { assertExport } from './record-rights.js';
 import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
@@ -19,12 +20,15 @@ import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.
 import { audit } from './audit.js';
 import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { changeLines, structureWords } from './readable.js';
+import { htmlWords } from '../lib/safe-html.js';
+import { markHidden } from './hidden-options.js';
 import {
   readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
+import { shownValueRoutes } from './shown-values.js';
 import { permissionCatalog } from './permissions.js';
 import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
 import { getObject } from './registry.js';
@@ -68,12 +72,13 @@ function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[]
 }
 
 export async function platformRoutes(app: FastifyInstance) {
+  await shownValueRoutes(app);
   /** Everything the web app needs to draw itself for this person in this agency. */
   app.get('/api/meta', async (request) => {
     const ctx = await requireMember(request);
     const [objects, picklists, people, teams, agencies] = await Promise.all([
       objectsFor(ctx),
-      agencyPicklists(ctx.agency.id),
+      agencyPicklists(ctx.agency.id).then((lists) => markHidden(ctx.agency.id, lists)),
       query(
         `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system, 'notes.cosign' = any(r.permissions) as cosigns from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],
@@ -145,7 +150,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { object: string } }>('/api/o/:object/export', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, request.params.object);
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx', 'pdf']).optional() }).parse(request.body ?? {});
     const object = await objectFor(ctx, request.params.object);
     if (await heldFromExport(ctx, object.key, body as ListOptions)) throw forbidden(object.base.exportNeeds!.message);
@@ -163,6 +168,7 @@ export async function platformRoutes(app: FastifyInstance) {
         if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
         if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';
+        if (field?.type === 'richtext' && typeof r[k] === 'string') return htmlWords(r[k]);
         return field?.type === 'json' ? structureWords(r[k], ctx.agency.timezone, 1000) ?? '' : r[k];
       }),
     );

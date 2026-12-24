@@ -1,5 +1,6 @@
 // Bringing entries in from a calendar file or a spreadsheet, with a look before anything is saved, and taking a date range out.
 // What leaves is neutral ("Appointment", times) unless a person allowed to export asks for details and says why.
+import { mayExport } from '../../platform/record-rights.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { openTags } from '../../db/scope.js';
 import { createHash } from 'node:crypto';
@@ -122,7 +123,7 @@ defineAction({
   }),
   run: async (ctx, i) => {
     const calendar = await requireCalendar(ctx, i.calendar_id, 'details');
-    if (i.details && !ctx.can('data.export')) throw forbidden('Your role does not allow you to export details.');
+    if (i.details && !mayExport(ctx, 'calendar_event')) throw forbidden('Your role does not allow you to export details.');
     if (i.details && !i.reason) throw fieldError('reason', 'Reason is required.');
     if (i.from && i.to && i.to < i.from) throw fieldError('to', 'Last day must be on or after First day.');
     const tz = calendar.time_zone ?? ctx.agency.timezone; const level = calendarLevel(ctx, calendar);

@@ -47,7 +47,7 @@ export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' 
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);
-  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
+  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
   return { pdf, text: merged.text, missing: merged.missing, held };
 }
 

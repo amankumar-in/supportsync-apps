@@ -78,8 +78,8 @@ defineAction({
   run: async (ctx, i) => {
     const first = await get(ctx, 'member_refund', i.member_refund_id);
     return moneyAtOnce(ctx, [String(first.member_id)], async () => {
-      const r = await inState(ctx, i.member_refund_id, 'approved'); if (i.sent_on > today(ctx)) throw fieldError('sent_on', 'The date paid can’t be in the future.'); await assertPeriodOpen(ctx, i.sent_on); if (i.method === 'cash') await assertTillOpen(ctx, 'cash', i.sent_on);
-      await create(ctx, 'billing_transaction', { type: 'member_credit', status: 'posted', amount: round2(-n(r.amount)), posted_on: i.sent_on, member_id: r.member_id, reference: r.number, reason_text: `Refund by ${i.method === 'bank' ? 'bank transfer' : i.method}, ${i.proof}: ${r.reason}`.slice(0, 250), requested_by: r.requested_by, approved_by: r.decided_by, approved_at: r.decided_at });
+      const r = await inState(ctx, i.member_refund_id, 'approved'); if (i.sent_on > today(ctx)) throw fieldError('sent_on', 'The date paid can’t be in the future.'); const postedOn = await assertPeriodOpen(ctx, i.sent_on); if (i.method === 'cash') await assertTillOpen(ctx, 'cash', i.sent_on);
+      await create(ctx, 'billing_transaction', { type: 'member_credit', status: 'posted', amount: round2(-n(r.amount)), posted_on: postedOn, member_id: r.member_id, reference: r.number, reason_text: `Refund by ${i.method === 'bank' ? 'bank transfer' : i.method}, ${i.proof}: ${r.reason}`.slice(0, 250), requested_by: r.requested_by, approved_by: r.decided_by, approved_at: r.decided_at });
       await update(ctx, 'member_refund', r.id, { status: 'sent', method: i.method, sent_on: i.sent_on, sent_by: ctx.user.id, proof: i.proof }, `Refund paid on ${usDay(i.sent_on)}`); await closeTask(ctx, taskKey(r.id, 'send')); return { status: 'sent' };
     });
   },

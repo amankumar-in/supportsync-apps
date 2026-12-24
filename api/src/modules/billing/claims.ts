@@ -8,7 +8,8 @@ import { fieldError } from '../../platform/actions.js';
 import { count, usDays } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { claimMac, macFor, macsOf, servicePlace } from './medicare-mac.js';
-import { billingPeople, providerFor, reportedOn, rulesOf } from './payer-rules.js';
+import { billingPeople, daysOfRule, providerFor, reportedOn, rulesOf } from './payer-rules.js';
+import { withIdentity } from './claim-identity.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
 import { routeForHand, WAY_WORDS, wayOf, routeMissing } from './claim-hand.js';
@@ -287,7 +288,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     referring: new Set(lineDocs.map((l) => l.referring?.npi ?? '')).size === 1 && lineDocs[0]?.referring?.npi ? lineDocs[0].referring : null,
     supervising: new Set(lineDocs.map((l) => l.supervising?.npi ?? '')).size === 1 && lineDocs[0]?.supervising?.npi ? lineDocs[0].supervising : null, otherPayers, ...(facility ? { facility: facility.doc } : {}), lines: lineDocs,
   };
-  return placed(doc, taxonomyRule as InterchangeOptions['taxonomy']);
+  return placed(await withIdentity(ctx, doc, claim, provider, lines), taxonomyRule as InterchangeOptions['taxonomy']);
 }
 
 /** Brings a claim's totals up to date from its charges and the ledger. */
@@ -353,7 +354,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
     const invoiced = !contract?.invoice_format && ((line.claim_form ?? contract?.claim_form) === 'invoice' || byInvoice.get(line.payer_id));
     const grouping = invoiced ? 'invoice' : contract?.claim_grouping ?? 'member_month';
     const period = grouping === 'invoice' ? `${date}|${line.rendering_user_id ?? ''}` : grouping === 'member_day' ? date : grouping === 'per_line' ? line.id : grouping === 'member_authorization' ? `${date.slice(0, 7)}|${line.authorization_id ?? ''}` : date.slice(0, 7);
-    const { provider, problem } = await providerFor(ctx, contract, date); if (problem) { skipped.push({ line: line.number, reason: problem }); continue; }
+    const { provider, problem } = await providerFor(ctx, contract, date, line); if (problem) { skipped.push({ line: line.number, reason: problem }); continue; }
     // Services of two Medicare contractors never share a claim.
     if (!macs.has(line.payer_id)) macs.set(line.payer_id, isMedicareB(await raw(ctx, 'payer', line.payer_id)) ? await macsOf(ctx, line.payer_id) : []);
     const contractors = macs.get(line.payer_id)!; const mac = contractors.length ? macFor(contractors, servicePlace(line, { provider, member: await raw(ctx, 'member', line.member_id), site: await siteOf(ctx, line) }), date)?.id ?? 'none' : '';
@@ -411,7 +412,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
     }
   }
   const sent = SENT.includes(String(claim.status)) || isVoid || claim.frequency === '7';
-  const filing = doc.serviceFrom && !sent ? filingStatus(doc.serviceFrom, filingTerms(contract, payer), today(ctx), settings.filingWarnDays) : { state: 'on_time', message: '' };
+  const filing = doc.serviceFrom && !sent ? filingStatus(doc.serviceFrom, filingTerms(contract, payer), today(ctx), payer ? daysOfRule(await rulesOf(ctx, payer.id, null, today(ctx)), 'filing_alert', settings.filingWarnDays) : settings.filingWarnDays) : { state: 'on_time', message: '' };
   const other = !isVoid && !claim.primary_claim_id && lines.length ? await query<{ number: string }>(
     `select c.number from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.id <> $2 and c.status not in ('voided', 'superseded') and c.primary_claim_id is null and coalesce(c.frequency, '1') <> '8'
         and exists (select 1 from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.member_id = $3 and (l.service_date, coalesce(l.service_code, l.revenue_code)) in (select service_date, coalesce(service_code, revenue_code) from o_service_line where claim_id = $2 and deleted_at is null)

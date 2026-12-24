@@ -2,6 +2,7 @@
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
 import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-rsvp.js';
+import { assertExport } from '../platform/record-rights.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
@@ -253,7 +254,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { id: string } }>('/api/calendar/calendars/:id/export.ics', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, 'calendar_event');
     const calendar = await requireCalendar(ctx, request.params.id, 'details');
     const rows = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null order by start_at limit 20000`, [ctx.agency.id, calendar.id]));
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -307,7 +308,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const date = q.date ?? agencyToday(ctx); const result = await agenda(ctx, date, Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
     if (q.format !== 'csv') return result;
     if (q.site_id) for (const day of result.days) day.events = day.events.filter((e) => (e as { site_id?: string | null }).site_id === q.site_id);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, 'calendar_event');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
   });

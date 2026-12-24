@@ -1,6 +1,6 @@
 // Rules an agency writes, holds on groups of charges, shared time and diagnosis codes that do not fit. Plain calculation; everything is fictional.
 import { describe, expect, it } from 'vitest';
-import { ageOn, conditionMet, conditionProblem, groupHoldFindings, homelessFinding, memberFitFindings, overlapKind, ruleFindings, type AgencyRule, type GroupHold, type RuleCondition, type RuleFacts } from '../../src/modules/billing/check-extras.js';
+import { ageOn, conditionMet, conditionProblem, groupHoldFindings, homelessFinding, memberFitFindings, overlapKind, ruleFinding, ruleFindings, ruleMet, type AgencyRule, type GroupHold, type RuleCondition, type RuleFacts } from '../../src/modules/billing/check-extras.js';
 
 const facts: RuleFacts = { payer: 'p1', program: 'ecm', staff: 'u1', code: 'G9008', modifier: ['U1', 'GQ'], diagnosis: ['F11.20', 'Z59.00'], place_of_service: '12', staff_classification: 'clinical', contact_method: 'phone', units: 9, minutes: 130, charge: 225, days_since_service: 40 };
 const c = (field: RuleCondition['field'], op: RuleCondition['op'], ...values: string[]): RuleCondition => ({ field, op, values });
@@ -15,9 +15,16 @@ describe('agency rules', () => {
     expect(conditionProblem(c('code', 'is'))).toBe('Enter a value.'); expect(conditionProblem(c('code', 'more_than', '5'))).toContain('numbers only'); expect(conditionProblem(c('units', 'more_than', 'many'))).toBe('Enter one number.'); expect(conditionProblem(c('units', 'more_than', '8'))).toBeNull(); expect(conditionProblem(c('diagnosis', 'is_empty'))).toBeNull();
   });
   it('speaks only when every condition is met, and never without one', () => {
-    const rule = (conditions: RuleCondition[]): AgencyRule => ({ id: 'r1', name: 'Long calls', conditions, level: 'hold', message: 'Check the call log.', owner: 'supervisor' });
-    expect(ruleFindings([rule([c('contact_method', 'is', 'phone'), c('minutes', 'more_than', '120')])], facts)).toEqual([{ code: 'agency_rule:r1', level: 'hold', reason: 'agency_rule', message: 'Check the call log.', owner: 'Supervisor' }]);
-    expect(ruleFindings([rule([c('contact_method', 'is', 'phone'), c('minutes', 'more_than', '200')]), rule([])], facts)).toEqual([]);
+    const rule = (conditions: RuleCondition[]): AgencyRule => ({ id: 'r1', name: 'Long calls', conditions, level: 'hold', message: 'Check the call log.', owner: 'supervisor', version: 2, applies: ['charge'] });
+    expect(ruleFindings([rule([c('contact_method', 'is', 'phone'), c('minutes', 'more_than', '120')])], facts, '2026-06-01')).toEqual([{ code: 'agency_rule:r1', level: 'hold', reason: 'agency_rule', message: 'Long calls, version 2: Check the call log.', owner: 'Supervisor' }]);
+    expect(ruleFindings([rule([c('contact_method', 'is', 'phone'), c('minutes', 'more_than', '200')]), rule([])], facts, '2026-06-01')).toEqual([]);
+    const dated = { ...rule([c('minutes', 'more_than', '120')]), effective_from: '2026-07-01', effective_to: '2026-07-31' }; expect(['2026-06-30', '2026-07-01', '2026-07-31', '2026-08-01'].map((d) => ruleFindings([dated], facts, d).length)).toEqual([0, 1, 1, 0]);
+  });
+  it('asks for a field only while it is empty, and never lets go of the modifier it added', () => {
+    const base = { id: 'r2', name: 'Referral', version: 1, applies: ['charge'] as const, conditions: [c('code', 'is', 'G9008')], message: 'Add it.', owner: 'billing' as const };
+    const ask = { ...base, applies: ['charge'], level: 'require', field: 'referring_provider' } as AgencyRule; expect(ruleFinding(ask, facts)).toMatchObject({ level: 'hold' }); expect(ruleFinding(ask, { ...facts, referring_provider: 'c1' })).toBeNull();
+    const set = { ...base, applies: ['charge'], conditions: [c('modifier', 'is_empty')], level: 'set', field: 'modifier', value: 'U4' } as AgencyRule; expect(ruleMet(set, { ...facts, modifier: [] })).toBe(true); expect(ruleMet(set, { ...facts, modifier: ['U4'] })).toBe(true); expect(ruleMet(set, { ...facts, modifier: ['U1', 'U4'] })).toBe(false); expect(ruleFinding(set, facts)).toBeNull();
+    expect(conditionMet(c('member_age', 'less_than', '21'), { ...facts, member_age: 20 })).toBe(true); expect(conditionMet(c('member_age', 'less_than', '21'), facts)).toBe(false);
   });
 });
 

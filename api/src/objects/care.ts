@@ -74,18 +74,24 @@ defineObject({
 });
 
 defineObject({
-  key: 'site', label: 'Site', plural: 'Sites', group: 'setup', icon: 'environment',
+  key: 'site', label: 'Site', plural: 'Sites', group: 'setup', icon: 'environment', outOfUse: { field: 'status', values: ['inactive'] },
   description: 'Offices and service locations',
   nameField: 'name',
   fields: [
     text('name', 'Site name', { required: true, searchable: true }), phone('phone', 'Phone'), phone('fax', 'Fax'), ...address(),
     pick('county', 'County', 'county_ca'), pick('place_of_service', 'Default place of service', 'place_of_service'),
-    text('npi', 'Site NPI', { format: 'npi' }), text('bill_type', 'Type of bill', { maxLength: 4, help: 'Four digits, for institutional claims.' }), pick('status', 'Status', 'active_status', { default: 'active' }),
+    text('npi', 'Site NPI', { format: 'npi' }), text('bill_type', 'Type of bill', { maxLength: 4, help: 'Four digits, for institutional claims.' }), pick('status', 'Status', 'active_status', { default: 'active', help: 'An inactive site stays on earlier records and cannot be chosen for new ones.' }), bool('is_primary', 'Main site', { default: false, help: 'One site is the main one.' }),
     text('hours', 'Hours'), num('rooms', 'Rooms'), num('member_capacity', 'Member capacity', { min: 0, help: 'Members with an active case at this site, in all programs. Enrolling more shows a warning.' }), pick('card_capture', 'Card capture', 'card_capture', { help: 'What Scan card opens first at this site.' }),
   ],
-  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'bill_type', 'hours', 'rooms', 'member_capacity', 'card_capture'] }],
-  listColumns: ['name', 'city', 'county', 'phone', 'status'],
+  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'is_primary', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'bill_type', 'hours', 'rooms', 'member_capacity', 'card_capture'] }],
+  listColumns: ['name', 'city', 'county', 'phone', 'is_primary', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
+  hooks: { beforeSave: async (ctx, next, existing) => {
+    const [main] = await ctx.query<{ id: string }>(`select id from o_site where agency_id = $1 and is_primary and deleted_at is null and id is distinct from $2 limit 1`, [ctx.agencyId, existing?.id ?? null]);
+    const active = (next.status ?? existing?.status ?? 'active') !== 'inactive'; if (!existing && !main && active) next.is_primary = true;
+    const is = next.is_primary ?? existing?.is_primary ?? false; if (!is) return; if (!active) throw fieldError('status', 'This is the main site. Make another site the main one first.');
+    if (main) await ctx.query(`update o_site set is_primary = false where agency_id = $1 and is_primary and id is distinct from $2`, [ctx.agencyId, existing?.id ?? null]);
+  } },
 });
 
 defineObject({
@@ -96,7 +102,7 @@ defineObject({
     text('name', 'Payer name', { required: true, searchable: true }), text('short_name', 'Short name'),
     pick('type', 'Payer type', 'payer_type', { required: true }), pick('category', 'Payer category', 'payer_category'), pick('status', 'Status', 'active_status', { default: 'active' }),
     ref('organization_id', 'Organization', 'organization'),
-    text('payer_id', 'Payer ID (claims)', { }), text('eligibility_payer_id', 'Payer ID (eligibility)'),
+    text('payer_id', 'Payer ID (claims)', { searchable: true }), text('eligibility_payer_id', 'Payer ID (eligibility)', { searchable: true }),
     text('edi_receiver_id', 'Receiver ID (ISA08)'), text('dhcs_plan_code', 'Plan code'),
     pick('incident_to_reporting', 'Incident-to reporting', 'incident_to_reporting'),
     pick('eligibility_transport', 'Eligibility check method', 'eligibility_transport', { default: 'default' }),
@@ -109,7 +115,7 @@ defineObject({
     num('eligibility_days_back', 'Oldest date asked about (days back)', { min: 0, max: 3650 }), num('eligibility_days_ahead', 'Latest date asked about (days ahead)', { min: 0, max: 730 }), bool('eligibility_no_dependents', 'Every member has an ID of their own', { default: false }), text('eligibility_rules_source', 'Source of the eligibility rules', { maxLength: 200 }),
     pick('claim_route', 'Claim submission method', 'claim_route'), pick('coding_edits', 'National coding edits (NCCI)', 'coding_edits', { default: 'not_confirmed', help: 'CMS lets a managed care plan choose whether it uses them.' }), bool('edi_test_mode', 'Test files only', { default: false, help: 'Test files only. Never counts as a claim sent for payment.' }), pick('correction_method', 'Correction method', 'correction_method', { default: 'not_confirmed' }), num('timely_filing_days', 'Timely filing limit (days)', { }), text('change_source', 'Change source', { help: 'Required when you change a field that decides what is billed or paid. Name the document and page.' }),
     text('provider_portal_url', 'Provider portal'), phone('provider_services_phone', 'Provider services phone'), email('edi_support_email', 'EDI support email'),
-    text('claims_address', 'Paper claims address'), multi('counties', 'Counties served', 'county_ca'),
+    ...address(), text('claims_address', 'Paper claims address (one line)'), multi('counties', 'Counties served', 'county_ca'),
     bool('requires_auth_ecm', 'Authorization required'), num('renewal_lead_days', 'Renewal due (days before the end)', { default: 10, min: 0, max: 120, help: 'CenCal Health’s public guide says at least 10. Not confirmed by contract.' }), num('ack_window_days', 'Acknowledgment window (days)'), text('ack_window_ref', 'Source of the acknowledgment window', { maxLength: 200, help: 'The contract, manual or letter that says so. Without it no due date is set.' }),
     pick('form_set', 'Plan forms', 'plan_form_set', { }), text('form_set_ref', 'Written confirmation (another plan’s forms)', { maxLength: 200, help: 'Needed when these forms belong to another health plan: where this plan says that it takes them.' }), num('form_ack_days', 'Form acknowledgment (days)', { min: 1, max: 90 }), num('form_answer_days', 'Form answer (days)', { min: 1, max: 365 }), text('form_days_ref', 'Source of the form deadlines', { maxLength: 200, help: 'The contract, manual or letter that says so. Without it the deadlines show as Not confirmed.' }),
     pick('form_copy', 'Accepts forms completed on a computer', 'plan_accepts', { default: 'unknown' }), text('form_copy_ref', 'Written confirmation (completed forms)', { maxLength: 200 }), area('form_copy_note', 'Conditions (completed forms)'), pick('form_esign', 'Accepts electronic signatures on forms', 'plan_accepts', { default: 'unknown' }), text('form_esign_ref', 'Written confirmation (signatures)', { maxLength: 200 }), pick('verbal_consent', 'Accepts a recorded verbal consent', 'plan_accepts', { default: 'unknown' }), text('verbal_consent_ref', 'Written confirmation (verbal consent)', { maxLength: 200 }), pick('status_route', 'Referral statuses go by', 'status_route', { }),
@@ -124,16 +130,18 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
     { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'category', 'status', 'organization_id', 'counties'] },
     { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'eligibility', label: 'Eligibility rules', columns: 2, collapsed: true, fields: ['eligibility_test_mode', 'eligibility_transport_next', 'eligibility_transport_from', 'eligibility_fallback', 'eligibility_alert_after', 'eligibility_search', 'eligibility_provider_npi', 'eligibility_provider_number', 'eligibility_service_types', 'eligibility_days_back', 'eligibility_days_ahead', 'eligibility_no_dependents', 'eligibility_rules_source'] },
-    { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
+    { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', ...addressKeys(), 'claims_address'] },
     { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'ack_window_ref', 'form_set', 'form_set_ref', 'form_copy', 'form_copy_ref', 'form_copy_note', 'form_esign', 'form_esign_ref', 'verbal_consent', 'verbal_consent_ref', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'plan_closed_days', 'plan_open_days', 'plan_holidays_ref', 'closure_notice_how', 'closure_notice_ref', 'notes'] },
   ],
-  listColumns: ['name', 'type', 'payer_id', 'claim_route', 'timely_filing_days', 'status'],
+  listColumns: ['name', 'type', 'payer_id', 'city', 'state', 'claim_route', 'timely_filing_days', 'status'],
   related: [{ object: 'coverage', field: 'payer_id', label: 'Members covered' }, { object: 'authorization', field: 'payer_id' }],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: { beforeSave: async (ctx, next, existing) => {
     for (const k of ['plan_closed_days', 'plan_open_days']) { const bad = String(next[k] ?? '').split('\n').find((l) => l.trim() && !/^\s*(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])\/\d{4}\b/.test(l)); if (bad) throw fieldError(k, `Start each line with a date as MM/DD/YYYY: “${bad.trim().slice(0, 40)}”.`); }
     // Two plans that share a website or an owner are still two plans: the forms of one are used for the other only when that one says so (PROG-245).
     if (next.form_set !== undefined || next.form_set_ref !== undefined || next.name !== undefined) { const { foreignForms } = await import('../modules/planforms/maps.js'); const { planNamed } = await import('../modules/platform-console/registry.js'); const all = { ...(existing ?? {}), ...next }; const plan = planNamed(all.name, all.short_name); if (plan && foreignForms(all, plan)) throw fieldError('form_set_ref', 'Written confirmation is required: these forms belong to another health plan.'); }
+    // Claims on paper print the address in one line: it follows the parts, unless there are none.
+    if (['street', 'unit', 'city', 'state', 'zip'].some((k) => next[k] !== undefined)) { const a = { ...(existing ?? {}), ...next } as Record<string, unknown>; const last = [a.state, a.zip].filter(Boolean).join(' '); const line = [a.street, a.unit, a.city, last].filter(Boolean).join(', '); if (line) next.claims_address = line; }
     return guardSetup('payer', { allowCreate: true })(ctx, next, existing);
   } },
 });
@@ -148,7 +156,7 @@ defineObject({
     date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death', { requiredWhen: [{ field: 'status', in: ['deceased'] }] }), pick('death_source', 'How the death was learned', 'death_source', { requiredWhen: [{ field: 'date_of_death', set: true }] }),
     pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'), pick('sexual_orientation', 'Sexual orientation', 'sexual_orientation'), pick('marital_status', 'Marital status', 'marital_status'),
     multi('race', 'Race', 'race'), pick('ethnicity', 'Ethnicity', 'ethnicity'), text('plan_race_code', 'Plan race and ethnicity code', { readOnly: true }),
-    pick('status', 'Status', 'member_status', { default: 'prospect', required: true }),
+    pick('status', 'Status', 'member_status', { default: 'prospect', required: true }), pick('category', 'Member category', 'member_category'),
     pick('inactive_reason', 'Reason inactive', 'member_inactive_reason', { requiredWhen: [{ field: 'status', in: ['inactive'] }], visibleWhen: { field: 'status', in: ['inactive'] } }), date('inactive_on', 'Inactive since', { visibleWhen: { field: 'status', in: ['inactive'] } }),
     text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true, unique: true }), text('mbi', 'Medicare ID (MBI)', { format: 'mbi', sensitive: true }),
     text('ssn', 'Social Security number', { format: 'ssn', sensitive: true, offByDefault: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
@@ -475,7 +483,7 @@ defineObject({
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
     /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'Tick when the person has no number on file. The state form then prints 0000000000 in its place.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
-    multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
+    multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), multi('reasons', 'Reason categories', 'referral_reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
     json('not_same_ids', 'Members marked as different people', { readOnly: true }), json('criteria_ticks', 'Eligibility ticks', { readOnly: true }), json('criteria_decisions', 'Eligibility decisions', { readOnly: true }), json('criteria_locked', 'Checklist locked', { readOnly: true }),
     json('criteria_history', 'Earlier reviews', { readOnly: true }), json('program_criteria', 'Program eligibility marks', { readOnly: true }), json('program_eligibility_override', 'Program eligibility override', { readOnly: true }), json('other_program_answers', 'Other program answers', { readOnly: true }),
@@ -494,7 +502,7 @@ defineObject({
     { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'member_aware', 'member_agrees', 'member_agreed_on', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
     { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'service_key', 'same_request_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_contracted'] },
-    { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
+    { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reasons', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
     { key: 'loop', label: 'Referral status', columns: 3, fields: ['referral_type', 'referrer_kind', 'needs_authorization', 're_referral_of_id', 'loop_status', 'loop_status_date', 'loop_closure_reason', 'plan_reference', 'notes'] },
   ],
@@ -662,10 +670,14 @@ defineObject({
       }
       // Excluding somebody says why; staff then choose the closure reason that goes with it (MEMB-203).
       if (!ctx.system && next.engagement_status === 'excluded' && existing?.engagement_status !== 'excluded' && !String(next.engagement_reason ?? '').trim()) throw fieldError('engagement_reason', 'Say why the member is excluded.');
+      // A status inside one stage ends with that stage.
+      if (existing?.sub_status && stage !== existing.stage && next.sub_status === undefined && (await picklistOptions(ctx.agencyId, 'episode_sub_status')).some((o) => o.value === existing.sub_status && o.in_stage && o.in_stage !== stage)) next.sub_status = null;
       // The agency's case statuses in this program: which may follow which, and what each counts as for the state (MEMB-145).
       const status = next.sub_status === undefined ? existing?.sub_status : next.sub_status;
       if (status && status !== existing?.sub_status) {
         const [program] = await ctx.query<{ case_statuses: Array<{ status: string; engagement: string | null; next: string[] }> | null }>('select case_statuses from o_program where agency_id = $1 and id = $2', [ctx.agencyId, next.program_id ?? existing?.program_id]);
+        // A status inside one stage of the case belongs to that stage (the agency's own steps within the fixed ones).
+        if (!ctx.system) { const own = (await picklistOptions(ctx.agencyId, 'episode_sub_status')).find((o) => o.value === status); if (own?.in_stage && own.in_stage !== stage) throw fieldError('sub_status', `“${own.label}” is for cases in another stage. Choose a status of this one.`); }
         const from = program?.case_statuses?.find((r) => r.status === existing?.sub_status); const to = program?.case_statuses?.find((r) => r.status === status);
         if (!ctx.system && from?.next.length && !from.next.includes(String(status))) throw fieldError('sub_status', 'In this program a case cannot move to that status from the one it has. The program’s Case statuses tab lists the moves allowed.');
         if (to?.engagement && to.engagement !== (next.engagement_status ?? existing?.engagement_status)) { next.engagement_status = to.engagement; next.engagement_status_date = await todayAt(ctx.query, ctx.agencyId); }

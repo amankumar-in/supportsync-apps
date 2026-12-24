@@ -10,13 +10,18 @@ import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { act } from '../../cards/data';
 import { DevicesCard } from '../../setup/DevicesCard';
-import { DateInput } from '../../../platform/FieldInput';
+import { DateInput, LookupInput } from '../../../platform/FieldInput';
+import { ListInput } from '../../../platform/ListInput';
+import { Ask } from '../../programs/Ask';
+import { CopyAccess } from './CopyAccess';
+import { RightsPanel } from './RightsPanel';
 import { useWorkforce, useWorkforceRefresh } from './shared';
 import { Notice, Status } from '../../../ui/Page';
 import { toneOf } from '../../../ui/tone';
 
 interface Access {
   membership_id: string; user_id: string; name: string; email: string; status: 'invited' | 'active' | 'deactivated'; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; passkeys: number; added_at: string;
+  site_id: string | null; site: string | null; program_ids: string[]; programs: string[]; can_change_places: boolean;
   last_active: string | null; joined_at: string | null; never_joined: boolean; self: boolean; can_change_role: boolean;
   invitation: { id: string; token: string; expires_at: string; created_at: string; invited_by: string | null; expired: boolean } | null;
 }
@@ -46,6 +51,10 @@ export function CodeOnce({ code, label }: { code: string; label: string }) {
 const STATUS = { invited: { label: 'Invited', color: 'blue' }, active: { label: 'Active', color: 'green' }, deactivated: { label: 'Inactive', color: undefined } } as const;
 
 interface Held { role: string; access_ends_on: string | null; one_only: boolean; more: Array<{ id: string; role_id: string; name: string; starts_on: string | null; ends_on: string | null }> }
+interface RoleCheck { blocked: string | null; both_sides: string[]; adds: number; removes: number }
+const checkRole = (user_id: string, role_id: string, as_main: boolean) => act<RoleCheck>('check_role_for_staff', { user_id, role_id, as_main });
+/** Steps that need two people, when one person would hold both sides. */
+const bothSides = (name: string, c: RoleCheck | undefined) => Boolean(c?.both_sides.length) && { tone: 'info' as const, title: `${name} could do both sides of a step that needs two people`, why: `${c!.both_sides.join('. ')}. A second person still has to approve what ${name} asks for.` };
 const datesOf = (r: { starts_on: string | null; ends_on: string | null }) => [r.starts_on && `from ${formatDate(r.starts_on)}`, r.ends_on && `through ${formatDate(r.ends_on)}`].filter(Boolean).join(' ');
 
 export function AccessTab({ userId }: { userId: string }) {
@@ -57,13 +66,18 @@ export function AccessTab({ userId }: { userId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string; link?: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
-  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>();
+  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>(); const [panel, setPanel] = useState<'rights' | 'copy' | 'places' | null>(null);
+  const chosen = Form.useWatch('role_id', role); const checked = useQuery({ queryKey: ['workforce', 'role-check', userId, chosen], enabled: adding && Boolean(chosen), queryFn: () => checkRole(userId, chosen!, false) }).data;
   if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
   const a = access.data;
   const run = async (key: string, work: () => Promise<unknown>, done: string) => {
     setBusy(key);
     try { await work(); void message.success(done); await refresh(); return true; } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Something went wrong.'); return false; } finally { setBusy(null); }
+  };
+  const changeRole = async (roleId: string) => {
+    const name = roles.data?.roles.find((r) => r.id === roleId)?.name; let c: RoleCheck; try { c = await checkRole(userId, roleId, true); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Something went wrong.'); return; }
+    modal.confirm({ title: `Change role to ${name}?`, content: <><p>What {a.name} can view and change follows the new role from their next page.</p><Notice of={[bothSides(a.name, c)]} /></>, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') });
   };
   const save = (key: string, json: Record<string, unknown>, done: string) => run(key, () => api(`/api/setup/users/${a.membership_id}`, { method: 'PATCH', json }), done);
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });
@@ -87,10 +101,17 @@ export function AccessTab({ userId }: { userId: string }) {
       <Modal open={adding} title={`Add a role for ${a.name}`} okText="Add role" confirmLoading={busy === 'more'} onCancel={() => setAdding(false)} onOk={() => role.submit()} destroyOnHidden>
         <Form form={role} layout="vertical" onFinish={(v) => void run('more', () => act('add_staff_role', { user_id: userId, role_id: v.role_id, starts_on: v.starts_on ?? null, ends_on: v.ends_on ?? null }), 'Role added').then((ok) => { if (ok) { setAdding(false); void held.refetch(); } })}>
           <Form.Item name="role_id" label="Role" extra={`${a.name} can then do what either role allows.`} rules={[{ required: true, message: 'Role is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.id !== a.role_id && !held.data?.more.some((m) => m.role_id === r.id)).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
+          <Notice of={[Boolean(checked?.blocked) && { tone: 'bad', title: checked!.blocked! }, bothSides(a.name, checked)]} />
           <Form.Item name="starts_on" label="Start date"><DateInput /></Form.Item>
           <Form.Item name="ends_on" label="End date" extra="The role ends by itself after this day."><DateInput /></Form.Item>
         </Form>
       </Modal>
+      {panel === 'rights' && <RightsPanel userId={userId} name={a.name} onClose={() => setPanel(null)} />}
+      {panel === 'copy' && <CopyAccess userId={userId} name={a.name} onClose={() => { setPanel(null); void refresh(); }} />}
+      {panel === 'places' && <Ask title="Site and programs" ok="Save" done="Site and programs saved" onClose={() => setPanel(null)} initial={{ site_id: a.site_id, program_ids: a.program_ids }} run={(v) => act('set_staff_places', { user_id: userId, site_id: v.site_id ?? null, program_ids: v.program_ids ?? [] })}>
+        <Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={a.site ?? undefined} /></Form.Item>
+        <Form.Item name="program_ids" label="Programs"><ListInput listOf="program" placeholder="None" /></Form.Item>
+      </Ask>}
       <Descriptions bordered size="small" column={1} className="wf-access" items={[
         { key: 'status', label: 'Access', children: (
           <Space wrap>
@@ -110,7 +131,7 @@ export function AccessTab({ userId }: { userId: string }) {
         ) },
         { key: 'role', label: 'Role', children: a.can_change_role ? (
           <Select aria-label="Role" className="wf-access-field" value={a.role_id} loading={busy === 'role' || roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.in_use !== false || r.id === a.role_id).map((r) => ({ value: r.id, label: r.name }))}
-            onChange={(roleId: string) => modal.confirm({ title: `Change role to ${roles.data?.roles.find((r) => r.id === roleId)?.name}?`, content: `What ${a.name} can view and change follows the new role from their next page.`, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') })} />
+            onChange={(roleId: string) => void changeRole(roleId)} />
         ) : <>{a.role_name} <Typography.Text type="secondary">Requires permission to manage roles</Typography.Text></> },
         ...(held.data ? [{ key: 'more', label: 'Additional roles', children: (
           <div className="wf-stack">
@@ -119,6 +140,8 @@ export function AccessTab({ userId }: { userId: string }) {
           </div>
         ) }, { key: 'ends', label: 'Access ends', children: a.self ? formatDate(held.data.access_ends_on) || 'No end date' : <DateInput aria-label="Access ends" className="wf-access-field" value={held.data.access_ends_on ?? undefined} onChange={(v) => void run('ends', () => act('set_access_end', { user_id: userId, ends_on: v || null }), 'Saved').then(() => held.refetch())} /> }] : []),
         ...(a.can_change_role && !a.self ? [{ key: 'devices', label: 'Devices', children: <Button size="small" onClick={() => setDevices(true)}>Show devices</Button> }] : []),
+        { key: 'rights', label: 'Rights', children: <Space wrap><Button size="small" onClick={() => setPanel('rights')}>What this person can do</Button>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('copy')}>Copy access from a colleague</Button>}</Space> },
+        { key: 'places', label: 'Site and programs', children: <Space wrap><span>{[a.site, ...a.programs].filter(Boolean).join(', ') || 'None'}</span>{a.can_change_places && <Button size="small" onClick={() => setPanel('places')}>Edit</Button>}</Space> },
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
         ...(a.status === 'active' ? [
           { key: 'password', label: 'Password', children: a.self ? 'Change it in your settings' : <Button size="small" loading={busy === 'reset'} onClick={() => setResetting(true)}>Reset password</Button> },

@@ -24,6 +24,7 @@ import { getObject, getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 import { build270, validate270, type Build270Input } from './build270.js';
 import { cinWarning } from '../../lib/cin.js';
+import { eligibilityAsker } from '../billing/claim-identity.js';
 import { comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
@@ -223,6 +224,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
     const { approvedRoute, registeredNpis } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
     if (!route || !registeredNpis(route).includes(providerNpi)) throw badRequest(`NPI ${providerNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
   }
+  const asker = await eligibilityAsker(ctx, payerId, member.care_manager_id, serviceDate);
   const providerName = str(provider?.legal_name) || str(ctx.agency.legal_name) || ctx.agency.name;
 
   const sex = str(member.sex_at_birth).toLowerCase();
@@ -244,7 +246,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
     receiver: { id: str(payer.edi_receiver_id) || str(payer.eligibility_payer_id) || str(payer.payer_id) },
     usage: await eligibilityUsage(ctx, payer, transport),
     payer: { name: str(payer.name), id: str(payer.eligibility_payer_id) || str(payer.payer_id) },
-    provider: { name: providerName, npi: providerNpi, taxonomy: null, payerNumber: str(payer.eligibility_provider_number) || null },
+    provider: asker ? { name: asker.lastName, firstName: asker.firstName, entityType: '1', npi: asker.npi, taxonomy: asker.taxonomy, payerNumber: asker.payerNumber } : { name: providerName, npi: providerNpi, taxonomy: null, payerNumber: str(payer.eligibility_provider_number) || null },
     subscriber: isDependent
       ? { ...splitName(subscriberName), memberId: subscriberId, dateOfBirth: dateOnly(coverage?.subscriber_date_of_birth) || null, groupNumber: str(coverage?.group_number) || null }
       : { ...patient, memberId: subscriberId, groupNumber: str(coverage?.group_number) || null },

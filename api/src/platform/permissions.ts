@@ -1,8 +1,8 @@
-// What roles can be allowed to do. Record types add four permissions each (view, create, edit, delete);
+// What roles can be allowed to do. Record types add these permissions each (view, create, edit, delete, export, print, approve, and import);
 // the list below covers everything that is not a simple record action.
 import { allObjects } from './registry.js';
 
-export const recordActions = ['view', 'create', 'edit', 'delete'] as const;
+export const recordActions = ['view', 'create', 'edit', 'delete', 'export', 'print', 'approve'] as const;
 export type RecordAction = (typeof recordActions)[number];
 
 export const specialPermissions = [
@@ -99,7 +99,7 @@ export const specialPermissions = [
 
 export function permissionCatalog() {
   return {
-    // Importing is allowed for each record type on its own. It works only together with "Import records from files".
+    // Importing and exporting are allowed for each record type on their own. They work only together with "Import records from files" and "Export lists and reports".
     actions: [...recordActions, 'import'],
     objects: allObjects().map((o) => ({ key: o.key, label: o.plural, group: o.group })),
     special: specialPermissions.map((p) => ({ ...p })),

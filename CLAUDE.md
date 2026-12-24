@@ -92,6 +92,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Each record type has view, create, edit and delete; anything else is a named permission in `platform/permissions.ts`,
   given to roles in `platform/default-roles.ts` (existing agencies receive it through a start-up step like
   `modules/compliance/role-sync.ts`).
+- Export, print and approve are rights of each record type too (`<type>.export`, `.print`, `.approve`), beside `data.export`: code that makes a file of records calls `assertExport`, a printed record `assertPrint`, a decision `assertApprove`
+  (`platform/record-rights.ts`), and the web asks `can('data.export&<type>.export')`. A document category can be closed to all but some roles, teams and people (`doc_category_access`, in `copyClause`).
 - The server decides, every time (`requireMember`, `assertCan`, the engine). The screen hides what the role cannot do.
 - "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
   every record type without a member link is in one of its two lists, or a test fails.
@@ -157,6 +159,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Roles** (`platform/staff-roles.ts`): the main role (`membership.role_id`) names a person's work and decides where work is routed; additional roles with dates (`staff_role`) only add to what they may do. Whether somebody may do a thing is `ctx.can`, and in SQL `held_permissions(m.agency_id, m.user_id)`, never `r.permissions`;
   how far they see is `reachOf(ctx, object)`, and what is given to a role asks `heldIds(ctx)`. What a role can never have is `lockOf`. Whether somebody is in training is `isTrainee(ctx)`, which also knows roles made from Trainee; a safety hold stops a trainee whatever their role opens. A role somebody had is retired (`retired_at`), so a list to choose from adds `retired_at is null`. The administrator of a real agency opens no cases (`no_cases`).
   Access ends in one place only, `endAccess` in `workforce/leaving.ts`, whichever way it comes: sessions, authenticator, devices, shared lists and open work. Nobody approves their own request.
+- **Access to a field**: per role on standard and custom fields (`platform/fields.ts`); with several roles the widest counts. A hidden standard field stays readable to code and leaves only the answers, so a check never goes silent. What nobody can hide is `SAFETY_FIELDS`.
+  A masked or protected value (`display: 'masked'`, `kind`) reads as dots everywhere; one value opens through `show-value`, with an audit entry. The rules of a stage (`moves_to`, `required`, `roles`) stand on its picklist value; every move is kept in `stage_move`.
 - Every new password goes through `passwordProblem` (`auth/passwords.ts`). Sign-in limits are read from `policyOf(agency)`, never from a constant.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.

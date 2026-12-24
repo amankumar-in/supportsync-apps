@@ -5,19 +5,20 @@ import type { Ctx } from '../lib/context.js';
 import { count } from '../lib/words.js';
 import { tableOf } from './ddl.js';
 import { compileFormula, fieldAt, fieldsIn, FormulaError, parseFormula, type FormulaEnv, type Kind } from './formula.js';
+import { mustBeSeen } from './safety-fields.js';
 import type { FieldDef, FieldType, Filter, ObjectDef, PicklistOption, SectionDef } from './types.js';
 
 export interface FieldRow { key: string; label: string; type: FieldType; config: Record<string, unknown> }
 /** The settings kept with a custom field. A setup pack carries the same ones. */
-export const FIELD_SETTINGS = ['required', 'help', 'sensitive', 'picklist', 'ref', 'default', 'placeholder', 'unique', 'maxLength', 'min', 'max', 'decimals', 'pattern', 'dates', 'after', 'dependsOn', 'visibleWhen', 'access', 'formula', 'rollup', 'numbering', 'display', 'quickAdd', 'offFilters'] as const;
+export const FIELD_SETTINGS = ['required', 'help', 'sensitive', 'picklist', 'ref', 'default', 'placeholder', 'unique', 'maxLength', 'min', 'max', 'decimals', 'pattern', 'patternMessage', 'dates', 'after', 'dependsOn', 'visibleWhen', 'access', 'kind', 'formula', 'rollup', 'numbering', 'display', 'quickAdd', 'offFilters'] as const;
 /** What an agency may set on a field that comes with the product, besides its name, help and whether it is required. */
-export const STANDARD_SETTINGS = ['placeholder', 'default', 'dependsOn', 'quickAdd', 'offFilters'] as const;
+export const STANDARD_SETTINGS = ['placeholder', 'default', 'dependsOn', 'quickAdd', 'offFilters', 'access'] as const;
 
 export function customField(row: FieldRow, required: boolean): FieldDef {
   const settings = Object.fromEntries(FIELD_SETTINGS.filter((k) => row.config[k] !== undefined && row.config[k] !== null && row.config[k] !== '').map((k) => [k, row.config[k]])) as Partial<FieldDef>;
   const computed = Boolean(settings.formula || settings.rollup);
   return {
-    ...settings, key: row.key, label: row.label, type: row.type, custom: true, required: !computed && row.type !== 'autonumber' && (Boolean(row.config.required) || required), sensitive: Boolean(row.config.sensitive),
+    ...settings, key: row.key, label: row.label, type: row.type, custom: true, required: !computed && row.type !== 'autonumber' && (Boolean(row.config.required) || required), sensitive: Boolean(row.config.sensitive || row.config.kind || row.config.display === 'masked'),
     searchable: !computed && (row.type === 'text' || row.type === 'autonumber'), ...(computed ? { readOnly: true } : {}),
   };
 }
@@ -60,6 +61,7 @@ export function linkComputed<T extends Linked>(objects: Map<string, T>, options:
     settle(o, from); if (from.problem) throw new FormulaError(`“${from.label}” does not work: ${from.problem}`);
     const { types, fields } = field.needs!(); const its = from.needs?.();
     if (o !== own) types.add(o.key); for (const k of its?.types ?? []) types.add(k); if (from.custom) fields.push(from, ...(its?.fields ?? []));
+    if (from.kind || from.display === 'masked') throw new FormulaError(`“${from.label}” is protected, so no other field can show it or count it.`);
     if (from.sensitive) field.sensitive = true;
   };
   const settle = (o: T, field: FieldDef): void => {
@@ -109,7 +111,9 @@ type Viewed = { key: string; fields: FieldDef[]; fieldMap: Map<string, FieldDef>
 /** This role always sees every field, so that a mistake here can be put right. */
 export const OPEN_ROLE = 'agency_admin';
 const closedTo = (ctx: Ctx, own: string, f: FieldDef, level: 'hidden' | 'read'): boolean => {
-  const role = ctx.role?.key; const says = (x: FieldDef) => (role && role !== OPEN_ROLE ? x.access?.[role] : undefined);
+  // With more than one role a person may do what any of them allows: a field is closed only when every role closes it.
+  const roles = ctx.role ? (ctx.role.held?.length ? ctx.role.held.map((r) => r.key) : [ctx.role.key]) : []; const open = !roles.length || roles.includes(OPEN_ROLE);
+  const says = (x: FieldDef): 'hidden' | 'read' | undefined => { if (open || !x.access || (!x.custom && mustBeSeen(own, x.key))) return undefined; const all = roles.map((r) => x.access![r]); return all.some((v) => !v) ? undefined : all.includes('read') ? 'read' : 'hidden'; };
   if (level === 'read') return says(f) === 'read';
   return says(f) === 'hidden' || Boolean(f.needs?.().fields.some((x) => says(x) === 'hidden')) || [...(f.needs?.().types ?? [])].some((k) => k !== own && !ctx.can(`${k}.view`));
 };
@@ -134,8 +138,12 @@ export function fieldsFor<T extends Viewed>(ctx: Ctx, o: T, write = false): T {
     ...o, fields: o.fields.filter((f) => there(f.key)).map(shape), fieldMap: new Map([...o.fieldMap].filter(([k]) => there(k)).map(([k, f]) => [k, shape(f)])),
     sections: o.sections.map((s) => ({ ...s, fields: s.fields.filter(there) })), listColumns: o.listColumns.filter(there),
   };
+  const own = [...hidden].filter((k) => !o.fieldMap.get(k)?.custom); if (!write && own.length) (view as { concealed?: string[] }).concealed = own;
   kept.set(id, view); return view;
 }
+
+/** The fields of the record type that this person's role keeps closed to changes, with their name. Nobody's change is dropped without a word. */
+export const closedFields = (ctx: Ctx, o: Viewed): FieldDef[] => guardedFields(o).filter((f) => f.access && (closedTo(ctx, o.key, f, 'read') || closedTo(ctx, o.key, f, 'hidden')));
 
 // ---------- The rules of a field's settings, checked on every save ----------
 
@@ -151,7 +159,7 @@ export function settingProblems(fields: FieldDef[], s: Saving): Array<{ path: st
     const v = s.value(f.key); const say = (message: string) => out.push({ path: f.key, message: `${f.label}: ${message}` }); if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) continue;
     const day = (x: unknown) => (typeof x === 'string' && x.length > 10 ? s.dayOf(x) : x instanceof Date ? s.dayOf(x.toISOString()) : String(x));
     if (s.changed.has(f.key)) {
-      if (f.pattern && typeof v === 'string' && !patternFits(f.pattern, v)) say(`use the form ${f.pattern.replace(/9/g, '0')}.`);
+      if (f.pattern && typeof v === 'string' && !patternFits(f.pattern, v)) say(f.patternMessage ?? `use the form ${f.pattern.replace(/9/g, '0')}.`);
       if (f.decimals !== undefined && typeof v === 'number' && Math.abs(v * 10 ** f.decimals - Math.round(v * 10 ** f.decimals)) > 1e-6) say(f.decimals ? `use ${count(f.decimals, 'decimal')} or fewer.` : 'enter a whole number.');
       if (f.dates === 'not_future' && day(v) > s.today) say('enter today or an earlier date.');
       if (f.dates === 'not_past' && day(v) < s.today) say('enter today or a later date.');

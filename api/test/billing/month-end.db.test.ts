@@ -32,7 +32,7 @@ describe.skipIf(!url)('month end', () => {
     expect(f.aging.rows.reduce((n: number, r: any) => n + r.total, 0)).toBeCloseTo(charge - 40, 2);
   });
   it('closes only when each open item was worked or accepted with a note, and keeps the packet', async () => {
-    await expect(act('close_billing_month', { period: '2026-11' })).rejects.toThrow(/Some items are still open: .*Approved claims not sent \(1\)/); await expect(act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: '' })).rejects.toThrow('Note is required.');
+    await expect(act('close_billing_month', { period: '2026-11' })).rejects.toThrow(/Some items are still open: .*Approved claims not submitted \(1\)/); await expect(act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: '' })).rejects.toThrow('Note is required.');
     await expect(act('accept_month_item', { period: '2026-11', item: 'held_charges', note: 'ZZTEST' })).rejects.toThrow('Nothing is open'); await expect(act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: 'ZZTEST' }, without('billing.close_period'))).rejects.toThrow();
     await act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: 'ZZTEST: goes out next week' }); expect(await item('2026-11', 'approved_not_sent')).toMatchObject({ state: 'accepted', count: 1, earlier: 0, note: { by: 'Avery Admin' } });
     await act('reopen_month_item', { period: '2026-11', item: 'approved_not_sent' }); expect((await item('2026-11', 'approved_not_sent')).state).toBe('open'); await act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: 'ZZTEST: goes out next week' });

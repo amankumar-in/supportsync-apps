@@ -315,6 +315,8 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'There was nobody to tell.' };
       if (dryRun) return done(`Would notify one person: "${title}".`, { user_id: who.userId });
       if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, who.userId])).length) return { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };
+      // Being told about a record is a way of reading it: whoever has no role that opens this kind of record is not told (CUST-218).
+      const type = getObject(object); if (type && !type.everyoneViews && !(await query<{ may: boolean }>(`select $3 = any(held_permissions($1, $2)) as may`, [agencyId, who.userId, `${object}.view`]))[0]?.may) return { ...base, status: 'skipped', detail: `That person’s role does not open ${type.plural.toLowerCase()}.` };
       // Each person chooses whether it also comes by email or as an alert on the phone; those never hold the words.
       await notifyPerson(agencyId, who.userId, { event: 'automation.notice', title, body: action.body && !shut ? render(action.body, scope, options) : null, link: actionEnv.gone ? null : `/o/${object}/${recordId}`, kind: 'automation' });
       return done(`Notified one person: “${action.title.replace(/\{\{[^}]+\}\}/g, '…')}”.`, { user_id: who.userId });

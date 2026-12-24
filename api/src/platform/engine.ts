@@ -1,6 +1,9 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { readAddress, writeAddress } from './addresses.js';
+import { mayOpenTags } from './sensitive.js';
+import { htmlWords, safeHtml } from '../lib/safe-html.js';
 import { reachOf, isTrainee } from './staff-roles.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
@@ -19,7 +22,7 @@ import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from
 import { holdsMember, isCompanyAgency } from '../modules/platform-console/holdings.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
-import { changesFor, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
+import { changesFor, closedFields, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
 import { sqlText } from './formula.js';
 import { AGENCY_WIDE } from './agency-wide.js';
 import { logChosen, maySaveBeyond } from './lookup-purposes.js';
@@ -59,6 +62,8 @@ export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
   base: ObjectDef;
   fieldMap: Map<string, FieldDef>;
   locked: boolean;
+  /** Standard fields that this person's role does not see (platform/fields.ts). */
+  concealed?: string[];
 }
 
 const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]>; timezone: string; words: OwnWords | null }>();
@@ -204,8 +209,10 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
   return field;
 }
 
+/** A value that nobody sees in passing: the server sends it covered, and one person opens one value at a time (platform/shown-values.ts). */
+export const isCovered = (field: Pick<FieldDef, 'kind' | 'display'>): boolean => Boolean(field.kind || field.display === 'masked');
 /** May this person read the field? `alone`: on the record's own page, not in a list, report or file. */
-export const seesField = (ctx: Pick<Ctx, 'can'>, field: FieldDef, alone = false): boolean => (field.sensitive ? ctx.can(field.seenWith ?? 'phi.sensitive') && (alone || !field.seenWith) : !field.seenWith || ctx.can(field.seenWith));
+export const seesField = (ctx: Pick<Ctx, 'can'>, field: FieldDef, alone = false): boolean => !(isCovered(field) && !alone) && (field.sensitive ? ctx.can(field.seenWith ?? 'phi.sensitive') && (alone || !field.seenWith) : !field.seenWith || ctx.can(field.seenWith));
 
 /** The column with a program, which beside a member is empty for whoever may not read its name (platform/program-name.ts). */
 /** The links to a case of a type with words about it (`withCase`). The database gives a restricted case only to whoever opened it, so a link that leads to nothing keeps its words closed. */
@@ -221,6 +228,7 @@ function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = fal
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
+  if (!system && isCovered(field)) throw forbidden(`“${field.label}” is protected, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   const col = system ? columnExpr(field, alias) : programColumn(ctx, object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
@@ -552,6 +560,8 @@ function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], l
 export const readsStaffPrivate = (ctx: Pick<Ctx, 'can'>) => ['workforce.manage', 'workforce.hr', 'time.manage'].some((p) => ctx.can(p));
 const keptPrivate = (ctx: Ctx, field: FieldDef, row: Record<string, unknown>) => Boolean(field.privateOf) && row[field.privateOf!] !== ctx.user.id && !readsStaffPrivate(ctx);
 
+/** The end of a long number is enough to tell two apart. A short one stays closed. */
+const maskEnd = (value: unknown) => (String(value).length >= 8 ? `•••• ${String(value).slice(-4)}` : '•••••');
 const maskSsn = (value: unknown) => (typeof value === 'string' && value.length >= 4 ? `•••-••-${value.slice(-4)}` : value ? '•••••' : null);
 
 /** What stands in place of a name this person may not see. */
@@ -570,8 +580,12 @@ async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = fal
   return names;
 }
 
+/** Takes fields that a role does not see out of every answer, list and copy of a record. The product's own steps still read them there, so that a check never goes silent because an administrator hid a field. */
+function conceal(record: Record<string, unknown>, keys: string[] | undefined): void {
+  for (const k of keys ?? []) if (record[k] !== undefined) Object.defineProperty(record, k, { value: record[k], enumerable: false, configurable: true, writable: true });
+}
 /** Shapes rows for the web app: custom fields flattened, sensitive fields masked, names of linked records and people attached. */
-async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<string, unknown>>, system = false, alone = false): Promise<RecordRow[]> {
+async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<string, unknown>>, system = false, alone = false, shown?: string): Promise<RecordRow[]> {
   const lookupIds = new Map<string, Set<string>>();
   const userIds = new Set<string>();
   const out: RecordRow[] = [];
@@ -587,8 +601,8 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     for (const field of object.fields) {
       if (field.sql) record[field.key] = row[computedKey(field)] ?? null;
       else if (field.custom) record[field.key] = custom[field.key] ?? null;
-      if ((field.sensitive || field.seenWith) && record[field.key] != null && !(system && field.seenWith) && !seesField(ctx, field, alone)) {
-        record[field.key] = !field.sensitive ? null : field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
+      if ((field.sensitive || field.seenWith) && record[field.key] != null && !(system && field.seenWith) && !(system && isCovered(field)) && field.key !== shown && (isCovered(field) || !seesField(ctx, field, alone))) {
+        record[field.key] = !field.sensitive ? null : field.format === 'ssn' ? maskSsn(record[field.key]) : field.display === 'masked' && !field.kind ? maskEnd(record[field.key]) : '•••••';
         masked.push(field.key);
       }
       if (((told && field.withProgram) || (quietCase && field.withCase)) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
@@ -602,7 +616,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
       if (field.type === 'user' && typeof value === 'string') userIds.add(value);
     }
     for (const key of ['owner_id', 'created_by', 'updated_by']) if (typeof record[key] === 'string') userIds.add(record[key] as string);
-    record._masked = masked;
+    record._masked = masked; conceal(record, object.concealed);
     out.push(record as RecordRow);
   }
   const names = new Map<string, string>();
@@ -695,7 +709,7 @@ export async function visibleNames(ctx: Ctx, key: string, ids: string[], options
   return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
 
-export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean } = {}): Promise<RecordRow> {
+export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean; /** One covered field to give in full. Only for `showValue` (platform/shown-values.ts), which decides and logs. */ shown?: string } = {}): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   if (!isUuid(id)) throw notFound(object.label);
@@ -708,7 +722,7 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (restricted) where.push(restricted);
   const rows = await query(`select t.*, ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${tableOf(object.base)} t where ${where.join(' and ')}`, sql.params);
   if (!rows[0]) throw notFound(object.label);
-  const [record] = await present(ctx, object, rows, options.system, true);
+  const [record] = await present(ctx, object, rows, options.system, true, options.shown);
   if (options.audit && object.phi) {
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
   }
@@ -857,6 +871,8 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       if (value.length > max) return fail(`use ${count(max, 'character')} or fewer.`);
       if (field.type === 'email') { value = value.toLowerCase(); if (!patterns.email.test(value)) return fail('enter a valid email address.'); }
       if (field.type === 'phone') { const phone = normalizePhone(value); if (!phone) return fail('enter a 10-digit US phone number.'); value = phone; }
+      if (field.type === 'richtext' && field.custom) { value = safeHtml(value); if (!htmlWords(value)) return null; }
+      if (field.display === 'address') { const address = readAddress(value); if (!address || !patterns.state.test(address.state)) return fail('enter street, city, state and ZIP code.'); value = writeAddress(address); }
       if (field.type === 'url') { if (!/^https?:\/\//i.test(value)) value = `https://${value}`; if (!patterns.url.test(value)) return fail('enter a valid web address.'); }
       switch (field.format) {
         case 'ssn': value = value.replace(/\D/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
@@ -1092,6 +1108,11 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
 
     // Defaults apply on create only. A value sent for a field that only the system sets is dropped first, so that the field still gets its default.
     const next: Record<string, unknown> = { ...input };
+    // A field that the agency closed to this person's role: the change is refused with a sentence. What the form sends back unchanged, or as the default, is none.
+    if (!options.system) for (const f of closedFields(ctx, whole)) {
+      const was = existing ? currentValue(f) : f.default; const sent = next[f.key]; if (sent === undefined || f.readOnly || (existing && f.sensitive && !seesField(ctx, f, true))) continue; const none = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+      if (!(none(sent) && none(was)) && !sameValue(was instanceof Date ? was.toISOString() : was, sent)) throw fieldError(f.key, `Your role cannot change ${f.label}.`);
+    }
     if (!options.system) for (const field of object.fields) if (field.readOnly) delete next[field.key];
     if (tags.length) next.sensitive_tags = [...new Set([...((existing?.sensitive_tags as string[] | null) ?? []), ...tags])];
     else delete next.sensitive_tags; // Only the tagging step changes them (modules/security/sensitive-records.ts).
@@ -1136,6 +1157,9 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
       if (apart && field.apart) { if (raw !== null && raw !== '') throw fieldError(field.key, 'This address is confidential. Change it with “Change confidential address” on the member’s page.'); continue; }
+      // A form that was not told the value sends back the dots it got.
+      if (isCovered(field) && typeof raw === 'string' && raw.includes('•')) { if (!existing && field.required) issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      if (field.kind && existing && !options.system && currentValue(field) != null && !(await mayOpenTags(ctx, [field.kind]))) throw fieldError(field.key, `Only people approved to open ${field.label} can change it.`);
       if (!options.system && (field.sensitive || field.seenWith) && !seesField(ctx, field, true)) {
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
@@ -1166,6 +1190,11 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     } else if (!existing) columns.owner_id = personId(ctx);
 
     await sameMember(object, columns, custom, existing, issues, q);
+    // A site that is out of use stays on what already names it and is chosen for nothing new (CUST-013).
+    if (!options.system && !options.incomplete) for (const f of object.fields.filter((x) => x.ref === 'site' || x.listOf === 'site')) {
+      const set = f.custom ? custom[f.key] : columns[f.key]; const had = currentValue(f); const fresh = (Array.isArray(set) ? set : set ? [set] : []).filter((v) => isUuid(v) && v !== had && !(Array.isArray(had) && had.includes(v)));
+      if (fresh.length && (await q(`select 1 from o_site where agency_id = $1 and id = any($2::uuid[]) and status = 'inactive'`, [ctx.agency.id, fresh])).length) issues.push({ path: f.key, message: `${f.label}: this site is inactive. Choose another one.` });
+    }
     if (!options.incomplete) {
       const lists = new Map(await Promise.all(object.fields.filter((f) => f.dependsOn && f.picklist).map(async (f) => [f.key, await picklistOptions(ctx.agency.id, f.picklist!)] as const)));
       issues.push(...settingProblems(object.fields, {
@@ -1238,7 +1267,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
   const [record] = await present(ctx, object, [{ ...result.saved, _name: null }], options.system, true);
   const fresh = await getRecord(ctx, key, record!.id, { system: true });
   if (result.changed && !options.quiet) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
-  if (!options.system) for (const k of hiddenFields(ctx, whole)) { delete fresh[k]; delete (fresh._labels as Record<string, string>)[k]; }
+  if (!options.system) for (const k of hiddenFields(ctx, whole)) { if (whole.fieldMap.get(k)?.custom) delete fresh[k]; else conceal(fresh, [k]); delete (fresh._labels as Record<string, string>)[k]; }
   return fresh;
 }
 

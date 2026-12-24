@@ -7,7 +7,7 @@
 //   2400 lines are SV2, led by the revenue code; the date of service is on every line
 import { count } from '../../lib/words.js';
 import { isAccommodation, typeOfBill } from './facility.js';
-import { attachmentSegments, buildInterchange, casSegments, drugSegments, checkEnvelope, headSegments, zip, type Built837, type ClaimDoc, type InterchangeOptions, type RenderingProvider, type Validation837 } from './edi837.js';
+import { attachmentSegments, buildInterchange, casSegments, drugSegments, checkEnvelope, headSegments, secondarySegments, zip, type Built837, type ClaimDoc, type InterchangeOptions, type RenderingProvider, type Validation837 } from './edi837.js';
 import { amount, clean, comp, composite, digits, num, parseX12, seg, ymd } from './x12.js';
 
 export const VERSION_837I = '005010X223A2';
@@ -17,7 +17,7 @@ const chunk = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.c
 function person(qualifier: string, p: RenderingProvider, taxonomyRole?: string): string[] {
   const out = [seg('NM1', qualifier, '1', clean(p.lastName, 60), clean(p.firstName, 35), '', '', '', 'XX', digits(p.npi))];
   if (taxonomyRole && p.taxonomy) out.push(seg('PRV', taxonomyRole, 'PXC', clean(p.taxonomy)));
-  return out;
+  return [...out, ...secondarySegments(p)];
 }
 
 export function claimSegmentsI(doc: ClaimDoc, options: InterchangeOptions, setControl: string): string[] {
@@ -25,7 +25,7 @@ export function claimSegmentsI(doc: ClaimDoc, options: InterchangeOptions, setCo
   if (!f) throw new Error(`Claim ${doc.claimNumber} has no facility details.`);
   const s = headSegments(doc, options, setControl, VERSION_837I);
   const bill = typeOfBill(doc);
-  s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(bill.slice(1, 3), 'A', bill.slice(3)), '', 'A', 'Y', 'Y', '', '', '', '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
+  s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(bill.slice(1, 3), 'A', bill.slice(3)), '', doc.assignment ?? 'A', 'Y', 'Y', '', '', '', '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
   if (f.dischargeHour) s.push(seg('DTP', '096', 'TM', `${f.dischargeHour}00`));
   s.push(seg('DTP', '434', 'RD8', `${ymd(f.statementFrom)}-${ymd(f.statementTo)}`));
   if (f.admissionDate) s.push(f.admissionHour ? seg('DTP', '435', 'DT', `${ymd(f.admissionDate)}${f.admissionHour}00`) : seg('DTP', '435', 'D8', ymd(f.admissionDate)));

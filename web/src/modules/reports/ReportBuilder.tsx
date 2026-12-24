@@ -71,7 +71,7 @@ export function ReportBuilderPage() {
   return (
     <Page className="rb-page">
       <Head title={saved.data?.name ?? 'New report'} back={back} tab="Report builder" status={dirty ? <Status tone="warn">Not saved</Status> : undefined} actions={<>
-        <MoreActions items={[...(id ? [{ key: 'share', label: 'Name and sharing', onClick: () => setSaveOpen(true) }] : []), ...(can('data.export') && saved.data?.audience !== 'outside' ? [{ key: 'export', label: 'Export', onClick: () => setExporting(true) }] : [])]}><Button onClick={leave}>Cancel</Button></MoreActions>
+        <MoreActions items={[...(id ? [{ key: 'share', label: 'Name and sharing', onClick: () => setSaveOpen(true) }] : []), ...(can(`data.export&${definition.object}.export`) && saved.data?.audience !== 'outside' ? [{ key: 'export', label: 'Export', onClick: () => setExporting(true) }] : [])]}><Button onClick={leave}>Cancel</Button></MoreActions>
         <Button type="primary" loading={saving} disabled={Boolean(id) && !dirty} onClick={ask}>Save report</Button>
       </>} />
       <Notice of={[Boolean(saved.data?.official_at) && dirty && { tone: 'warn', title: 'This is an official report', why: 'Once saved, someone has to mark it as official again.' }]} />
