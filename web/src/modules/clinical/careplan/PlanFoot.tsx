@@ -32,9 +32,9 @@ function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal
     <section>
       <h2>Care domains reviewed</h2>
       {goals.length > 0 && <p>Goals were set for {inWords(goals.map((d) => small(d.label)))}.</p>}
-      {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Take back: ${d.label}`, onClick: () => set(d.key, false) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
+      {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Undo: ${d.label}`, onClick: () => set(d.key, false) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
       {missing.length > 0 && !view.can.edit && <p>Not covered in this version: {inWords(missing.map((d) => small(d.label)))}.</p>}
-      {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => set(d.key, true)}>No need</Button></span></li>)}</ul>}
+      {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => set(d.key, true)}>No need identified</Button></span></li>)}</ul>}
     </section>
   );
 }

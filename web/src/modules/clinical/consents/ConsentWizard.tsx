@@ -110,7 +110,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     }
     if (at === 3) {
       if (!draft.signers.length) out.push('Signed by is required.');
-      if (ascmi && panel.member.under_own_age && draft.child_treatment === null) out.push('Say whether this child gets substance use treatment.');
+      if (ascmi && panel.member.under_own_age && draft.child_treatment === null) out.push('Answer whether this child gets substance use treatment.');
       if (!draft.signer_name.trim()) out.push('Signer name is required.');
       if (draft.signers.includes('representative') && !draft.signer_relationship) out.push('Relationship to member is required.');
       if (ascmi && !draft.determined_by) out.push('Signer determined by is required.');
@@ -172,7 +172,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     { label: 'Signed by', value: draft.signers.map((s) => label('consent_signer', s)).join(' and ') },
     { label: 'Signer name', value: draft.signer_name },
     draft.signers.includes('representative') ? { label: 'Relationship', value: label('relationship', draft.signer_relationship) } : null,
-    draft.determined_by ? { label: 'Signer determined by', value: personName(draft.determined_by) } : null,
+    draft.determined_by ? { label: 'Signer based on', value: personName(draft.determined_by) } : null,
     { label: 'Signature method', value: label('consent_method', draft.method) },
     { label: 'Date signed', value: formatDate(draft.signed_on) },
     draft.document_ref ? { label: 'Signed copy', value: draft.document_ref } : null,
@@ -311,7 +311,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 </div>
                 {draft.signers.includes('representative') && <Form.Item><Checkbox checked={draft.legal_rep_authority} onChange={(e) => set({ legal_rep_authority: e.target.checked })}>Legal authority on file</Checkbox></Form.Item>}
                 <div className="clc-form-grid">
-                  <Form.Item label="Signer determined by" required={ascmi} htmlFor="clc-determined-by"><UserInput id="clc-determined-by" value={draft.determined_by ?? undefined} onChange={(v) => set({ determined_by: v as string | null })} /></Form.Item>
+                  <Form.Item label="Signer based on" required={ascmi} htmlFor="clc-determined-by"><UserInput id="clc-determined-by" value={draft.determined_by ?? undefined} onChange={(v) => set({ determined_by: v as string | null })} /></Form.Item>
                   <Form.Item label="Date signed" required htmlFor="clc-signed-on"><DateInput id="clc-signed-on" value={draft.signed_on ?? undefined} onChange={(v) => set({ signed_on: v })} /></Form.Item>
                 </div>
                 <Form.Item label="Signature method" required extra={!verbalAllowed ? (ascmi && draft.choices.SUD_PART2 === 'Yes' ? '42 CFR Part 2 consent must be written.' : panel.verbal?.why ?? undefined) : undefined}>

@@ -68,7 +68,7 @@ export async function seedStandardForms(ctx: Ctx, force = false): Promise<{ crea
       license_status: def.license?.status ?? 'agency_owned', license_note: licenseText(def) || null, license_confirm_needed: Boolean(def.license?.confirmBeforeUse),
       source_name: def.source?.name ?? null, source_edition: def.source?.edition ?? null, min_age: form.minAge ?? null, max_age: form.maxAge ?? null, status: 'draft',
     });
-    if (!pending) await publishVersion(ctx, record, def, 'Standard form as shipped');
+    if (!pending) await publishVersion(ctx, record, def, 'Standard form (unchanged)');
     created.push(def.key);
   }
   await newEditions(ctx);
@@ -221,7 +221,7 @@ export async function retireForm(ctx: Ctx, id: string, retire: boolean) {
 /** Records that a person checked the licence terms (and holds any permission needed) before the form is used with members. */
 export async function confirmLicense(ctx: Ctx, id: string, reference: string) {
   assertCan(ctx, 'forms.publish');
-  if (reference.trim().length < 3) throw badRequest('Say where the licence or permission is recorded.');
+  if (reference.trim().length < 3) throw badRequest('Enter where the license or permission is recorded.');
   const form = await getRecord(ctx, 'form_definition', id);
   await sysUpdate(ctx, 'form_definition', id, { license_confirmed_at: now().toISOString(), license_confirmed_by: ctx.user.id, license_reference: reference.trim().slice(0, 250) });
   await logEvent(ctx, 'form_definition', form, 'license_confirmed', `License confirmed: ${reference.trim().slice(0, 200)}`);
@@ -320,13 +320,13 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   if (formRecord.category === 'assessment' && COMPREHENSIVE_KEYS.has(String(formRecord.key))) {
     const { assessmentSource } = await import('../planforms/assessment.js');
     const where = await assessmentSource(ctx.agency.id, { episodeId: input.episodeId, memberId: input.memberId });
-    if (where.source === 'plan') throw badRequest(`${where.planName} has its own assessment form, and that form is this member’s assessment. Open it from the member’s assessments so the questions are asked once.`);
+    if (where.source === 'plan') throw badRequest(`${where.planName} has its own assessment form, which serves as this member’s assessment. Open it from the member’s assessments so questions aren’t asked twice.`);
   }
   const published = await publishedForm(ctx, formRecord.id);
   if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its license terms (Setup, Forms).');
   const def = published.definition;
   const language = input.language ?? 'en';
-  if (!(def.languages as string[]).includes(language)) throw badRequest('This form is not available in that language yet.');
+  if (!(def.languages as string[]).includes(language)) throw badRequest('This form isn’t available in that language.');
   const { facts, age } = await formContext(ctx, input.memberId, input.episodeId);
   const minAge = formRecord.min_age as number | null; const maxAge = formRecord.max_age as number | null;
   if (minAge !== null || maxAge !== null) {
@@ -534,7 +534,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   assertComplete(evaluation);
-  if (String(response.form_key).startsWith('dhcs_8765_') && (!response.answer_source || response.answer_source === 'paper') && response.fill_source !== 'member') throw badRequest('Say how the answers were given: in person, by phone or by video.');
+  if (String(response.form_key).startsWith('dhcs_8765_') && (!response.answer_source || response.answer_source === 'paper') && response.fill_source !== 'member') throw badRequest('Select how the answers were collected: in person, phone, or video.');
   const open = unansweredOf(response, def, evaluation, unanswered);
   await refuseRepeats(ctx.agency.id, response.form_id, id, def, evaluation.values);
   const final = finalAnswers(def, (response.answers ?? {}) as Answers, evaluation);
@@ -917,7 +917,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   await query(
     `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
      values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
-    [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Check the form the member sent in (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
+    [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Review the form the member submitted (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
       `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
   );
   if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action','A form a member sent in needs your attention today','Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at]);

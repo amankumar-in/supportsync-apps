@@ -69,7 +69,7 @@ export function FormsPage() {
       ]} />
       {tab === 'due' && (
         <>
-          <div className="clb-filters"><Segmented aria-label="Whose members" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
+          <div className="clb-filters"><Segmented aria-label="Member filter" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
           <LeftOut />
           {due.error ?? owed.error ? <LoadError error={due.error ?? owed.error} onRetry={() => { void due.refetch(); void owed.refetch(); }} /> : (
             <DataTable<DueRow> rowKey="key" loading={due.isLoading || owed.isLoading} dataSource={owedRows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No assessments due' }} cards={['Due', 'Assessment']}
@@ -78,7 +78,7 @@ export function FormsPage() {
                 { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.memberId} name={r.member} /> },
                 { title: 'Assessment', key: 'k', render: (_, r) => r.what },
                 { title: 'Due', key: 'd', render: (_, r) => (r.due ? <div>{formatDate(r.due)} {r.overdue && <Status tone="bad">Overdue</Status>}{r.source && <div><small>{r.source}</small></div>}</div> : <Status tone="warn">No due date</Status>) },
-                { title: 'Why no due date', key: 'y', render: (_, r) => (r.undated ? <NoDueDate item={r.undated} bare /> : '') },
+                { title: 'Reason for no due date', key: 'y', render: (_, r) => (r.undated ? <NoDueDate item={r.undated} bare /> : '') },
                 { title: 'Owner', key: 'o', render: (_, r) => (r.owner ? personName(r.owner) : 'Unassigned') },
               ]} />
           )}

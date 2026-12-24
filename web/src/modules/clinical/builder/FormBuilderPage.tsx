@@ -227,8 +227,8 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
         problems.length > 0 && !readOnly && { tone: 'bad', title: `${problems.length} problem${problems.length === 1 ? ' stops' : 's stop'} saving`, why: <ul className="clb-list">{problems.slice(0, 6).map((p) => { const key = /"([a-z][a-z0-9_]*)"/.exec(p)?.[1]; return <li key={p}>{key && findField(def, key) ? <button type="button" className="clb-map-name" onClick={() => { setTab('build'); setSelection({ kind: 'field', key }); }}>{p}</button> : p}</li>; })}</ul> },
         state === 'error' && { tone: 'bad', title: saveError, action: <Button onClick={() => void save()}>Retry</Button> },
         pending.length > 0 && { tone: 'warn', title: `Wording is not loaded for ${pending.length} question${pending.length === 1 ? '' : 's'}`, action: manage ? <Button onClick={() => (unlicensed ? setLicenseOpen(true) : setWordingOpen(true))}>{unlicensed ? 'Confirm license' : 'Load wording'}</Button> : undefined },
-        !pending.length && unlicensed && { tone: 'warn', title: 'License not confirmed', why: 'Staff can’t start or publish this form until it is.', action: mayPublish ? <Button onClick={() => setLicenseOpen(true)}>Confirm license</Button> : undefined },
-        Boolean(asked) && { tone: 'info', title: `Waiting for approval. Sent by ${asked!.byName}.` },
+        !pending.length && unlicensed && { tone: 'warn', title: 'License not confirmed', why: 'Staff can’t start or publish this form until the wording is loaded.', action: mayPublish ? <Button onClick={() => setLicenseOpen(true)}>Confirm license</Button> : undefined },
+        Boolean(asked) && { tone: 'info', title: `Pending approval. Submitted by ${asked!.byName}.` },
         locked && manage && { tone: 'info', title: 'The wording and scoring of this standard form can’t be changed', action: <Button onClick={() => setCopyOpen(true)}>Clone form</Button> },
       ]} />
       <Tabs

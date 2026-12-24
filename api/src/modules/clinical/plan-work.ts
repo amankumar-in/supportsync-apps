@@ -73,7 +73,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
 onTodoVerified(async (ctx, todoId) => {
   const [todo] = await query<{ source_key: string | null; choice: string | null }>(`select source_key, response ->> 'choice' as choice from portal_todo where agency_id = $1 and id = $2`, [ctx.agency.id, todoId]);
   if (!todo?.source_key?.startsWith('care_plan_action:') || todo.choice !== 'correct') return;
-  for (const a of await actionsBehind(ctx, 'coalesce(i.lineage_id::text, i.id::text) = $2', todo.source_key.slice('care_plan_action:'.length))) if (!FINISHED.includes(String(a.status))) await sysUpdate(ctx, 'care_plan_intervention', String(a.id), { status: 'done', completed_on: todayOf(ctx) }, 'The member said it is done, and staff checked it');
+  for (const a of await actionsBehind(ctx, 'coalesce(i.lineage_id::text, i.id::text) = $2', todo.source_key.slice('care_plan_action:'.length))) if (!FINISHED.includes(String(a.status))) await sysUpdate(ctx, 'care_plan_intervention', String(a.id), { status: 'done', completed_on: todayOf(ctx) }, 'The member reported it done, and staff confirmed');
 });
 
 /** One task per review, made at the first reminder day. At the later ones it becomes urgent and its owner hears of it again. */
@@ -126,7 +126,7 @@ defineAction({
 });
 defineAction({
   name: 'send_plan_summary', title: 'Send the plan to the member', effect: 'final', permission: ['care_plan.edit'], description: 'Puts the plain summary of the approved care plan on the member’s website for them to read, and records that the plan was shared. The member confirms that they read it.',
-  input: z.object({ care_plan_id: z.uuid().describe('The approved care plan.'), language: z.enum(['en', 'es']).describe('Language of the text.'), text: z.string().trim().min(10, 'Write what the member should read.').max(2000, 'Use 2,000 characters or fewer.').describe('The text, as the person checked it.') }),
+  input: z.object({ care_plan_id: z.uuid().describe('The approved care plan.'), language: z.enum(['en', 'es']).describe('Language of the text.'), text: z.string().trim().min(10, 'Write the text the member will read.').max(2000, 'Use 2,000 characters or fewer.').describe('The text, as the person checked it.') }),
   run: async (ctx, i) => {
     const { plan, goals, left_out } = await summaryParts(ctx, i.care_plan_id); if (!goals.length && left_out) throw badRequest('Every open goal is marked to be left out of the member’s copy.');
     const title = SAY.en.title; const { id } = await createTodo(ctx, String(plan.member_id), { kind: 'review', title: i.language === 'es' ? SAY.es.title : title, detail: i.text, ...(i.language === 'es' ? { in_spanish: { title: SAY.es.title } } : {}), source_key: `care_plan_summary:${plan.id}` });
@@ -157,7 +157,7 @@ defineAction({
 
 // ---------- Flexible funds ----------
 
-async function fund(ctx: Ctx, id: string, ...states: string[]): Promise<RecordRow> { const f = await getRecord(ctx, 'flex_fund', id); if (!states.includes(String(f.status))) throw conflict('This entry has already been decided.'); return f; }
+async function fund(ctx: Ctx, id: string, ...states: string[]): Promise<RecordRow> { const f = await getRecord(ctx, 'flex_fund', id); if (!states.includes(String(f.status))) throw conflict('This entry was already approved or declined.'); return f; }
 defineAction({
   name: 'request_flex_funds', title: 'Request flexible funds', effect: 'change', permission: ['flex_fund.create'], description: 'Asks for money for one member as part of the care plan. Another person approves it.',
   input: z.object({ care_plan_id: z.uuid().describe('The care plan.'), goal_id: z.uuid().nullish().describe('The goal it serves.'), category: z.string().max(60).describe('Category.'), amount: z.number().positive('Enter the amount.').max(1_000_000).describe('Amount in dollars.'), vendor: z.string().trim().min(1, 'Vendor is required.').max(200).describe('Who is paid.'), purpose: z.string().trim().max(1000).nullish().describe('What it is for.') }),
@@ -172,7 +172,7 @@ defineAction({
   name: 'decide_flex_funds', title: 'Approve or decline flexible funds', effect: 'final', permission: ['notes.approve_funds'], description: 'Approves or declines a request for flexible funds. The person who asked cannot decide.',
   input: z.object({ id: z.uuid().describe('The entry.'), decision: z.enum(['approved', 'declined']).describe('The decision.'), note: z.string().trim().max(1000).nullish().describe('A note. Needed when it is declined.') }),
   run: async (ctx, i) => {
-    const f = await fund(ctx, i.id, 'requested'); if (f.requested_by === ctx.user.id) throw forbidden('Another person decides on your own request.'); if (i.decision === 'declined' && !i.note) throw fieldError('note', 'Say why it is declined.');
+    const f = await fund(ctx, i.id, 'requested'); if (f.requested_by === ctx.user.id) throw forbidden('Someone else must decide your own request.'); if (i.decision === 'declined' && !i.note) throw fieldError('note', 'Reason for declining is required.');
     await sysUpdate(ctx, 'flex_fund', i.id, { status: i.decision, approver_id: ctx.user.id, approver_name: ctx.user.name, approved_at: now().toISOString(), decision_note: i.note || null }); await closeTask(ctx, `flex_fund:${i.id}:decide`); await logEvent(ctx, 'flex_fund', f, 'approve', i.decision === 'approved' ? 'Approved' : 'Declined');
     await notify(ctx, f.requested_by as string, i.decision === 'approved' ? 'Your flexible funds request was approved' : 'Your flexible funds request was declined', 'Open the care plan to see it.', `/care-plans/${String(f.care_plan_id)}`); return { status: i.decision };
   },

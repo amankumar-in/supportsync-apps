@@ -60,7 +60,7 @@ defineAction({
     const mine = new Map((await query<Row>(`select id, status from o_care_plan_intervention where agency_id = $1 and goal_id = $2 and deleted_at is null`, [ctx.agency.id, i.goal_id])).map((a) => [String(a.id), a])); if (i.remove_action_ids.some((id) => !mine.has(id))) throw badRequest('One of these actions is not on this goal.');
     await updateRecord(ctx, 'care_plan_goal', i.goal_id, { objectives: i.objectives.length ? i.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? (o.days ? addDays(toDay(plan.start_date) ?? todayOf(ctx), o.days) : null), status: o.status ?? 'not_started' })) : null });
     // An action that was worked on stays on the record as cancelled.
-    for (const id of i.remove_action_ids) await updateRecord(ctx, 'care_plan_intervention', id, { status: 'cancelled' }, { reason: 'Did not fit the goal as reworded' });
+    for (const id of i.remove_action_ids) await updateRecord(ctx, 'care_plan_intervention', id, { status: 'cancelled' }, { reason: 'No longer fit the reworded goal' });
     for (const [k, a] of i.add_actions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: plan.id, goal_id: i.goal_id, member_id: plan.member_id, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, position: mine.size + k + 1 });
     await sysUpdate(ctx, 'care_plan_goal', i.goal_id, { steps_for: goal.goal }); return getCarePlan(ctx, String(plan.id));
   },

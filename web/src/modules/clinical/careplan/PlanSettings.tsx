@@ -27,15 +27,15 @@ function Editor({ values, onClose }: { values: Values; onClose: () => void }) {
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" initialValues={values}>
         <div className="clp-form-grid">
-          <Form.Item name="carePlanReviewMonths" label="Review every" rules={[{ required: true, message: 'Review every is required.' }]}><InputNumber min={1} max={36} precision={0} suffix="months" className="ss-full" /></Form.Item>
+          <Form.Item name="carePlanReviewMonths" label="Review interval" rules={[{ required: true, message: 'Review frequency is required.' }]}><InputNumber min={1} max={36} precision={0} suffix="months" className="ss-full" /></Form.Item>
           <Form.Item name="carePlanReminderDays" label="Remind staff" extra="Days before the review is due." rules={[{ validator: async (_, v: Array<string | number>) => { if (v.length > 5 || v.some((x) => !/^\d{1,3}$/.test(String(x)) || Number(x) > 180)) throw new Error('Use up to 5 numbers from 0 to 180.'); } }]}><Select mode="tags" open={false} suffixIcon={null} tokenSeparators={[',', ' ']} /></Form.Item>
         </div>
         <Form.Item name="carePlanRequiresAssessment" label="A signed assessment is needed before approval" valuePropName="checked"><Switch checkedChildren="Yes" unCheckedChildren="No" /></Form.Item>
-        <h3 className="pl-set">What the levels are called</h3>
+        <h3 className="pl-set">Level names</h3>
         <div className="pl-levels">{LEVELS.map(([key, name]) => (
           <div key={key}><Form.Item name={['carePlanLevels', key, 'label']} label={name} rules={[{ required: true, whitespace: true, message: `${name} is required.` }]}><Input maxLength={30} /></Form.Item>
             <Form.Item name={['carePlanLevels', key, 'shown']} label="Used" valuePropName="checked"><Switch aria-label={`${name} is used`} disabled={key === 'goal' || key === 'action'} /></Form.Item></div>))}</div>
-        <h3 className="pl-set">Who reviews</h3>
+        <h3 className="pl-set">Reviewer</h3>
         <p className="pl-none">Without a line here, the author’s supervisor reviews.</p>
         <Form.List name="reviewers">{(fields, { add, remove }) => (<div className="pl-reviewers">{fields.map((f) => (
           <div key={f.key}><Form.Item name={[f.name, 'type']} label="Type" rules={[{ required: true, message: 'Type is required.' }]}><Select showSearch={searchBox(types.length)} options={types} /></Form.Item><Form.Item name={[f.name, 'program_id']} label="Program"><Select allowClear placeholder="Every program" showSearch={searchBox(places.length)} options={places} /></Form.Item><Form.Item name={[f.name, 'user_id']} label="Reviewer" rules={[{ required: true, message: 'Reviewer is required.' }]}><UserInput /></Form.Item><Button type="text" icon={<Icon name="close" />} aria-label="Remove this line" onClick={() => remove(f.name)} /></div>))}

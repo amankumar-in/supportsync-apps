@@ -90,7 +90,7 @@ async function children(ctx: Ctx, planId: string): Promise<{ goals: Row[]; inter
 const stepsToReview = (g: Row, actions: Row[]): boolean => Boolean(g.steps_for) && !['met', 'discontinued'].includes(String(g.status)) && !sameGoal(String(g.steps_for), String(g.goal ?? ''))
   && ((Array.isArray(g.objectives) && g.objectives.length > 0) || actions.some((a) => a.goal_id === g.id && a.status !== 'cancelled'));
 
-const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g) => stepsToReview(g, actions)).map((g) => `“${shortGoal(g.goal)}”: review its objectives and actions. They were made for another wording.`);
+const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g) => stepsToReview(g, actions)).map((g) => `“${shortGoal(g.goal)}”: review its objectives and actions, which were written for the earlier wording.`);
 
 function snapshotOf(plan: Row, goals: Row[], interventions: Row[]): PlanSnapshot {
   const lineageOfGoal = new Map(goals.map((g) => [String(g.id), String(g.lineage_id ?? g.id)]));
@@ -175,7 +175,7 @@ export async function newVersion(ctx: Ctx, planId: string, reason: string) {
   assertCan(ctx, 'care_plan.create');
   const plan = await getRecord(ctx, 'care_plan', planId);
   if (plan.status !== 'active') throw badRequest('Only an approved care plan can have a new version. Edit the draft instead.');
-  if (reason.trim().length < 3) throw badRequest('Say why the plan is changing.');
+  if (reason.trim().length < 3) throw badRequest('Enter why the plan is changing.');
   const open = await query(`select 1 from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('draft','returned','in_review')`, [ctx.agency.id, plan.episode_id]);
   if (open.length) throw conflict('A new version of this plan is already in progress.');
   const { goals, interventions } = await children(ctx, planId);
@@ -225,7 +225,7 @@ export async function applyTemplate(ctx: Ctx, planId: string, templateId: string
 export async function submitCarePlan(ctx: Ctx, planId: string, reviewerId?: string | null) {
   assertCan(ctx, 'care_plan.edit');
   const plan = await getRecord(ctx, 'care_plan', planId);
-  if (!['draft', 'returned'].includes(String(plan.status))) throw badRequest('This care plan was already sent for approval.');
+  if (!['draft', 'returned'].includes(String(plan.status))) throw badRequest('This care plan was already submitted for approval.');
   await refuseOthersPen(ctx, 'care_plan', planId);
   const { goals, interventions } = await children(ctx, planId);
   const problems = [...carePlanProblems(snapshotOf(plan, goals, interventions), await asksAreas(ctx, plan.episode_id)), ...stepProblems(goals, interventions), ...undecided(openSuggestions(await planWords(ctx, plan, goals, interventions)))];
@@ -303,7 +303,7 @@ export async function recordMemberSignature(ctx: Ctx, planId: string, input: { s
 export async function recordSummaryShared(ctx: Ctx, planId: string, how: string) {
   assertCan(ctx, 'care_plan.edit');
   await getRecord(ctx, 'care_plan', planId);
-  if (!how.trim()) throw badRequest('Say how the summary was shared.');
+  if (!how.trim()) throw badRequest('Enter how the summary was shared.');
   await sysUpdate(ctx, 'care_plan', planId, { summary_shared_at: now().toISOString(), summary_shared_how: how.trim().slice(0, 200) });
   return getCarePlan(ctx, planId);
 }
@@ -356,7 +356,7 @@ export async function taskForAction(ctx: Ctx, actionId: string) {
 export async function markReviewed(ctx: Ctx, planId: string, note?: string | null) {
   assertCan(ctx, 'care_plan.edit');
   const plan = await getRecord(ctx, 'care_plan', planId);
-  if (plan.status !== 'active') throw badRequest('Only an approved plan is reviewed. Finish the draft first.');
+  if (plan.status !== 'active') throw badRequest('Only approved plans can be reviewed. Finish the draft first.');
   const today = todayOf(ctx);
   const saved = await sysUpdate(ctx, 'care_plan', planId, { last_reviewed_on: today, review_due: addMonths(today, Number(plan.review_cycle_months ?? settingsOf(ctx).carePlanReviewMonths)) }, note ?? 'Reviewed, no change needed');
   await closeTask(ctx, `care_plan_review:${planId}`);

@@ -53,7 +53,7 @@ function GoalLine({ goal }: { goal: GoalRow }) {
       {t.view.ecm && (goal.core_services ?? []).length === 0 && t.edit && open && <CoreServices goal={goal} />}
       {goal.withheld && <span className="pl-pair"><Icon name="lock" />Not in the member’s copy</span>}
       {goal.met_on && <span>Met {formatDate(goal.met_on)}</span>}
-      <More label={`More for goal ${index + 1}`} items={[
+      <More label={`More actions for goal ${index + 1}`} items={[
         ...(t.progress ? [{ key: 'p', label: 'Record progress', onClick: () => t.record(goal) }] : []), ...(can('referral_out.create') && open ? [{ key: 'r', label: 'Refer out', onClick: () => t.refer(goal) }] : []),
         ...(t.edit ? [{ key: 'e', label: 'Edit all details', onClick: () => t.goalForm(goal) }, { key: 'w', label: goal.withheld ? 'Put in the member’s copy' : 'Leave out of the member’s copy', onClick: () => set({ withheld: !goal.withheld }) }, { key: 'pr', label: 'Priority', children: list('priority', (priority) => set({ priority })) }, { key: 'u', label: 'Move up', disabled: index === 0, onClick: () => t.move(goal, -1) }, { key: 'd', label: 'Move down', disabled: index === t.view.goals.length - 1, onClick: () => t.move(goal, 1) }, { type: 'divider' as const }, { key: 'x', label: 'Remove goal', danger: true, onClick: () => t.remove({ goal }) }] : []),
       ]} />
@@ -80,7 +80,7 @@ function ObjectiveLine({ id }: { id: string }) {
       <span className="pl-pair"><span>By</span><DateChip label="Date for this objective" value={o.target_date} empty="No date" on={t.edit} save={(target_date) => set({ target_date })} /></span>
       {t.edit || t.progress ? <button type="button" className="pl-chip" aria-label="Rate this objective" onClick={() => t.rate(goal, i)}>{rated}<Down /></button> : <span className="pl-value">{rated}</span>}
       {facts.map((f) => <span key={String(f)}>{f}</span>)}
-      <More label={`More for objective ${i + 1}`} items={t.edit ? [{ key: 'e', label: 'Baseline, target and measure', onClick: () => t.goalForm(goal) }, { key: 'x', label: 'Remove objective', danger: true, onClick: () => t.remove({ goal, objective: i }) }] : []} />
+      <More label={`More actions for objective ${i + 1}`} items={t.edit ? [{ key: 'e', label: 'Baseline, target and measure', onClick: () => t.goalForm(goal) }, { key: 'x', label: 'Remove objective', danger: true, onClick: () => t.remove({ goal, objective: i }) }] : []} />
     </div>
   );
 }
@@ -90,8 +90,8 @@ function ActionCells({ action }: { action: ActionRow }) {
   const pick = (v: string) => { setWho(false); if (v === 'other') t.actionForm(action); else if (v === 'member') set({ responsible_type: 'member', responsible_user_id: null, responsible_name: null, care_team_member_id: null }); else set({ responsible_type: 'staff', responsible_user_id: v, responsible_name: null, care_team_member_id: null }); };
   return (
     <div className="pl-cells">
-      <span className="pl-cell"><span className="pl-cell-name">Who</span>{t.edit ? (
-        <Popover trigger="click" open={who} onOpenChange={setWho} title="Who does this" content={<Select autoFocus defaultOpen className="pl-who" showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a person" onChange={pick} options={[{ value: 'member', label: 'The member' }, ...meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name })), { value: 'other', label: 'Someone else' }]} />}><button type="button" className="pl-chip" aria-label={`Who: ${name}`}>{name}<Down /></button></Popover>
+      <span className="pl-cell"><span className="pl-cell-name">Responsible party</span>{t.edit ? (
+        <Popover trigger="click" open={who} onOpenChange={setWho} title="Responsible party" content={<Select autoFocus defaultOpen className="pl-who" showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a person" onChange={pick} options={[{ value: 'member', label: 'The member' }, ...meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name })), { value: 'other', label: 'Someone else' }]} />}><button type="button" className="pl-chip" aria-label={`Responsible: ${name}`}>{name}<Down /></button></Popover>
       ) : <span className="pl-value">{name}</span>}</span>
       <span className="pl-cell"><span className="pl-cell-name">By</span><DateChip label="Due date" value={action.due_date} empty={action.frequency ?? 'No date'} on={t.edit} late={open && overdue(action.due_date, today)} save={(due_date) => set({ due_date })} /></span>
       <span className="pl-cell"><span className="pl-cell-name">Status</span><Chip label="Status" on={t.edit || live} menu={(picklist('intervention_status')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label, onClick: () => set({ status: o.value }) }))}>{label('intervention_status', action.status)}</Chip></span>
@@ -119,7 +119,7 @@ function GoalMore({ goal }: { goal: GoalRow }) {
       {work.length > 0 && <Fold title="Tasks and referrals" summary={work.map((w) => w.name).join(', ')}><ul className="pl-log">{work.map((w) => <li key={w.id}><Link to={w.to}>{w.name}</Link><span>{w.facts.filter(Boolean).join(', ')}</span></li>)}</ul></Fold>}
       {rated.length > 0 && <Fold title="Ratings" summary={`${rated.length === 1 ? '1 rating' : `${rated.length} ratings`}, the last on ${formatDate(rated[0]!.at)}`}><ul className="pl-log">{rated.map((r, i) => <li key={i}><span>{[formatDateTime(r.at), r.by_name, OBJECTIVE_STATUS.find((s) => s.value === r.status)?.label, r.value].filter(Boolean).join(', ')}</span><p>{r.text}{r.note ? `. ${r.note}` : ''}</p></li>)}</ul></Fold>}
       {log.length > 0 && <Fold title="Progress" summary={log[0]!.progress_note ?? formatDateTime(log[0]!.at)}><ul className="pl-log">{log.map((e, i) => <li key={`${e.at}${i}`}><span>{[formatDateTime(e.at), e.by_name, e.progress_pct != null && `${e.progress_pct}%`, e.status && label('goal_status', e.status)].filter(Boolean).join(', ')}{e.note_id && <> <Link to={`/notes/${e.note_id}`}>Note</Link></>}</span>{e.progress_note && <p>{e.progress_note}</p>}</li>)}</ul></Fold>}
-      {notes.length > 0 && <Fold title="Notes" summary={notes.length === 1 ? '1 note worked on this goal' : `${notes.length} notes worked on this goal`}><ul className="pl-log">{notes.map((n) => <li key={n.id}><span><Link to={`/notes/${n.id}`}>{n.number}</Link> {formatDate(n.service_date)}{n.progress_pct != null ? `, ${n.progress_pct}%` : ''}</span>{n.progress_note && <p>{n.progress_note}</p>}</li>)}</ul></Fold>}
+      {notes.length > 0 && <Fold title="Notes" summary={notes.length === 1 ? '1 note addresses this goal' : `${notes.length} notes address this goal`}><ul className="pl-log">{notes.map((n) => <li key={n.id}><span><Link to={`/notes/${n.id}`}>{n.number}</Link> {formatDate(n.service_date)}{n.progress_pct != null ? `, ${n.progress_pct}%` : ''}</span>{n.progress_note && <p>{n.progress_note}</p>}</li>)}</ul></Fold>}
     </Folds>
   );
 }
@@ -133,9 +133,9 @@ function SlotBody({ kind, id }: { kind: string; id: string }): ReactNode {
     case 'noGoals': return <p className="pl-none">No goals yet</p>;
     case 'noRows': return <p className="pl-none">No actions for this goal</p>;
     case 'goal': return goal ? <GoalLine goal={goal} /> : null;
-    case 'steps': return goal ? <p className="pl-steps"><Icon name="warning" /><span>The objectives and actions were made for “{goal.steps_for}”</span><Button size="small" onClick={() => t.steps(goal)}>Review them</Button></p> : null;
+    case 'steps': return goal ? <p className="pl-steps"><Icon name="warning" /><span>The objectives and actions were made for “{goal.steps_for}”</span><Button size="small" onClick={() => t.steps(goal)}>Review</Button></p> : null;
     case 'objective': return <ObjectiveLine id={id} />;
-    case 'head': return <div className="pl-cells is-head" aria-hidden><span className="pl-cell is-action">{t.view.levels.action.label}</span><span className="pl-cell">Who</span><span className="pl-cell">By</span><span className="pl-cell">Status</span></div>;
+    case 'head': return <div className="pl-cells is-head" aria-hidden><span className="pl-cell is-action">{t.view.levels.action.label}</span><span className="pl-cell">Responsible party</span><span className="pl-cell">By</span><span className="pl-cell">Status</span></div>;
     case 'row': { const a = t.view.goals.flatMap((g) => g.interventions).find((x) => x.id === id); return a ? <ActionCells action={a} /> : null; }
     case 'fresh': return <div className="pl-cells"><span className="pl-cell pl-none">New</span><span className="pl-cell" /><span className="pl-cell" /><Button type="text" size="small" className="pl-more" icon={<Icon name="close" />} aria-label="Remove this line" onClick={() => t.drop(id)} /></div>;
     case 'add': return <div className="pl-add"><Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('action', id)}>{t.view.levels.action.label}</Button>{t.view.levels.objective.shown && <Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('objective', id)}>{t.view.levels.objective.label}</Button>}</div>;

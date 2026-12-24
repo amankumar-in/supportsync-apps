@@ -55,7 +55,7 @@ function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kin
       <Form form={form} layout="vertical" initialValues={initial}>
         {kind === 'procedure' && <>
           <Form.Item name="name" label="Procedure" rules={required('Procedure')}><Input maxLength={200} autoFocus /></Form.Item>
-          <div className="cl-two"><Form.Item name="happened_on" label="Date"><DateInput /></Form.Item><Form.Item name="happened_text" label="Date in words, if not exact"><Input maxLength={60} placeholder="Summer 2015" /></Form.Item></div>
+          <div className="cl-two"><Form.Item name="happened_on" label="Date"><DateInput /></Form.Item><Form.Item name="happened_text" label="Approximate date (text)"><Input maxLength={60} placeholder="Summer 2015" /></Form.Item></div>
           <div className="cl-two"><Form.Item name="provider" label="Surgeon or provider"><Input maxLength={120} /></Form.Item><Form.Item name="facility" label="Facility"><Input maxLength={160} /></Form.Item></div>
         </>}
         {kind === 'family' && <>

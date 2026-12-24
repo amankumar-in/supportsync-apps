@@ -137,7 +137,7 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
       ) : (
         <div className="cl-stack">
           {ascmi.status === 'expiring' && <Alert type="warning" showIcon title={`Expires ${formatDate(ascmi.expiresOn)}`} />}
-          {ascmi.status === 'revoked' && <Alert type="error" showIcon title={`Revoked. Ended ${formatDate(ascmi.revocationEffectiveOn)}.`} description="Every Yes below now counts as No." />}
+          {ascmi.status === 'revoked' && <Alert type="error" showIcon title={`Revoked. Ended ${formatDate(ascmi.revocationEffectiveOn)}.`} description="All “Yes” answers now count as “No”." />}
           {['expired', 'ended', 'superseded'].includes(ascmi.status) && <Alert type="warning" showIcon title="Consent not in effect" description="Disclosures that need this consent are blocked until a new form is signed." />}
           <Facts columns={4} items={[
             { label: 'Form', value: `${ascmi.formNumber ?? ''} · ${label('consent_type', ascmi.type)}` },

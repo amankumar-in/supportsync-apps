@@ -43,7 +43,7 @@ function BoardCard({ row, canEdit, columns, onMove }: { row: RefRow; canEdit: bo
       <div className="cr-card-top"><Link to={pathOf(row.id)} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>{label('referral_out_service', row.service)}</Link>
         {moves && <Dropdown trigger={['click']} menu={{ items: columns.filter((c) => c.value !== at(row) && !['waiting', 'draft'].includes(c.value)).map((c) => ({ key: c.value, label: c.label, onClick: () => onMove(row, c.value) })) }}><Button type="text" size="small" icon={<Icon name="more" />} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} aria-label={`Change status of ${row.number ?? 'referral'}`} /></Dropdown>}</div>
       <span>{row.member_name}</span><small>{row.organization_name}</small>
-      {(row.follow_up_overdue || row.aging?.stale) && <span className="cr-card-tags">{row.follow_up_overdue && <Status tone="bad">Follow-up overdue</Status>}{row.aging?.stale && <Status tone="warn">{`No news for ${days(row.aging.daysSinceUpdate)}`}</Status>}</span>}
+      {(row.follow_up_overdue || row.aging?.stale) && <span className="cr-card-tags">{row.follow_up_overdue && <Status tone="bad">Follow-up overdue</Status>}{row.aging?.stale && <Status tone="warn">{`No update for ${days(row.aging.daysSinceUpdate)}`}</Status>}</span>}
     </div>
   );
 }

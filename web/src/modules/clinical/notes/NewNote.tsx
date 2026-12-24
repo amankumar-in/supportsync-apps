@@ -141,7 +141,7 @@ export function NewNote() {
             )}
             {Boolean(authorizations.data?.records.length) && (
               <Form.Item name="authorization_id" label="Authorization">
-                <Select allowClear placeholder="Chosen by date of service" options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
+                <Select allowClear placeholder="Selected by date of service" options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
               </Form.Item>
             )}
           </>

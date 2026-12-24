@@ -90,7 +90,7 @@ export function clocksOf(r: Record<string, unknown>, today: string, agencyDays: 
   const all = stayClocks({ path: pathOf(r), discharge, contactOn, visitOn: toDay(r.pcp_visit_on), closedOn: toDay(r.closed_on), movedTo, agencyContactDays: agencyDays, today });
   // On the pregnancy pathway the visits are on the pregnancy record, and a moderate one has its contact there too.
   if (pathOf(r) === 'maternal_high') return all.filter((c) => c.key !== 'visit');
-  if (pathOf(r) === 'maternal_moderate') return all.filter((c) => c.key !== 'visit').map((c) => (c.key === 'contact' ? { ...c, days: agencyDays, due: discharge ? addDays(discharge, agencyDays) : null, required: false, note: 'The agency’s own target. The state’s contact clock is on the pregnancy record.' } : c));
+  if (pathOf(r) === 'maternal_moderate') return all.filter((c) => c.key !== 'visit').map((c) => (c.key === 'contact' ? { ...c, days: agencyDays, due: discharge ? addDays(discharge, agencyDays) : null, required: false, note: 'Agency target. The state’s contact deadline is on the pregnancy record.' } : c));
   return all;
 }
 
@@ -126,7 +126,7 @@ async function linkRepeat(ctx: Ctx, r: RecordRow): Promise<void> {
     [ctx.agency.id, r.member_id, r.id, QUALIFYING, discharge]);
   if (earlier[0] && r.prior_transition_id !== earlier[0].id) await sysUpdate(ctx, STAY, r.id, { prior_transition_id: earlier[0].id }, 'Earlier transition linked');
   for (const e of earlier) if (movesVisit(e.discharge, discharge) && !e.pcp_visit_on && ['high', 'review'].includes(e.care_path ?? 'review')) {
-    await sysUpdate(ctx, STAY, e.id, { visit_moved_to_id: r.id }, `The provider visit counts from the discharge of ${String(r.number)}`); await done(ctx, STAY, e.id, 'visit');
+    await sysUpdate(ctx, STAY, e.id, { visit_moved_to_id: r.id }, `The provider visit is counted from the discharge on ${String(r.number)}`); await done(ctx, STAY, e.id, 'visit');
   }
 }
 /** Who should lead a transition nobody was named for: the lead of a recent high-risk one, else the care manager. */
@@ -164,7 +164,7 @@ async function saveContact(ctx: Ctx, kind: Kind, r: RecordRow, purpose: 'member'
   if (purpose === 'member' && !CONTACT_OUTCOMES.includes(String(v.outcome))) throw badRequest('Outcome: choose what happened with the contact.');
   if (LIVE.includes(String(v.outcome)) && !LIVE_METHODS.includes(String(v.method))) throw badRequest('Contact method: choose in person, phone or video for a conversation.');
   // The same rule as for outreach: a voicemail left without the member's yes is recorded with the reason.
-  if (v.outcome === 'voicemail' && !String(v.details ?? '').trim()) { const [m] = await query<{ ok: boolean | null }>(`select ok_voicemail as ok from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]); if (m?.ok !== true) throw fieldError('details', 'The member has not agreed to voicemail. Say why one was left.'); }
+  if (v.outcome === 'voicemail' && !String(v.details ?? '').trim()) { const [m] = await query<{ ok: boolean | null }>(`select ok_voicemail as ok from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]); if (m?.ok !== true) throw fieldError('details', 'The member hasn’t agreed to voicemail. Enter why one was left.'); }
   return sysCreate(ctx, 'transition_contact', { member_id: r.member_id, [kind === STAY ? 'transition_event_id' : 'pregnancy_id']: r.id, purpose, happened_on: on, outcome: v.outcome, method: v.method ?? null, booked_for: v.booked_for ?? null, provider_name: v.provider_name ?? null, provider_role: v.provider_role ?? null, note_id: noteId, staff_id: ctx.user.id, details: v.details ?? null });
 }
 /** Reads the log again and sets what it proves. A correction can take a completed clock back. */
@@ -225,7 +225,7 @@ defineAction({
   run: async (ctx, i) => {
     assertCan(ctx, `${i.record_type}.edit`); const r = await getRecord(ctx, i.record_type, i.record_id); if (!isOpen(r)) throw badRequest('This record is closed. Reopen it first.');
     const item = supportsFor(i.record_type, r).find((s) => s.key === i.support); if (!item) throw badRequest('This support is not on the checklist.');
-    if (i.status === 'received' && !i.detail) throw badRequest('Details is required: say what the member received and when.');
+    if (i.status === 'received' && !i.detail) throw badRequest('Details are required. Enter what the member received and when.');
     if (i.referral_id && (await getRecord(ctx, 'referral_out', i.referral_id)).member_id !== r.member_id) throw badRequest('Referral: choose one for this member.');
     const line: SupportLine = { key: i.support, status: i.status, detail: i.detail || null, on: todayOf(ctx), by: ctx.user.name, referral_id: i.referral_id ?? null };
     await sysUpdate(ctx, i.record_type, r.id, { supports: [...lines(r).filter((l) => l.key !== i.support), line] }, `${item.label}: ${WORDS[i.status]}`); return { id: r.id };
@@ -242,15 +242,15 @@ function openPoints(kind: Kind, r: Record<string, unknown>): string[] {
     if (!r.follow_up_done_on && pathOf(r) !== 'lower') out.push('No live contact with the member');
     if (['high', 'review', 'lower'].includes(pathOf(r)) && !r.pcp_visit_on && !r.visit_moved_to_id) out.push('No completed provider visit');
     if (!r.screened_on) out.push('Not screened for risk'); if (!r.summary_received_on) out.push('No discharge summary'); if (!r.licensed_med_review_on) out.push('No licensed medication reconciliation after discharge');
-  } else { if (!r.contact_on) out.push('No live contact after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting to be screened again'); }
+  } else { if (!r.contact_on) out.push('No live contact after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting for rescreening'); }
   const unsettled = list.filter((s) => { const l = have.find((x) => x.key === s.key); return kind === PREG ? !settled(l) : l && !settled(l); });
-  if (unsettled.length) out.push(unsettled.length > 4 ? `${unsettled.length} supports not settled` : `Not settled: ${unsettled.map((s) => s.label).join('; ')}`);
+  if (unsettled.length) out.push(unsettled.length > 4 ? `${unsettled.length} supports unresolved` : `Not settled: ${unsettled.map((s) => s.label).join('; ')}`);
   if (kind === STAY && !have.length) out.push('Services and supports not reviewed');
   return out;
 }
 const closeSteps = (kind: Kind, ready: (r: RecordRow, ctx: Ctx) => boolean): Step<S>[] => [
   { key: 'close', label: kind === STAY ? 'Close transition' : 'Close pregnancy support', primary: true, open: (r, ctx) => isOpen(r) && works(ctx, kind) && ready(r, ctx) && (!openPoints(kind, r).length || ctx.can('notes.cosign')),
-    asks: (r) => { const left = openPoints(kind, r); return [{ ...area('note', left.length ? 'Why it can close with these open' : 'Closing note', { required: left.length > 0, help: left.length ? `${left.join('. ')}.` : undefined }), rows: 4 }]; },
+    asks: (r) => { const left = openPoints(kind, r); return [{ ...area('note', left.length ? 'Why it can close with these items open' : 'Closing note', { required: left.length > 0, help: left.length ? `${left.join('. ')}.` : undefined }), rows: 4 }]; },
     run: async (ctx, r, v) => { await doneAll(ctx, kind, r.id); return { patch: { status: 'closed', closed_on: todayOf(ctx), closed_by: ctx.user.id, closing_note: v.note ?? null }, note: v.note as string | null }; } },
   { key: 'end_early', label: 'End support early', danger: true, open: (r, ctx) => isOpen(r) && works(ctx, kind) && !ready(r, ctx),
     asks: () => [pick('why', 'Reason', 'transition_early_end', { required: true }), { ...area('note', 'What happened', { required: true }), rows: 3 }],
@@ -317,9 +317,9 @@ export const staySteps: Step<S>[] = [
     } },
   { key: 'facility_meds', label: 'Record facility medication reconciliation', open: (r, ctx) => inStay(r, ctx) && !r.facility_med_review_on, asks: () => [date('on', 'Date', { required: true, max: 0 }), text('by', 'Completed by', { required: true, maxLength: 200, help: 'Name and license, as the discharge papers show it.' })],
     run: async (_ctx, r, v) => ({ patch: { facility_med_review_on: checkedDate(v.on, toDay(r.admit_date), 'Date'), facility_med_review_by: v.by } }) },
-  { key: 'licensed_meds', label: 'Record licensed medication reconciliation', open: (r, ctx) => afterDischarge(r, ctx) && qualifies(r) && !r.licensed_med_review_on, asks: () => [date('on', 'Date', { required: true, max: 0 }), text('by', 'Completed by', { required: true, maxLength: 200, help: 'Name and license of the person who did it. Recording it here does not attest to it.' }), text('barriers', 'Problems found', { maxLength: 500 })],
+  { key: 'licensed_meds', label: 'Record licensed medication reconciliation', open: (r, ctx) => afterDischarge(r, ctx) && qualifies(r) && !r.licensed_med_review_on, asks: () => [date('on', 'Date', { required: true, max: 0 }), text('by', 'Completed by', { required: true, maxLength: 200, help: 'Name and license of the person who did it. Recording it here doesn’t mean you attest to it.' }), text('barriers', 'Problems found', { maxLength: 500 })],
     run: async (ctx, r, v) => { checkedDate(v.on, eventDay(r), 'Date'); await done(ctx, STAY, r.id, 'med_rec'); return { patch: { licensed_med_review_on: v.on, licensed_med_review_by: v.by, med_barriers: v.barriers ?? null } }; } },
-  { key: 'team', label: 'Record care team contact given', open: (r, ctx) => inStay(r, ctx) && !r.team_told_on, asks: (_r, ctx) => [{ ...date('on', 'Date', { required: true, max: 0 }), initial: todayOf(ctx) }, text('how', 'How it was given', { required: true, maxLength: 200 })],
+  { key: 'team', label: 'Record care team contact given', open: (r, ctx) => inStay(r, ctx) && !r.team_told_on, asks: (_r, ctx) => [{ ...date('on', 'Date', { required: true, max: 0 }), initial: todayOf(ctx) }, text('how', 'Delivery method', { required: true, maxLength: 200 })],
     run: async (_ctx, r, v) => ({ patch: { team_told_on: checkedDate(v.on, toDay(r.admit_date), 'Date'), team_told_how: v.how } }) },
   ...closeSteps(STAY, (r, ctx) => { const from = eventDay(r); if (!from) return false; return qualifies(r) ? todayOf(ctx) >= addDays(from, 30) : Boolean(r.follow_up_done_on) || !TREATED_ELSEWHERE.includes(String(r.type)); }),
 ];

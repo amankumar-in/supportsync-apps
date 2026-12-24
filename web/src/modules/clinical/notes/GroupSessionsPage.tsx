@@ -23,7 +23,7 @@ function RecordSession({ onClose, onDone }: { onClose: () => void; onDone: (inst
   const save = async (v: Record<string, unknown>) => { setBusy(true); try { const r = await act<{ instance_id: string }>('record_past_group_session', v); onDone(r.instance_id); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
     <Modal open title="Record a past session" okText="Record session" confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
-      <p className="nt-hint">For a session that was not on the calendar. It is put there with its members. The roll call and the notes follow.</p>
+      <p className="nt-hint">For a session that wasn’t on the calendar. It’s added with its members, then you take roll and write notes.</p>
       <Form form={form} layout="vertical" initialValues={{ date: agencyToday(), staff_id: meta.user.id }} onFinish={(v) => void save(v as Record<string, unknown>)}>
         <Form.Item name="title" label="Group name" rules={[{ required: true, whitespace: true, message: 'Group name is required.' }]}><Input maxLength={200} autoComplete="off" /></Form.Item>
         <div className="nt-three">

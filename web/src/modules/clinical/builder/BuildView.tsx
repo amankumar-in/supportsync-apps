@@ -23,7 +23,7 @@ const TYPE_ICONS: Partial<Record<FormFieldType, IconName>> = {
 function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: FormFieldType; label: string; hint: string; onAdd: () => void; disabled?: boolean; draggable: boolean }) {
   const { setNodeRef: setDragNode, isDragging: dragging, listeners: dragListeners, attributes: dragAttributes } = useDraggable({ id: `new:${type}`, disabled: disabled || !draggable });
   return (
-    <button ref={setDragNode} type="button" className={`clb-palette-item${dragging ? ' clb-dragging' : ''}`} disabled={disabled} title={hint} onClick={onAdd} {...dragListeners} {...dragAttributes} aria-roledescription={draggable ? 'Draggable question kind. Press Enter to add it.' : undefined}>
+    <button ref={setDragNode} type="button" className={`clb-palette-item${dragging ? ' clb-dragging' : ''}`} disabled={disabled} title={hint} onClick={onAdd} {...dragListeners} {...dragAttributes} aria-roledescription={draggable ? 'Question type. Press Enter to add it.' : undefined}>
       <Icon name={TYPE_ICONS[type] ?? 'edit'} /><span>{label}</span>
     </button>
   );
@@ -129,7 +129,7 @@ function SectionBlock({ def, page, section, selection, overId, activeId, disable
       <SortableContext items={section.fields.map((f) => f.key)} strategy={() => null}>
         <div ref={setDropNode} className={`clb-fields${overId === id ? ' clb-drop-end' : ''}`}>
           {section.fields.map((field) => <FieldCard key={field.key} def={def} field={field} selected={selection?.kind === 'field' && selection.key === field.key} overId={overId} activeId={activeId} disabled={disabled} actions={actions} first={field.key === firstKey} last={field.key === lastKey} />)}
-          {!section.fields.length && <div className="clb-empty-section">{disabled ? 'No questions in this section.' : 'Drag a kind of question here, or pick one from the list.'}</div>}
+          {!section.fields.length && <div className="clb-empty-section">{disabled ? 'No questions in this section.' : 'Drag a question type here, or select one from the list.'}</div>}
         </div>
       </SortableContext>
     </section>

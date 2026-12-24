@@ -66,7 +66,7 @@ function Screening({ form, settings, setup, onSave }: { form: FormInstance<Clini
       <DataTable<Named> rowKey="key" size="small" opens={null} pagination={false} dataSource={setup.instruments} locale={{ emptyText: 'No screening tools' }}
         columns={[
           { title: 'Tool', key: 't', render: (_, i) => <strong>{i.name}</strong> },
-          { title: 'Role', key: 'r', width: '16rem', render: (_, i) => <Form.Item noStyle name={['flagTaskRoles', i.key]}><Select className="ss-full" allowClear placeholder="As the form says" aria-label={`Role for ${i.name}`} showSearch={searchBox(roles.length)} options={roles} /></Form.Item> },
+          { title: 'Role', key: 'r', width: '16rem', render: (_, i) => <Form.Item noStyle name={['flagTaskRoles', i.key]}><Select className="ss-full" allowClear placeholder="Per form instructions" aria-label={`Role for ${i.name}`} showSearch={searchBox(roles.length)} options={roles} /></Form.Item> },
         ]} />
     </Form>
   );

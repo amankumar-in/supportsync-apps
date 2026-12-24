@@ -64,7 +64,7 @@ export function StopMedication({ med, onClose, onDone }: { med: RecordRow; onClo
       <Form form={form} layout="vertical" initialValues={{ stopped_on: agencyToday() }} onFinish={(v) => void save(v)}>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select showSearch={searchBox(options.length)} options={options} /></Form.Item>
         <Form.Item name="stopped_on" label="Stop date" rules={[{ required: true, message: 'Stop date is required.' }]}><DateInput /></Form.Item>
-        <Form.Item name="comment" label="Comment" rules={reason === 'other' ? [{ required: true, whitespace: true, message: 'Say what the reason was.' }] : []}><Input.TextArea rows={2} maxLength={400} /></Form.Item>
+        <Form.Item name="comment" label="Comment" rules={reason === 'other' ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input.TextArea rows={2} maxLength={400} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -93,7 +93,7 @@ function Education({ kind, id, onClose }: { kind: 'medication' | 'diagnosis'; id
   );
   return (
     <Modal open title={given ? 'Record material given' : 'Education material'} onCancel={given ? () => setGiven(null) : onClose} footer={given ? undefined : null} okText="Record" onOk={() => void save()} destroyOnHidden>
-      {given ? <><p><b>{given.title}</b>, {word(given.language)}</p><Radio.Group value={how} onChange={(e) => setHow(e.target.value)} options={[{ value: 'printed', label: 'Given on paper' }, { value: 'shown', label: 'Gone through together' }, { value: 'sent', label: 'Sent to the member' }]} /></>
+      {given ? <><p><b>{given.title}</b>, {word(given.language)}</p><Radio.Group value={how} onChange={(e) => setHow(e.target.value)} options={[{ value: 'printed', label: 'Given on paper' }, { value: 'shown', label: 'Reviewed together' }, { value: 'sent', label: 'Sent to the member' }]} /></>
         : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : !d ? <Skeleton active /> : (
           <>
             <p>The member reads {word(d.language)}.{!d.own.some((m) => m.theirs) && !d.library.some((m) => m.theirs) && ' There is no reviewed material in that language.'}</p>

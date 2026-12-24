@@ -114,7 +114,7 @@ interface GoalLink { goal_id: string; intervention_ids?: string[]; progress_note
 async function checkGoalLinks(ctx: Ctx, memberId: unknown, links: unknown): Promise<GoalLink[] | undefined> {
   if (links === undefined) return undefined;
   if (links === null) return [];
-  if (!Array.isArray(links)) throw badRequest('The care plan goals are not in the right form.');
+  if (!Array.isArray(links)) throw badRequest('The care plan goals aren’t formatted correctly.');
   const clean: GoalLink[] = links.map((l: GoalLink) => ({ goal_id: String(l.goal_id), intervention_ids: (l.intervention_ids ?? []).map(String), progress_note: l.progress_note ?? null, progress_pct: l.progress_pct === null || l.progress_pct === undefined ? null : clampPercent(l.progress_pct), status: l.status ?? null }));
   if (!clean.length) return [];
   const found = await query<{ id: string }>(`select id from o_care_plan_goal where agency_id = $1 and member_id = $2 and deleted_at is null and id = any($3::uuid[])`, [ctx.agency.id, memberId, clean.map((l) => l.goal_id)]);
@@ -146,7 +146,7 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
 export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
   if (input.member_id) await assertTraineeSupervised(ctx);
   assertCan(ctx, 'note.create');
-  if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Say why this note is restricted.');
+  if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Enter why this note is restricted.');
   const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
   const started = await withTypeDefaults(ctx, input);
   // A template that is not approved or not assigned to this kind of note does not open with it; the note starts blank.
@@ -233,7 +233,7 @@ export async function copyForwardNote(ctx: Ctx, input: { memberId: string; fromN
       `select n.id from o_note n join o_form_definition f on f.id = n.template_form_id and f.copy_forward where n.agency_id = $1 and n.member_id = $2 and n.author_id = $3 and n.deleted_at is null and n.status in ('signed','amended','pending_cosign') ${ctx.can('phi.sensitive') ? '' : 'and (coalesce(n.sensitive, false) = false or n.created_by = $3)'} order by n.service_date desc, n.created_at desc limit 1`,
       [ctx.agency.id, input.memberId, ctx.user.id],
     );
-    if (!rows[0]) throw badRequest('There is no earlier note of yours for this member with a template that allows copying forward.');
+    if (!rows[0]) throw badRequest('You have no earlier note for this member whose template allows copying forward.');
     previousId = rows[0].id;
   }
   const previous = await loadNote(ctx, previousId);
