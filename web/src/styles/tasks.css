@@ -238,6 +238,7 @@
 .tk-wl-grid { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); overflow-x: auto; }
 .tk-wl-row { display: grid; grid-template-columns: minmax(180px, 1.6fr) 72px repeat(7, minmax(56px, 1fr)) 72px; align-items: stretch; border-bottom: 1px solid var(--ant-color-border-secondary); min-width: 760px; }
 .tk-wl-row:last-child { border-bottom: 0; }
+.tk-wl-who { flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--ss-4); }
 .tk-wl-row > * { padding: 6px 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
 .tk-wl-header > * { font-size: 12px; font-weight: 600; color: var(--ant-color-text-secondary); }
 .tk-wl-header .is-today { color: var(--ant-color-primary-text); }
@@ -331,3 +332,7 @@
 .tk-name > .tk-main { flex: 1; min-width: 0; }
 button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .tk-wl-shown { display: contents; }
+
+.tk-summary { padding-inline-start: var(--ss-24); }
+.tk-summary li { margin-bottom: var(--ss-8); }
+.tk-summary li > span, .tk-summary-note { color: var(--ant-color-text-secondary); }
