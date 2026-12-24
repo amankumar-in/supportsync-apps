@@ -3,6 +3,7 @@
 // After a release, a tab that was already open can ask for a file of the old build. The server keeps the old files
 // for a while (scripts/carry-assets.mjs), so this is rare; when it does happen the page reloads once to pick up the new
 // build. Every other failure is sent to the server, so a broken screen is known about without a report from a person.
+import { API_URL } from '../config';
 
 const RELOAD_KEY = 'ss.reloadedAt';
 const RELOAD_GAP_MS = 60_000;
@@ -44,7 +45,7 @@ export function reportError(kind: ErrorKind, error: unknown, extra?: string): st
   sent.add(message);
   const stack = [error instanceof Error ? error.stack : '', extra].filter(Boolean).join('\n').slice(0, 6000);
   const body = JSON.stringify({ kind, message, reference, stack: stack || undefined, path: window.location.pathname, release: document.documentElement.dataset.release });
-  void fetch('/api/client-errors', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true, credentials: 'include' }).catch(() => undefined);
+  void fetch(`${API_URL}/api/client-errors`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true, credentials: 'include' }).catch(() => undefined);
   return reference;
 }
 

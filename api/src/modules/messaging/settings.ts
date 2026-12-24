@@ -87,7 +87,7 @@ export async function loadAgency(agencyId: string): Promise<AgencyRow | null> {
 
 // ----- Per person -----
 
-export type EmailPref = 'off' | 'instant' | 'hourly' | 'hourly' | 'daily' | 'weekly';
+export type EmailPref = 'off' | 'instant' | 'hourly' | 'daily' | 'weekly';
 export type TextPref = 'off' | 'instant' | 'hourly' | 'daily';
 export interface EventPref { in_app: boolean; email: EmailPref; push: boolean; text: TextPref }
 /** The person's own mobile number for notifications. Only a number that answered with its code gets any. */

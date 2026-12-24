@@ -17,6 +17,7 @@ import { dateFormats } from '../../lib/dates-input';
 import '../../styles/portal-staff.css';
 import { useSearchParams, Link } from 'react-router';
 import { SharedDocuments } from './SharedDocuments';
+import { AccessChecks } from './AccessChecks';
 import { ReviewDialog, type ReviewItem } from './ReviewDialog';
 import { todoAnswer, type StaffTodo } from './todo-words';
 import { LookupInput } from '../../platform/FieldInput';
@@ -53,7 +54,8 @@ const TODO_STATUS: Record<string, { label: string; color: string }> = { open: { 
 type Dialog = null | { kind: 'code'; accountId: string; name: string } | { kind: 'invite'; contactId?: string; name: string } | { kind: 'grant'; contactId: string; name: string; ceiling: string[]; grant: Overview['helpers'][number]['grant'] } | { kind: 'todo'; task?: { id: string; subject: string } } | { kind: 'answer'; todo: Overview['todos'][number] } | { kind: 'reason'; title: string; ok: string; run: (reason: string) => Promise<unknown> } | { kind: 'preview'; grantId?: string; name: string } | { kind: 'thread'; thread: string; name: string };
 
 /** Why nobody was told, one reason to a line. */
-const Reasons = ({ list }: { list: string[] }) => <ul className="ps-reasons">{list.map((r) => <li key={r}>{r}</li>)}</ul>;
+/** The first reason only: what stops everything, then what can be put right. */
+const Reasons = ({ list }: { list: string[] }) => <div>{list[0]}</div>;
 
 /** Minutes and seconds until a set-up link stops working, so that staff see whether to make a new one (PORT-008). The server decides. */
 function TimeLeft({ until }: { until: string }) {
@@ -222,8 +224,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               <span className="ps-main"><strong>{t.title}</strong> <Tag color={TODO_STATUS[t.status]?.color ?? 'default'} variant="filled">{TODO_STATUS[t.status]?.label ?? t.status}</Tag>
                 <Typography.Text type="secondary" className="ps-block">{KINDS[t.kind] ?? t.kind}{t.question ? ` · ${t.question}` : ''}{t.due_on ? ` · Due ${formatDate(t.due_on)}` : ''} · {t.created_by_name} · {formatDate(t.created_at)}</Typography.Text>
                 {t.response && <Typography.Text className="ps-block ps-answer">{said(t)}: {todoAnswer(t)}{t.response.file?.document_id && <> · <Link to={`/o/document/${t.response.file.document_id}`}>Open file</Link></>}</Typography.Text>}
-                {t.notice && ['open', 'returned'].includes(t.status) && t.notice.sent !== d.todo_notice.sent && <Typography.Text type={t.notice.sent ? 'secondary' : 'warning'} className="ps-block">{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons.join(' ')}` : 'Not told by text or email.'}</Typography.Text>}
-                {['open', 'returned'].includes(t.status) && t.notice?.helpers?.map((h) => <Typography.Text key={h.name} type={h.sent ? 'secondary' : 'warning'} className="ps-block">{h.sent ? `${h.name} (helper) was told.` : `${h.name} (helper) was not told: ${h.reasons.join(' ')}`}</Typography.Text>)}
+                {t.notice && ['open', 'returned'].includes(t.status) && t.notice.sent !== d.todo_notice.sent && <Typography.Text type={t.notice.sent ? 'secondary' : 'warning'} className="ps-block">{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons[0] ?? ''}` : 'Not told by text or email.'}</Typography.Text>}
+                {['open', 'returned'].includes(t.status) && t.notice?.helpers?.map((h) => <Typography.Text key={h.name} type={h.sent ? 'secondary' : 'warning'} className="ps-block">{h.sent ? `${h.name} (helper) was told.` : `${h.name} (helper) was not told: ${h.reasons[0]}`}</Typography.Text>)}
                 {t.status === 'call_requested' && t.call_requested_at && <Typography.Text type="warning" className="ps-block">Asked for a call {formatDateTime(t.call_requested_at)}</Typography.Text>}
               </span>
               {editable && (
@@ -243,6 +245,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       </section>
 
       <SharedDocuments memberId={id} canEdit={editable} />
+      <AccessChecks memberId={id} parts={SCOPES} />
       {can('conversation.view') && d.reads_content && <section className="ps-card" aria-label="Messages">
         <header className="ps-head"><Typography.Title level={5}>Messages</Typography.Title><Button onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Open messages</Button></header>
         {d.threads.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (

@@ -15,7 +15,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { agencyPicklists, getRecord } from '../../platform/engine.js';
 import { addVersion, createDocument, getDocument, linkDocument, listDocuments, logAccess, updateDocument, type DocumentRow } from './files.js';
 import { addImage, combineDocuments, extractPages, loadPdf } from './library.js';
-import { keepBuffer, keepIncoming } from './storage.js';
+import { keepBuffer, keepUpload } from './storage.js';
 import { assertAllowedType } from './uploads.js';
 
 export type Source = 'scan' | 'fax' | 'email' | 'upload' | 'dictation';
@@ -111,7 +111,7 @@ export interface Incoming { name: string; data: Buffer; source: Source; sender?:
 export async function receiveFile(ctx: Ctx, input: Incoming): Promise<{ document: DocumentRow; filed: boolean }> {
   assertFiler(ctx);
   const type = assertAllowedType(ctx, input.name, input.data.subarray(0, 2048));
-  const kept = await keepIncoming(ctx.agency.id, input.data, type.mime, input.name);
+  const kept = await keepUpload(ctx.agency.id, input.data, type.mime, input.name);
   const code = await findCoverCode(input.data, type.mime);
   const named = code ? readCoverCode(ctx.agency.id, code) : null;
   const member = named ? await getRecord(ctx, 'member', named.memberId).catch(ifMissing(null)) : null;
@@ -214,10 +214,10 @@ export async function saveScan(ctx: Ctx, input: { name: string; pages: Buffer[];
   const { uploadHome } = await import('./uploads.js');
   const { folderId, link } = await uploadHome(ctx, input.fields);
   const originals = input.originals.length ? input.originals : input.pages;
-  const first = await keepIncoming(ctx.agency.id, Buffer.from(await pdfOf(originals)), 'application/pdf');
+  const first = await keepUpload(ctx.agency.id, Buffer.from(await pdfOf(originals)), 'application/pdf');
   const name = `${input.name.replace(/\.pdf$/i, '').trim() || 'Scan'}.pdf`;
   const document = await createDocument(ctx, { ...first, name, mime: 'application/pdf', folderId, links: link ? [link] : [], category: input.fields.category || null, source: 'scan', pages: originals.length, note: 'Photos as taken' });
-  const cropped = await keepIncoming(ctx.agency.id, Buffer.from(await pdfOf(input.pages)), 'application/pdf');
+  const cropped = await keepUpload(ctx.agency.id, Buffer.from(await pdfOf(input.pages)), 'application/pdf');
   const saved = cropped.sha256 === first.sha256 ? document : await addVersion(ctx, document.id, { ...cropped, mime: 'application/pdf', name }, 'Cropped pages');
   if (input.fields.unfiled === 'true') await markUnfiled(ctx, saved.id, 'scan');
   return saved;

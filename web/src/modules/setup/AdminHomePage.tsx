@@ -24,7 +24,7 @@ export function AdminHomePage() {
     <div className="ss-page ss-admin-home">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">Admin</Typography.Title>
+          <Typography.Title level={1} className="ss-page-title">Admin</Typography.Title>
         </div>
       </header>
       <Row gutter={[16, 16]} className="ss-gap-bottom">

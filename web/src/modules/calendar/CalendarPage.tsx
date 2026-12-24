@@ -10,6 +10,8 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
+import { Icon } from '../../ui/Icon';
+import { StartImport } from '../imports/StartImport';
 import { isLocked, useCalActions } from './actions';
 import { ServiceTypeDialog } from './ServiceTypeDialog';
 import { hasFilters, runCalendarSearch, SearchFilterBar, SearchResults, type SearchFilters } from './CalendarSearch';
@@ -239,7 +241,7 @@ function Calendar() {
   const [serviceType, setServiceType] = useState<CalEvent | null>(null);
   const entryActions = useEventActions({ onReschedule: reschedule.open });
   const [menuFor, setMenuFor] = useState<CalEvent | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false); const [importing, setImporting] = useState(false);
   const openEvent = useCallback((event: CalEvent) => {
     setQuick(null);
     if (typeof event.link === 'string') { navigate(event.link); return; }
@@ -467,6 +469,7 @@ function Calendar() {
             { key: 'day-sheet', icon: <ScheduleOutlined />, label: 'Day sheet' },
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
             ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
+            ...(can('data.import') && can('calendar_event.import') && can('calendar_event.create') ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import appointments' }] : []),
             { key: 'trash', icon: <DeleteOutlined />, label: 'Trash' },
             { type: 'divider' as const },
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },
@@ -476,6 +479,7 @@ function Calendar() {
             { type: 'divider' as const },
             { key: 'shortcuts', icon: <QuestionCircleOutlined />, label: 'Keyboard shortcuts' },
           ], onClick: ({ key }) => {
+            if (key === 'import') setImporting(true);
             if (key === 'settings') navigate('/settings/calendar');
             else if (key === 'day-sheet') navigate(`/calendar/day-sheet?date=${date}`);
             else if (key === 'refresh') { refresh(); void client.invalidateQueries({ queryKey: BOOT_KEY }); }
@@ -539,6 +543,7 @@ function Calendar() {
       {finding && <FindOpenTime onClose={() => setFinding(false)} />}
       {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} look={look} />}
       {columnsOpen && <ColumnsDialog mode={mode === 'rooms' ? 'rooms' : 'staff'} value={mode === 'rooms' ? roomColumns : staffColumns} onClose={() => setColumnsOpen(false)} onSave={(ids) => { void saveFilters(mode === 'rooms' ? { room_columns: ids } : { staff_columns: ids }); setColumnsOpen(false); }} />}
+      {importing && <StartImport object="calendar_event" types={[{ key: 'calendar_event', plural: 'Appointments' }]} onClose={() => setImporting(false)} />}
     </div>
   );
 }

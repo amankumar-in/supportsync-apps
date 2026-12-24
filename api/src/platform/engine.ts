@@ -704,10 +704,10 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
 /** The most records that can be chosen at once. */
 export const MOST_CHOSEN = 5000;
 /** Every record a list holds, for work on all of them: their ids in the order of the list, how many, and the first names to show before anything runs. */
-export async function listIds(ctx: Ctx, key: string, options: ListOptions = {}): Promise<{ ids: string[]; total: number; names: string[] }> {
+export async function listIds(ctx: Ctx, key: string, options: ListOptions = {}, most = MOST_CHOSEN): Promise<{ ids: string[]; total: number; names: string[] }> {
   const whole = await resolveObject(ctx.agency.id, key); const object = fieldsFor(ctx, whole); assertObjectPermission(ctx, object, 'view');
   const asked = await withGroups(ctx, askedOf(ctx, whole, { ...options, deleted: false, system: false }), false, key); const sql = new Sql(); const where = whereSql(ctx, object, asked, sql); const table = tableOf(object.base);
-  const [count] = await query<{ n: number }>(`select count(*)::int as n from ${table} t where ${where}`, sql.params); const total = count?.n ?? 0; if (total > MOST_CHOSEN) return { ids: [], total, names: [] };
+  const [count] = await query<{ n: number }>(`select count(*)::int as n from ${table} t where ${where}`, sql.params); const total = count?.n ?? 0; if (total > most) return { ids: [], total, names: [] };
   const rows = await query<{ id: string; name: string | null }>(`select t.id, ${nameExpr(object.base)} as name from ${table} t where ${where} order by ${orderSql(ctx, object, asked.sort, await listOrder(ctx, object, asked.sort))}`, sql.params);
   return { ids: rows.map((r) => r.id), total, names: rows.slice(0, 5).map((r) => r.name || 'Untitled') };
 }

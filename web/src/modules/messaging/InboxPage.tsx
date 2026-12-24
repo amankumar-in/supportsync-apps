@@ -7,10 +7,10 @@ import {
 } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { initials } from '../../lib/format';
+import { fromNow, initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { channelIcon, SlaTag } from './Bits';
 import { Conversation, type ConversationHandle } from './Conversation';
@@ -91,14 +91,18 @@ function DraftList({ rows, error, onOpen }: { rows?: DraftRow[]; error: unknown;
 /** How long somebody waits, in the largest whole unit. */
 function waitWords(since: string): string { const min = Math.max(1, dayjs().diff(since, 'minute')); return min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`; }
 
+const PANEL_KEY = 'ss-inbox-panel'; const ROOMY = window.matchMedia('(min-width: 1680px)');
+
 export function InboxPage() {
   const { message } = App.useApp();
   const { meta, can } = useMeta();
-  // The list and the open conversation stand side by side from a flat tablet up; an upright tablet and a phone show one at a time.
-  const size = useSize(); const wide = size === 'web'; const phone = size === 'phone' || size === 'upright';
+  // The list and the open conversation stand side by side from a flat tablet up, one above the other on an upright tablet, and a phone shows one at a time. A wide screen adds what is known about the person.
+  const size = useSize(); const wide = size === 'web'; const phone = size === 'phone'; const stacked = size === 'upright';
   const [params, setParams] = useSearchParams();
   const view = ([...DAILY, ...REST].includes(params.get('view') as Shown) ? params.get('view') : 'mine') as Shown;
   const [allViews, setAllViewsState] = useState(() => localStorage.getItem(MORE_KEY) === '1');
+  const roomy = useSyncExternalStore((f) => { ROOMY.addEventListener('change', f); return () => ROOMY.removeEventListener('change', f); }, () => ROOMY.matches); const [panel, setPanelState] = useState(() => localStorage.getItem(PANEL_KEY) !== '0');
+  const togglePanel = () => { localStorage.setItem(PANEL_KEY, panel ? '0' : '1'); setPanelState(!panel); };
   const setAllViews = (open: boolean) => { localStorage.setItem(MORE_KEY, open ? '1' : '0'); setAllViewsState(open); }; const [everything, setEverything] = useState(false);
   const openId = params.get('c');
   const [q, setQ] = useState(params.get('q') ?? '');
@@ -190,11 +194,11 @@ export function InboxPage() {
   if (!allowed) return <Stopped kind="refused" title="You do not have access to the inbox" />;
   if (bootError) return <Stopped error={bootError} onRetry={() => void refresh()} />;
 
-  const counts = boot?.counts; const countOf = (v: Shown) => (!COUNTED.includes(v) ? 0 : v === 'drafts' ? drafts.data?.drafts.length ?? 0 : counts?.[v] ?? 0);
+  const dropped = boot?.dropped ?? []; const manages = !can('setup.customize') && (boot?.queues ?? []).some((x) => x.manages); const counts = boot?.counts; const countOf = (v: Shown) => (!COUNTED.includes(v) ? 0 : v === 'drafts' ? drafts.data?.drafts.length ?? 0 : counts?.[v] ?? 0);
   /** One conversation in a window of its own, to write beside other work (COMM-047). */
   const solo = params.get('solo') === '1' && Boolean(openId);
   const showList = !solo && (!phone || !openId);
-  const showConversation = Boolean(openId);
+  const showConversation = Boolean(openId); const aside = wide && !solo && panel && showConversation; const rail = wide && !solo && (roomy || !panel);
 
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
@@ -216,6 +220,7 @@ export function InboxPage() {
       )}
       <div className="msg-views-foot">
         <Link to="/messages/templates">Templates</Link><Link to="/messages/broadcasts">Broadcasts</Link><Link to="/chat">Staff chat{boot?.chatUnread ? ` (${boot.chatUnread})` : ''}</Link>
+        {manages && <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link>}
         <Button type="link" size="small" icon={<QuestionCircleOutlined />} onClick={() => setDialog('help')} className="msg-help-link">Keyboard shortcuts</Button>
       </div>
     </nav>
@@ -241,17 +246,19 @@ export function InboxPage() {
   const activeFilters = Number(unreadOnly) + Number(Boolean(queueId)) + Number(Boolean(tag)) + Number(sort !== 'newest');
 
   return (
-    <div className={`msg-inbox ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''}`}>
+    <div className={`msg-inbox ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? `msg-inbox-stacked${openId ? ' is-open' : ''}` : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
       {wide && !solo && <Head title="Messages" about={counts?.unread ? `${counts.unread} unread` : undefined} actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
-      {wide && !solo && views}
+      {!(wide && !solo) && <h1 className="ss-sr-only">Messages</h1>}
+      {rail && views}
       {showList && (
         <section className="msg-list-pane" aria-label="Conversations">
           <header className="msg-list-head">
-            {!wide && (
+            {dropped.map((d) => <div key={d.channel} className="msg-hint msg-hint-warn" role="alert"><Icon name="warning" /> <span>{d.name} lost its connection {fromNow(d.since)}. {can('setup.customize') ? <Link to="/setup/messaging?tab=connections">Reconnect</Link> : 'Ask an administrator to reconnect it.'}</span></div>)}
+            {!rail && (
               <div className="msg-list-top">
                 <Select<Shown> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
-                {can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New message'}</Button>}
-                <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }] }}><Button aria-label="More">More</Button></Dropdown>
+                {!wide && can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New message'}</Button>}
+                <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }, ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : [])] }}><Button aria-label="More">More</Button></Dropdown>
               </div>
             )}
             <div className="msg-list-search">
@@ -286,8 +293,8 @@ export function InboxPage() {
           {view !== 'drafts' && (list.data?.total ?? 0) > 30 && <footer className="msg-list-foot"><Pagination simple size="small" current={page} pageSize={30} total={list.data?.total ?? 0} onChange={setPage} /></footer>}
         </section>
       )}
-      {showConversation && boot ? <Conversation ref={conversation} key={openId} id={openId!} boot={boot} onBack={phone || !wide ? () => open(null) : undefined} onChanged={() => void list.refetch()} />
-        : !phone && <section className="msg-conversation msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversation selected" /></section>}
+      {showConversation && boot ? <Conversation ref={conversation} key={openId} id={openId!} boot={boot} onBack={phone || !wide ? () => open(null) : undefined} onChanged={() => void list.refetch()} aside={aside} onAside={wide && !solo ? togglePanel : undefined} />
+        : !phone && !stacked && <section className="msg-conversation msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversation selected" /></section>}
 
       <DiscussDialog open={dialog === 'discuss'} onClose={() => setDialog(null)} onDone={(id) => { void refresh(); go({ c: id }); }} />
       <ComposeWindow open={dialog === 'new' || Boolean(draft)} draft={draft} onClose={() => { setDialog(null); setDraft(null); void drafts.refetch(); }} boot={boot} onSent={(id) => { void refresh(); go({ c: id, ...(view === 'drafts' ? { view: 'sent' } : {}) }); }} />

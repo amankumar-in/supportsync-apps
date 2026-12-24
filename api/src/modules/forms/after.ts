@@ -133,7 +133,7 @@ async function receipt(ctx: Ctx, response: RecordRow): Promise<void> {
   const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
   if (!rulesOf(form).receipt) return;
   await sendToPerson({
-    agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(response.member_id) }, channel: 'either', use: 'form_request', key: `form_receipt:${response.id}`,
+    agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(response.member_id) }, channel: 'either', use: 'form_received', key: `form_receipt:${response.id}`,
     subject: { en: `${ctx.agency.name} received your form`, es: `${ctx.agency.name} recibió su formulario` },
     words: { en: `${ctx.agency.name} received your form. You do not need to do anything else.`, es: `${ctx.agency.name} recibió su formulario. No tiene que hacer nada más.` },
     about: { object: 'form_response', id: response.id },

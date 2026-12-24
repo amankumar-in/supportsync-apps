@@ -24,6 +24,7 @@ export const MODULE_CATALOG: CatalogEntry[] = [
   { key: 'workflow', name: 'Workflows and automation', description: 'Workflow builder, deadlines, approvals and automation rules.', scope: 'tenant' },
   { key: 'reports', name: 'Reports and dashboards', description: 'Report builder, dashboards and scheduled reports.', scope: 'tenant' },
   { key: 'portal', name: 'Member website', description: 'The website for members: to-dos, messages, appointments, documents and records requests.', scope: 'tenant' },
+  { key: 'portal.interfaces', name: 'Member website interfaces', description: 'Apps that members connect can open forms, book appointments, send messages, get visit links and read documents.', scope: 'tenant' },
   { key: 'compliance', name: 'Compliance tools', description: 'Policies, their versions and staff signatures.', scope: 'tenant' },
   { key: 'workforce', name: 'Workforce and grants', description: 'Credentials, training, time cards and grants.', scope: 'tenant' },
   { key: 'foster', name: 'Foster care', description: 'Homes, placements, court dates, visits, home training and placement statements.', scope: 'tenant' },

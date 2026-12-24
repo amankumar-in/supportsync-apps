@@ -21,9 +21,6 @@ const schema = z.object({
   WEB_ORIGINS: list('http://localhost:5183'),
   /** Where uploaded documents are stored (a persistent volume in production). */
   UPLOAD_DIR: z.string().default('./uploads'),
-  /** The virus scanner (ClamAV's clamd) for every file that arrives. Without a host, files are kept and marked "not scanned". */
-  CLAMAV_HOST: z.string().optional(),
-  CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
   /** Email goes out through ZeptoMail (Zoho). All three are needed; without them email is recorded in the outbox only. The address differs by region. */
   ZEPTOMAIL_TOKEN: z.string().optional(),
   ZEPTOMAIL_API_URL: z.string().optional(),
@@ -39,6 +36,8 @@ const schema = z.object({
   STEDI_API_KEY: z.string().optional(),
   // Speech to text on the agency's own hardware (speech/server.py). Both are needed; without them it is not offered.
   SPEECH_URL: z.string().url().optional(),
+  /** The virus check on our own server, such as tcp://127.0.0.1:3310 (ClamAV). Without it files are kept and marked “Not scanned”. */
+  CLAMAV_URL: z.string().regex(/^tcp:\/\/[^/]+:\d+$/).optional(),
   // Drive times on the day route: a Nominatim-style address finder and an OSRM-style router, both run by the host.
   GEOCODE_URL: z.string().url().optional(),
   ROUTE_SERVICE_URL: z.string().url().optional(),

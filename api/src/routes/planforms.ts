@@ -1,4 +1,5 @@
 // Plan forms: the health plan's own fillable forms, completed on the plan's PDF (flow steps b_refform, f_up, g_up, n_forme).
+import { assertClean } from '../modules/documents/storage.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../lib/context.js';
@@ -43,13 +44,13 @@ export async function planFormRoutes(app: FastifyInstance) {
       if (part.type === 'file') bytes = await part.toBuffer();
       else if (typeof part.value === 'string') fields[part.fieldname] = part.value;
     }
-    if (!bytes) throw badRequest('Choose the blank PDF.');
+    if (!bytes) throw badRequest('Choose the blank PDF.'); await assertClean(bytes);
     return forms.addBlank(ctx, String(fields.set ?? ''), String(fields.form ?? ''), bytes);
   });
   // A plan's own blank, or its next edition, for a plan whose forms are worked by hand.
   app.post('/api/plan-forms/own-blanks', async (request) => {
     const ctx = await requireMember(request); if (!request.isMultipart()) throw badRequest('Choose the blank PDF.'); const f: Record<string, string> = {}; let file: { bytes: Buffer; name: string } | null = null;
-    for await (const part of request.parts()) { if (part.type === 'file') file = { bytes: await part.toBuffer(), name: part.filename ?? 'form.pdf' }; else if (typeof part.value === 'string') f[part.fieldname] = part.value; } if (!file) throw badRequest('Choose the blank PDF.');
+    for await (const part of request.parts()) { if (part.type === 'file') file = { bytes: await part.toBuffer(), name: part.filename ?? 'form.pdf' }; else if (typeof part.value === 'string') f[part.fieldname] = part.value; } if (!file) throw badRequest('Choose the blank PDF.'); await assertClean(file.bytes);
     const i = z.object({ payer_id: uuid, title: z.string().max(200).default(''), kind: z.enum(Object.keys(HAND_KINDS) as [HandKind, ...HandKind[]], 'Type is required.'), number: z.string().max(80).optional(), edition: z.string().max(80).default(''), language: z.string().max(60).optional(), source: z.string().max(500).default(''), replaces: uuid.optional() }).parse(f);
     return addOwnBlank(ctx, { payerId: i.payer_id, title: i.title, kind: i.kind, number: i.number, edition: i.edition, language: i.language, source: i.source, replaces: i.replaces }, file);
   });

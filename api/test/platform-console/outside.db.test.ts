@@ -12,11 +12,11 @@ describe('the doors to the outside', () => {
     'modules/exchange/ftps.ts': 'only exchange/sftp.ts calls it, which asks',
     'modules/messaging/adapters.ts': 'only messaging/sender.ts calls it, which asks', 'modules/billing/transports.ts': 'only billing/claims.ts calls it, which asks', 'modules/eligibility/transports.ts': 'only eligibility/service.ts calls it, which asks',
     'modules/assistant/provider.ts': 'the AI provider: no person or plan is reached; fictional records only without an agreement', 'modules/visits/speech.ts': 'our own speech server', 'modules/planforms/library/watch.ts': 'looks whether a plan’s public form changed, sends nothing about anybody', 'modules/planforms/blanks.ts': 'fetches a plan’s public blank form, sends nothing',
-    'modules/documents/clamav.ts': 'the virus scanner on our own server',
+    'modules/documents/clamav.ts': 'the virus check on our own server',
     'modules/scheduling/sync/google.ts': 'a staff member’s own calendar, connected by themselves', 'modules/scheduling/sync/microsoft.ts': 'as above', 'modules/scheduling/sync/caldav.ts': 'as above', 'modules/scheduling/sync/adapter.ts': 'as above',
   };
   it('are all known, and each asks right before it opens', () => {
-    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|new Client\(|https?\.request\(|createTransport\(|new WebSocket\(|\bconnect\(\{ host/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
+    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|new Client\(|https?\.request\(|createTransport\(|new WebSocket\(|createConnection\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
     expect(open.filter((f) => !ASKS.includes(f) && !REASON[f])).toEqual([]); for (const f of ASKS) expect(readFileSync(join('src', f), 'utf8'), f).toMatch(/beforeLeaving\(|reachesOutside\(/);
   });
 });

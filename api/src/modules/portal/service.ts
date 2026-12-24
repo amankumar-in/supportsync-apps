@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { count, keepTally, type Door, type Tally } from './visibility.js';
 import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { emancipatedOf } from '../documents/who-signs.js';
@@ -233,6 +234,16 @@ export interface View {
   preview: boolean;
   /** The language the screen is set to. */
   lang: 'en' | 'es';
+  /** What the check answered while this request was served, with its reasons; kept when it ends (visibility.ts). */
+  seen?: Tally;
+  /** Set when a connected app asks, so that the answers are kept under that door. */
+  door?: Door;
+}
+const views = new WeakMap<FastifyRequest, View>();
+/** Called as each answer leaves: keeps what was shown and refused, and why. */
+export async function keepSeen(request: FastifyRequest): Promise<void> {
+  const v = views.get(request); if (!v?.seen?.size || v.preview) return;
+  await keepTally(v.agency.id, v.member.id, { key: v.account?.id ?? 'member', name: v.actorName }, v.seen);
 }
 
 export async function grantsForAccount(agencyId: string, accountId: string): Promise<Array<{ grant: GrantRow; contact: ContactRow | null; member: MemberRow | null }>> {
@@ -251,17 +262,28 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
  */
 export async function requireView(request: FastifyRequest): Promise<View> {
   const view = await across('member-website', () => viewOf(request));
+  view.seen = views.get(request)?.seen ?? new Map(); views.set(request, view);
   enterAgency(view.agency.id);
   // The member reads their own records, tagged or not. A helper, and staff looking at the page, never do.
   if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS);
   return view;
+}
+/** The same view for an app this person connected: their account, for the one member the connection is about (PORT-242). */
+export async function viewOfConnection(agencyId: string, accountId: string, memberId: string, from: { ip: string; lang?: unknown }): Promise<View> {
+  const accounts = await query<AccountRow & { agency: AgencyRow }>(`select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.agency_id = $1 and pa.id = $2 and pa.status = 'active'`, [agencyId, accountId]);
+  const [user] = accounts.length ? await query<SessionUser>(`select id, name, email from "user" where id = $1`, [accounts[0]!.user_id]) : []; if (!user) throw neutral();
+  const view = await viewFor(user, accounts, { member: memberId, lang: from.lang, ip: from.ip }); if (view.member.id !== memberId) throw neutral();
+  view.door = 'app'; view.seen = new Map(); if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS); return view;
 }
 async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);
-  const account = accounts.find((a) => a.id === wantedAccount) ?? accounts[0];
+  return viewFor(user, accounts, { account: wantedAccount, member: request.headers['x-portal-member'], lang: request.headers['x-language'], ip: request.ip });
+}
+async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency: AgencyRow }>, from: { account?: unknown; member?: unknown; lang?: unknown; ip: string }): Promise<View> {
+  const account = accounts.find((a) => a.id === from.account) ?? accounts[0];
   if (!account) throw new HttpError(403, 'no_portal_account', 'This sign-in is not set up for the member website. Please call your care team.');
   const agency = account.agency;
   if (agency.status === 'suspended' || !agencyHas(agency, 'portal')) throw notAvailable();
@@ -284,11 +306,11 @@ async function viewOf(request: FastifyRequest): Promise<View> {
     people.push({ member_id: member.id, name: displayName(member), self: false, scopes: shownOf(agency, scopes), grant_id: grant.id });
   }
 
-  const wantedMember = request.headers['x-portal-member'];
-  const screen = request.headers['x-language'];
+  const wantedMember = from.member;
+  const screen = from.lang;
   const lang = screen === 'es' || screen === 'en' ? screen : account.lang === 'es' ? 'es' as const : 'en' as const;
   const places = accounts.map((a) => ({ id: a.id, name: a.agency.name }));
-  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: request.ip, preview: false, people, lang, places };
+  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: from.ip, preview: false, people, lang, places };
   if (isUuid(wantedMember) && wantedMember !== own?.id) {
     const found = usable.get(wantedMember);
     // The same answer whether the grant ended, was taken back, is on hold or never existed.
@@ -368,7 +390,7 @@ export async function describeMe(request: FastifyRequest) {
 
 /** The parts this person may open, less what the agency does not show. */
 /** A part is left out for a member when every program they are in leaves it out (PORT-232). */
-async function forMember(agency: AgencyRow, memberId: string): Promise<AgencyRow> {
+export async function forMember(agency: AgencyRow, memberId: string): Promise<AgencyRow> {
   const by = portalSettings(agency).hidden_by_program ?? {};
   if (!Object.values(by).some((parts) => parts.length)) return agency;
   const programs = await query<{ id: string }>(`select distinct program_id as id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and program_id is not null and stage is distinct from 'closed'`, [agency.id, memberId]);
@@ -377,7 +399,10 @@ async function forMember(agency: AgencyRow, memberId: string): Promise<AgencyRow
   return off.length ? { ...agency, settings: { ...agency.settings, portal: { ...(agency.settings?.portal as object), hidden: [...new Set([...portalSettings(agency).hidden, ...off])] } } } : agency;
 }
 const shownOf = (agency: Pick<AgencyRow, 'settings'>, scopes: readonly Scope[]): Scope[] => { const hidden = portalSettings(agency).hidden; return scopes.filter((s) => !hidden.includes(s)); };
-export const allowed = (view: View, item: Item): Decision => (item.scope && portalSettings(view.agency).hidden.includes(item.scope) ? { allow: false, reason: 'not_shown' } : decide(view.viewer, view.member, item, view.today));
+export function allowed(view: Pick<View, 'agency' | 'viewer' | 'today' | 'seen' | 'door'> & { member: MemberFacts }, item: Item, door: Door = view.door ?? 'website'): Decision {
+  const d: Decision = item.scope && portalSettings(view.agency).hidden.includes(item.scope) ? { allow: false, reason: 'not_shown' } : decide(view.viewer, view.member, item, view.today);
+  return view.seen ? count(view.seen, door, item, d) : d;
+}
 /** For one named thing a person asked for. A refusal is logged with its reason and answered with the neutral message. */
 export async function assertAllowed(view: View, item: Item, what: string): Promise<void> {
   const decision = allowed(view, item);

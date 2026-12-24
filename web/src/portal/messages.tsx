@@ -1,6 +1,7 @@
 // Secure messages with the care team: a list of conversations, one conversation, and a new message. The list shows what is unread,
 // the conversation says when the person who answers is away, and a message that meets a weak signal waits and goes once.
 // Precedent: MyChart messages ("Message Center") and their topics.
+import { announce } from '../lib/announce';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Radio, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -91,7 +92,8 @@ function Conversation({ data, thread, title, emergency, onSent, onBack }: { data
   const { message } = App.useApp();
   const end = useRef<HTMLDivElement | null>(null);
   const mine = data.messages.filter((m) => m.thread_id === thread.id);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [mine.length]);
+  // Sending closes the field for a moment, so the focus would fall out of the page: it goes to the end of the conversation, right after the new message.
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); if (document.activeElement === document.body) end.current?.focus({ preventScroll: true }); }, [mine.length]);
   return (
     <>
       <BackLink label={t.allMessages} onClick={onBack} />
@@ -107,7 +109,7 @@ function Conversation({ data, thread, title, emergency, onSent, onBack }: { data
             </li>
           ))}
         </ol>
-        <div ref={end} />
+        <div ref={end} tabIndex={-1} className="pt-thread-end" />
         {!data.can_write ? <p className="pt-quiet">{t.messagesEnded}</p> : thread.replies_off ? <><p className="pt-emergency">{t.repliesOff}</p>{data.response_time_text && <p className="pt-quiet">{data.response_time_text}</p>}</> : <Composer threadId={thread.id} onSent={onSent} />}
         {data.can_write && <CallInstead threadId={thread.id} />}
       </Card>
@@ -133,7 +135,7 @@ function Composer({ threadId, topics, onSent }: { threadId?: string; topics?: st
     setProblem(null);
     if (topics?.length && !topic) { setProblem(t.msgAbout); return; }
     for (;;) {
-      setState('sending');
+      setState('sending'); announce(t.msgSending);
       try {
         const uploads: string[] = [];
         for (const file of files) uploads.push(await uploadPieces('/api/portal/messages/uploads', file, () => undefined));

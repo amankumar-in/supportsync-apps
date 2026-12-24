@@ -36,6 +36,7 @@ registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label
 registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'Someone on my caseload opted out of texts', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
+registerNotificationEvent({ key: 'message.connection', group: 'Conversations', label: 'Texting, email or a mailbox loses its connection', defaults: { email: 'instant', push: true } });
 registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording awaiting my approval' });
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
@@ -53,6 +54,8 @@ export interface NotifyInput {
   urgent?: boolean;
   /** Who did it, for the filter by person. Left out, it is the person whose request this is. */
   actorId?: string | null;
+  /** The title and the text hold counts and numbers only, so the email may repeat them. Never set it when either can name a person or a health detail. */
+  countsOnly?: boolean;
 }
 export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; text: boolean; id: string | null }
 
@@ -90,7 +93,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, `${member[0].agency}: you have a new notification`, `You have a new notification in SupportSync.\n\nSign in to read it: ${appUrl()}${input.link ?? '/notifications'}\n\nThe details are left out of email to protect member privacy. To change which emails you get: ${appUrl()}/notifications`, 'notification');
+      await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `${member[0].agency}: you have a new notification`, `${input.countsOnly ? [input.title, input.body].filter(Boolean).join('\n') : 'You have a new notification in SupportSync.'}\n\nSign in to read it: ${appUrl()}${input.link ?? '/notifications'}\n\n${input.countsOnly ? '' : 'The details are left out of email to protect member privacy. '}To change which emails you get: ${appUrl()}/notifications`, 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;

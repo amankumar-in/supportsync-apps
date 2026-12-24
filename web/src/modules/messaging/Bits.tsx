@@ -1,6 +1,6 @@
 // Small pieces used across the communication screens.
 import { withRestricted } from '../../lib/restricted';
-import { ClockCircleOutlined, LockOutlined, MailOutlined, MessageOutlined, PaperClipOutlined, PushpinOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, LockOutlined, MailOutlined, MessageOutlined, PaperClipOutlined, PhoneOutlined, PrinterOutlined, PushpinOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Select, Spin, Tag, Tooltip } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -9,7 +9,7 @@ import { activeAgency, api } from '../../lib/api';
 import { type Attachment, type Channel, CHANNEL_LABELS, fileSize, mentionParts, slaText, type Thread } from './data';
 
 export const channelIcon = (channel: string | null | undefined): ReactNode =>
-  channel === 'sms' ? <MessageOutlined /> : channel === 'email' ? <MailOutlined /> : channel === 'secure' ? <LockOutlined /> : channel === 'note' ? <PushpinOutlined /> : null;
+  channel === 'sms' ? <MessageOutlined /> : channel === 'email' ? <MailOutlined /> : channel === 'secure' ? <LockOutlined /> : channel === 'note' ? <PushpinOutlined /> : channel === 'call' || channel === 'voicemail' ? <PhoneOutlined /> : channel === 'fax' ? <PrinterOutlined /> : null;
 
 export function ChannelTag({ channel }: { channel: string | null | undefined }) {
   if (!channel || !CHANNEL_LABELS[channel]) return null;
@@ -37,6 +37,7 @@ export function Attachments({ items }: { items: Attachment[] }) {
         /^image\/(png|jpe?g|gif|webp)$/.test(a.mime ?? '')
           // A picture is seen in the conversation; the file opens in full when selected.
           ? <a key={a.id} className="msg-picture" href={fileUrl(a.id)} target="_blank" rel="noreferrer"><img src={fileUrl(a.id)} alt={a.name} /></a>
+          : /^audio\//.test(a.mime ?? '') ? <audio key={a.id} className="msg-audio" controls preload="none" src={fileUrl(a.id)} aria-label={a.name} />
           : <a key={a.id} className="msg-attachment" href={fileUrl(a.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> <span className="msg-attachment-name">{a.name}</span> <span className="msg-quiet">{fileSize(a.size)}</span></a>
       ))}
     </span>

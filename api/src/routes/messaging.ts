@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { assertClean } from '../modules/documents/storage.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
 import '../modules/messaging/notice-actions.js';
 import { inAgency } from '../db/scope.js';
@@ -12,12 +13,15 @@ import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
 import '../modules/messaging/member-files.js';
 import '../modules/messaging/mailboxes.js';
+import '../modules/messaging/calls.js';
 import '../modules/messaging/outside-summary.js';
 import { openSecureEmail, secureFile, secureShape } from '../modules/messaging/secure-email.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';
 import '../modules/messaging/template-versions.js';
 import '../modules/messaging/text-details.js';
+import { droppedConnections } from '../modules/messaging/connections.js';
+import '../modules/messaging/private-mail.js';
 import { copyShape } from '../modules/messaging/email-actions.js';
 import { receiveEmail } from '../modules/messaging/email-in.js';
 import { readAddress } from '../modules/messaging/email.js';
@@ -59,7 +63,7 @@ const patchSchema = z.object({
   status: z.enum(['open', 'pending', 'closed']).optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().max(30).optional(),
   tags: z.array(z.string().max(40)).max(30).optional(), addTags: z.array(z.string().max(40)).max(30).optional(), removeTags: z.array(z.string().max(40)).max(30).optional(),
   snoozedUntil: z.string().nullable().optional(), subject: z.string().max(200).optional(), category: z.string().max(60).nullable().optional(), sensitive: z.boolean().optional(), repliesOff: z.boolean().optional(),
-  spam: z.boolean().optional(), trash: z.boolean().optional(), blockSender: z.boolean().optional(),
+  episodeId: uuid.nullable().optional(), custom: z.record(z.string(), z.unknown()).optional(), spam: z.boolean().optional(), trash: z.boolean().optional(), blockSender: z.boolean().optional(),
 });
 const listSchema = z.object({
   view: z.enum(svc.VIEWS).optional(), q: z.string().max(300).optional(), status: z.string().optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.optional(), tag: z.string().optional(), channel: z.string().optional(),
@@ -85,14 +89,14 @@ export async function messagingRoutes(app: FastifyInstance) {
     await svc.ensureDefaults(ctx.agency.id, ctx.user.id);
     const [counts, queues, templates, mine, tags, chatUnread] = await Promise.all([
       svc.viewCounts(ctx),
-      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id]),
+      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id, next_response_minutes, email_signature, case when $2::boolean then role_access end as role_access, coalesce(role_access ->> $3 = 'manage', false) as manages from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id, ctx.can('message_queue.edit'), ctx.role.key]),
       svc.templatesFor(ctx.agency.id, ctx.user.id),
       userSetting(ctx.agency.id, ctx.user.id),
       query<{ tag: string }>(`select distinct unnest(tags) as tag from o_conversation where agency_id = $1 and deleted_at is null order by 1 limit 200`, [ctx.agency.id]),
       chat.chatUnread(ctx),
     ]);
     return {
-      counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
+      counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')], dropped: await droppedConnections(ctx.agency.id),
       broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, roles: ctx.can('setup.customize') ? await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]) : [], me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
@@ -365,7 +369,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const api = svc.publicApiUrl();
     return {
       settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, numbers: await textNumbers(ctx.agency.id), canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
-      discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')],
+      discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')], dropped: await droppedConnections(ctx.agency.id),
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET), emailReports: `${api}/api/messaging/webhooks/zeptomail`, emailReportsSigned: Boolean(env.ZEPTOMAIL_WEBHOOK_KEY) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
       outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
@@ -433,6 +437,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (refusedFile(file.filename)) throw badRequest('This kind of file cannot be shared.');
     const data = await file.toBuffer();
     if (file.file.truncated || data.length > 25 * 1024 * 1024) throw badRequest('Files can be at most 25 MB.');
+    await assertClean(data);
     const fields = file.fields as Record<string, { value?: string } | undefined>;
     const scope = fields.scope?.value === 'chat' ? 'chat_channel' : 'conversation';
     const recordId = isUuid(fields.recordId?.value) ? fields.recordId!.value! : null;

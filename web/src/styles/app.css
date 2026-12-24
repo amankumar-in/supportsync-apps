@@ -683,7 +683,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* Everything pressed on a phone is at least 32 pixels: the clear mark in a field and the month arrows of the calendar (design rules §10). */
 @media (max-width: 600px) {
   .ant-picker .ant-picker-clear, .ant-select .ant-select-clear { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ss-32); min-height: var(--ss-32); }
-  .ant-select .ant-select-clear { margin-top: calc(var(--ss-32) / -2); }
+  .ant-select .ant-select-clear { margin-block-start: calc(var(--ss-32) / -2); }
   .ant-picker-dropdown .ant-picker-header > button { width: var(--ss-32); height: var(--ss-32); min-width: var(--ss-32); }
   .ant-switch:not(.ant-switch-small) { height: var(--ss-32); line-height: var(--ss-32); min-width: calc(var(--ss-48) + var(--ss-16)); }
   .ant-switch:not(.ant-switch-small) .ant-switch-handle { width: calc(var(--ss-32) - var(--ss-4)); height: calc(var(--ss-32) - var(--ss-4)); }
@@ -753,6 +753,15 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }
 .ai-optional { color: var(--ant-color-text-secondary); }
+
+/* The page takes the focus after a change of address (lib/spoken-page.ts); it is no control, so it shows no ring. */
+main:focus { outline: none; }
+
+/* The name of a public page that has no frame of its own for it. */
+.ss-page-name { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
+
+/* A small switch is pressed with a finger too: the area around it counts, the look stays. */
+@media (pointer: coarse) { .ant-switch-small { position: relative; } .ant-switch-small::after { content: ''; position: absolute; inset: calc(var(--ss-16) * -0.9) calc(var(--ss-8) * -1); } }
 
 /* Roles, what a person can do, and copying access */
 .rl-gap { margin-top: 24px; }

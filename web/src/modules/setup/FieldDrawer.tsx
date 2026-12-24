@@ -16,20 +16,21 @@ import { answersOf, DATES, FORMULA_TYPES, linesOf, LISTS, NUMBERS, OWN_TYPES, PL
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 const OPS = [['count', 'Number of records'], ['sum', 'Sum'], ['avg', 'Average'], ['min', 'Lowest or earliest'], ['max', 'Highest or latest']] as const;
 
-export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsData; field: SetupField | null; onClose: () => void; onSaved: () => Promise<unknown> }) {
+export function FieldDrawer({ data, field, start, onClose, onSaved }: { data: FieldsData; field: SetupField | null; /** What is known of a new field already, such as the column of a file it is for. */ start?: Partial<Answers>; onClose: () => void; /** `key` names the field that was added. */ onSaved: (key?: string) => Promise<unknown> }) {
+  const first = { ...answersOf(field), ...(field ? {} : start) };
   const { meta, refresh } = useMeta(); const { message, modal } = App.useApp(); const [form] = Form.useForm<Answers>(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const a = (Form.useWatch((v: Answers) => v, { form, preserve: true }) ?? answersOf(field)) as Answers; const own = !field || field.custom; const asked = a.type ?? field?.type ?? 'text'; const type = SPECIAL[asked]?.type ?? asked; const special = SPECIAL[asked]?.display ?? (['address', 'file', 'masked'].includes(a.display ?? '') ? a.display : undefined); const covered = special === 'masked' || Boolean(a.kind); const typed = (a.how ?? 'typed') === 'typed'; const object = meta.objects.find((o) => o.key === data.object.key);
+  const a = (Form.useWatch((v: Answers) => v, { form, preserve: true }) ?? first) as Answers; const own = !field || field.custom; const asked = a.type ?? field?.type ?? 'text'; const type = SPECIAL[asked]?.type ?? asked; const special = SPECIAL[asked]?.display ?? (['address', 'file', 'masked'].includes(a.display ?? '') ? a.display : undefined); const covered = special === 'masked' || Boolean(a.kind); const typed = (a.how ?? 'typed') === 'typed'; const object = meta.objects.find((o) => o.key === data.object.key);
   const newList = !field && LISTS.includes(type) && a.list !== 'shared'; const options: PicklistOption[] = newList ? linesOf(a.values).map((label) => ({ value: label, label })) : (meta.picklists.find((p) => p.key === (a.picklist ?? field?.picklist))?.options ?? []).filter((o) => o.active !== false);
   const total = data.linked.find((l) => `${l.object}.${l.field}` === a.link); const others = data.fields.filter((f) => f.state === 'on' && f.key !== field?.key); const locked = Boolean(field && !own && field.set_by_product);
   const close = () => { if (!dirty) return onClose(); modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); };
   const save = async () => {
     let v: Answers; try { await form.validateFields(); v = plainType({ ...answersOf(field), ...form.getFieldsValue(true) } as Answers); } catch (e) { const first = (e as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0]; if (first) form.scrollToField(first.name as never, { block: 'center' }); return; }
-    setBusy(true); setProblem(null);
+    setBusy(true); setProblem(null); let made: string | undefined;
     try {
       const settings = settingsOf(v, field); const place = { object: data.object.key, label: v.label.trim(), settings };
       if (field) await act('change_record_field', { ...place, key: field.key, ...(own ? { section: v.section ?? null } : {}), shown: field.shown, version: field.version });
-      else { const r = await act<{ numbered: number }>('add_record_field', { ...place, type: v.type, section: v.section ?? null, ...(newList ? { values: linesOf(v.values) } : {}), number_existing: Boolean(v.number_existing) }); if (r.numbered) message.info(`${r.numbered} ${r.numbered === 1 ? 'record' : 'records'} numbered`); }
-      await Promise.all([refresh(), onSaved()]); message.success(field ? 'Field saved' : 'Field added'); onClose();
+      else { const r = await act<{ key: string; numbered: number }>('add_record_field', { ...place, type: v.type, section: v.section ?? null, ...(newList ? { values: linesOf(v.values) } : {}), number_existing: Boolean(v.number_existing) }); made = r.key; if (r.numbered) message.info(`${r.numbered} ${r.numbered === 1 ? 'record' : 'records'} numbered`); }
+      await Promise.all([refresh(), onSaved(made)]); message.success(field ? 'Field saved' : 'Field added'); onClose();
     } catch (e) {
       const known = e instanceof ApiError ? e.fields.map((f) => ({ name: PLACE[f.path] ?? f.path.split('.')[0]!, message: f.message })).filter((f) => form.getFieldInstance(f.name as never) !== undefined || f.name === 'formula') : [];
       if (known.length) { form.setFields(known.map((f) => ({ name: f.name as never, errors: [f.message] }))); form.scrollToField(known[0]!.name as never, { block: 'center' }); } else setProblem(e instanceof Error ? e.message : 'Could not save.');
@@ -38,7 +39,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
   return (
     <Drawer open size={640} className="ss-form-drawer" title={field ? field.label : `New field on ${data.object.plural.toLowerCase()}`} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{field ? 'Save' : 'Add field'}</Button></Space>}>
       <Notice of={[problem && { tone: 'bad', title: problem }, field?.problem && { tone: 'bad', title: 'This field has an error', why: field.problem }]} />
-      <Form form={form} layout="vertical" initialValues={answersOf(field)} onValuesChange={(c: Partial<Answers>) => {
+      <Form form={form} layout="vertical" initialValues={first} onValuesChange={(c: Partial<Answers>) => {
         setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined, display: undefined, kind: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if ('when' in c) form.setFieldValue('whenIn', []); if (c.link) form.setFieldValue('of', undefined);
       }}>
         <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={80} autoFocus={!field} /></Form.Item>

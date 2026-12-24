@@ -119,7 +119,7 @@ describe.skipIf(!url)('documents shared and arriving', () => {
 
   it('keeps a file only when the scanner says it is clean', async () => {
     const before = await add(ana, 'older.pdf'); await db.query(`update doc_blob set scan_status = 'not_scanned' where agency_id = $1 and sha256 = $2`, [agencyId, before.sha256]);
-    storage.setVirusScanner(clamav.clamav('127.0.0.1', port));
+    storage.setVirusScanner(clamav.clamav(`tcp://127.0.0.1:${port}`));
     const { Readable } = await import('node:stream'); const receive = (text: string) => storage.receive(Readable.from([Buffer.from(text)]));
     const big = 'x'.repeat(300_000); const kept = await storage.keepBlob(agencyId, await receive(big), 'text/plain'); expect(kept.scan.clean).toBe(true); expect(got.at(-1)!.toString()).toBe(big);
     await expect(storage.keepBlob(agencyId, await receive('ZZVIRUS one'), 'text/plain', 'invoice.txt')).rejects.toThrow(/virus check/);

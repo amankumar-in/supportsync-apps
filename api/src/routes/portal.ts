@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { outsideRecords } from '../modules/portal/outside-records.js';
 import { discreetFor } from '../modules/messaging/discreet.js';
 import * as security from '../modules/portal/security.js';
 import * as recovery from '../modules/portal/recovery.js';
@@ -284,6 +285,7 @@ export async function portalRoutes(app: FastifyInstance) {
     return reply.header('content-type', file.mime).header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`).header('x-content-type-options', 'nosniff').send(file.data);
   });
   app.post<{ Params: { id: string } }>('/api/portal/notes/:id/review', async (request) => release.askNoteReview(await portal.requireView(request), id.parse(request.params).id));
+  app.get('/api/portal/health/outside', async (request) => outsideRecords(await portal.requireView(request)));
   app.get('/api/portal/health', async (request) => health(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/health/medications/:id/refill', async (request) => askRefill(await portal.requireView(request), id.parse(request.params).id, z.object({ left: z.string().max(100).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body ?? {})));
   app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));

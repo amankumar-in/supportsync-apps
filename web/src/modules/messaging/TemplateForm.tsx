@@ -1,5 +1,5 @@
 // Writing a message template or its version in another language: one panel, the words with named fields, and a count of how many texts it takes.
-import { Alert, App, Button, Drawer, Form, Input, Select } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, Select } from 'antd';
 import { useMemo, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -63,6 +63,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
         <Form.Item name="body" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]} extra={push ? `${(v.body ?? '').length} of 150 characters` : !toDo && channel !== 'email' && channel !== 'secure' && size.length > 0 ? `${size.length} ${size.length === 1 ? 'character' : 'characters'}, ${size.wide ? 'accented letters or symbols shorten each part, ' : ''}${size.segments} ${size.segments === 1 ? 'text' : 'texts'}, without the agency name and the way to opt out.${size.wide ? ' Letters such as á or í halve how much fits in one text.' : ''}` : undefined}>
           {toDo ? <Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} maxLength={4000} /> : <Wording groups={groups} label={label} about={{ channel: String(channel ?? ''), purpose: String(v.purpose ?? '') }} />}
         </Form.Item>
+        {!variant && (channel === 'sms' || channel === 'email' || channel === 'any') && <Form.Item name="next_allowed" valuePropName="checked" extra="Applies when the planned time falls in quiet hours. Otherwise the message is stopped and its author is told."><Checkbox>Send at next allowed time</Checkbox></Form.Item>}
         {!variant && !toDo && !push && !v.used_for && <Form.Item name="shortcut" label="Shortcut" extra="Type / and this name in a reply."><Input prefix="/" maxLength={30} /></Form.Item>}
         {!variant && !v.used_for && <><Form.Item name="folder" label="Folder"><PicklistInput picklist="template_folder" /></Form.Item><Form.Item name="scope" label="Visibility"><PicklistInput picklist="template_scope" /></Form.Item>{v.scope === 'group' && <Form.Item name="team_id" label="Team" rules={[{ required: true, message: 'Team is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={meta.teams.map((x) => ({ value: x.id, label: x.name }))} /></Form.Item>}</>}
       </Form>

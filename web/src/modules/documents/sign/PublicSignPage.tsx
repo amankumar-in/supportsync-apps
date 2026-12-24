@@ -144,7 +144,7 @@ function Identity({ token, state, t, onDone }: { token: string; state: PublicSta
   const press = () => { if (ready) void submit(); else setTried(true); };
   return (
     <Card className="ss-sign-card">
-      <Typography.Title level={3}>{method === 'password' ? t.passwordTitle : t.identityTitle}</Typography.Title>
+      <h1 className="ss-page-name">{method === 'password' ? t.passwordTitle : t.identityTitle}</h1>
       <Typography.Paragraph>{method === 'password' ? t.passwordHelp : method === 'access_code' ? t.accessHelp(state.agency.name) : method === 'phone_code' ? t.phoneCodeHelp(state.identity?.sent_to ?? '') : method === 'sso' ? t.ssoHelp(state.identity?.by ?? '') : method === 'id_check' ? t.idHelp(state.identity?.by ?? '') : method === 'code' ? t.identityCode : t.identityDob}</Typography.Paragraph>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       {method === 'password' ? (
@@ -229,7 +229,7 @@ function Consent({ token, state, t, onDone, onPaper }: { token: string; state: P
   return (
     <Card className="ss-sign-card">
       <Typography.Text type="secondary">{t.askedBy(state.agency.name)}</Typography.Text>
-      <Typography.Title level={3}>{terms?.title ?? t.consentTitle}</Typography.Title>
+      <h1 className="ss-page-name">{terms?.title ?? t.consentTitle}</h1>
       <SigningFor state={state} t={t} />
       {state.message && <blockquote className="ss-sign-message"><b>{t.message}</b>{state.message}</blockquote>}
       <div className="ss-gap-bottom"><ReadAloud key={t.lang} fallback={<CallMe token={token} t={t} />} language={t.lang} start={t.readAloud} stop={t.stopReading} text={terms ? `${terms.title}\n${terms.body}` : [t.consentTitle, ...topics.flat()].join('\n')} /></div>
@@ -261,7 +261,7 @@ function Explain({ token, state, t, onDone, onPaper }: { token: string; state: P
   };
   return (
     <Card className="ss-sign-card">
-      <Typography.Title level={3}>{t.explainTitle}</Typography.Title>
+      <h1 className="ss-page-name">{t.explainTitle}</h1>
       {state.title && <Typography.Paragraph type="secondary">{state.title}</Typography.Paragraph>}
       <SigningFor state={state} t={t} />
       <div className="ss-gap-bottom"><ReadAloud fallback={<CallMe token={token} t={t} />} language={documentLanguage(state, t)} start={t.readAloud} stop={t.stopReading} text={[explanation.summary, explanation.what_it_means].filter(Boolean).join('\n')} /></div>
@@ -697,7 +697,7 @@ function LinkStart({ token }: { token: string }) {
       <Frame agency={data?.agency} lang={lang} setLang={setChosen} t={t}>
         {isLoading ? <div className="ss-center-screen"><Spin size="large" /></div> : error || !data ? <Card className="ss-sign-card"><Result status="warning" title={t.linkDead} /></Card> : (
           <Card className="ss-sign-card">
-            <Typography.Title level={3}>{data.title}</Typography.Title>
+            <h1 className="ss-page-name">{data.title}</h1>
             <Typography.Paragraph>{t.linkHelp}</Typography.Paragraph>
             <Notice of={[problem && { tone: 'bad', title: problem }]} />
             <form noValidate onSubmit={(e) => { e.preventDefault(); if (who.name.trim().length >= 2) void start(); else setTried(true); }}>

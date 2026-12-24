@@ -2,8 +2,9 @@ import { Select } from 'antd';
 import { Status as Tag } from '../../ui/Page';
 import { toneOf } from '../../ui/tone';
 
-const STAGE: Record<string, [string, string | undefined]> = { planned: ['Planned', undefined], inventory: ['Inventory', 'blue'], mapping: ['Mapping', 'blue'], rehearsal: ['Trial run', 'blue'], reconciling: ['Reconciling', 'gold'], signed_off: ['Signed off', 'green'], cut_over: ['Cut over', 'green'], closed: ['Closed', undefined] };
-export const StageTag = ({ stage }: { stage: string }) => <Tag tone={toneOf(STAGE[stage]?.[1])}>{STAGE[stage]?.[0] ?? stage}</Tag>;
+/** The name of a stage is the agency's; its color says how far the work is. */
+const STAGE_TONE: Record<string, string | undefined> = { planned: undefined, reconciling: 'gold', signed_off: 'green', cut_over: 'green', closed: undefined };
+export const StageTag = ({ stage, label }: { stage: string; label: string }) => <Tag tone={toneOf(stage in STAGE_TONE ? STAGE_TONE[stage] : 'blue')}>{label}</Tag>;
 const ZONES = [['America/Los_Angeles', 'Pacific Time'], ['America/Denver', 'Mountain Time'], ['America/Phoenix', 'Mountain Time (Arizona)'], ['America/Chicago', 'Central Time'], ['America/New_York', 'Eastern Time'], ['America/Anchorage', 'Alaska Time'], ['Pacific/Honolulu', 'Hawaii Time'], ['UTC', 'UTC']] as const;
 export const zoneLabel = (z: string) => ZONES.find(([v]) => v === z)?.[1] ?? z.replace(/_/g, ' ');
 export const ZoneSelect = ({ value, onChange }: { value?: string; onChange?: (v: string) => void }) => <Select value={value} onChange={onChange} options={ZONES.map(([v, label]) => ({ value: v, label }))} />;

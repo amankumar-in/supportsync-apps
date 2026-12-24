@@ -1,3 +1,4 @@
+import { keepSeen } from './modules/portal/service.js';
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
@@ -163,6 +164,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   });
 
   // No answer with somebody's data is kept by the browser, so Back shows nothing after sign-out. What may be kept says so itself.
+  // What the member website showed or refused in this answer, with the reasons (PORT-057).
+  app.addHook('onSend', async (request) => { await keepSeen(request); });
   app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
   // A route that forgot to ask who is there hands nothing out (PLAT-030): without a recognized person, link or agency the answer is a refusal. Addresses without a sign-in stand in OPEN.
   app.addHook('onSend', async function refuseUnrecognized(request, reply) {

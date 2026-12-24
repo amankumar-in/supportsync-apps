@@ -1,4 +1,5 @@
 // Catches a screen that fails to draw and shows an error screen in its place, so a page is never left blank.
+import { useSpokenPage } from '../lib/spoken-page';
 import { Button, Result, Spin } from 'antd';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
@@ -49,6 +50,6 @@ class Boundary extends Component<Props, State> {
 
 /** One per area of the app: the error replaces only that area, and moving to another address clears it. */
 export function RouteBoundary({ children, whole }: { children: ReactNode; whole?: boolean }) {
-  const location = useLocation();
+  const location = useLocation(); useSpokenPage(`${location.pathname}${location.search}`);
   return <Boundary resetKey={location.pathname} whole={whole}>{children}</Boundary>;
 }
