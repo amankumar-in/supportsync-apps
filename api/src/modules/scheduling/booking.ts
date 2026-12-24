@@ -60,7 +60,7 @@ function pageFor(page: PageRow, link: LinkRow | null): PageRow {
 }
 /** With a member choosing nobody, whoever on the page is free. */
 const anyStaff = (page: PageRow, link: LinkRow | null): PageRow => (link?.preset.portal && !link.preset.staff_id && page.assignment === 'one' ? { ...page, assignment: 'round_robin_availability' } : page)
-interface TypeRow { allowed_rooms?: string[] | null; id: string; name: string; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
+interface TypeRow { allowed_rooms?: string[] | null; id: string; name: string; name_es?: string | null; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
 
 /**
  * A stand-in for "the system" when something happens without a signed-in person (an online booking,
@@ -99,6 +99,13 @@ async function loadLink(agencyId: string, page: PageRow, token: string | undefin
   return link;
 }
 
+/** The page's own translations win; where it has none for a type, the type's Spanish name stands in. */
+function withSpanishNames(translations: unknown, types: TypeRow[]) {
+  const all = (translations ?? {}) as { es?: { types?: Record<string, string> } };
+  const names = Object.fromEntries(types.flatMap((t) => (t.name_es?.trim() ? [[t.id, t.name_es.trim()]] : [])));
+  return Object.keys(names).length ? { ...all, es: { ...all.es, types: { ...names, ...all.es?.types } } } : translations ?? null;
+}
+
 /** What a visitor sees before choosing a time. */
 export async function publicPage(agencySlug: string, pageSlug: string, linkToken?: string) {
   const { agency, page: raw, types: all } = await loadPage(agencySlug, pageSlug);
@@ -107,7 +114,7 @@ export async function publicPage(agencySlug: string, pageSlug: string, linkToken
   return {
     agency: { name: agency.name, branding: agency.branding ?? {} },
     page: { title: page.name, description: page.description, mode: page.mode, time_zone: page.time_zone || agency.timezone, questions: page.questions ?? [], screening: (page.questions ?? []).some((q) => q.before) && !link, languages: bookingLanguages(page.languages),
-      branding: page.branding ?? {}, translations: page.translations ?? null, window_days: page.window_days ?? 60, allow_reschedule: page.allow_reschedule !== false, allow_cancel: page.allow_cancel !== false, cancel_cutoff_hours: page.cancel_cutoff_hours ?? 24,
+      branding: page.branding ?? {}, translations: withSpanishNames(page.translations, types), window_days: page.window_days ?? 60, allow_reschedule: page.allow_reschedule !== false, allow_cancel: page.allow_cancel !== false, cancel_cutoff_hours: page.cancel_cutoff_hours ?? 24,
       location_type: page.location_type, staff: staff.map((s) => s.name), personal_link: Boolean(link),
       ask_date_of_birth: Boolean(page.ask_date_of_birth), ask_medi_cal_id: Boolean(page.ask_medi_cal_id), ask_health_plan: Boolean(page.ask_health_plan), require_phone: Boolean(page.require_phone), verify_contact: page.verify_contact === true && !link, ask_organization: Boolean(page.ask_organization), privacy_note: page.privacy_note ?? null, offer_text_consent: page.offer_text_consent !== false },
     appointment_types: types.filter((t) => !link?.preset.appointment_type_id || t.id === link.preset.appointment_type_id)
@@ -377,9 +384,9 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   // The booker reads the time in the zone they picked on the page, with the zone named.
   const bookerTz = isValidTimeZone(input.time_zone) ? input.time_zone! : tz;
   const bookerLang = bookingLanguage(input.language) ?? 'en';
-  const said = bookingWords(page.translations, bookerLang); const typeName = said.types?.[type.id] || type.name; const confirmation = said.confirmation_message || page.confirmation_message;
+  const said = bookingWords(page.translations, bookerLang); const typeName = said.types?.[type.id] || (bookerLang === 'es' && type.name_es) || type.name; const confirmation = said.confirmation_message || page.confirmation_message;
   const when = formatWhen(row.start_at, bookerTz, false, bookerLang, true);
-  await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? `New online booking: ${type.name}` : `Booking request to approve: ${type.name}`, body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
+  await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? 'New online booking' : 'Booking request to approve', body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
   const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
   if (email && !link?.member_id) {
     const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: page.calendar_title || (bookerLang === 'es' ? 'Cita' : 'Appointment') })], { method: 'PUBLISH', now: now() });
@@ -492,10 +499,10 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
   }
   if (kind === 'confirm') {
     await task('Text reply: the member replied 1 (confirm), and it could not be applied by itself', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
-    return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de cuidado se comunicará con usted.');
+    return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de atención se comunicará con usted.');
   }
   await task('Text reply: the member asked to change an appointment', one, `sms_change:${one?.id ?? memberId}`);
-  return say('Your care team will contact you to change it.', 'Su equipo de cuidado se comunicará con usted para cambiarla.');
+  return say('Your care team will contact you to change it.', 'Su equipo de atención se comunicará con usted para cambiarla.');
 }
 
 export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule' | 'accept' | 'decline', input: { reason?: string; start?: string }, ip: string) {

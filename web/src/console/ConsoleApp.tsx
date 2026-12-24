@@ -1,5 +1,6 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
+import { usePlaces } from '../lib/sign-in';
 import { App, Avatar, Button, Dropdown, Result, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
@@ -62,7 +63,7 @@ export function ConsoleApp() {
   const me = useOperator();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { pathname } = useLocation(); const { modal } = App.useApp();
+  const { pathname } = useLocation(); const { modal } = App.useApp(); const mine = usePlaces();
   useEffect(() => { setReferenceAsker(() => askReference(modal)); return () => setReferenceAsker(null); }, [modal]);
   // Times are SupportSync's own (Pacific) and say so; one agency's pages show that agency's time.
   if (!/^\/console\/agencies\/(?!new)[^/]+/.test(pathname)) setDisplayTimeZone('America/Los_Angeles', true);
@@ -93,7 +94,7 @@ export function ConsoleApp() {
           {problem && <Typography.Text type="danger">{problem}</Typography.Text>}
           <Dropdown trigger={['click']} menu={{ items: [
             { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{operator.user.name}</strong><span>{operator.user.email}</span></div> },
-            { type: 'divider' }, { key: 'app', label: <Link to="/">Agency app</Link> }, { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
+            { type: 'divider' }, ...(mine.includes('staff') ? [{ key: 'app', label: <Link to="/">Agency app</Link> }] : []), ...(mine.includes('member') ? [{ key: 'member', label: <Link to="/my">Member website</Link> }] : []), { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
           ] }}><Button type="text" className="ss-user-button" aria-label="Account"><Avatar size={28} className="ss-avatar">{initials(operator.user.name)}</Avatar></Button></Dropdown>
         </>
       )}

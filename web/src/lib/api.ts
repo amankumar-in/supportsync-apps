@@ -18,6 +18,8 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly fields: Array<{ path: string; message: string }> = [],
+    /** What the server adds to a refusal, such as who to call. */
+    public readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiError'; // A refusal by the server is an answer, not a broken screen (lib/crash.ts).
@@ -28,6 +30,8 @@ function headers(json: boolean, extra?: HeadersInit): HeadersInit {
   const agencyId = activeAgency.get();
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...extra };
 }
+
+const OWN_401 = ['wrong_password', 'password_needed', 'identity_required'];
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, headers: extra, ...rest } = init;
@@ -46,7 +50,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
+    // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
+    if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
       location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
@@ -60,7 +65,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return api<T>(path, init); throw new ApiError(403, 'not_signed', 'Not signed.'); }
-    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
+    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? [], body?.details ?? {});
   }
   return body as T;
 }

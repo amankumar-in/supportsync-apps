@@ -24,7 +24,7 @@ export interface ContactContext {
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
   unableToReach: { applies: boolean; eligible: boolean; needs: string[]; review: null | { id: string; status: string; comment: string | null } };
   cadence: null | { attempts: number; days: number | null; spacing: number | null; methods: number | null; confirmed: boolean; source: string | null };
-  attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null; consent_exception: string | null; corrects_id: string | null }>;
+  attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; outcome_own?: string | null; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null; consent_exception: string | null; corrects_id: string | null }>;
 }
 interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; tookPlace?: string; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 
@@ -50,7 +50,10 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const [correcting, setCorrecting] = useState<string | null>(null);
   const declinedBy = Form.useWatch('declinedBy', form); const agreed = Form.useWatch('agreed', form);
   const chosenMethod = Form.useWatch('method', form);
-  const outcome = Form.useWatch('outcome', form);
+  const picked = Form.useWatch('outcome', form);
+  // An outcome the agency added behaves as the built-in one it counts as.
+  const meaningOf = (value: string) => picklist('outreach_outcome')?.options.find((o) => o.value === value)?.counts_as ?? value;
+  const outcome = picked ? meaningOf(picked) : picked;
   // The usual ones in the order of a call, then what the agency added to its list.
   const listed = (picklist('outreach_outcome')?.options ?? []).filter((o) => o.active !== false).map((o) => o.value); const outcomes = [...OUTCOMES.filter((v) => listed.includes(v)), ...listed.filter((v) => !OUTCOMES.includes(v))];
   const d = q.data;
@@ -79,7 +82,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     try {
       const result = await api<{ next: Array<{ label: string; path: string }> }>(`/api/members/${memberId}/contact`, { json: {
         agreed: askAgreedNow ? values.agreed ?? null : null, consentBasis: askAgreedNow && values.agreed === 'yes' ? values.consentBasis ?? null : null, method: values.method, tookPlace: values.method === 'collateral' ? values.tookPlace ?? null : null, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null,
-        nextAttemptOn: values.nextAttemptOn ? values.nextAttemptOn.format('YYYY-MM-DD') : null, comment: values.comment?.trim() || null, source: 'quick_capture', correctsId: correcting, declinedBy: values.outcome === 'declined' ? values.declinedBy ?? 'member' : null, declinedContactId: values.declinedBy === 'representative' ? values.declinedContactId ?? null : null, wantsOtherPrograms: values.outcome === 'declined' ? values.wantsOtherPrograms ?? false : null, consentException: gap ? values.consentException?.trim() || null : null,
+        nextAttemptOn: values.nextAttemptOn ? values.nextAttemptOn.format('YYYY-MM-DD') : null, comment: values.comment?.trim() || null, source: 'quick_capture', correctsId: correcting, declinedBy: meaningOf(values.outcome) === 'declined' ? values.declinedBy ?? 'member' : null, declinedContactId: values.declinedBy === 'representative' ? values.declinedContactId ?? null : null, wantsOtherPrograms: values.outcome === 'declined' ? values.wantsOtherPrograms ?? false : null, consentException: gap ? values.consentException?.trim() || null : null,
       } });
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
       setLogged(true);
@@ -153,7 +156,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
             {d.cadence && d.episode && ['referral', 'outreach'].includes(d.episode.stage) && <Typography.Paragraph type="secondary">{[d.cadence.days && `${d.cadence.days} days of outreach`, d.cadence.spacing && `${d.cadence.spacing} days between attempts`, d.cadence.methods && `${d.cadence.methods} contact methods`].filter(Boolean).join(', ') || `${d.cadence.attempts} attempts`}. {d.cadence.confirmed ? 'Confirmed for this plan.' : 'Agency setting, not a plan deadline.'}{d.cadence.source ? ` Source: ${d.cadence.source}.` : ''}</Typography.Paragraph>}
             {d.nextAttemptOn && <Typography.Paragraph type={d.nextAttemptOn < d.today ? 'danger' : 'secondary'}>Next attempt {d.nextAttemptOn < d.today ? 'overdue' : 'due'} {formatDate(d.nextAttemptOn)}</Typography.Paragraph>}
             {d.attempts.length === 0 ? <Typography.Text type="secondary">No outreach attempts yet</Typography.Text> : (
-              <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id} className={d.attempts.some((x) => x.corrects_id === a.id) ? 'cs-corrected' : undefined}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}{a.consent_exception ? ` · Without consent: ${a.consent_exception}` : ''}{d.attempts.some((x) => x.corrects_id === a.id) ? ' · Corrected' : ''}{a.corrects_id ? ' · Correction' : ''}</Typography.Text>{d.canLog && !d.attempts.some((x) => x.corrects_id === a.id) && <Button type="link" size="small" onClick={() => { setCorrecting(a.id); form.setFieldsValue({ method: a.method, outcome: a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined }); }}>Correct</Button>}</li>)}</ul>
+              <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id} className={d.attempts.some((x) => x.corrects_id === a.id) ? 'cs-corrected' : undefined}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome_own ?? a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}{a.consent_exception ? ` · Without consent: ${a.consent_exception}` : ''}{d.attempts.some((x) => x.corrects_id === a.id) ? ' · Corrected' : ''}{a.corrects_id ? ' · Correction' : ''}</Typography.Text>{d.canLog && !d.attempts.some((x) => x.corrects_id === a.id) && <Button type="link" size="small" onClick={() => { setCorrecting(a.id); form.setFieldsValue({ method: a.method, outcome: a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined }); }}>Correct</Button>}</li>)}</ul>
             )}
             {d.unableToReach.applies && (
               <div className="cs-utr">
@@ -192,7 +195,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               </Form.Item>
               {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="How it took place" rules={[{ required: true, message: 'How it took place is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
               <Form.Item name="outcome" label="Outcome" extra={!happened && voicemailGap ? 'Left message: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Outcome is required.' }]}>
-                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(value === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
+                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(meaningOf(value) === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
               {cannot && (
                 <Form.Item>

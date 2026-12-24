@@ -59,6 +59,13 @@ describe.skipIf(!url)('document library', () => {
     // When the signed copy is in Trash, the original stands for itself again.
     await db.query(`update o_document set deleted_at = now() where id = $1`, [signed.id]); expect(await listed({ q: 'agreement' })).toEqual([original.id]);
   });
+  it('gives the text of a file only to someone who may open it, and a sensitive one only with a reason', async () => {
+    const hidden = await add(admin, 'words.pdf', await pdfOf('Words'), { sensitive: true });
+    await expect(files.searchableText(admin, hidden.id)).rejects.toThrow(/why you are opening/);
+    expect(typeof await files.searchableText(admin, hidden.id, 'ZZTEST checking')).toBe('string');
+    const without = { ...cam, can: (key: string) => key !== 'phi.sensitive' && key !== 'compliance.manage' && cam.can(key) };
+    await expect(files.searchableText(without, hidden.id, 'ZZTEST checking')).rejects.toThrow();
+  });
   it('leaves protected documents out of lists that only name them', async () => {
     const open = await add(admin, 'open.pdf', await pdfOf('Open')); const hidden = await add(admin, 'hidden.pdf', await pdfOf('Hidden'), { sensitive: true });
     const named = async (ctx: any) => { const params: unknown[] = [[open.id, hidden.id]]; const rule = files.mayName(ctx, (v: unknown) => { params.push(v); return `$${params.length}`; }); return (await db.query(`select d.id from o_document d where d.id = any($1::uuid[]) and ${rule}`, params)).map((r: any) => r.id).sort(); };

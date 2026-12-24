@@ -203,10 +203,13 @@ const DETAIL_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: 'a Medi-Cal ID', pattern: /\b9\d{7}[A-Za-z]\b/ },
   { label: 'a date of birth', pattern: /\b(?:dob|date of birth|born)\b[^.\n]{0,20}\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/i },
   { label: 'a diagnosis or medication', pattern: /\b(?:diagnos(?:is|ed)|prescri(?:bed|ption)|medication|hiv|substance use|rehab|psychiatr|therapy session|lab results? (?:show|are)|mg\b)/i },
+  // The same in Spanish: members and staff write in both (COMM-113). The date of birth too.
+  { label: 'a date of birth', pattern: /\b(?:fecha de nacimiento|naci[oó])(?![a-zñáéíóú])[^.\n]{0,20}\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/i },
+  { label: 'a diagnosis or medication', pattern: /(?<![a-zñáéíóú])(?:diagn[oó]stic[oa]|diagnosticad[oa]|medicamentos?|recetad[oa]|VIH|adicci[oó]n|psiqui[aá]tr|sesi[oó]n de terapia|resultados? de laboratorio)/i },
 ];
 
 /** Plain-language names of details that look like health or identity information. */
-export const detectDetails = (text: string): string[] => DETAIL_PATTERNS.filter((d) => d.pattern.test(text)).map((d) => d.label);
+export const detectDetails = (text: string): string[] => [...new Set(DETAIL_PATTERNS.filter((d) => d.pattern.test(text)).map((d) => d.label))];
 
 // ---------- Wording that leaves the secure inbox ----------
 
@@ -215,21 +218,25 @@ export type Lang = 'en' | 'es';
 export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') ? 'es' : 'en');
 export const optOutLine = 'Reply STOP to opt out.';
 export const optOutIn = (lang: Lang) => (lang === 'es' ? 'Responda STOP para no recibir más mensajes.' : optOutLine);
-export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un nuevo mensaje seguro' : 'You have a new secure message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
+export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un mensaje nuevo' : 'You have a new message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
 export const sensitiveSms = (agencyName: string, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Por favor llámenos.' : 'Please call us.'} ${optOutIn(lang)}`;
+/** A name that tells what kind of care somebody gets. Such a name is kept out of subject lines, which a lock screen shows. */
+export const namesCare = (name: string) => /recovery|mental|behavio|therap|substance|addiction|rehab|counsel|psych|detox|sober|methadone|\bhiv\b|housing|homeless|shelter/i.test(name);
 export const neutralEmail = (agencyName: string, link?: string | null, lang: Lang = 'en') => lang === 'es'
-  ? { subject: 'Notificación nueva', body: `Tiene un nuevo mensaje seguro de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
-  : { subject: 'New notification', body: `You have a new secure message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
+  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `Tiene un mensaje nuevo de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
+  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `You have a new message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
-export const itemWords = (link: string, lang: Lang, count = 1) => {
-  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'cosa' : 'cosas'} por revisar ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review ${link}`;
-  return { sms, subject: lang === 'es' ? 'Notificación nueva' : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'cosa' : 'cosas'} por revisar.\n\nInicie sesión para ver: ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review.\n\nSign in to see: ${link}` };
+export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
+  const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
+  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}. ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do. ${link}`;
+  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do.\n\nSign in to review: ${link}` };
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
 export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | null, notice?: string | null): string => {
   const stop = lang === 'es' ? unsubscribeUrl ? `Para no recibir más correos, abra ${unsubscribeUrl}` : 'Para no recibir más correos, responda con la palabra "unsubscribe".' : unsubscribeUrl ? `To stop getting email from us, open ${unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".';
-  return `${name}\n${notice?.trim() ? `${notice.trim()}\n` : ''}${stop}`;
+  // Only an announcement to many people carries a way out; a message about somebody’s care does not.
+  return [name, notice?.trim(), unsubscribeUrl ? stop : null].filter(Boolean).join('\n');
 };
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
 export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
@@ -238,7 +245,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
     if (purpose === 'secure_prompt') return { subject: null, body: neutralSms(name, options.link, lang) };
     // Something urgent that only says it waits: today, and nothing about what (COMM-143).
-    if (purpose === 'action_prompt' && options.urgent) return { subject: null, body: lang === 'es' ? `${name}: Tiene 1 cosa para revisar hoy${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` : `${name}: You have 1 item to review today${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` };
+    if (purpose === 'action_prompt' && options.urgent) return { subject: null, body: lang === 'es' ? `${name}: Tiene 1 elemento para revisar hoy${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` : `${name}: You have 1 item to review today${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` };
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;
     if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;
@@ -424,7 +431,7 @@ export function evaluateSend(input: SendInput): SendDecision {
         else if (!agency.name.trim()) fail('agency_name', 'Add your agency’s name in Setup. Every text must say who it is from.');
         else if (!text.toLowerCase().includes(agency.name.trim().toLowerCase())) fail('agency_name', 'The text does not say which agency it is from.');
         else if (!/\bSTOP\b/.test(text)) fail('agency_name', 'The text does not tell the person how to opt out.');
-      } else if (!/unsubscribe|stop getting email|no recibir más correos/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
+      } else if ((input.recipients ?? 1) > 1 && !/unsubscribe|stop getting email|no recibir más correos/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
       // 11. Length.
       if (!text.trim() && !nothing) fail('length', 'The message is empty.');
       else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${count(text.length, 'character')}. Your agency’s limit is ${agency.maxSmsLength}.`);
@@ -490,10 +497,11 @@ export function slaState(input: { waitingSince: Date | null; dueAt: Date | null;
 
 export interface AssignRule {
   id: string; name: string; active: boolean; position: number;
-  when: { /** 'new' (a new conversation, the default), 'every' (each message that arrives) or 'unanswered' (no reply for `minutes`). */ trigger?: 'new' | 'every' | 'unanswered'; minutes?: number | null; fromContains?: string[]; subjectContains?: string[]; office?: 'open' | 'closed' | null; channels?: string[]; categories?: string[]; languages?: string[]; keywords?: string[]; hasMember?: boolean | null; unmatched?: boolean | null };
-  then: { assign?: 'care_manager' | 'user' | 'queue' | null; userId?: string | null; queueId?: string | null; priority?: string | null; tags?: string[]; /** An approved template sent back to the person, under every sending rule. */ replyTemplateId?: string | null };
+  when: { /** 'new' (a new conversation, the default), 'every' (each message that arrives), 'unanswered' (no reply for `minutes`), 'sent' (staff send one), 'assigned' or 'tagged' (staff do that). */ trigger?: RuleTrigger; minutes?: number | null; /** One of the labels just added. */ tags?: string[]; kinds?: string[]; /** Time of day in the agency's time, "HH:MM". */ fromTime?: string | null; toTime?: string | null; fromContains?: string[]; subjectContains?: string[]; office?: 'open' | 'closed' | null; channels?: string[]; categories?: string[]; languages?: string[]; keywords?: string[]; hasMember?: boolean | null; unmatched?: boolean | null };
+  then: { assign?: 'care_manager' | 'user' | 'queue' | null; userId?: string | null; queueId?: string | null; priority?: string | null; tags?: string[]; /** An approved template sent back to the person, under every sending rule. */ replyTemplateId?: string | null; /** Reply target for this conversation, in minutes the office is open. */ replyMinutes?: number | null };
 }
-export interface AssignFacts { trigger?: 'new' | 'every' | 'unanswered'; from?: string | null; subject?: string | null; officeOpen?: boolean; /** Minutes the person has waited. */ waited?: number; channel: string; category?: string | null; language?: string | null; body: string; hasMember: boolean; careManagerId?: string | null }
+export type RuleTrigger = 'new' | 'every' | 'unanswered' | 'sent' | 'assigned' | 'tagged';
+export interface AssignFacts { trigger?: RuleTrigger; tags?: string[]; kind?: string | null; /** "HH:MM" now, in the agency's time. */ time?: string; from?: string | null; subject?: string | null; officeOpen?: boolean; /** Minutes the person has waited. */ waited?: number; channel: string; category?: string | null; language?: string | null; body: string; hasMember: boolean; careManagerId?: string | null }
 
 /** The first active rule, in order, whose every condition matches. */
 export function matchAssignRule(rules: AssignRule[], facts: AssignFacts): AssignRule | null {
@@ -505,6 +513,10 @@ export function matchAssignRule(rules: AssignRule[], facts: AssignFacts): Assign
     if ((w.trigger ?? 'new') !== (facts.trigger ?? 'new')) continue;
     if (w.trigger === 'unanswered' && (facts.waited ?? 0) < (w.minutes ?? 60)) continue;
     if (!has(w.fromContains, facts.from) || !has(w.subjectContains, facts.subject)) continue;
+    if (w.tags?.length && !w.tags.some((x) => (facts.tags ?? []).some((y) => y.toLowerCase() === x.trim().toLowerCase()))) continue;
+    if (w.kinds?.length && !(facts.kind && w.kinds.includes(facts.kind))) continue;
+    // A window that ends before it starts runs over midnight.
+    if (w.fromTime && w.toTime && facts.time && !(w.fromTime <= w.toTime ? facts.time >= w.fromTime && facts.time < w.toTime : facts.time >= w.fromTime || facts.time < w.toTime)) continue;
     if (w.office && (w.office === 'open') !== (facts.officeOpen ?? true)) continue;
     if (w.channels?.length && !w.channels.includes(facts.channel)) continue;
     if (w.categories?.length && !(facts.category && w.categories.includes(facts.category))) continue;

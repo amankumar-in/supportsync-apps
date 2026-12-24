@@ -72,6 +72,16 @@ describe.skipIf(!url)('one contact log', () => {
     expect(wrong.next.map((n) => n.label)).toEqual(['Correct the member’s phone number']);
   });
 
+  it('counts an outcome the agency added as the built-in one it was added as, and keeps its own name', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/setup/picklist-actions.js');
+    await (runAction(admin, 'add_picklist_values', { key: 'outreach_outcome', labels: ['Phone turned off'], counts_as: 'no_answer' }));
+    const who = String((await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Propio', date_of_birth: '1982-04-04', phone: '8055550133' }, { system: true })).id);
+    const { attempt } = await contact.logContact(admin, who, { method: 'phone', outcome: 'phone_turned_off' });
+    expect(attempt).toMatchObject({ outcome: 'no_answer', outcome_own: 'phone_turned_off' });
+    const direct = await engine.createRecord(admin, 'outreach_attempt', { member_id: who, method: 'phone', outcome: 'phone_turned_off' });
+    expect(direct).toMatchObject({ outcome: 'no_answer', outcome_own: 'phone_turned_off' });
+  });
+
   it('records a contact made without consent only with its reason, and never counts it as an attempt', async () => {
     const other = String((await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Sinpermiso', date_of_birth: '1981-03-03', phone: '8055550122', phone_no_calls: true }, { system: true })).id);
     await expect(contact.logContact(admin, other, { method: 'text', outcome: 'reached' })).rejects.toThrow(/If this contact did take place, say why/);

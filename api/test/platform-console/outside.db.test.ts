@@ -23,20 +23,28 @@ const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('a connected service', () => {
   let db: typeof import('../../src/db/client.js'); let sender: typeof import('../../src/modules/messaging/sender.js'); const slug = `zztest-out-${Date.now()}`; const agency: Record<'none' | 'demo' | 'practice' | 'real', string> = { none: '', demo: '', practice: '', real: '' }; const ctx: Record<string, any> = {};
-  const net = vi.fn(async (_url: any, _init?: any) => new Response(JSON.stringify({ sid: 'SM1', id: 'RE1' }), { status: 200 })); const HELD = ['none', 'demo', 'practice'] as const;
+  const net = vi.fn(async (_url: any, _init?: any) => new Response(JSON.stringify({ sid: 'SM1', request_id: 'RE1' }), { status: 200 })); const HELD = ['none', 'demo', 'practice'] as const;
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', TWILIO_ACCOUNT_SID: 'AC-test', TWILIO_AUTH_TOKEN: 'test', TWILIO_FROM: '+15555550111', RESEND_API_KEY: 'test', MAIL_FROM: 'test@example.test' });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', TWILIO_ACCOUNT_SID: 'AC-test', TWILIO_AUTH_TOKEN: 'test', TWILIO_FROM: '+15555550111', ZEPTOMAIL_API_URL: 'https://api.zeptomail.example.test', ZEPTOMAIL_TOKEN: 'test', MAIL_FROM: 'test@example.test' });
     db = await import('../../src/db/client.js'); await import('../../src/app.js'); sender = await import('../../src/modules/messaging/sender.js'); const { createAgency } = await import('../../src/lib/agencies.js'); const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
     for (const k of ['none', 'demo', 'practice', 'real'] as const) { agency[k] = (await createAgency({ name: `ZZTEST ${k}`, slug: `${slug}-${k}` })).id; if (k !== 'none') await patchPlatformInfo(agency[k], k === 'real' ? { kind: 'production', baaReference: 'ZZTEST BAA' } : { kind: k, baaReference: 'ZZTEST BAA' }); ctx[k] = await systemCtx(agency[k]); }
   }, 120_000);
-  beforeEach(() => { net.mockClear(); vi.stubGlobal('fetch', net); }); afterAll(async () => { vi.unstubAllGlobals(); for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM', 'RESEND_API_KEY', 'MAIL_FROM']) delete process.env[k]; await db?.pool.end().catch(() => undefined); });
+  beforeEach(() => { net.mockClear(); vi.stubGlobal('fetch', net); }); afterAll(async () => { vi.unstubAllGlobals(); for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM', 'ZEPTOMAIL_TOKEN', 'ZEPTOMAIL_API_URL', 'MAIL_FROM']) delete process.env[k]; await db?.pool.end().catch(() => undefined); });
   const queue = async (id: string, channel: 'sms' | 'email', kind: string, meta: object = {}, user: string | null = null) => (await db.query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, kind, meta, user_id, created_at) values ($1, $2, $3, $3, 'ZZTEST', 'ZZTEST body', 'queued', $4, $5, $6, now() - interval '1 minute') returning id`, [id, channel, channel === 'sms' ? '+15555550123' : 'zz@example.test', kind, JSON.stringify(meta), user]))[0]!.id;
   const send = async (id: string) => { for (let i = 0; i < 40; i++) { const [m] = await db.query<{ status: string; simulated: boolean | null; error: string | null }>(`select status, (meta->>'simulated')::boolean as simulated, error from outbox_message where id = $1`, [id]); if (m!.status !== 'queued') return m!; await sender.deliverDue(50, net as any); } throw new Error('never delivered'); };
+
+  it('emails a demo agency’s listed test address for real, and nobody beside it', async () => {
+    const { env } = await import('../../src/env.js'); env.MAIL_TEST_RECIPIENTS = ' Tester@Example.test ';
+    const id = await queue(agency.demo, 'email', 'message'); await db.query(`update outbox_message set "to" = 'tester@example.test', to_address = 'tester@example.test', cc = '[{"name":"Other","address":"other@example.test"}]' where id = $1`, [id]);
+    const m = await send(id); env.MAIL_TEST_RECIPIENTS = undefined; expect(m.simulated, String(m.error)).not.toBe(true);
+    const call = net.mock.calls.find(([, i]) => String(i?.body).includes('tester@example.test'))!; expect(call).toBeTruthy(); expect(String(call[1]?.body)).not.toContain('other@example.test');
+    const other = await send(await queue(agency.demo, 'email', 'message')); expect(other.simulated).toBe(true);
+  });
 
   for (const channel of ['sms', 'email'] as const) it(`${channel}: simulated for a demo, whatever kind of message it is, and sent for a real agency`, async () => {
     // Invitations of members carry the staff mark; a demo agency must not send those either.
     for (const k of HELD) for (const [kind, meta] of [['message', {}], ['portal_invite', { staff: true }], ['visit_invite', { staff: true }], ['booking_confirmation', {}], ['help_reply', {}], ['password_reset', {}]] as const) { const m = await send(await queue(agency[k], channel, kind, meta)); expect([m.status, m.simulated], `${k} ${kind}: ${m.error}`).toEqual(['delivered', true]); }
-    const mine = () => net.mock.calls.filter(([u, i]) => String(u).includes(channel === 'sms' ? 'twilio' : 'resend') && /15555550123|zz@example\.test/.test(String(i?.body))).length; expect(mine()).toBe(0); // Rows that other test files left in the queue go out in the same round.
+    const mine = () => net.mock.calls.filter(([u, i]) => String(u).includes(channel === 'sms' ? 'twilio' : 'zeptomail') && /15555550123|zz@example\.test/.test(String(i?.body))).length; expect(mine()).toBe(0); // Rows that other test files left in the queue go out in the same round.
     // Texts leave only in production; elsewhere they stay in the simulator, whatever keys are there.
     const { env } = await import('../../src/env.js'); const was = env.NODE_ENV; if (channel === 'sms') { expect((await send(await queue(agency.real, channel, 'message'))).simulated).toBe(true); expect(mine()).toBe(0); env.NODE_ENV = 'production'; }
     try {

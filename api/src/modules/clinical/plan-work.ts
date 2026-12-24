@@ -1,6 +1,8 @@
 // What hangs on a care plan: its actions as tasks and as things for the member to do, finished together from either side; ratings of objectives with
 // their history; reminders before a review; what a new authorization asks of the plan; the member's own summary; flexible funds; and the line from each
 // need to the notes and charges. Precedents: Salesforce Health Cloud (care plan tasks), the "golden thread" view of behavioral health records.
+import { loadPerson } from '../messaging/people.js';
+import { langOf } from '../messaging/rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -39,10 +41,11 @@ export async function afterApproval(ctx: Ctx, plan: RecordRow): Promise<void> {
   await query(`update o_task set status = 'done', completed_at = $3 where agency_id = $1 and episode_id = $2 and source_key like 'care_plan_reauth:%' and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, plan.episode_id, now()]);
   const actions = await query<Row>(`select i.id, coalesce(i.lineage_id::text, i.id::text) as lineage, i.description, i.frequency, i.due_date, i.responsible_type from o_care_plan_intervention i join o_care_plan_goal g on g.id = i.goal_id
     where i.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and i.responsible_type in ('member', 'family') and i.status in ('planned', 'in_progress') and coalesce(g.withheld, false) = false`, [ctx.agency.id, plan.id]);
+  const spanish = langOf((await loadPerson(ctx.agency.id, 'member', String(plan.member_id)))?.language) === 'es';
   for (const a of actions) {
     // One to-do for one action, whichever version of the plan it stands in.
     if ((await query(`select 1 from portal_todo where agency_id = $1 and source_key = $2 and status <> 'cancelled'`, [ctx.agency.id, actionKey(a.lineage)])).length) continue;
-    await createTodo(ctx, String(plan.member_id), { kind: 'confirm', title: 'From your care plan', question: `${String(a.description)}${a.frequency ? ` (${String(a.frequency).toLowerCase()})` : ''}`, due_on: toDay(a.due_date), source_key: actionKey(a.lineage) });
+    await createTodo(ctx, String(plan.member_id), { kind: 'confirm', title: spanish ? 'De su plan de atención' : 'From your care plan', question: `${String(a.description)}${a.frequency ? ` (${String(a.frequency).toLowerCase()})` : ''}`, due_on: toDay(a.due_date), source_key: actionKey(a.lineage) });
   }
 }
 /** The action as it stands in the plan in effect, or in the draft when there is none. */

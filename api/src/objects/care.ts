@@ -4,7 +4,7 @@
 import { ageOn } from '../modules/portal/access.js';
 import { openTags } from '../db/scope.js';
 import { readNote } from '../platform/notes.js';
-import { inOwnWords } from '../platform/engine.js';
+import { inOwnWords, picklistOptions } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
@@ -675,6 +675,8 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
+    // The agency's own name for what happened, where it added one; `outcome` then holds what it counts as, which every rule reads (COMM-224).
+    pick('outcome_own', 'Agency outcome', 'outreach_outcome', { readOnly: true }),
     pick('took_place', 'How it took place', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),
     pick('place_of_service', 'Place of service', 'place_of_service', { requiredWhen: [{ field: 'method', in: ['in_person'] }] }), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments', { requiredWhen: [{ field: 'outcome', in: ['declined'] }] }), date('next_attempt_on', 'Next attempt'),
@@ -694,6 +696,8 @@ defineObject({
         throw badRequest('A logged attempt is not changed. Use Correct on it in Log contact, which keeps both.');
       }
       if (!existing) {
+        const own = (await picklistOptions(ctx.agencyId, 'outreach_outcome')).find((o) => o.value === next.outcome);
+        if (own?.counts_as) { next.outcome_own = own.value; next.outcome = own.counts_as; }
         // The staff type of that day is kept: a later change of role does not alter past attempts (MEMB-181).
         const [s] = next.staff_id ? await ctx.query<{ staff_classification: string | null }>('select staff_classification from staff_account where agency_id = $1 and user_id = $2', [ctx.agencyId, next.staff_id]) : [];
         next.staff_classification = s?.staff_classification ?? null;

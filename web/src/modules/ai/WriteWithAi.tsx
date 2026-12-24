@@ -7,7 +7,7 @@ import { SuggestSteps } from './SuggestSteps';
 import { Spark, useAssistant } from '../assistant/Panel';
 import '../../styles/ai.css';
 
-export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter';
+export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'template';
 export interface AiSettings { buttons: boolean; drafts: Record<string, boolean>; kinds: Array<{ key: string; label: string }> }
 export const useAiSettings = () => useQuery({ queryKey: ['assistant', 'ai-settings'], queryFn: () => act<AiSettings>('get_ai_settings', {}), staleTime: 5 * 60_000 });
 /** Whether the buttons are there for this person at all. */
@@ -40,7 +40,7 @@ export function WriteWithAi({ textOnly, place, recordId, memberId, field, name, 
     <div className={`ai-write${className ? ` ${className}` : ''}`}>
       <div className="ai-write-head">{label}<div className="ai-write-act">{shown && steps && hasSource && <SuggestSteps recordId={recordId!} field={field} name={name} value={words} onChange={onChange} around={around} goals={goals} />}{shown && !wrote && !(steps && empty) && <Tooltip title={empty ? 'Write or say a few words first' : undefined}><Button size="small" icon={<Spark />} loading={busy === 'write'} disabled={empty} onClick={() => void run('write')}>Write with AI</Button></Tooltip>}</div></div>
       {children}
-      {wrote && <div className="ai-write-line" role="status"><span className="ai-spark"><Spark /></span><span>Written with AI{wrote.words.trim() ? ' from your words' : ''}. Check it before you {place === 'message' ? 'send it' : place === 'note' ? 'sign' : 'save'}.</span>
+      {wrote && <div className="ai-write-line" role="status"><span className="ai-spark"><Spark /></span><span>Written with AI{wrote.words.trim() ? ' from your words' : ''}. Check it before you {place === 'message' ? 'send it' : place === 'template' ? 'save it' : place === 'note' ? 'sign' : 'save'}.</span>
         {wrote.words.trim() && <Button type="link" size="small" onClick={() => setMine(!mine)}>{mine ? 'Hide my words' : 'Show my words'}</Button>}<Button type="link" size="small" loading={busy === 'shorter'} disabled={busy !== null} onClick={() => void run('shorter')}>Shorter</Button><Button type="link" size="small" loading={busy === 'again'} disabled={busy !== null} onClick={() => void run('again')}>Try again</Button><Button type="link" size="small" disabled={busy !== null} onClick={undo}>Undo</Button></div>}
       {wrote && mine && <blockquote className="ai-mine">{wrote.words}</blockquote>}
     </div>

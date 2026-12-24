@@ -45,7 +45,7 @@ async function newInvitation(ctx: Ctx, email: string, name: string, roleId: stri
     [ctx.agency.id, email, name, roleId, randomBytes(32).toString('base64url'), ctx.user.id, new Date(at.getTime() + INVITATION_DAYS * 86400_000), at]);
   const [person] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
   // The email names no role and no work of the agency, and says that the code comes another way.
-  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true }, at, subject: 'Your SupportSync account',
+  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true, product: true }, at, subject: 'Your SupportSync account',
     body: [`Hello ${name},`, '', `${ctx.agency.name} made an account for you. Open this link to set it up:`, '', `${publicBaseUrl()}/invite/${row!.token}`, '', `You also need a code, which your administrator gives you in person or by phone. The link works for ${INVITATION_DAYS} days.`].join('\n') });
   return { ...row!, code: person ? await joinCode(ctx, person.id) : null };
 }

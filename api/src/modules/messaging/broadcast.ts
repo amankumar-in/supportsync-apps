@@ -59,7 +59,7 @@ async function evaluateOne(agency: AgencyRow, templates: TemplateRow[], object: 
   if (!person) return { personId: id, name: 'Removed record', address: null, language: null, outcome: 'skip', reasons: ['This record no longer exists.'], body: '', subject: null, sendAt: null, fallback: false, purpose: 'operational', approved: false, checks: [], person: null, rawBody: '', rawSubject: null };
   const rendered = await renderFor(agency, templates, input.templateId, person, me);
   const purpose = rendered.template.purpose;
-  const built = await decide(agency, { person, channel: input.channel, purpose, topic: 'notices', notice: true, body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
+  const built = await decide(agency, { person, channel: input.channel, purpose, topic: 'notices', notice: true, bulk: true, body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...(rendered.missing.length ? [missingText(rendered.missing)] : [])];
   const skip = built.decision.outcome === 'block' || Boolean(built.connectionReason) || rendered.missing.length > 0;
   return {
@@ -132,8 +132,8 @@ export async function cancelBroadcast(ctx: Ctx, id: string): Promise<{ stopped: 
 
 export async function recount(broadcastId: string): Promise<void> {
   await query(
-    `update o_broadcast b set sent_count = s.sent, skipped_count = s.skipped, failed_count = s.failed
-       from (select count(*) filter (where status in ('sent','queued'))::int as sent, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
+    `update o_broadcast b set delivered_count = s.delivered, sent_count = s.sent, skipped_count = s.skipped, failed_count = s.failed
+       from (select count(*) filter (where status in ('sent','queued','delivered'))::int as sent, count(*) filter (where status = 'delivered')::int as delivered, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
 }
 
 /** Called by the background loop. Sends the next few messages of every running broadcast, at each broadcast's own pace. */

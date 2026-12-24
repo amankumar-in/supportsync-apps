@@ -32,10 +32,11 @@ async function lastOpened(view: View): Promise<number> {
 }
 
 /** How many shared results this person has not opened yet, for the home screen. */
-export async function newResults(view: View): Promise<number> {
-  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope }).allow) return 0;
+export async function newResults(view: View): Promise<{ n: number; at: Date | null }> {
+  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope }).allow) return { n: 0, at: null };
   const since = await lastOpened(view);
-  return seen(view, await results(view)).filter((r) => new Date(r.released_at).getTime() > since).length;
+  const times = seen(view, await results(view)).map((r) => new Date(r.released_at).getTime()).filter((t) => t > since);
+  return { n: times.length, at: times.length ? new Date(Math.max(...times)) : null };
 }
 
 /** What the member is asked to look over before a visit: the medicine and allergy lists, without marking anything as read. */
@@ -94,7 +95,7 @@ async function releasedScores(view: View, rules: Awaited<ReturnType<typeof episo
 export async function askRefill(view: View, id: string, input: { left?: string | null; note?: string | null }) {
   if (view.preview) throw badRequest('The preview is read-only.');
   if (!agencyHas(view.agency, 'clinical') || !isUuid(id)) throw neutral();
-  await assertAllowed(view, { scope }, 'health'); if (!view.settings.refills) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de cuidado para pedir su medicina.' : 'Please call your care team to ask for a refill.');
+  await assertAllowed(view, { scope }, 'health'); if (!view.settings.refills) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de atención para pedir su medicina.' : 'Please call your care team to ask for a refill.');
   const med = seen(view, await meds(view)).find((m) => m.id === id); if (!med) throw neutral();
   if (med.status === 'on_hold') throw badRequest('This medication is on hold. Please call your care team.');
   if (med.asked_at) throw conflict('You already requested this refill. Your care team is working on it.');

@@ -34,7 +34,10 @@ export function Attachments({ items }: { items: Attachment[] }) {
   return (
     <span className="msg-attachments">
       {items.map((a) => (
-        <a key={a.id} className="msg-attachment" href={fileUrl(a.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> <span className="msg-attachment-name">{a.name}</span> <span className="msg-quiet">{fileSize(a.size)}</span></a>
+        /^image\/(png|jpe?g|gif|webp)$/.test(a.mime ?? '')
+          // A picture is seen in the conversation; the file opens in full when selected.
+          ? <a key={a.id} className="msg-picture" href={fileUrl(a.id)} target="_blank" rel="noreferrer"><img src={fileUrl(a.id)} alt={a.name} /></a>
+          : <a key={a.id} className="msg-attachment" href={fileUrl(a.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> <span className="msg-attachment-name">{a.name}</span> <span className="msg-quiet">{fileSize(a.size)}</span></a>
       ))}
     </span>
   );

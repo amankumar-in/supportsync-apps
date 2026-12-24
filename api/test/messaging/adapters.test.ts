@@ -86,3 +86,28 @@ describe('browser push', () => {
     expect(header).toContain(`k=${pub}`);
   });
 });
+
+describe('ZeptoMail', () => {
+  const key = 'fictional-webhook-key'; const nowMs = 1_800_000_000_000;
+  const body = JSON.stringify({ event_name: ['hardbounce'], event_message: [{ email_info: { client_reference: 'our-id', to: [{ email_address: { address: 'x@example.test' } }] }, event_data: [{ object: 'hardbounce' }], request_id: 'their-id' }] });
+  const header = (ts: number, text: string) => `ts=${ts};s=${encodeURIComponent(createHmac('sha256', key).update(text).digest('base64'))};s-algorithm=HmacSHA256`;
+  it('accepts only a notice signed with the agent’s key, and not an old one', () => {
+    expect(adapters.validZeptoSignature(key, header(nowMs, body), body, nowMs)).toBe(true);
+    for (const [k, h, b, t] of [[key, header(nowMs, body), `${body} `, nowMs], ['other', header(nowMs, body), body, nowMs], [null, header(nowMs, body), body, nowMs], [key, '', body, nowMs], [key, header(nowMs - 3_600_000, body), body, nowMs], [key, header(nowMs, body).replace('HmacSHA256', 'none'), body, nowMs]] as const) expect(adapters.validZeptoSignature(k, h, b, t)).toBe(false);
+  });
+  it('reads bounces, deliveries and complaints, and leaves soft bounces to the service', () => {
+    expect(adapters.zeptoNotices(JSON.parse(body))).toEqual([{ ids: ['our-id', 'their-id'], what: 'bounced', to: ['x@example.test'] }]);
+    const one = (name: string) => adapters.zeptoNotices({ event_name: [name], event_message: [{ email_info: { client_reference: 'a' } }] })[0]?.what;
+    expect([one('delivered'), one('feedback loop'), one('softbounce'), one('email_open')]).toEqual(['delivered', 'complaint', undefined, undefined]);
+  });
+  it('tries again only when the email surely did not arrive', async () => {
+    const { env } = await import('../../src/env.js'); Object.assign(env, { ZEPTOMAIL_TOKEN: 'Zoho-enczapikey zz', ZEPTOMAIL_API_URL: 'https://mail.example.test/v1.1/email', MAIL_FROM: 'mail@example.test' });
+    const send = (answer: () => Promise<Response>) => adapters.zeptoAdapter.send({ id: 'x', channel: 'email', to: 'a@example.test', subject: 'S', body: 'B' }, answer as never);
+    const status = (n: number, text = '{}') => send(async () => new Response(text, { status: n }));
+    expect(await status(429)).toMatchObject({ ok: false, retry: true }); expect(await status(401)).toMatchObject({ retry: false, error: 'The email account’s key was refused.' });
+    for (const r of [await status(500), await send(async () => { throw new Error('timeout'); })]) expect(r).toMatchObject({ retry: false, error: expect.stringMatching(/^Unknown, check before sending again/) });
+    expect(await send(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); })).toMatchObject({ retry: true });
+    expect((await status(400, '{"error":{"details":[{"message":"Mandatory Field is empty","target":"subject"}]}}')).error).toContain('Mandatory Field is empty: subject');
+    Object.assign(env, { ZEPTOMAIL_TOKEN: undefined, ZEPTOMAIL_API_URL: undefined, MAIL_FROM: undefined });
+  });
+});

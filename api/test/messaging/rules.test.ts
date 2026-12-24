@@ -149,15 +149,15 @@ describe('wording that leaves the secure inbox', () => {
     expect(composeOutside('sms', 'operational', 'Harbor Care here. Reply STOP to opt out.', o).body).toBe('Harbor Care here. Reply STOP to opt out.');
   });
   it('never carries staff wording for secure-message prompts or sensitive messages', () => {
-    expect(composeOutside('sms', 'secure_prompt', 'Your lab results show high glucose', o).body).toBe('Harbor Care: You have a new secure message. Reply STOP to opt out.');
+    expect(composeOutside('sms', 'secure_prompt', 'Your lab results show high glucose', o).body).toBe('Harbor Care: You have a new message. Reply STOP to opt out.');
     expect(composeOutside('sms', 'sensitive', 'About your HIV appointment', o).body).toBe('Harbor Care: Please call us. Reply STOP to opt out.');
     const email = composeOutside('email', 'secure_prompt', 'Your lab results show high glucose', { ...o, subject: 'Lab results', unsubscribeUrl: 'https://example.test/u/1' });
-    expect(email.subject).toBe('New notification');
+    expect(email.subject).toBe('New message from Harbor Care');
     expect(email.body).not.toContain('glucose');
     expect(email.body).toContain('https://example.test/u/1');
   });
-  it('adds an opt-out footer to every email', () => {
-    expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null }).body).toMatch(/stop getting email/);
+  it('adds an opt-out footer to an announcement, and none to a message about somebody’s care', () => {
+    expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null }).body).not.toMatch(/stop getting email/); expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null, unsubscribeUrl: 'https://example.test/u' }).body).toMatch(/stop getting email/);
     expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null }).subject).toBe('A message from Harbor Care');
   });
   it('spots details that belong in the secure inbox', () => {
@@ -256,15 +256,15 @@ describe('the sending decision', () => {
   it('texts need an approved template unless the agency allows staff to write their own', () => {
     expect(failed(evaluateSend(base({ fromApprovedTemplate: false })))).toEqual(['wording']);
     expect(evaluateSend(base({ fromApprovedTemplate: false }, {}, { freeTextAllowed: true })).outcome).toBe('send');
-    expect(evaluateSend(base({ fromApprovedTemplate: false, purpose: 'secure_prompt', outsideBody: 'Harbor Care: You have a new secure message. Reply STOP to opt out.' })).outcome).toBe('send');
+    expect(evaluateSend(base({ fromApprovedTemplate: false, purpose: 'secure_prompt', outsideBody: 'Harbor Care: You have a new message. Reply STOP to opt out.' })).outcome).toBe('send');
   });
   it('every text names the agency and says how to opt out', () => {
     expect(failed(evaluateSend(base({ outsideBody: 'Your ride is confirmed. Reply STOP to opt out.' })))).toEqual(['agency_name']);
     expect(failed(evaluateSend(base({ outsideBody: 'Harbor Care: Your ride is confirmed.' })))).toEqual(['agency_name']);
     expect(failed(evaluateSend(base({}, {}, { name: ' ' })))).toEqual(['agency_name']);
   });
-  it('every email says how to stop email', () => {
-    expect(failed(evaluateSend(base({ channel: 'email', outsideBody: 'Hello' }, { address: 'zztest@example.test' })))).toEqual(['agency_name']);
+  it('an announcement by email says how to stop email; a message about care needs not', () => {
+    expect(failed(evaluateSend(base({ channel: 'email', outsideBody: 'Hello', recipients: 2 }, { address: 'zztest@example.test' })))).toEqual(['agency_name']); expect(failed(evaluateSend(base({ channel: 'email', outsideBody: 'Hello' }, { address: 'zztest@example.test' })))).toEqual([]);
     expect(evaluateSend(base({ channel: 'email', outsideBody: 'Hello\n\nTo stop getting email from us, open https://example.test/u' }, { address: 'zztest@example.test' })).outcome).toBe('send');
   });
   it('details cannot leave by text or email', () => {
@@ -355,4 +355,13 @@ describe('assignment', () => {
     expect(retryDelayMs(20)).toBe(3_600_000);
   });
   it('reads mentions', () => expect(mentionIds('Hi @[Avery Admin](u_1) and @[Lee](u-2) and @[Avery Admin](u_1)')).toEqual(['u_1', 'u-2']));
+});
+
+describe('details that must not leave the secure inbox', () => {
+  it('are found in Spanish as in English (COMM-113)', async () => {
+    const { detectDetails } = await import('../../src/modules/messaging/rules.js');
+    expect(detectDetails('Su diagnóstico y sus medicamentos están listos')).toEqual(['a diagnosis or medication']);
+    expect(detectDetails('Fecha de nacimiento: 02/03/1980')).toEqual(['a date of birth']);
+    expect(detectDetails('Por favor llámenos para su cita del martes')).toEqual([]);
+  });
 });

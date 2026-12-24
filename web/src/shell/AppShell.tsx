@@ -1,3 +1,4 @@
+import { choosePlace, usePlaces } from '../lib/sign-in';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
@@ -191,6 +192,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const createMenu = quickCreate.length > 0 && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );
+  const mine = usePlaces();
   const accountMenu = {
     items: [
       { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
@@ -201,6 +203,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
+      ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },

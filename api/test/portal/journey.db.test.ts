@@ -121,6 +121,18 @@ describe.skipIf(!url)('member app journey', () => {
     await call('POST', '/api/portal/messages/read', member);
     expect((await call('GET', '/api/portal/home', member)).json().unread).toBe(0);
 
+    // A sensitive conversation stays closed, and unread, once the sign-in is old: the member shows who they are first (COMM-097).
+    await db.query(`update o_conversation set sensitive = true where member_id = $1`, [memberId]);
+    await db.query(`update session set created_at = created_at - interval '2 hours' where id in (select s.id from session s join portal_account a on a.user_id = s.user_id where a.member_id = $1)`, [memberId]);
+    const closed = (await call('GET', '/api/portal/messages', member)).json();
+    expect(JSON.stringify(closed)).not.toMatch(/Casey|appointment/); expect(closed.threads[0]).toMatchObject({ locked: true, preview: '', topic: null });
+    expect((await call('POST', '/api/portal/messages/unlock', member, {})).json().code).toBe('prove_again');
+    expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    expect(JSON.stringify((await call('GET', '/api/portal/messages', member)).json())).toContain('Casey will call you');
+    await db.query(`update o_conversation set sensitive = false where member_id = $1`, [memberId]);
+    await db.query(`update session set created_at = created_at + interval '2 hours' where id in (select s.id from session s join portal_account a on a.user_id = s.user_id where a.member_id = $1)`, [memberId]);
+    await db.query(`delete from portal_step_up`);
+
     // The member's own choices reach the member record staff see.
     expect((await call('PUT', '/api/portal/prefs', member, { texts: true, calls_voicemail: false })).statusCode).toBe(200);
     const [row] = await db.query<{ ok_text: boolean; ok_voicemail: boolean }>(`select ok_text, ok_voicemail from o_member where id = $1`, [memberId]);
@@ -661,7 +673,7 @@ describe.skipIf(!url)('member app journey', () => {
     await db.query(`update o_member set ok_text = true, ok_email = true where id = $1`, [memberId]);
     const made = (await make()).json() as { id: string; notice: { sent: boolean; channel: string; reasons: string[] } };
     const queued = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where kind = 'member_notice' and meta ->> 'key' = $1`, [`todo:${made.id}:new`]);
-    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 item to review/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
+    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 thing to do/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
     else { expect(queued).toHaveLength(0); expect(made.notice.reasons.length).toBeGreaterThan(0); }
     await db.query(`update o_member set ok_text = false, ok_email = false where id = $1`, [memberId]);
     const refused = (await make()).json() as { id: string; notice: { sent: boolean; reasons: string[] } };

@@ -1,6 +1,7 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
 import { heldIds } from '../../platform/staff-roles.js';
+import { messagingSettings } from '../messaging/settings.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { addEvent } from '../messaging/service.js';
 import { addDays } from '../../lib/agency-date.js';
@@ -417,7 +418,7 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 export async function askTermsCall(view: View) {
   noPreview(view);
   const task = await followUp(view, 'Call the member about electronic documents', `The member asks to hear the terms for electronic documents in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
-  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   return { ok: true };
 }
 
@@ -615,7 +616,8 @@ async function away(agencyId: string, userIds: string[]) {
   return found;
 }
 
-export async function listMessages(view: View) {
+/** `proven`: the person showed recently enough that it is them. Without that, what a sensitive conversation says stays closed (COMM-097). */
+export async function listMessages(view: View, proven = true) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
   const rows = await myMessages(view);
   const marks = new Map((view.account ? await query<{ thread_id: string; saved: boolean; hidden_at: Date | null }>(`select thread_id, saved, hidden_at from portal_thread_mark where account_id = $1 and agency_id = $2`, [view.account.id, view.agency.id]) : []).map((m) => [m.thread_id, m]));
@@ -623,7 +625,7 @@ export async function listMessages(view: View) {
   const threads = [...new Set(rows.map((m) => m.thread_id))].map((id) => {
     const mine = rows.filter((m) => m.thread_id === id); const last = mine[mine.length - 1]!; const mark = marks.get(id);
     return {
-      id, topic: last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.body.slice(0, 120),
+      id, locked: last.guarded && !proven, topic: last.guarded && !proven ? null : last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.guarded && !proven ? '' : last.body.slice(0, 120),
       from: { team: last.direction === 'out', name: last.direction === 'out' ? last.author_name.split(' ')[0] : last.author_name, user_id: last.direction === 'out' ? last.author_user_id : null }, unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
       // Put away until something new is written in it.
       replies_off: Boolean(last.replies_off), hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
@@ -634,7 +636,8 @@ export async function listMessages(view: View) {
   return {
     can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [],
     threads: threads.map(({ from, ...x }) => ({ ...x, from: { team: from.team, name: from.name, role: roleOf(from.user_id) } })),
-    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    messages: rows.filter((m) => proven || !m.guarded).map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    language_help: messagingSettings(view.agency).languageNotice,
     response_time_text: (view.lang === 'es' && spanishApproved(view.settings) && view.settings.response_time_text_es) || view.settings.response_time_text,
   };
 }
@@ -650,13 +653,21 @@ export async function markThread(view: View, threadId: string, patch: { saved?: 
 }
 
 /** A file is opened only from a message this person can see. */
-export async function messageFile(view: View, fileId: string): Promise<{ name: string; mime: string; storage_key: string }> {
+export async function messageFile(view: View, fileId: string, proven = true): Promise<{ name: string; mime: string; storage_key: string }> {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const mine = (await myMessages(view)).some((m) => m.attachments.some((a) => a.id === fileId));
+  const found = (await myMessages(view)).find((m) => m.attachments.some((a) => a.id === fileId)); const mine = Boolean(found);
   const [row] = mine ? await query<{ name: string; mime: string; storage_key: string }>(`select name, mime, storage_key from attachment where id = $1 and agency_id = $2 and deleted_at is null`, [fileId, view.agency.id]) : [];
-  if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
+  if (!row || !row.storage_key.startsWith('messaging') || (found!.guarded && !proven)) throw notFound('File');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_file_opened', detail: { id: fileId } });
   return row;
+}
+
+/** Messages from the team not opened yet, one line per conversation with the time of the newest (COMM-240). It says who wrote, never what. */
+export async function newMessageLines(view: View): Promise<Array<{ id: string; name: string; n: number; at: Date }>> {
+  if (!allowed(view, { scope: 'messages' }).allow) return [];
+  const lines = new Map<string, { id: string; name: string; n: number; at: Date }>();
+  for (const m of await myMessages(view)) if (m.direction === 'out' && !m.read_at) lines.set(m.thread_id, { id: m.thread_id, name: m.author_name.split(' ')[0]!, n: (lines.get(m.thread_id)?.n ?? 0) + 1, at: m.created_at });
+  return [...lines.values()];
 }
 
 export async function unreadMessages(view: View): Promise<number> {
@@ -669,7 +680,7 @@ export async function callInstead(view: View, threadId?: string | null) {
   await assertCanMessage(view);
   if (threadId && !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
   const made = await followUp(view, 'Call the member instead of writing', 'Reason: asked on the Messages page for a call.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
-  if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de cuidado.' : 'We could not ask for the call. Please call your care team.');
+  if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de atención.' : 'We could not ask for the call. Please call your care team.');
   if (threadId) await addEvent(view.agency.id, threadId, `${view.self ? 'The member' : view.actorName} asked for a call instead.`, null);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'call_asked', detail: { thread_id: threadId ?? null } });
   return { ok: true };
@@ -711,8 +722,8 @@ async function messageAttachment(agencyId: string, threadId: string, file: { nam
   return { id: row!.id, name: file.name, mime: file.mime, size: file.size };
 }
 
-export async function markMessagesRead(view: View) {
-  if (!view.preview && allowed(view, { scope: 'messages' }).allow) await appMarkRead(view.agency.id, personOf(view));
+export async function markMessagesRead(view: View, proven = true) {
+  if (!view.preview && allowed(view, { scope: 'messages' }).allow) await appMarkRead(view.agency.id, personOf(view), proven);
   return { ok: true };
 }
 
@@ -1250,7 +1261,7 @@ async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: st
 
 /** What a new to-do would send this member, asked before it is made (PORT-098). Nothing is queued or logged. */
 async function noticePreview(ctx: Ctx, memberId: string, language: string | null) {
-  const words = itemWords(memberLink(ctx.agency), langOf(language));
+  const words = itemWords(memberLink(ctx.agency), langOf(language), 1, messagingSettings(ctx.agency).displayName);
   if (!(await toldBySending(ctx.agency.id, memberId))) return { sent: false, channel: null, reasons: [NO_ACCOUNT], words };
   const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', ask: true }).catch((error: unknown) => { logFailure('Member website: could not ask what a to-do notice would do')(error); return null; });
   return { sent: answer?.sent === true, channel: answer?.sent ? answer.channel : null, reasons: answer && !answer.sent ? answer.reasons : [], words };
@@ -1457,7 +1468,7 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
         where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and c.expires_on = (m.date_of_birth + interval '18 years')::date and c.expires_on between $2::date - 90 and $2::date
           and not exists (select 1 from portal_todo t where t.agency_id = c.agency_id and t.source_key = 'turned_18_consent:' || c.member_id)`, [agency.id, today]);
     for (const member of ended) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: null, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`, description: 'A consent signed for a minor ended on the 18th birthday. The member has a to-do to ask for a new one.' });
-    for (const member of ended) await createTodo(systemCtxFor(agency), member.member_id, { kind: 'review', title: 'A permission you gave ended when you turned 18. Ask your care team for a new one.', in_spanish: { title: 'Un permiso que dio terminó cuando cumplió 18 años. Pida uno nuevo a su equipo de cuidado.' }, only_member: true, source_key: `turned_18_consent:${member.member_id}` });
+    for (const member of ended) await createTodo(systemCtxFor(agency), member.member_id, { kind: 'review', title: 'A permission you gave ended when you turned 18. Ask your care team for a new one.', in_spanish: { title: 'Un permiso que dio terminó cuando cumplió 18 años. Pida uno nuevo a su equipo de atención.' }, only_member: true, source_key: `turned_18_consent:${member.member_id}` });
     for (const grant of ending) await createTask(systemCtxFor(agency), { subject: `A helper’s access ends on ${formatDay(grant.expires_on)}: renew it or let it end`, member_id: grant.member_id, assignee_id: grant.lead, due_date: today, source: 'Helper access', source_key: `grant_expiry:${grant.id}` });
   }
 }
