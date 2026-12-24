@@ -57,6 +57,9 @@ export type Appearance = 'light' | 'dark' | 'system';
 /** Wording and behavior shared by every component: US English, "25 per page", close buttons on the right of drawers. */
 const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.Pagination, items_per_page: ' per page' } };
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
+/** The button of a search box and the one with the tabs that did not fit are pictures: here they get their names (WCAG 4.1.2). */
+const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="search" label="Search" /> };
+const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
 const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
@@ -120,7 +123,7 @@ export function App() {
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM} inputSearch={SEARCH} tabs={TABS}>
       <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>

@@ -225,8 +225,8 @@ list('wf_cost_code', 'Cost code', []);
 list('wf_clearance_item', 'Clearance item', [c('background', 'Background check'), c('fingerprint', 'Fingerprint clearance'), c('tb', 'TB test'), c('license', 'Professional license'), c('oig', 'OIG exclusion check'), c('sam', 'SAM exclusion check'), c('medi_cal', 'Medi-Cal suspended list check'), c('hipaa', 'HIPAA training'), c('confidentiality', 'Confidentiality agreement'), c('encryption', 'Encrypted computer')], true);
 // How a person qualifies to give one of the preventive benefits (worker-rules.ts). Certificates, CPR and training stay where they are kept and are read from there.
 list('wf_worker_benefit', 'Service', [c('chw', 'Community health worker'), c('doula', 'Doula'), c('asthma', 'Asthma preventive services')], true);
-list('wf_chw_pathway', 'Qualified by', [c('certificate', 'CHW certificate'), c('experience', 'Work experience (2,000 hours)')], true);
-list('wf_doula_pathway', 'Qualified by', [c('training', 'Training'), c('experience', 'Experience (five years)')], true);
+list('wf_chw_pathway', 'Qualified by', [c('certificate', 'CHW certificate'), c('experience', 'Work experience')], true);
+list('wf_doula_pathway', 'Qualified by', [c('training', 'Training'), c('experience', 'Experience')], true);
 list('wf_asthma_pathway', 'Qualified by', [c('license', 'Professional license'), c('certificate', 'Asthma certificate')], true);
 const forService = (...of: string[]) => ({ visibleWhen: { field: 'benefit', in: of } }); const neededFor = (of: string) => ({ ...forService(of), requiredWhen: [{ field: 'benefit', in: [of] }] }); const whenChw = { visibleWhen: { field: 'chw_pathway', in: ['experience'] } }; const doulaTrained = { visibleWhen: { field: 'doula_pathway', in: ['training'] } };
 const doulaExperienced = { visibleWhen: { field: 'doula_pathway', in: ['experience'] } }; const asthmaTrained = { visibleWhen: { field: 'asthma_pathway', in: ['certificate'] } };
@@ -246,7 +246,7 @@ defineObject({
     ref('document_id', 'Proof', 'document'), date('ended_on', 'Last day in this service'), area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Qualification', columns: 2, fields: ['user_id', 'benefit', 'chw_pathway', 'doula_pathway', 'asthma_pathway', 'credential_id', 'hours_worked', 'first_visit_on', 'hours_from', 'hours_to', 'skills_training', 'lived_experience', 'training_hours', 'births_supported', 'years_experience', 'letters', 'contact_hours'] },
+    { key: 'main', label: 'Qualification', columns: 2, fields: ['user_id', 'benefit', 'chw_pathway', 'doula_pathway', 'asthma_pathway', 'credential_id', 'hours_from', 'hours_to', 'hours_worked', 'first_visit_on', 'skills_training', 'lived_experience', 'training_hours', 'births_supported', 'years_experience', 'letters', 'contact_hours'] },
     { key: 'more', label: 'Supervision and proof', columns: 2, fields: ['supervisor_id', 'supervisor_name', 'document_id', 'ended_on', 'notes'] },
   ],
   listColumns: ['number', 'user_id', 'benefit', 'supervisor_id', 'ended_on'],
