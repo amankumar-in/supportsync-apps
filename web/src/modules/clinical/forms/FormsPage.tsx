@@ -2,7 +2,7 @@
 // repeating forms show across members. Precedent: REDCap's record status dashboard and Phreesia's intake queue.
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Segmented, Tabs } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { LeftOut } from '../../../platform/LeftOut';
 import { api } from '../../../lib/api';
@@ -48,6 +48,9 @@ export function FormsPage() {
       ...(r.response_id && r.kind === 'in_progress' ? { to: `/forms/responses/${r.response_id}` } : { start: { formId: r.form_id, memberId: r.member_id, memberName: memberName(r), episodeId: r.episode_id } }) })),
     ...(owed.data?.items ?? []).filter((r) => (r.kind !== 'rule' || r.what === 'form') && (!mine || r.owner_id === meta.user.id)).map((r): DueRow => ({ key: `${r.kind}-${r.id}`, memberId: r.member_id, member: r.member, what: r.kind === 'rule' ? r.title : r.kind === 'plan_review' ? `Plan review: ${r.title}` : `Reassessment: ${r.title}`, due: r.due, overdue: r.overdue, owner: r.owner_id ?? null, source: r.source, ...(r.kind === 'rule' && !r.waiting_id ? { start: { formId: r.form_id ?? undefined, memberId: r.member_id, memberName: r.member, episodeId: r.episode_id! } } : { to: r.kind === 'plan_review' ? `/care-plans/${r.id}` : `/forms/responses/${r.waiting_id ?? r.id}` }) })),
   ].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
+  // Somebody without members of their own (a supervisor, an administrator) would open on an empty list while work waits under All.
+  const [chose, setChose] = useState(false); const none = mine && !chose && !due.isLoading && !owed.isLoading && !due.error && !owed.error && owedRows.length === 0;
+  useEffect(() => { if (none) setMine(false); }, [none]);
   const asked = useQuery({ queryKey: ['clinical', 'assignments', 'all'], queryFn: () => api<{ assignments: Asked[] }>('/api/forms/assignments'), enabled: can('form_assignment.view') });
   const received = useReceived('new', can('intake.mailbox') && can('form_response.view'));
   const forms = useClinical<{ forms: Scheduled[] }>(['forms', 'startable'], '/forms?status=published');
@@ -72,7 +75,7 @@ export function FormsPage() {
       ]} />
       {tab === 'due' && (
         <>
-          <div className="clb-filters"><Segmented aria-label="Member filter" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
+          <div className="clb-filters"><Segmented aria-label="Member filter" value={mine ? 'mine' : 'all'} onChange={(v) => { setChose(true); setMine(v === 'mine'); }} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
           <LeftOut />
           {due.error ?? owed.error ? <LoadError error={due.error ?? owed.error} onRetry={() => { void due.refetch(); void owed.refetch(); }} /> : (
             <DataTable<DueRow> rowKey="key" loading={due.isLoading || owed.isLoading} dataSource={owedRows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No assessments due' }} cards={['Due', 'Assessment']}

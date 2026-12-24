@@ -5,7 +5,7 @@ import { App, Form, Modal, Radio, Select, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { RecordSelect } from '../../calendar/shared';
-import { cPost, errorText, useClinical, useMemberEpisodes, useRefreshClinical, type FormRow, type ResponseView } from '../api';
+import { cPost, errorText, useClinical, useMemberEpisodes, useOnlyCase, useRefreshClinical, type FormRow, type ResponseView } from '../api';
 import { TraineeWords } from '../supervision/TraineeAccess';
 import { useMeta } from '../../../lib/meta';
 
@@ -19,7 +19,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
   const chosenMember = Form.useWatch('memberId', form) ?? memberId;
   const chosenFormId = Form.useWatch('formId', form) as string | undefined;
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], open ? '/forms?status=published' : null);
-  const episodes = useMemberEpisodes(chosenMember);
+  const episodes = useMemberEpisodes(chosenMember); useOnlyCase(episodes.data, form);
   const startable = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && !(hideKeys ?? []).includes(f.key));
   const chosen = startable.find((f) => f.id === chosenFormId);
   const submit = async () => {

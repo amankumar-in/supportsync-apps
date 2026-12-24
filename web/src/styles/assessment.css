@@ -12,7 +12,7 @@
 .rs-jump-row em { flex: none; color: var(--ant-color-text-secondary); font-style: normal; }
 .rs-unsaved { color: var(--ss-warn); font-weight: 600; }
 .rs-protocol { display: block; white-space: pre-wrap; }
-.rs-crisis { max-width: 420px; white-space: pre-wrap; }
+.rs-crisis { max-width: var(--ss-side); white-space: pre-wrap; }
 .rs-crisis p { margin: 0 0 var(--ss-8); }
 
 .rs-paper { min-width: 0; padding: 56px 64px; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: 0 1px 3px color-mix(in srgb, var(--ss-ink) 8%, transparent); }

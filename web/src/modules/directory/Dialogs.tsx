@@ -47,13 +47,13 @@ export function ReviewDialog({ listing, suggestion: s, onClose }: { listing: Rec
   const { object } = useMeta(); const { message } = App.useApp(); const fields = object('resource')?.fields ?? []; const [correct, setCorrect] = useState(false); const accept = s.kind === 'closed' ? 'Close listing' : 'Accept';
   if (correct) return <ListingForm listing={listing} mode="manage" accept={{ id: s.id, changes: s.changes }} onClose={onClose} />;
   return (
-    <FormDialog<{ decision: 'accept' | 'decline'; verified_how?: string; reason?: string }> wide title="Review suggestion" about={String(listing.name)} ok="Save decision" initial={{ decision: 'accept' }} onClose={onClose} extra={<Button onClick={() => setCorrect(true)}>Correct first</Button>}
+    <FormDialog<{ decision: 'accept' | 'decline'; verified_how?: string; reason?: string }> wide title="Review suggestion" about={String(listing.name)} ok="Save decision" onClose={onClose} extra={<Button onClick={() => setCorrect(true)}>Correct first</Button>}
       onSave={async (v) => { await act('decide_resource_suggestion', { suggestion_id: s.id, decision: v.decision, verified_how: v.decision === 'accept' ? v.verified_how : null, reason: v.reason ?? null }); message.success(v.decision === 'accept' ? 'Suggestion accepted' : 'Suggestion declined'); }}>
       {(form) => <>
         <Facts items={[['Suggestion', KIND[s.kind]], ['From', `${s.suggested_name ?? 'Staff'}, ${formatDate(s.created_at)}`], s.note && ['Comments', s.note]]} />
         {s.changes && <div className="rd-compare" role="table" aria-label="Suggested changes"><div role="row"><span role="columnheader">Detail</span><span role="columnheader">Now</span><span role="columnheader">Suggested</span></div>{Object.entries(s.changes).map(([k, v]) => { const f = fields.find((x) => x.key === k); return <div role="row" key={k}><b role="cell">{f?.label ?? k}</b><span role="cell" data-label="Now"><Value field={f} value={listing[k]} /></span><span role="cell" data-label="Suggested"><Value field={f} value={v} /></span></div>; })}</div>}
         <Form.Item name="decision" label="Decision" rules={[required('Decision')]}><Choose options={[{ value: 'accept', label: accept }, { value: 'decline', label: 'Decline' }]} /></Form.Item>
-        <Form.Item noStyle dependencies={['decision']}>{() => (form.getFieldValue('decision') === 'decline' ? <Reason name="reason" label="Reason" max={500} /> : <Form.Item name="verified_how" label="Verification method" rules={[required('Verification method')]}><Choose options={HOW} /></Form.Item>)}</Form.Item>
+        <Form.Item noStyle dependencies={['decision']}>{() => (form.getFieldValue('decision') === 'decline' ? <Reason name="reason" label="Reason" max={500} /> : form.getFieldValue('decision') !== 'accept' ? null : <Form.Item name="verified_how" label="Verification method" rules={[required('Verification method')]}><Choose options={HOW} /></Form.Item>)}</Form.Item>
       </>}
     </FormDialog>
   );

@@ -56,6 +56,18 @@ const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired'
 /** Days left of an authorization that has not ended yet (ELIG-206). */
 const daysTo = (end: string) => { const n = Math.round((Date.parse(end.slice(0, 10)) - Date.parse(agencyToday())) / 86_400_000); return n >= 0 ? ` (${count(n, 'day')} left)` : ''; };
 
+/** A member without a case still has a next step when work waits (a referral to decide, a task): the same one the members list shows. */
+function NoCase({ memberId }: { memberId: string }) {
+  const q = useQuery({ queryKey: ['records', 'task', 'next-step', [memberId]], queryFn: () => act<{ today: string; steps: Record<string, { title: string; tone: string; link: string | null; due: string | null } | null> }>('list_next_steps', { member_ids: [memberId] }) });
+  const step = q.data?.steps[memberId]; const late = Boolean(step && (step.tone === 'bad' || (step.due && step.due < q.data!.today)));
+  return (
+    <>
+      {step && <Lead icon={late ? 'late' : 'clock'} tone={late ? 'bad' : undefined} title={step.title} actions={step.link ? <Link to={step.link}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? `Due ${formatDate(step.due)}` : undefined}</Lead>}
+      <Nothing title="No open case" action={<Link to="/referrals"><Button>Referral inbox</Button></Link>} />
+    </>
+  );
+}
+
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
@@ -66,7 +78,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
   const ep = d.episode;
-  if (!ep) return <Nothing title="No open case" action={<Link to="/referrals"><Button>Referral inbox</Button></Link>} />;
+  if (!ep) return <NoCase memberId={String(member.id)} />;
   const refresh = () => client.invalidateQueries({ queryKey: ['case', member.id] });
   const enroll = async (without_service?: boolean, on?: string) => {
     setBusy(true);
