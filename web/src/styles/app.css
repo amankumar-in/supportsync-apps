@@ -29,7 +29,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 /* Sign-in: the form on the left, the coast picture on the right. On a narrow screen the picture is a band above the form. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
 .ss-auth-main { display: flex; flex-direction: column; gap: 32px; padding: 36px 56px 28px; background: var(--ant-color-bg-container); }
-.ss-auth-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ss-12); width: 100%; max-width: 380px; }
+.ss-auth-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ss-12); width: 100%; max-width: var(--ss-auth-wide); }
 .ss-auth-logo { display: inline-flex; height: 40px; }
 .ss-auth-place.ant-btn { display: flex; flex-direction: column; align-items: flex-start; height: auto; margin-bottom: var(--ss-12); padding: var(--ss-12) var(--ss-16); text-align: start; white-space: normal; }
 .ss-auth-place span span, .ss-auth-place > span + span { color: var(--ant-color-text-secondary); }
@@ -41,7 +41,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-own-face > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ss-own-logo { display: inline-flex; flex: none; height: 100%; box-sizing: border-box; }
 :root[data-theme='dark'] .ss-own-logo { padding: var(--ss-4) var(--ss-8); border-radius: var(--ant-border-radius); background: var(--ss-ink); }
-.ss-auth-form-wrap { width: 100%; max-width: 380px; margin: auto 0; }
+.ss-auth-form-wrap { width: 100%; max-width: var(--ss-auth-wide); margin: auto 0; }
 .ss-auth-title.ss-auth-title { margin: 0 0 var(--ss-24); font-weight: 650; font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.015em; color: var(--ss-ink); }
 .ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }
 .ss-auth-form .ant-form-item-label > label { font-weight: 500; }
@@ -71,10 +71,10 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
   .ss-auth-panel { order: -1; min-height: 320px; }
   .ss-auth-greeting { max-width: 70%; font-size: 32px; padding: var(--ss-24) var(--ss-24) 0; }
   .ss-auth-main { align-items: center; padding: 40px 40px 24px; }
-  .ss-auth-top { max-width: 440px; }
+  .ss-auth-top { max-width: var(--ss-auth-stacked); }
   .ss-auth-logo { height: 36px; }
-  .ss-auth-form-wrap { max-width: 440px; margin: 0 auto auto; }
-  .ss-auth-footer { width: 100%; max-width: 440px; margin: 40px auto 0; }
+  .ss-auth-form-wrap { max-width: var(--ss-auth-stacked); margin: 0 auto auto; }
+  .ss-auth-footer { width: 100%; max-width: var(--ss-auth-stacked); margin: 40px auto 0; }
 }
 /* Phone: a low band of the picture, then the form. */
 @media (max-width: 600px) {
