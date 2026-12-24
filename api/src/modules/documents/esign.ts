@@ -101,7 +101,7 @@ export interface SignerRow {
   id: string; agency_id: string; request_id: string; kind: 'member' | 'helper' | 'staff' | 'outside'; name: string; email: string | null; phone: string | null; member_id: string | null; contact_id: string | null;
   user_id: string | null; relationship: string | null; position: number; status: SignerStatus; /** Kept when they signed. */ basis?: KeptBasis | null; language: string; token_hash: string | null; token_expires_at: Date | null; in_person_host: string | null; /** The video visit during which this link was given; it ends with the visit. */ visit_id: string | null;
   identity_check: string; identity_verified_at: Date | null; identity_attempts: number; check_tries: number; explained_at: Date | null; staff_explain_needed: boolean; consent_at: Date | null;
-  viewed_at: Date | null; signed_at: Date | null; method: string | null; signature_image: Buffer | null; signature_text: string | null; signature_sha256: string | null; ip: string | null; user_agent: string | null;
+  viewed_at: Date | null; signed_at: Date | null; method: string | null; signature_image: Buffer | null; signature_text: string | null; signature_style?: number | null; signature_sha256: string | null; ip: string | null; user_agent: string | null;
   decline_reason: string | null; role: SignerRole; message: string | null; sees: number[] | null; wants: Wanted[] | null; attached: Attached[] | null; identity_want: string | null; host_id: string | null; stepup_user: string | null; meaning: string | null; sample_at: Date | null; not_sent: string | null; only_when: { field: string; value: string } | null; wait_days: number | null; not_before: Date | null; access_hash: string | null; proof: Record<string, unknown> | null; verbal: { by: string; by_name: string; witness: string; recording_reference: string | null; note: string | null; /** For a paper signature: the date on the paper and the scan. */ signed_on?: string; scan_id?: string; scan_number?: string } | null; last_notified_at: Date | null; wants_paper_at: Date | null;
 }
 export const SIGNER_ROLES = ['signer', 'in_person', 'approver', 'copy', 'viewer', 'witness', 'editor'] as const;
@@ -941,6 +941,17 @@ export async function publicState(token: string) {
       await record(agency.id, request.id, signer.id, 'agreement_on_file', { consent: have.number });
     }
   }
+  // Staff agree once, for every document of the agency, until they ask for paper instead. The history of the request it was given on holds that agreement.
+  if (!signer.consent_at && signer.kind === 'staff' && signer.user_id && signer.role !== 'copy') {
+    const [last] = await query<{ kind: string; number: string }>(`select e.kind, r.number from sig_event e join sig_signer o on o.id = e.signer_id and o.agency_id = e.agency_id join o_signature_request r on r.id = e.request_id and r.agency_id = e.agency_id
+        where e.agency_id = $1 and o.user_id = $2 and o.kind = 'staff' and (e.kind = 'paper_requested' or (e.kind = 'consented' and e.body->>'every_document' = 'true')) order by e.id desc limit 1`, [agency.id, signer.user_id]);
+    const have = last?.kind === 'consented' ? last : null;
+    if (have) {
+      signer.consent_at = now();
+      await query(`update sig_signer set consent_at = $2 where id = $1`, [signer.id, signer.consent_at]);
+      await record(agency.id, request.id, signer.id, 'agreement_on_file', { consent: have.number });
+    }
+  }
   const terms = signer.consent_at ? null : { en: await agreementText(agency, member ?? {}, 'english'), es: await agreementText(agency, member ?? {}, 'spanish') };
   const all = await loadFields(signer.agency_id, request.id);
   const seen = await seenPages(agency.id, request, signer);
@@ -967,7 +978,7 @@ export async function publicState(token: string) {
       return boxes.length ? boxes.map((f, i) => ({ ...who, first: i === 0, page: at(f.page), x: f.x, y: f.y, w: f.w, h: f.h })) : [{ ...who, first: true, page: 0, x: 0, y: 0, w: 0, h: 0 }];
     }),
     message: signer.message ?? request.message, number: request.number, expires_at: request.expires_at,
-    terms: terms && { en: terms.en && { title: terms.en.title, body: terms.en.body }, es: terms.es && { title: terms.es.title, body: terms.es.body } }, lasting: Boolean(member), document_language: request.explanation?.language ?? null, reading: request.explanation?.reading ?? null, // The words stand in for the page when nobody else's marks are on it: a later signer sees the page, with what was marked.
+    terms: terms && { en: terms.en && { title: terms.en.title, body: terms.en.body }, es: terms.es && { title: terms.es.title, body: terms.es.body } }, lasting: member ? 'member' as const : signer.kind === 'staff' ? 'staff' as const : null, document_language: request.explanation?.language ?? null, reading: request.explanation?.reading ?? null, // The words stand in for the page when nobody else's marks are on it: a later signer sees the page, with what was marked.
     words: !signer.sees ? request.explanation?.words ?? null : null, wants_paper: Boolean(signer.wants_paper_at),
     packet: await packetPlace(request), font_size: request.explanation?.font_size ?? null, explanation, fields: fields.map(({ props, ...f }) => ({ id: f.id, type: f.type, page: at(f.page), x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, choice: f.choice, name: f.name, value: f.value, read_only: Boolean(props?.readOnly) || f.type === 'note' || f.type === 'formula', options: props?.options ?? null, tooltip: props?.tooltip ?? null, show_when: props?.showWhen ?? null, max_length: props?.maxLength ?? null, formula: props?.formula ?? null, validation: props?.validation ?? null, note: f.type === 'note' ? props?.value ?? null : null, amount: f.type === 'payment' ? props?.amount ?? null : null })),
     document_sha256: doc[0]?.sha256 ?? null, other_signers: s.signers.filter((o) => o.id !== signer.id && o.role !== 'editor' && o.status !== 'skipped').map((o) => ({ name: o.name, status: o.status })),
@@ -1078,7 +1089,7 @@ export async function publicConsent(token: string, agree: boolean, ip: string, u
     const [member] = signer.kind === 'member' && request.member_id ? await query<{ first_name: string; last_name: string }>(`select first_name, last_name from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]) : [];
     const terms = await agreementText(agency, member ?? {}, shown);
     await query(`update sig_signer set consent_at = $2 where id = $1`, [signer.id, now()]);
-    await record(agency.id, request.id, signer.id, 'consented', { session: signer.visit_id ? 'video_visit' : signer.in_person_host ? 'staff_device' : 'own_link', ...(terms ? { template_id: terms.template_id, template_version: terms.version } : { topics_shown: [...CONSENT_TOPICS] }), language: shown, ip, user_agent: userAgent.slice(0, 200) });
+    await record(agency.id, request.id, signer.id, 'consented', { session: signer.visit_id ? 'video_visit' : signer.in_person_host ? 'staff_device' : 'own_link', ...(terms ? { template_id: terms.template_id, template_version: terms.version } : { topics_shown: [...CONSENT_TOPICS] }), language: shown, ...(signer.kind === 'staff' ? { every_document: true } : {}), ip, user_agent: userAgent.slice(0, 200) });
     // A member agrees once, for every document. Anyone else agrees for this request only.
     if (member) await recordAgreement(await systemCtx(agency.id, request.created_by), { memberId: request.member_id!, name: signer.name, language: shown, requestId: request.id, template: terms });
   }
@@ -1121,7 +1132,7 @@ export interface SignInput {
   /** PNG image as a data URL (drawn or uploaded). */
   image?: string | null;
   /** The name the signer typed themselves. */
-  typed?: string | null;
+  typed?: string | null; /** The handwriting they chose for it. */ style?: number | null;
   values?: Record<string, string>;
   /** What the signer drew in drawing boxes: PNG images as data URLs, by field. */
   drawings?: Record<string, string>;
@@ -1186,8 +1197,8 @@ export async function publicSign(token: string, input: SignInput & { language?: 
   const basis = await basisFor(agency, request.member_id, signer, todayIn(agency.timezone), await loadSigners(agency.id, request.id));
   await transaction(async (q) => {
     // Only one signature is ever accepted for a signer, even if the page is submitted twice.
-    const updated = await q(`update sig_signer set status = 'signed', signed_at = $2, method = $3, signature_image = $4, signature_text = $5, signature_sha256 = $6, ip = $7, user_agent = $8, meaning = $9, basis = $10 where id = $1 and status <> 'signed' returning id`,
-      [signer.id, at, method, image, typed, captured, ip, userAgent.slice(0, 300), signer.kind === 'staff' ? input.meaning ?? null : null, basis && JSON.stringify(basis)]);
+    const updated = await q(`update sig_signer set status = 'signed', signed_at = $2, method = $3, signature_image = $4, signature_text = $5, signature_sha256 = $6, ip = $7, user_agent = $8, meaning = $9, basis = $10, signature_style = $11 where id = $1 and status <> 'signed' returning id`,
+      [signer.id, at, method, image, typed, captured, ip, userAgent.slice(0, 300), signer.kind === 'staff' ? input.meaning ?? null : null, basis && JSON.stringify(basis), typed ? input.style ?? 1 : null]);
     if (!updated.length) throw badRequest('You already signed this document.');
     for (const [fieldId, value] of values) await q(`update sig_field set value = $2, filled_at = $3, image = $4 where id = $1`, [fieldId, value, at, value ? drawn.get(fieldId) ?? null : null]);
     await appendEvent(q, agency.id, { requestId: request.id, signerId: signer.id, kind: 'signed', body: { method, role: signer.role, ...(basis ? { consent_basis: basis.words } : {}), ...(input.meaning ? { meaning: input.meaning } : {}), language: input.language ?? signer.language, document_language: request.explanation?.language ?? null, captured_sha256: captured, ...(drawn.size ? { drawings_sha256: [...drawn.values()].map(sha256Of) } : {}), document_sha256: request.source_sha256, ip, host: signer.in_person_host, host_name: host, identity: signer.visit_id ? 'video_visit' : signer.in_person_host ? 'in_person' : signer.identity_check, ...(signer.visit_id ? { visit: signer.visit_id } : {}) }, at });
@@ -1375,7 +1386,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     if (f.type === 'signature') {
       const verbal = signer.method === 'verbal';
       if (signer.method === 'paper') return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: 'Signed on paper', image: null, caption: `${signer.name} signed on paper on ${signer.verbal?.signed_on}. Scan ${signer.verbal?.scan_number}, recorded by ${signer.verbal?.by_name}` };
-      return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: verbal ? `Verbal consent, recorded by ${signer.verbal?.by_name ?? 'staff'}` : signer.signature_text ?? (signer.method?.endsWith('tap') ? `${signer.language === 'es' ? 'Aceptado por' : 'Agreed by'} ${signer.name}` : 'signed'), image: verbal ? null : signer.signature_image,
+      return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: verbal ? `Verbal consent, recorded by ${signer.verbal?.by_name ?? 'staff'}` : signer.signature_text ?? (signer.method?.endsWith('tap') ? `${signer.language === 'es' ? 'Aceptado por' : 'Agreed by'} ${signer.name}` : 'signed'), image: verbal ? null : signer.signature_image, style: verbal ? null : signer.signature_style ?? null,
         caption: verbal ? `Not a signature. ${signer.name} agreed by voice on ${when}. Witness: ${signer.verbal?.witness ?? ''}` : `Signed electronically by ${signer.name} on ${when}${signer.meaning ? ` as ${signer.meaning}` : ''}` };
     }
     return { type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: f.value, image: f.type === 'drawing' ? f.image ?? null : null };

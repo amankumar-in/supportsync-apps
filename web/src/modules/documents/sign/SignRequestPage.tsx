@@ -189,7 +189,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         </Section>
         {detail.document && (
           <Section title="Document" extra={<Button size="small" aria-expanded={showDoc} onClick={() => setAsked(!showDoc)}>{showDoc ? 'Hide pages' : 'Show pages'}</Button>}>
-            {showDoc && (pdf.error ? <p role="alert">{errorText(pdf.error)}</p> : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={request.status === 'completed' ? undefined : overlay} /></div>)}
+            {showDoc && (pdf.error ? <p role="alert">{errorText(pdf.error)}</p> : <div className="ss-pdf-scroll" tabIndex={0} role="region" aria-label="Pages"><PdfPages data={pdf.data ?? null} overlay={request.status === 'completed' ? undefined : overlay} /></div>)}
           </Section>
         )}
         {detail.questions.length > 0 && (

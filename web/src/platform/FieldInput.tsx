@@ -74,7 +74,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   return (
     <Select
       id={id}
-      aria-label={label}
+      aria-label={label ?? (id ? undefined : placeholder ?? def?.label)}
       disabled={disabled}
       showSearch={{ filterOption: false, onSearch: setSearch }}
       allowClear

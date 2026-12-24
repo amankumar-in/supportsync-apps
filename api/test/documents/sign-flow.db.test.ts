@@ -216,6 +216,20 @@ describe.skipIf(!url)('the way of a signature request', () => {
     });
   });
 
+  it('asks staff once to agree to signing on a screen, and again after they asked for paper', async () => {
+    const mine = async () => { const r = await made([{ kind: 'staff', name: 'Ed Itor', user_id: ed.user.id, position: 1 }], [box(0, 'signature', 0.3)]); await esign.sendRequest(ana, r.id); const link = await esign.myLink(ed, r.id); return { id: r.id, token: link.url.split('/').at(-1)! }; };
+    const first = await mine(); const before = await esign.publicState(first.token) as any; expect(before.step).toBe('consent'); expect(before.lasting).toBe('staff'); await read(first.token);
+    const second = await mine(); expect((await esign.publicState(second.token) as any).step).toBe('sign'); expect(await kinds(second.id)).toContain('agreement_on_file');
+    const outside = await made([outsider('Pat First', 1)], [box(0, 'signature', 0.3)]); await esign.sendRequest(ana, outside.id); expect((await esign.publicState(await open(outside.id, 'Pat First')) as any).lasting).toBeNull();
+    await esign.publicAsk(second.token, 'paper', 'en', ''); expect((await esign.publicState((await mine()).token) as any).step).toBe('consent');
+  });
+
+  it('draws a typed name in the handwriting that was chosen, and in plain letters where that hand has none', async () => {
+    const { handLine } = await import('../../src/lib/any-script.js'); const drawn = [1, 2, 3].map((n) => handLine('José Núñez', n, 20)!); expect(new Set(drawn.map((d) => d.svg)).size).toBe(3); for (const d of drawn) expect(d.width).toBeGreaterThan(30);
+    expect(handLine('Pat First', 0, 20)).toBeNull(); expect(handLine('Нина', 3, 20) === null || handLine('王芳', 3, 20) === null).toBe(true);
+    for (const [name, style] of [['Pat First', 2], ['王芳', 2]] as const) { const r = await made([outsider(name, 1)], [box(0, 'signature', 0.3)]); await esign.sendRequest(ana, r.id); expect((await sign(r.id, name, { method: 'type', typed: name, style })).completed).toBe(true); expect((await row(r.id, name)).signature_style).toBe(2); expect((await esign.verifyRequest(ana, r.id)).ok).toBe(true); }
+  });
+
   it('keeps a drawing in its box, and only one that was drawn', async () => {
     const sharp = (await import('sharp')).default; const noise = Buffer.from(Array.from({ length: 60 * 40 * 3 }, (_, i) => (i * 131) % 251)); const drawing = `data:image/png;base64,${(await sharp(noise, { raw: { width: 60, height: 40, channels: 3 } }).png().toBuffer()).toString('base64')}`;
     const r = await made([outsider('Pat First', 1)], [box(0, 'signature', 0.3), box(0, 'drawing', 0.4, { label: 'Where it hurts', h: 0.2 })]); await esign.sendRequest(ana, r.id); const token = await open(r.id, 'Pat First'); await read(token);

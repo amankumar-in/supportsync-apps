@@ -249,7 +249,7 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/sign', { bodyLimit: 6_000_000 }, async (request) => {
     throttle(request);
-    const body = z.object({ method: z.enum(['draw', 'type', 'upload', 'tap', 'saved', 'approve', 'seen']), image: z.string().max(900_000).nullable().optional(), typed: z.string().max(200).nullable().optional(), values: z.record(z.string(), z.string().max(600)).optional(), drawings: z.record(z.string(), z.string().max(900_000)).optional(), language: z.enum(['en', 'es']).optional(), secret: z.string().max(200).optional(), meaning: z.enum(['author', 'reviewer', 'approver']).optional() }).parse(request.body);
+    const body = z.object({ method: z.enum(['draw', 'type', 'upload', 'tap', 'saved', 'approve', 'seen']), image: z.string().max(900_000).nullable().optional(), typed: z.string().max(200).nullable().optional(), style: z.number().int().min(1).max(3).nullable().optional(), values: z.record(z.string(), z.string().max(600)).optional(), drawings: z.record(z.string(), z.string().max(900_000)).optional(), language: z.enum(['en', 'es']).optional(), secret: z.string().max(200).optional(), meaning: z.enum(['author', 'reviewer', 'approver']).optional() }).parse(request.body);
     return publicSign(request.params.token, body, request.ip, agent(request));
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/decline', async (request) => {

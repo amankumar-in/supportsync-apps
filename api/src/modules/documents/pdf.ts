@@ -6,7 +6,7 @@ import {
   PDFButton, PDFCheckBox, PDFDocument, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFSignature, PDFTextField, StandardFonts, rgb,
   type PDFFont, type PDFPage,
 } from 'pdf-lib';
-import { anyLine, anyLines, drawLine, isWestern, simplified } from '../../lib/any-script.js';
+import { anyLine, anyLines, drawLine, handLine, isWestern, simplified } from '../../lib/any-script.js';
 import { badRequest } from '../../lib/errors.js';
 import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
 import { evaluateCondition, evaluateSource } from './template.js';
@@ -507,6 +507,8 @@ export interface SealField {
   value: string | null;
   /** PNG of a drawn or uploaded signature. */
   image?: Buffer | null;
+  /** The handwriting the signer chose for a typed name. */
+  style?: number | null;
   /** How the mark was made, printed under a signature. */
   caption?: string;
 }
@@ -560,6 +562,12 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
       page.drawImage(image, { x, y: y + (h - room) + (room - image.height * scale) / 2, width: image.width * scale, height: image.height * scale });
     } else {
       const face = field.type === 'signature' || field.type === 'initials' ? script : font;
+      const hand = field.style ? handLine(field.value, field.style, 100) : null;
+      if (hand) {
+        const space = field.caption ? h * 0.74 : h; const size = Math.min(space * 0.85, 34, ((w - 4) / hand.width) * 100); const line = handLine(field.value, field.style!, size)!;
+        page.drawSvgPath(line.svg, { x: x + 2, y: y + (h - space) + (space - size) / 2 + size * 0.28, color: ink }); if (field.caption) drawLine(page, field.caption, { x, y: y + 3, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
+        continue;
+      }
       const value = simplified(field.value); const wide = (at: number) => (isWestern(value) ? face.widthOfTextAtSize(value, at) : anyLine(value, at).width);
       const room = field.caption ? h * 0.7 : h;
       let size = Math.min(room * 0.8, field.type === 'signature' ? 26 : 12);
