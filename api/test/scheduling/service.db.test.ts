@@ -60,6 +60,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
 
     agencySlug = `zztest-cal-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Calendar Agency', slug: agencySlug, timezone: LA });
+    // The number a text has to name: without one the sending rules stop every text, as they do for a real agency.
+    await db.query(`update agency set phone = '+18055550100' where id = $1`, [agency.id]);
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const person = async (name: string, roleKey: string, recordAccess: 'own' | 'team' | 'all') => {
       const email = `${name.split(' ')[0]!.toLowerCase()}@${agencySlug}.test`;

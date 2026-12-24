@@ -11,7 +11,7 @@ import { audit } from '../../platform/audit.js';
 import { updateRecord } from '../../platform/engine.js';
 import { sessionRow } from './actions.js';
 import { expandRows, instanceId, loadRows, parseInstanceId, presentAll, type Instance } from './events.js';
-import { composeMemberMessage, messageMember, type MemberMessageOptions } from './notify.js';
+import { composeMemberMessage, sendingStop, messageMember, type MemberMessageOptions } from './notify.js';
 import { localDate, startOfDay } from './tz.js';
 
 const criteria = {
@@ -106,8 +106,15 @@ async function build(ctx: Ctx, input: Criteria): Promise<Array<{ line: ReminderL
     else if (instance.start <= at) line.state = 'started';
     else if (!e.can_edit) line.state = 'read_only';
     else {
-      const made = await composeMemberMessage(ctx.agency, row, row.member_id!, 'reminder', options);
-      if (made.ok) Object.assign(line, { channel: made.channel, to: mask(made.to), language: made.language, text: made.body, send_after: made.send_after?.toISOString() ?? null });
+      let made = await composeMemberMessage(ctx.agency, row, row.member_id!, 'reminder', options);
+      // A text the rules stop goes by email where the member allows that and this run may use it.
+      if (made.ok && made.channel === 'sms' && (!input.channels?.length || input.channels.includes('email')) && await sendingStop(ctx.agency, row.member_id!, 'sms', 'reminder', made.body, made.subject, Boolean(made.call_us), made.send_after ?? at)) {
+        const byMail = await composeMemberMessage(ctx.agency, row, row.member_id!, 'reminder', { ...options, channel: 'email', channels: ['email'] }); if (byMail.ok) { made = byMail; options.channel = 'email'; options.channels = ['email']; }
+      }
+      // One check for every text and email: what Messages would refuse is not offered here either, and the line says why.
+      const stop = made.ok ? await sendingStop(ctx.agency, row.member_id!, made.channel, 'reminder', made.body, made.subject, Boolean(made.call_us), made.send_after ?? at) : null;
+      if (stop) { line.state = 'sending_rules'; line.why = stop; }
+      else if (made.ok) Object.assign(line, { channel: made.channel, to: mask(made.to), language: made.language, text: made.body, send_after: made.send_after?.toISOString() ?? null });
       else { line.state = made.reason as ReminderLine['state']; if (made.why) line.why = made.why; }
     }
     out.push({ line, instance, options });

@@ -249,15 +249,14 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const mail = channel === 'email' ? await memberMail(agency, row, purpose, withVideo, chosen.lang, chosen.templateId ? tellsDetails(chosen.body) : true, start, tidyStops(`${when.date} ${chosen.lang === 'es' ? 'a las' : 'at'} ${when.time}`)) : null;
   const words = mail ? { subject: subject.text || (chosen.lang === 'es' ? `Un mensaje de ${sender}` : `A message from ${sender}`), body: mailText(mail), mail } : chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: sender, lang: chosen.lang }) : { subject: null, body: withVideo };
   const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return channel === 'sms' && canEmail && !options.channel && !options.channels?.length ? composeMemberMessage(agency, row, memberId, purpose, { ...options, channel: 'email' }) : { ok: false, reason: 'call_only' };
-  const made = { ok: true as const, channel, to, language: chosen.lang, send_after: sendAfter, ...(quiet ?? words) };
-  // One check for every text and email: the rules that Messages asks, and that the last door asks again as the message leaves, are asked here too.
-  // Without it a reminder was offered and queued for a number that has no agreement, and stopped only later.
-  const stop = await sendingStop(agency, memberId, channel, purpose, made.body, made.subject, Boolean((made as { call_us?: true }).call_us), sendAfter ?? at);
-  if (stop) return channel === 'sms' && canEmail && (options.channels?.length ? options.channels.includes('email') : !options.channel) ? composeMemberMessage(agency, row, memberId, purpose, { ...options, channel: 'email', channels: ['email'] }) : { ok: false, reason: 'sending_rules', why: stop };
-  return made;
+  return { ok: true, channel, to, language: chosen.lang, send_after: sendAfter, ...(quiet ?? words) };
 }
-/** The first sentence of messaging's own rules that stops this message, or null. Asked with the same facts as the last door (`sender.ts`); nothing is recorded. */
+/** The first sentence of messaging's own rules that stops this message, or null. Asked with the same facts as the last door (`sender.ts`); nothing is recorded.
+ *  For a list that staff look at before they send (a reminder run, a class reminder): what the door would stop is shown there with its reason and not offered.
+ *  A message that the product queues by itself still goes to the door, which makes the task to call. */
 export async function sendingStop(agency: AgencyRow, memberId: string, channel: 'sms' | 'email', purpose: MemberMessagePurpose, body: string, subject: string | null, callUs: boolean, at: Date): Promise<string | null> {
+  // "Please call us" to a safe number is weighed by the door alone: it goes to another number than the one on the member's record.
+  if (callUs) return null;
   const { decide } = await import('../messaging/service.js'); const { loadPerson } = await import('../messaging/people.js');
   const person = await loadPerson(agency.id, 'member', memberId); if (!person) return null;
   const built = await decide(agency, { person, channel, purpose: callUs ? 'sensitive' : 'operational', body, subject, fromApprovedTemplate: true, typed: false, at, use: 'appointment', ...(ANSWERS.includes(purpose) ? { answer: true } : {}) });
