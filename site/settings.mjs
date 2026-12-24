@@ -18,8 +18,8 @@ export const settings = {
   SITE_URL: env('SITE_URL').replace(/\/$/, ''), // of this website, for search engines
   LOGIN_URL: env('LOGIN_URL'), // staff sign-in
   MEMBER_URL: env('MEMBER_URL'), // member website sign-in
-  BOOK_URL: env('BOOK_URL'), // the app's demo booking page, shown inside "Book a demo". Empty: the page has a request form
+  DEMO_TIMES: env('DEMO_TIMES'), // "on": "Book a demo" shows the open times of our calendar (the server needs APP_API). Empty: a request form
 }
 
-const OPTIONAL = ['COMPANY_ADDRESS', 'COMPANY_PHONE', 'BOOK_URL']
+const OPTIONAL = ['COMPANY_ADDRESS', 'COMPANY_PHONE', 'DEMO_TIMES']
 export const missing = Object.keys(settings).filter((name) => !settings[name] && !OPTIONAL.includes(name))

@@ -43,7 +43,7 @@ const drop = (name, list, here, wide) => `<details class="menu" name="top">
         </div>
       </details>`
 
-export function layout({ path, title, description, body, index = true }) {
+export function layout({ path, title, description, body, script, index = true }) {
   const url = s.SITE_URL && index ? `<link rel="canonical" href="${esc(s.SITE_URL + path)}">\n<meta property="og:url" content="${esc(s.SITE_URL + path)}">\n<meta property="og:image" content="${esc(s.SITE_URL)}/img/care-visit-1440.webp">` : ''
   return `<!doctype html>
 <html lang="en">
@@ -109,7 +109,7 @@ ${body}
     <div class="foot-end"><p>SupportSync is not affiliated with or endorsed by CenCal Health. Screens show fictional people.</p><p>© 2026 ${esc(s.COMPANY_NAME || 'SupportSync')}. All rights reserved.</p></div>
   </div>
 </footer>
-<script src="/site.js" defer></script>
+<script src="/site.js" defer></script>${script ? `<script src="${script}" type="module"></script>` : ''}
 </body>
 </html>
 `

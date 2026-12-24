@@ -1,7 +1,9 @@
 // The contact form and the demo request: checked here once more, limited against spam, and sent as one email through ZeptoMail.
-// Nothing is stored, and the log never holds what a visitor wrote.
+// With APP_API set, the same message also becomes a record in our app, and a demo with a chosen time is booked there.
+// Nothing is stored here, and the log never holds what a visitor wrote.
 import { randomUUID } from 'node:crypto'
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
+import { createApp, Refused } from './demo.mjs'
 
 // Node gives each address of the email service a quarter of a second to answer, too little across an ocean.
 setDefaultAutoSelectFamilyAttemptTimeout(3000)
@@ -19,32 +21,39 @@ const FIELDS = [
 
 const line = (value, most = 200) => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most) : '')
 const words = (value) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '').trim().slice(0, 4000) : '')
+/** Answers to the questions of the booking page. The app checks them again against its own list. */
+const answersOf = (value) => Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {}).slice(0, 30)
+  .map(([key, given]) => [line(key, 80), Array.isArray(given) ? given.slice(0, 50).map((one) => line(one)).filter(Boolean) : words(given)]).filter(([key, given]) => key && given.length))
+const startOf = (value) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null)
 const chosen = (value, from) => (Array.isArray(value) ? from.filter((one) => value.includes(one)) : [])
 const problem = (field, message) => ({ status: 400, body: { message, field } })
 
 /** What the visitor wrote, or what is wrong with it. */
 export function read(raw) {
   const kind = Object.hasOwn(KINDS, raw.kind) ? raw.kind : 'contact'; const facts = {}
+  const answers = kind === 'demo' ? answersOf(raw.answers) : {}; const asked = Object.keys(answers).length > 0
   for (const { key, label, needed } of FIELDS) {
     facts[key] = line(raw[key])
-    if (needed && !facts[key]) return { wrong: problem(key, `${label} is required.`) }
+    // Somebody whom our questions lead to no demo, such as a family looking for care, has no agency to name.
+    if (needed && !facts[key] && !(key === 'company' && asked && !startOf(raw.start))) return { wrong: problem(key, `${label} is required.`) }
   }
   if (!/^[^\s@<>"(),;:]+@[^\s@<>"(),;:.]+(\.[^\s@<>"(),;:.]+)+$/.test(facts.email)) return { wrong: problem('email', 'Enter a valid work email.') }
   if (facts.phone && !/^\+?[\d\s().-]{7,}(\s*(x|ext\.?)\s*\d+)?$/i.test(facts.phone)) return { wrong: problem('phone', 'Enter a valid phone number.') }
   facts.need = words(raw.need)
-  if (!facts.need) return { wrong: problem('need', kind === 'demo' ? 'Which programs do you run? is required.' : 'How can we help? is required.') }
+  if (!facts.need && !asked) return { wrong: problem('need', kind === 'demo' ? 'Which programs do you run? is required.' : 'How can we help? is required.') }
   if (raw.consent !== true) return { wrong: problem('consent', 'Your agreement is required.') }
-  return { kind, facts, days: chosen(raw.days, DAYS), times: chosen(raw.times, TIMES) }
+  return { id: randomUUID(), kind, facts, answers, days: chosen(raw.days, DAYS), times: chosen(raw.times, TIMES), start: kind === 'demo' ? startOf(raw.start) : null, type: line(raw.type, 60), code: line(raw.code, 12), zone: line(raw.zone, 60), wanted: kind === 'demo' ? startOf(raw.wanted) : null }
 }
 
-const letter = ({ kind, facts, days, times }) => {
-  const name = `${facts.first_name} ${facts.last_name}`; const { title, need } = KINDS[kind]
+const pacific = (start) => `${new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(start))} (Pacific time)`
+const letter = ({ kind, facts, days, times, wanted, booked, said = [] }) => {
+  const name = `${facts.first_name} ${facts.last_name}`; const { need } = KINDS[kind]; const title = booked ? 'Demo booked' : KINDS[kind].title
   return {
-    name, subject: `${title}: ${name}, ${facts.company}`.slice(0, 200),
+    name, subject: `${title}: ${[name, facts.company].filter(Boolean).join(', ')}`.slice(0, 200),
     text: [
       `Name: ${name}`, ...FIELDS.slice(2).filter(({ key }) => facts[key]).map(({ key, label }) => `${label}: ${facts[key]}`),
-      ...(kind === 'demo' ? [`Preferred days: ${days.join(', ') || 'Any'}`, `Preferred time: ${times.join(' or ') || 'Any'} (Pacific time)`] : []),
-      '', `${need}:`, facts.need, '', '---', `Sent from the ${kind === 'demo' ? '"Book a demo"' : '"Contact us"'} page. The sender agreed to be contacted. Reply to this email to answer.`,
+      ...(booked ? [`Time: ${pacific(booked.start)}`] : wanted ? [`Wanted time: ${pacific(wanted)}. The booking was not confirmed: look in the calendar, then answer.`] : kind === 'demo' ? [`Preferred days: ${days.join(', ') || 'Any'}`, `Preferred time: ${times.join(' or ') || 'Any'} (Pacific time)`] : []),
+      ...(said.length ? ['', ...said] : []), ...(facts.need ? ['', `${need}:`, facts.need] : []), '', '---', `Sent from the ${kind === 'demo' ? '"Book a demo"' : '"Contact us"'} page. The sender agreed to be contacted. Reply to this email to answer.${booked ? ' The demo is in our calendar in SupportSync.' : ''}`,
     ].join('\n'),
   }
 }
@@ -63,6 +72,9 @@ const readBody = (request) => new Promise((resolve, reject) => {
   request.on('error', reject)
 })
 
+/** The conditions for every request a page of this website makes. */
+const fromOurPage = (request) => { const site = request.headers['sec-fetch-site']; return !site || site === 'same-origin' }
+
 export function createForms({ env, fetch: post, log, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   const { MAIL_TO, MAIL_FROM, ZEPTOMAIL_TOKEN, ZEPTOMAIL_API_URL } = env
   const missing = Object.entries({ MAIL_TO, MAIL_FROM, ZEPTOMAIL_TOKEN, ZEPTOMAIL_API_URL }).filter(([, value]) => !value?.trim()).map(([name]) => name)
@@ -80,6 +92,36 @@ export function createForms({ env, fetch: post, log, wait = (ms) => new Promise(
     everybody.push(now); sent.set(visitor, [...own, now]); return false
   }
 
+  const app = createApp({ env, fetch: post })
+  /** Keeps the message as a record in our app too. The id makes one record of it, however often it is sent. */
+  const keep = async (visitor, { id, kind, facts, days, times, answers, wanted }) => {
+    if (!app.on) return
+    for (const pause of [5_000, 60_000, 600_000, 3_600_000, null]) {
+      try { await app.message(visitor, { id, kind, ...facts, days, times, answers, wanted, consent: true, page: kind === 'demo' ? '/book-a-demo/' : '/contact/' }); return } catch (error) { log.error(`A ${kind} message is not in the app yet: ${reason(error)}`); if (error instanceof Refused && error.status === 400) return }
+      if (pause === null) return
+      await wait(pause)
+    }
+  }
+  const book = async (visitor, message) => {
+    try { return await app.book(visitor, message) } catch (error) { if (error instanceof Refused && error.status !== 429) throw error; log.error(`A demo could not be booked in the app: ${reason(error)}`); return null }
+  }
+
+  /** What the page asks while a visitor chooses a time. */
+  const demo = async (request, answer) => {
+    const visitor = visitorOf(request)
+    try {
+      if (!app.on || !fromOurPage(request)) return answer(404, { message: 'There are no times here.' })
+      if (request.method === 'GET') return answer(200, await app.open(visitor))
+      const raw = JSON.parse(await readBody(request))
+      if (request.url === '/demo/code') { await app.code(visitor, line(raw.email)); return answer(200, { ok: true }) }
+      const day = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '')
+      return answer(200, await app.times(visitor, { answers: answersOf(raw.answers), from: day(raw.from), to: day(raw.to) }))
+    } catch (error) {
+      if (error instanceof Refused) return answer(error.status, { message: error.message })
+      log.error(`No times for a demo: ${reason(error)}`); return answer(502, { message: 'There are no times right now.' })
+    }
+  }
+
   const send = async (message) => {
     const { name, subject, text } = letter(message)
     const deliver = () => post(ZEPTOMAIL_API_URL.trim(), {
@@ -87,7 +129,7 @@ export function createForms({ env, fetch: post, log, wait = (ms) => new Promise(
       headers: { authorization: `Zoho-enczapikey ${ZEPTOMAIL_TOKEN.trim().replace(/^zoho-enczapikey\s+/i, '')}`, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
         from: { address: MAIL_FROM.trim(), name: 'SupportSync website' }, to: [{ email_address: { address: MAIL_TO.trim() } }],
-        reply_to: [{ address: message.facts.email, name }], subject, textbody: text, client_reference: randomUUID(), track_opens: false, track_clicks: false,
+        reply_to: [{ address: message.facts.email, name }], subject, textbody: text, client_reference: message.id, track_opens: false, track_clicks: false,
       }),
     })
     // A second copy in our own mailbox does no harm, a lost message does: so every failure that may pass is tried again.
@@ -99,14 +141,13 @@ export function createForms({ env, fetch: post, log, wait = (ms) => new Promise(
     if (!response.ok) { const said = await response.json().catch(() => null); throw new Error(`The email service answered ${response.status} ${said?.error?.code ?? ''} ${said?.error?.details?.[0]?.code ?? ''}`.trim()) }
   }
 
-  return async (request, reply) => {
+  const forms = async (request, reply) => {
     const plain = /^application\/x-www-form-urlencoded\b/i.test(request.headers['content-type'] ?? '')
     /** A browser that did not load the script sends the form itself and gets a page back. */
     const answer = (status, body) => reply(status, body, plain ? (status === 200 ? '/sent/' : '/not-sent/') : null)
     try {
       // Another website cannot send through this form: a browser says where the page came from.
-      const site = request.headers['sec-fetch-site']
-      if (site && site !== 'same-origin') return answer(403, { message: 'Use the form on our website.' })
+      if (!fromOurPage(request)) return answer(403, { message: 'Use the form on our website.' })
       if (!plain && !/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return answer(415, { message: 'Use the form on our website.' })
       let raw
       try { const body = await readBody(request); raw = plain ? fromForm(body) : JSON.parse(body) } catch { return answer(400, { message: 'The message could not be read.' }) }
@@ -115,13 +156,25 @@ export function createForms({ env, fetch: post, log, wait = (ms) => new Promise(
       const message = read(raw)
       if (message.wrong) return answer(message.wrong.status, message.wrong.body)
       if (missing.length) return answer(503, { message: 'The message could not be sent.' })
-      if (tooMany(network(visitorOf(request)))) return answer(429, { message: 'Too many messages.' })
+      const visitor = visitorOf(request)
+      // A code that was typed wrong or a time that was just taken is answered by the app and costs no message.
+      if (message.start && app.on) message.booked = await book(visitor, message)
+      if (!message.booked) message.wanted ??= message.start
+      message.said = app.said(message.answers)
+      if (message.booked) {
+        send(message).then(() => log.info('Sent one booked demo'), (error) => log.error(`A booked demo was not emailed: ${reason(error)}`))
+        const { start, end, manage_url: manage } = message.booked; return answer(200, { ok: true, booked: { start, end, manage: /^https?:/.test(manage) ? manage : null } })
+      }
+      if (tooMany(network(visitor))) return answer(429, { message: 'Too many messages.' })
+      const kept = keep(visitor, message)
       await send(message)
-      log.info(`Sent one ${message.kind} message`)
+      log.info(`Sent one ${message.kind} message`); void kept
       return answer(200, { ok: true })
     } catch (error) {
+      if (error instanceof Refused) return answer(error.status, { message: error.message, booking: true })
       log.error(`A form message was not sent: ${reason(error)}`)
       return answer(502, { message: 'The message could not be sent.' })
     }
   }
+  return { forms, demo }
 }

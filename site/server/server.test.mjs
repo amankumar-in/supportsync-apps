@@ -89,3 +89,59 @@ test('a failure is told to the visitor and logged without their words', async ()
   works = false; const a = await send(); assert.equal(a.status, 502); assert.match(logged.at(-1), /answered 401/); assert.ok(!/Pat|pat@/.test(logged.join()))
   site.close(); await listen({ ZEPTOMAIL_TOKEN: '' }); assert.match(logged[0], /ZEPTOMAIL_TOKEN/); assert.equal((await send()).status, 503)
 })
+
+/** A stand-in for our app: `says` answers each path, the mail service goes on as before. */
+const withApp = async (says) => {
+  site.close(); mails = []; logged = []; const asked = []
+  site = createSite({ folder, wait: async () => {}, env: { ...env, APP_API: 'https://app.test/' }, log: { info: (t) => logged.push(t), error: (t) => logged.push(t) }, fetch: async (url, init) => {
+    const body = init.body && JSON.parse(init.body)
+    if (url.startsWith('https://mail.test')) { mails.push(body); return { ok: true, status: 201, json: async () => ({}) } }
+    const path = url.replace('https://app.test/api/public', ''); asked.push({ path, body, visitor: init.headers['x-forwarded-for'] })
+    const [status, data] = says(path, body); if (!status) throw new TypeError('fetch failed')
+    return { ok: status < 300, status, json: async () => data }
+  } })
+  await new Promise((resolve) => site.listen(0, resolve)); port = site.address().port; return asked
+}
+const post = (path, body) => call(path, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.7' }, body: JSON.stringify(body) })
+const start = '2027-01-04T18:00:00.000Z'
+const chosen = { kind: 'demo', start, type: 'demo-type', code: '123456', answers: { c_visitor_kind: 'Community care agency', plans: ['A', 'B'] }, zone: 'America/Los_Angeles' }
+
+test('the open times come from our app', async () => {
+  const asked = await withApp((path) => {
+    if (path.endsWith('/screen')) return [200, { to: 'times', appointment_type_ids: ['demo-type'] }]
+    if (path.includes('/slots?')) return [200, { slots: [{ start, end: start }], duration_minutes: 45 }]
+    return [200, { page: { questions: [{ key: 'c_visitor_kind', label: 'What best describes you?', type: 'dropdown', before: true, secret: 1 }], verify_contact: true } }]
+  })
+  const open = JSON.parse((await call('/demo/open')).text); assert.equal(open.code, true); assert.equal(open.questions[0].secret, undefined)
+  assert.deepEqual(JSON.parse((await post('/demo/times', { answers: chosen.answers, from: '2027-01-01', to: '2027-02-01' })).text), { type: 'demo-type', minutes: 45, starts: [start] })
+  assert.match(asked.at(-1).path, /slots\?type=demo-type&from=2027-01-01&to=2027-02-01$/); assert.equal(asked.at(-1).visitor, '198.51.100.7')
+})
+test('a visitor who gets no times leaves their details', async () => {
+  await withApp(() => [200, { to: 'contact', appointment_type_ids: [] }])
+  assert.deepEqual(JSON.parse((await post('/demo/times', { answers: {} })).text), { type: null })
+  assert.equal((await send({ kind: 'demo', company: '', answers: { c_visitor_kind: 'Member or family looking for care' } })).status, 200); assert.equal(mails[0].subject, 'Demo request: Pat O’Brien')
+  assert.equal((await send({ ...chosen, company: '' })).status, 400)
+})
+test('a booked demo says so to the visitor and in our mailbox', async () => {
+  const asked = await withApp(() => [201, { start, end: start, manage_url: 'https://app.test/m/1' }])
+  assert.deepEqual(JSON.parse((await send(chosen)).text), { ok: true, booked: { start, end: start, manage: 'https://app.test/m/1' } })
+  assert.equal(asked.length, 1); assert.equal(asked[0].body.organization, good.company); assert.equal(asked[0].body.code, '123456')
+  assert.match(mails[0].subject, /^Demo booked: /); assert.match(mails[0].textbody, /Time: .*January 4, 2027/)
+})
+test('a taken time or a wrong code is told in the words of the app and sends nothing', async () => {
+  await withApp(() => [409, { message: 'That time was just taken. Please choose another.' }])
+  const answer = await send(chosen); assert.equal(answer.status, 409); assert.match(answer.text, /just taken/); assert.equal(mails.length, 0)
+})
+test('when the app does not answer, the request still arrives with the wanted time', async () => {
+  await withApp(() => [0]); assert.equal((await call('/demo/open')).status, 502)
+  assert.deepEqual(JSON.parse((await send(chosen)).text), { ok: true })
+  assert.match(mails[0].subject, /^Demo request: /); assert.match(mails[0].textbody, /Wanted time: .*January 4, 2027.*not confirmed/)
+})
+test('a message becomes one record in the app, tried again with the same id', async () => {
+  let failing = 2; const asked = await withApp(() => (failing-- > 0 ? [0] : [201, { ok: true }]))
+  await send(); await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(asked.length, 3); assert.equal(new Set(asked.map((one) => one.body.id)).size, 1); assert.equal(asked[2].body.need, good.need); assert.equal(mails.length, 1)
+})
+test('without the address of the app there are no times and nothing is sent there', async () => {
+  assert.equal((await call('/demo/open')).status, 404); await send(chosen); assert.equal(mails.length, 1)
+})

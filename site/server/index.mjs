@@ -26,7 +26,7 @@ const readSite = (folder) => new Map(readdirSync(folder, { recursive: true, with
 }))
 
 export function createSite({ folder, env = process.env, fetch: post = fetch, log = console, wait }) {
-  const files = readSite(folder); const forms = createForms({ env, fetch: post, log, wait })
+  const files = readSite(folder); const { forms, demo } = createForms({ env, fetch: post, log, wait })
   const home = env.SITE_URL ? new URL(env.SITE_URL) : null
   const answer = (response, status, headers = {}, body = '') => { response.writeHead(status, { ...SAFE, 'cache-control': 'no-store', ...headers }); response.end(body) }
   const page = (request, response, status, file) => {
@@ -40,6 +40,7 @@ export function createSite({ folder, env = process.env, fetch: post = fetch, log
     try { path = decodeURIComponent(String(request.url).split('?')[0]) } catch { path = '/404.html' }
     if (path === '/health') return answer(response, 200, { 'content-type': 'text/plain' }, 'ok')
     if (home && String(request.headers.host ?? '').toLowerCase().replace(/:\d+$/, '') === `www.${home.hostname}`) return answer(response, 301, { location: `${home.origin}${request.url.startsWith('/') && !request.url.startsWith('//') ? request.url : '/'}` })
+    if (path === '/demo/open' || (request.method === 'POST' && ['/demo/times', '/demo/code'].includes(path))) return void demo(request, (status, body) => answer(response, status, { 'content-type': 'application/json; charset=utf-8' }, JSON.stringify(body)))
     if (path === '/send') {
       if (request.method === 'POST') return void forms(request, (status, body, location) => location ? answer(response, 303, { location }) : answer(response, status, { 'content-type': 'application/json; charset=utf-8' }, JSON.stringify(body)))
       return page(request, response, 404, files.get('/404.html'))

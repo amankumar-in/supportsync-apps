@@ -17,7 +17,7 @@ const field = (name, label, { type = 'text', needed = false, complete = '', half
   `<p class="${half ? 'half' : ''}"><label for="f-${name}">${label}${needed ? '' : ' <small>(optional)</small>'}</label><input id="f-${name}" name="${name}" type="${type}" data-name="${label}" maxlength="200"${needed ? ' required' : ''}${complete ? ` autocomplete="${complete}"` : ''}></p>`
 const choices = (name, legend, options) => `<fieldset class="picks"><legend>${legend} <small>(optional)</small></legend>${options.map((o) => `<label><input type="checkbox" name="${name}" value="${o}"><span>${o}</span></label>`).join('')}</fieldset>`
 /** The server emails the answers (server/forms.mjs), which knows the same names. */
-const form = ({ kind, button, message, thanks, more = '' }) => `<div class="form-box">
+const form = ({ kind, button, message, thanks, more = '' }) => `<div class="form-box"${kind === 'demo' && s.DEMO_TIMES ? ' data-times' : ''}>
   <form data-contact${s.SALES_EMAIL ? ` data-email="${esc(s.SALES_EMAIL)}"` : ''} method="post" action="/send">
     <input type="hidden" name="kind" value="${kind}">
     ${field('first_name', 'First name', { needed: true, complete: 'given-name' })}
@@ -126,7 +126,7 @@ const about = {
 }
 
 const channels = [
-  ['Book a demo', 'See SupportSync with someone from our team.', `<a href="/book-a-demo/">${s.BOOK_URL ? 'Choose a time' : 'Request a demo'}</a>`],
+  ['Book a demo', 'See SupportSync with someone from our team.', `<a href="/book-a-demo/">${s.DEMO_TIMES ? 'Choose a time' : 'Request a demo'}</a>`],
   s.SALES_EMAIL && ['Email', 'Questions about SupportSync and pricing.', mail(s.SALES_EMAIL)],
   s.COMPANY_PHONE && ['Phone', 'Call us during business hours.', phone(s.COMPANY_PHONE)],
   ['Customer support', 'For agencies that use SupportSync.', s.SUPPORT_EMAIL ? mail(s.SUPPORT_EMAIL) : '<a href="/help/">Get help</a>'],
@@ -138,10 +138,8 @@ const contact = {
 }
 
 const demo = {
-  path: '/book-a-demo/', title: 'Book a demo | SupportSync', description: 'See how SupportSync works for your programs, health plans, and billing. Request a demo with our team.',
-  body: `<section class="cta-page cta-demo"><div class="wrap cta-row"><div><h1>Book a demo</h1><p class="lead">See how SupportSync would work for your agency. We’ll use examples from the programs you run and leave time for your questions.</p><ul class="ticks">${['Referrals, member records, and care plans', 'Scheduling and visit notes', 'Authorizations, claims, and reports', 'Moving from your current system', 'Pricing for your agency'].map((t) => `<li>${i('check')}${t}</li>`).join('')}</ul><p class="aside">You’re welcome to invite people from your programs, billing, and compliance teams.</p></div>${s.BOOK_URL
-    ? `<div class="book"><iframe src="${esc(s.BOOK_URL)}${s.BOOK_URL.includes('?') ? '&amp;' : '?'}embed=1" title="Choose a time for your demo"></iframe><p>Can’t find a time that works? <a href="/contact/">Contact us</a>.</p></div>`
-    : form({ kind: 'demo', button: 'Request a demo', message: 'Which programs do you run?', more: `\n    ${choices('days', 'Which days work best?', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'])}\n    ${choices('times', 'What time of day? (Pacific time)', ['Morning', 'Afternoon'])}`, thanks: 'We received your request and will contact you to choose a time.' })}</div></section>`,
+  path: '/book-a-demo/', script: s.DEMO_TIMES && '/demo.js', title: 'Book a demo | SupportSync', description: 'See how SupportSync works for your programs, health plans, and billing. Request a demo with our team.',
+  body: `<section class="cta-page cta-demo"><div class="wrap cta-row"><div><h1>Book a demo</h1><p class="lead">See how SupportSync would work for your agency. We’ll use examples from the programs you run and leave time for your questions.</p><ul class="ticks">${['Referrals, member records, and care plans', 'Scheduling and visit notes', 'Authorizations, claims, and reports', 'Moving from your current system', 'Pricing for your agency'].map((t) => `<li>${i('check')}${t}</li>`).join('')}</ul><p class="aside">You’re welcome to invite people from your programs, billing, and compliance teams.</p></div>${form({ kind: 'demo', button: 'Request a demo', message: 'Which programs do you run?', more: `\n    ${choices('days', 'Which days work best?', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'])}\n    ${choices('times', 'What time of day? (Pacific time)', ['Morning', 'Afternoon'])}`, thanks: 'We received your request and will contact you to choose a time.' })}</div></section>`,
 }
 
 const LOGIN = s.LOGIN_URL && `<a href="${esc(s.LOGIN_URL)}">Log in to SupportSync</a>`
@@ -172,7 +170,7 @@ const privacy = {
     parts: [
       ['What this policy covers', p(`This policy explains how ${WE} handles information about people who visit this website, contact us, or book a demo.`, 'It does not cover the health information that agencies keep in the SupportSync software. We handle that information for the agency under our agreement with them, including a Business Associate Agreement. If you receive services from an agency that uses SupportSync, read the agency’s Notice of Privacy Practices, or contact the agency about your records.')],
       ['Information you give us', p('When you contact us or book a demo, we collect the information you enter. This can include:') + ul('Your name, job title, and the name of your agency or company', 'Your email address and phone number', 'What you tell us about your programs, your questions, and the time you choose for a demo') + p('Please don’t send us health information about yourself or another person through this website.')],
-      ['Information collected automatically', p('Like most websites, our web server records basic technical information, such as your IP address, browser type, the pages you open, and the time of your visit. We use it to keep the website working and secure.', 'This website does not use advertising cookies or tracking tools from other companies.' + (s.BOOK_URL ? ' The page for booking a demo may store information on your device that it needs to work.' : ''))],
+      ['Information collected automatically', p('Like most websites, our web server records basic technical information, such as your IP address, browser type, the pages you open, and the time of your visit. We use it to keep the website working and secure.', 'This website does not use advertising cookies or tracking tools from other companies.')],
       ['How we use information', ul('To answer your questions and prepare demos and quotes', 'To contact you about SupportSync when you have asked us to', 'To keep records of our communication with your agency or company', 'To protect the website and prevent misuse', 'To meet our legal obligations')],
       ['When we share information', p('We do not sell your personal information, and we do not share it for targeted advertising. We may share it with:') + ul('Companies that provide services to us, such as website hosting and email, and that may use it only for that purpose', 'Government authorities or others when the law requires it or when it is needed to protect people’s rights and safety', 'Another company if our business is sold or merged, under the terms of this policy')],
       ['How long we keep information', p('We keep contact information for as long as we need it for the purposes described here, and then delete it unless the law requires us to keep it longer.')],
