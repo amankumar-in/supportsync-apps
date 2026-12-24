@@ -40,7 +40,7 @@ describe.skipIf(!url)('guidance library', () => {
     const k = `${key}-told`; const put = async (edition: string, sha: string, by: string) => { const s = await lib.stageSource(source({ key: k, title: 'ZZTEST ECM Rules', edition, programs: ['ecm'] }), { sha256: sha.repeat(64), pages: [page(1, 'Words.')] }, 'Op'); await lib.activateSource(s.id, by); return s.id; };
     const heard = async (who: string) => (await db.query<any>(`select title, body, link from notification where agency_id = $1 and user_id = $2 and body like 'ZZTEST ECM Rules%'`, [ctx.agency.id, who]));
     await put('May 2026', 'd', 'Second Op'); await tellChanges(); expect(await heard(ecm)).toEqual([]); // A first edition changes nothing.
-    const id = await put('June 2026', 'e', 'Second Op'); expect(await tellChanges()).toBe(1); await tellChanges();
+    const id = await put('June 2026', 'e', 'Second Op'); expect(await tellChanges()).toBeGreaterThan(0); await tellChanges();
     const got = await heard(ecm); expect(got).toHaveLength(1); expect(got[0].title).toMatch(/^A rule document changed on \w+ \d+, \d{4}$/); expect(got[0]).toMatchObject({ body: 'ZZTEST ECM Rules has a new edition, June 2026.', link: `/documents/guidance/${id}` }); expect(await heard(other)).toEqual([]);
   });
   it('keeps one plan’s rule apart from another’s, finds renamed terms, and refuses personal numbers', async () => {

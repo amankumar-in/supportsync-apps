@@ -23,8 +23,10 @@ describe('package keys', () => {
     // What stays without any package is the floor that nothing takes away.
     expect(floor.filter((k) => !['safety', 'core'].includes(moduleOfPermission(k)) && !/^(phi|safety|privacy|compliance|audit)\.|^data\.export$/.test(k))).toEqual([]);
   });
+  // Every place that calls a model asks through ai/gate.ts, which knows the feature; the others stop work before it starts.
   it('asks the AI off switch only where an AI model is called', () => {
     const askers = files('src').filter((f) => /(switchedOff|assertNotOff)\('ai'/.test(readFileSync(f, 'utf8'))).map((f) => f.replace(/\\/g, '/')).sort();
-    expect(askers).toEqual(['src/modules/assistant/provider.ts', 'src/modules/visits/capture.ts', 'src/modules/visits/hub.ts', 'src/modules/visits/translate.ts']);
+    const model = readFileSync('src/modules/assistant/provider.ts', 'utf8'); expect(model).toMatch(/assertAiOn\(input\.agencyId, input\.feature\)/); expect(readFileSync('src/modules/visits/hub.ts', 'utf8')).toMatch(/visitPaused\(/);
+    expect(askers).toEqual(['src/modules/ai/drafts.ts', 'src/modules/ai/gate.ts', 'src/modules/visits/capture.ts', 'src/modules/visits/translate.ts']);
   });
 });
