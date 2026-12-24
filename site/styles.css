@@ -38,7 +38,7 @@ h3 { font-size: clamp(25px, 2.3vw, 32px); font-weight: 750; line-height: 1.16; l
 .logo span { padding-top: 5px; }
 
 /* Morning */
-.hero { position: relative; overflow: hidden; background: linear-gradient(#a9cde6, #d9eaf3 70%); }
+.hero { position: relative; overflow: hidden; background: linear-gradient(#a9cde6, #d9eaf3 60%, var(--morning)); }
 /* The street at the foot of the drawing runs into the road that the page follows. */
 .arriving { position: absolute; inset: auto 0 0; }
 .arriving img { width: 100%; height: 460px; object-fit: cover; object-position: 50% 100%; }
@@ -167,7 +167,7 @@ footer p { max-width: 52em; margin-top: 8px; }
   .hero-in { display: flex; flex-direction: column; gap: 0; height: auto; padding: 92px 0 60px; }
   .arriving { position: static; margin: 26px calc(-1 * var(--gap)) 0; }
   .arriving img { height: 370px; object-position: 47% 100%; }
-  .hero::after { content: ''; position: absolute; left: 0; bottom: 0; width: 38px; height: 690px; background: linear-gradient(#f4c34d 0 55%, transparent 55%) 50% 0 / 3px 46px repeat-y var(--asphalt); border-right: 3px solid #fff; }
+  .hero::after { box-sizing: border-box; content: ''; position: absolute; left: 0; bottom: 0; width: 38px; height: 690px; background: linear-gradient(#f4c34d 0 55%, transparent 55%) 50% 0 / 3px 46px repeat-y var(--asphalt); border-right: 3px solid #fff; }
   .hero-text p { font-size: 18px; margin-top: 16px; } .actions { margin-top: 22px; gap: 10px; }
   .actions .btn { flex: 1 1 auto; justify-content: center; padding-inline: 16px; }
   .hero-phone { align-self: center; width: 262px; margin: 44px 0 0; left: 14px; border-width: 8px; border-radius: 38px; }
