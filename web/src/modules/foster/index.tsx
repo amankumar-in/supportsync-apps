@@ -1,6 +1,7 @@
 // Foster care screens: the area with its lists, one page for each home, request, placement and statement, and what the member
 // record and the generic record page show from them.
 import { lazy } from 'react';
+import { Navigate } from 'react-router';
 import { registerModule, registerRecordExtras } from '../registry';
 import { PlanActions, RateActions } from './RecordActions';
 import { MemberActions, MemberTab } from './MemberFoster';
@@ -9,6 +10,11 @@ import '../../styles/foster.css';
 
 registerModule({ routes: [
   { path: '/foster-care', element: lazy(() => import('./FosterPage').then((m) => ({ default: m.FosterPage }))) },
+  // The lists of the record types are tabs of the area.
+  { path: '/foster-care/homes', element: () => <Navigate to="/foster-care?tab=homes" replace /> },
+  { path: '/foster-care/requests', element: () => <Navigate to="/foster-care?tab=requests" replace /> },
+  { path: '/foster-care/placements', element: () => <Navigate to="/foster-care?tab=placements" replace /> },
+  { path: '/foster-care/statements', element: () => <Navigate to="/foster-care?tab=payments" replace /> },
   { path: '/foster-care/requirement/:id', element: lazy(() => import('./RequirementLink').then((m) => ({ default: m.RequirementLink }))) },
   { path: '/foster-care/homes/:id', element: lazy(() => import('./HomePage').then((m) => ({ default: m.HomePage }))) },
   { path: '/foster-care/requests/:id', element: lazy(() => import('./RequestPage').then((m) => ({ default: m.RequestPage }))) },

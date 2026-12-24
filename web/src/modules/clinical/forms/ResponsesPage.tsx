@@ -1,5 +1,6 @@
 // Completed forms. Without a form chosen: every response across members. With one: its own table with chosen questions as columns, a summary of
 // each question, and export. Precedents: Jotform Tables and REDCap's reports.
+import { count } from '../../../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Popover, Select, Tabs } from 'antd';
 import { useState } from 'react';
@@ -117,7 +118,7 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
         {(programs.data?.records.length ?? 0) > 0 && <Select popupMatchSelectWidth={false} allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgram} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
         </Filters>
         {tab === 'table' && <><Input.Search allowClear placeholder="Search answers" aria-label="Search answers" onChange={(e) => setQ(e.target.value)} />
-          <Select popupMatchSelectWidth={false} mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${x.length} columns`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} /></>}
+          <Select popupMatchSelectWidth={false} mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${count(x.length, 'column')}`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} /></>}
       </div>
       {tab === 'table' ? (
         <Loadable query={table}>

@@ -1,5 +1,6 @@
 // Stores the go-live record of a cell: who checked each item with what evidence, the two approvals, the production
 // switch and the chain that proves nothing was changed afterwards. The rules themselves are in golive-rules.ts.
+import { count } from '../../../lib/words.js';
 import { query, transaction } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { SessionUser } from '../../../lib/context.js';
@@ -31,7 +32,7 @@ export async function saveChecklist(items: ChecklistItem[], operator: Operator):
   }
   if (!items.length) throw badRequest('The checklist needs at least one item.');
   await setSetting('checklist', items, operator);
-  await recordChange(operator, { action: 'checklist.save', area: 'readiness', summary: `Go-live checklist saved with ${items.length} items.`, after: items.map((i) => i.id) });
+  await recordChange(operator, { action: 'checklist.save', area: 'readiness', summary: `Go-live checklist saved with ${count(items.length, 'item')}.`, after: items.map((i) => i.id) });
 }
 
 type Side = 'agency' | 'supportsync';

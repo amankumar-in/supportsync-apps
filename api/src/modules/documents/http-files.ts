@@ -15,7 +15,7 @@ import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, RESTRICTED, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, labelsOf, RESTRICTED, updateRecord } from '../../platform/engine.js';
 import { DEFAULT_SETTINGS, documentSettings } from './esign.js';
 import { faxAdapter } from './fax.js';
 import {
@@ -389,7 +389,8 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const body = z.object({ q: z.string().optional(), page: z.number().optional(), pageSize: z.number().optional(), deleted: z.boolean().optional(), filters: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() })).optional() }).parse(request.body ?? {});
     const eq = (field: string) => { const f = body.filters?.find((x) => x.field === field && x.op === 'eq'); return typeof f?.value === 'string' ? f.value : undefined; };
     const list = await listDocuments(ctx, { q: body.q, page: body.page, pageSize: body.pageSize, trash: body.deleted, memberId: eq('member_id'), category: eq('category'), kind: eq('kind'), folderId: eq('folder_id'), inFolder: Boolean(eq('folder_id')) });
-    return { records: list.documents.map((d) => ({ ...d, _name: d.name, _labels: {} })), total: list.total, page: list.page, pageSize: list.pageSize };
+    const labels = await labelsOf(ctx, 'document', list.documents);
+    return { records: list.documents.map((d, i) => ({ ...d, _name: d.name, _labels: labels[i]! })), total: list.total, page: list.page, pageSize: list.pageSize };
   });
   const lookupDocuments = async (ctx: Ctx, i: { q?: string; limit?: number; ids?: string[]; filters?: Array<{ field: string; op: string; value?: unknown }> }) => {
     if (i.ids) { const named: Array<{ id: string; name: string }> = []; for (const id of i.ids) { const d = await getDocument(ctx, id, { deleted: true }).catch(ifMissing(null)); named.push({ id, name: d?.name ?? RESTRICTED }); } return { options: named }; }
@@ -407,12 +408,12 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
   app.get<{ Params: { id: string } }>('/api/o/document/:id', async (request) => {
     const ctx = await requireMember(request);
     const doc = await getDocument(ctx, request.params.id, { deleted: true });
-    return { ...doc, _name: doc.name, _labels: {} };
+    return { ...doc, _name: doc.name, _labels: (await labelsOf(ctx, 'document', [doc]))[0]! };
   });
   app.patch<{ Params: { id: string } }>('/api/o/document/:id', async (request) => {
     const ctx = await requireMember(request);
     const doc = await updateDocument(ctx, request.params.id, patchSchema.parse(request.body));
-    return { ...doc, _name: doc.name, _labels: {} };
+    return { ...doc, _name: doc.name, _labels: (await labelsOf(ctx, 'document', [doc]))[0]! };
   });
   app.delete<{ Params: { id: string } }>('/api/o/document/:id', async (request, reply) => {
     const ctx = await requireMember(request);

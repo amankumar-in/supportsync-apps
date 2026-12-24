@@ -140,7 +140,7 @@ function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) 
   if (page.permission && !can(page.permission)) return null;
   let path = page.path;
   if (path && path !== '/' && !path.startsWith('/o/') && !routed(path.split('?')[0]!)) path = undefined;
-  if (!path && def) path = def.route && routed(def.route) ? def.route : `/o/${def.key}`;
+  if (!path && def) path = def.route && routed(def.route.split('?')[0]!) ? def.route : `/o/${def.key}`;
   if (!path) return null;
   const registered = moduleNav().find((n) => n.path === path);
   if (registered?.permission && !can(registered.permission)) return null;

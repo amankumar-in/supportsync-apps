@@ -1,5 +1,6 @@
 // Lists of the billing screens that are worked out and not records of one type, as CSV, Excel or PDF: open balances, member accounts and expected charges.
 // Each is made by the function of its screen, so it shows what the person may see, and the export is in the audit trail.
+import { count } from '../../lib/words.js';
 import { assertExport } from '../../platform/record-rights.js';
 import { z } from 'zod';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -40,6 +41,6 @@ export async function listFile(ctx: Ctx, list: string, body: unknown): Promise<{
   const { format, ...asked } = z.object({ format: z.enum(['csv', 'xlsx', 'pdf']) }).loose().parse(body ?? {}); const what = LIST_FILES[list]!;
   const t = await what.table(ctx, asked); const phi = t.rows.length > 0;
   const buffer = await listAs({ title: what.title, ...t, phi, agencyName: ctx.agency.name, preparedBy: ctx.user.name, timezone: ctx.agency.timezone }, format as ExportFormat);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: t.rows.length, object: what.key, summary: `Exported ${t.rows.length} rows of ${what.title.toLowerCase()} as ${format === 'xlsx' ? 'Excel' : format.toUpperCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: t.rows.length, object: what.key, summary: `Exported ${count(t.rows.length, 'row')} of ${what.title.toLowerCase()} as ${format === 'xlsx' ? 'Excel' : format.toUpperCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${list}${phi ? '-PHI' : ''}-${agencyToday(ctx)}.${format}`, contentType: CONTENT_TYPES[format as ExportFormat] };
 }

@@ -164,6 +164,11 @@ describe.skipIf(!url)('document library', () => {
     expect(chart.folders.length).toBeGreaterThan(1);
   });
 
+  it('names the member in a list of files, and says Restricted to whoever may not open the member', async () => {
+    const { labelsOf } = await import('../../src/platform/engine.js'); const mine = await add(ana, 'named.pdf', await pdfOf('Named'), { memberId: member.id }); const doc = await files.getDocument(ana, mine.id);
+    const [seen] = await labelsOf(admin, 'document', [doc]); expect(seen!.member_id).toContain('Library'); expect(seen!.owner_id ?? seen!.created_by).toBeTruthy();
+    const [closed] = await labelsOf({ ...ana, can: (x: string) => x !== 'member.view' && ana.can(x) }, 'document', [doc]); expect(closed!.member_id).toBe('Restricted');
+  });
   it('takes a file in parts and asks about a repeat name without losing the parts', async () => {
     const data = await pdfOf('In parts');
     const send = async () => { const up = await uploads.startUpload(ana, 'parts.pdf', data.length, {}); await uploads.addPart(ana, up.id, 0, data.subarray(0, 100)); expect((await uploads.addPart(ana, up.id, 0, data.subarray(0, 100))).received).toBe(100); await uploads.addPart(ana, up.id, 100, data.subarray(100)); return up; };

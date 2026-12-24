@@ -25,7 +25,7 @@ export function SecondPerson({ step }: { step: SecondStep }) { return <Notice of
 function Way({ step, d }: { step: SecondStep; d: Deciders }) {
   const { can } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [who, setWho] = useState<string | null>(null); const [busy, setBusy] = useState(false); const person = d.people.find((p) => p.user_id === who);
   if (!d.can_give) return <>An administrator can give another person the “{d.right}” permission.</>;
-  if (!d.people.length) return <>You’re the only user. {can('setup.users') ? <Link to="/staff">Add a second person</Link> : 'Add a second person'} who approves these actions.</>;
+  if (!d.people.length) return <>You’re the only user. {can('setup.users') ? <Link to="/workforce/staff">Add a second person</Link> : 'Add a second person'} who approves these actions.</>;
   const give = async () => { setBusy(true); try { const r = await act<{ name: string }>('name_second_person', { step, user_id: who }); message.success(`${r.name} can approve now`); await client.invalidateQueries(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   return (
     <span className="bl-second">

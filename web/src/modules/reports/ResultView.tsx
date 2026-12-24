@@ -1,5 +1,6 @@
 // Shows a report result: the chart, the grouped table (also the pivot and heat map) and the records.
 // Precedent: Looker's Explore and Salesforce report results. A figure opens its records; a rate says what it is out of.
+import { count } from '../../lib/format';
 import { Button, Drawer, Progress, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
@@ -162,7 +163,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                   return (
                     <td key={key} className={classes}>
                       {drillable
-                        ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${cell.n} records`}>{text}</button>
+                        ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${count(cell.n ?? 0, 'record')}`}>{text}</button>
                         : text}
                       {base && <small className="ss-rt-base">{base}</small>}
                       {before && <Against now={value} was={was(row, column.id, m)} words={(v) => formatMeasure(v, measure)} />}

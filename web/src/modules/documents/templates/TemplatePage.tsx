@@ -1,5 +1,6 @@
 // One template: the text with its merge fields and a preview with a real member, or an agency's own PDF with merge fields
 // dragged onto its boxes. A health plan's form is never mapped here.
+import { count } from '../../../lib/format';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
@@ -118,7 +119,7 @@ export function TemplatePage() {
 
   return (
     <Page>
-      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<Status tone={status.tone}>{status.label}</Status>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${t.placed_fields.length} fields placed` : ''}`}
+      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<Status tone={status.tone}>{status.label}</Status>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${count(t.placed_fields.length, 'field')} placed` : ''}`}
         actions={editable ? (
           <>
             <Dropdown trigger={['click']} menu={{ items: [

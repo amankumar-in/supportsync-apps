@@ -712,7 +712,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
     ids = rows.map((r) => r.id);
     criteria = { ...criteria, ...(days !== null ? { days } : { month: input.month ?? today.slice(0, 7) }) };
   }
-  if (ids.length > MAX_BATCH) throw badRequest(`${count(ids.length, 'member')} members selected. A batch can include up to ${MAX_BATCH}; filter by payer.`);
+  if (ids.length > MAX_BATCH) throw badRequest(`${count(ids.length, 'member')} selected. A batch can include up to ${MAX_BATCH}; filter by payer.`);
   if (!ids.length) return { ids, criteria };
   const rows = await query<{ id: string; name: string }>(
     `select id, concat_ws(', ', last_name, first_name) as name from o_member where agency_id = $1 and deleted_at is null and id = any($2::uuid[]) order by last_name, first_name`,
