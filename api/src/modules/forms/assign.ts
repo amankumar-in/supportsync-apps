@@ -213,7 +213,7 @@ async function orTask(ctx: Ctx, what: string, memberId: string, episodeId: strin
   } catch (e) {
     ifRefused(null)(e);
     const [member] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agency.id]);
-    await createTask(ctx, { subject: `Assign by hand: ${what}`, description: (e as Error).message, assignee_id: member?.care_manager_id ?? null, member_id: memberId, episode_id: episodeId, type: 'follow_up', source: 'Form packet', source_key: `form_packet:${sourceKey}`, words: true });
+    await createTask(ctx, { subject: `Assign manually: ${what}`, description: (e as Error).message, assignee_id: member?.care_manager_id ?? null, member_id: memberId, episode_id: episodeId, type: 'follow_up', source: 'Form packet', source_key: `form_packet:${sourceKey}`, words: true });
   }
 }
 async function auto(ctx: Ctx, packet: PacketRow, memberId: string, episodeId: string | null, sourceKey: string): Promise<void> {

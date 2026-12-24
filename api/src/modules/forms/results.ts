@@ -164,7 +164,7 @@ export async function correctResponse(ctx: Ctx, id: string, answers: Answers, re
   const response = await getRecord(ctx, 'form_response', id);
   const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
   if (response.status !== 'completed') throw badRequest(response.status === 'draft' ? 'This form is not completed yet.' : 'A signed form is changed only by an amendment.');
-  if (!rulesOf(form).editAfterSubmit) throw badRequest('This form does not allow changes after it is sent in. Add an amendment instead.');
+  if (!rulesOf(form).editAfterSubmit) throw badRequest('This form can’t be edited after submission. Add an amendment instead.');
   if (response.signature_request_id) throw badRequest('This form was sent for signature. Add an amendment instead.');
   if (reason.trim().length < 3) throw fieldError('reason', 'Reason is required.');
   const [version] = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [ctx.agency.id, response.form_version_id]);

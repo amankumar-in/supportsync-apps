@@ -74,7 +74,7 @@ export async function afterComplete(ctx: Ctx, response: RecordRow, def: FormDefi
   const told: string[] = [];
   for (const rule of rules.notify ?? []) if (testCondition(rule.when, scope)) told.push(...(await usersOf(rule)));
   // Notices carry no name and no answer: the form is opened after signing in.
-  await notifyUsers(ctx.agency.id, [...new Set(told)].filter((u) => u !== ctx.user.id), { kind: 'action', title: 'A form was sent in', body: 'Open it to see the answers.', link: `/forms/responses/${response.id}` });
+  await notifyUsers(ctx.agency.id, [...new Set(told)].filter((u) => u !== ctx.user.id), { kind: 'action', title: 'Form submitted', body: 'Open it to see the answers.', link: `/forms/responses/${response.id}` });
   if (rules.approver) {
     const reviewer = (await usersOf(rules.approver)).find((u) => u !== ctx.user.id);
     if (reviewer) {

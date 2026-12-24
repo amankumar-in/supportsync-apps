@@ -25,8 +25,8 @@ export async function closedReason(agencyId: string, formId: string, rules: Form
   if (rules.closesOn && today > rules.closesOn) return `This form closed on ${rules.closesOn}.`;
   if (!rules.cap && !rules.onePerMember) return null;
   const [n] = await query<{ all: number; mine: number }>(`select count(*)::int as all, count(*) filter (where member_id = $3)::int as mine from o_form_response where agency_id = $1 and form_id = $2 and deleted_at is null`, [agencyId, formId, memberId]);
-  if (rules.onePerMember && n!.mine > 0) return 'This member already has this form. It is allowed once for each member.';
-  if (rules.cap && n!.all >= rules.cap) return rules.cap === 1 ? 'This form takes one response and has it.' : `This form takes ${rules.cap} responses and has them all.`;
+  if (rules.onePerMember && n!.mine > 0) return 'This member already has this form. Each member can have it only once.';
+  if (rules.cap && n!.all >= rules.cap) return rules.cap === 1 ? 'This form accepts only one response, and it already has one.' : `This form accepts only ${rules.cap} responses, and it already has them all.`;
   return null;
 }
 

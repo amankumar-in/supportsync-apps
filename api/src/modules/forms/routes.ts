@@ -71,7 +71,7 @@ defineAction({
 defineAction({
   name: 'save_form_settings', title: 'Save form settings', effect: 'change', permission: ['setup.customize'], description: 'The agency’s form look, whether publishing needs a second person, and where each category shows on the member’s record.',
   input: z.object({
-    theme: z.object({ accent: z.enum(ACCENTS), background: z.enum(BACKGROUNDS), logo: z.string().max(280_000).regex(/^data:image\/(png|jpeg);base64,/, 'Use a PNG or JPG picture.').nullable().optional() }).optional().describe('Accent color, background and logo.'),
+    theme: z.object({ accent: z.enum(ACCENTS), background: z.enum(BACKGROUNDS), logo: z.string().max(280_000).regex(/^data:image\/(png|jpeg);base64,/, 'Choose a PNG or JPG image.').nullable().optional() }).optional().describe('Accent color, background and logo.'),
     requireApproval: z.boolean().optional().describe('A second person approves before a form is published.'),
     sendOnBooking: z.boolean().optional().describe('Booking an appointment asks the member for what its type requires.'),
     chartPlaces: z.record(z.string().max(60), z.enum(CHART_PLACES)).optional().describe('Category to part of the member record.'),
