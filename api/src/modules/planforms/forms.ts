@@ -777,6 +777,13 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
   // A safety hold, or an authority that ended, after the form was finalized: the copy on file names someone who may not be named any more.
   const named = namedOn(form, frozen(form, record).controls); const box = namesHelper(form).find((c) => c.source === 'representative.name'); const nowNamed = box && subject.facts[factPath(box)];
   if (named?.name && nowNamed && !nowNamed.ok) throw conflict(`This form names ${named.name}. ${nowNamed.why ?? 'This person may not be named any more.'} Make a correction and send the new version.`);
+  // What was approved is what goes out: coverage and every value taken from the records are looked at once more (PROG-042).
+  if (form.kind !== 'consent') {
+    if (subject.member && !subject.identity.ok) throw conflict(`This form can’t be sent yet. ${subject.identity.why}`);
+    const then = frozen(form, record); const live = compute(form, subject, entriesOf(record)); const sourced = new Set(form.controls.filter((c) => c.source).map((c) => keyOf(c)));
+    const differ = [...new Set(live.controls.filter((c) => c.mode === 'record' && sourced.has(c.key) && c.text).filter((c) => { const old = then.controls.find((o) => o.key === c.key); return old?.mode === 'record' && old.text && old.text !== c.text; }).map((c) => c.label))];
+    if (differ.length) throw conflict(`The records changed after this form was finalized: ${differ.slice(0, 6).join(', ')}. Make a correction and send the new version.`);
+  }
   let at = input.sentAt ? new Date(input.sentAt) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The time sent cannot be in the future.');
   if (record.finalized_at) {

@@ -101,6 +101,9 @@ async function namedReviewer(ctx: Ctx, input: ReviewInput): Promise<string | nul
 }
 /** Puts something in a supervisor's queue. A returned item that is sent again reopens the same item with a new round. */
 export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRow> {
+  // The queue is read by others too: a restricted case is named by its number alone, and the item still points to it.
+  const quiet = input.episode_id ? await quietCase(ctx.agency.id, input.episode_id) : null; if (quiet) input = { ...input, summary: `Review ${quiet}` };
+  const keep = <T>(work: () => Promise<T>) => (quiet ? openTags('inherit', work) : work());
   const reviewer = input.reviewer_id ?? (await namedReviewer(ctx, input)) ?? (await supervisorOf(ctx, ctx.user.id, input.episode_id));
   if (reviewer === ctx.user.id) throw badRequest('You cannot review your own work. Choose another reviewer.');
   const earlier = await query<{ id: string; status: string; round: number; history: unknown[] | null }>(
@@ -111,15 +114,15 @@ export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRo
   const entry = { at, by: ctx.user.id, by_name: ctx.user.name, action: 'sent' };
   let item: RecordRow;
   if (earlier[0] && ['pending', 'returned'].includes(earlier[0].status)) {
-    item = await sysUpdate(ctx, 'review_item', earlier[0].id, {
+    item = await keep(() => sysUpdate(ctx, 'review_item', earlier[0]!.id, {
       status: 'pending', reviewer_id: reviewer, requested_by: ctx.user.id, requested_at: at, decided_at: null, decided_by: null, summary: input.summary,
       round: earlier[0].status === 'returned' ? Number(earlier[0].round ?? 1) + 1 : Number(earlier[0].round ?? 1), history: [...(earlier[0].history ?? []), entry], checklist: input.checklist ?? null,
-    });
+    }));
   } else {
-    item = await sysCreate(ctx, 'review_item', {
+    item = await keep(() => sysCreate(ctx, 'review_item', {
       type: input.type, object: input.object, record_id: input.record_id, summary: input.summary.slice(0, 250), member_id: input.member_id ?? null, episode_id: input.episode_id ?? null,
       requested_by: ctx.user.id, requested_at: at, reviewer_id: reviewer, due_date: input.due_date ?? null, status: 'pending', history: [entry], round: 1, checklist: input.checklist ?? null, owner_id: reviewer ?? ctx.user.id,
-    });
+    }));
   }
   await notify(ctx, reviewer, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
   return item;

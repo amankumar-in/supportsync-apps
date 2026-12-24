@@ -104,7 +104,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
 }
 
 export interface ContactInput {
-  tookPlace?: 'in_person' | 'phone' | 'electronic' | null; method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null;
+  tookPlace?: 'in_person' | 'phone' | 'electronic' | null; method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null; mobileTeam?: boolean | null;
   source?: string; messageId?: string | null; staffId?: string | null;
   /** Why a contact was made a way the member had not agreed to. */
   consentException?: string | null;
@@ -145,7 +145,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
     member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, took_place: input.method === 'collateral' ? input.tookPlace ?? null : null, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? (cadence?.spacing ? addDays(dayIn(ctx.agency.timezone, at), cadence.spacing) : null),
     consent_exception: gap ? input.consentException!.trim() : null,
-    place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
+    place_of_service: input.placeOfService ?? null, mobile_team: input.method === 'in_person' || input.method === 'street' ? input.mobileTeam ?? false : null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
     declined_by: input.declinedBy ?? (input.outcome === 'declined' ? 'member' : null), declined_contact_id: input.declinedContactId ?? null, wants_other_programs: input.wantsOtherPrograms ?? null,
   }, { system: true });
   // “Do not call me” is kept on the number that was called, at once: every place that shows the number then says so.

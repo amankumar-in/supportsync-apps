@@ -23,7 +23,7 @@ export const NOT_IN_CHART = ['superseded', 'entered_in_error', 'closed_unsigned'
 export interface NoteRow extends RecordRow {
   visit_id?: string | null; visit_facts?: { modality?: string; attendees?: Array<{ name: string; role: string; how?: string }>; checks?: { consent?: string | null; identity?: string[] | null; location?: { description?: string | null; state?: string | null; at_home?: boolean } | null; callback?: string | null } } | null;
   number: string; member_id: string; episode_id: string | null; program_id: string | null; type: string; status: NoteStatus; service_date: string;
-  start_time: string | null; end_time: string | null; duration_minutes: number | null; contact_method: string | null; place_of_service: string | null; participants: string | null; member_present?: boolean | null;
+  start_time: string | null; end_time: string | null; duration_minutes: number | null; contact_method: string | null; place_of_service: string | null; mobile_team?: boolean | null; participants: string | null; member_present?: boolean | null;
   core_services: string[] | null; narrative: string | null; member_response: string | null; plan: string | null; billable: boolean | null; service_code: string | null;
   modifiers: string | null; units: number | null; diagnosis_code: string | null; authorization_id: string | null; sensitive: boolean | null; restriction_reason: string | null;
   author_id: string; signed_at: string | null; signer_name: string | null; signature_credentials: string | null; cosigner_id: string | null; cosigned_at: string | null;

@@ -46,6 +46,10 @@ export interface StoredDeadline {
   /** The date the rule gives. For an unconfirmed deadline this is a suggestion only. */
   date: string | null; at: string | null; from?: string | null; edition?: string; warnDays?: number; atRiskTold?: boolean; reminders: number[]; escalateAfterDays: number; escalateTo: string | null; weekendsOnly?: boolean;
   overridden?: { by: string; byName: string; at: string; reason: string; previous: string | null };
+  /** The workflow version whose rule gave this date, and what it was counted from (PROG-006, PROG-033). */
+  version?: string; anchor?: { what: string; on: string | null };
+  /** Dates this one replaced, newest last. A date that had passed stays on record as passed. */
+  was?: Array<{ date: string; replaced: string; passed: boolean; from: string | null }>;
 }
 
 export interface StepRow {
@@ -233,6 +237,13 @@ export class Run {
       escalateAfterDays: def.escalation?.afterDays ?? settings.escalateAfterDays, escalateTo,
       ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
     };
+    // The rule stays the one that made the clock: its version changes only when the rule itself does.
+    const same = previous?.version && previous.clock === next.clock && previous.amount === next.amount && previous.unit === next.unit && previous.text === next.text && previous.confirmed === next.confirmed;
+    const start = this.anchorValue(clock.anchor, shell, scope); const today = dateInZone(now(), this.ctx.agency.timezone);
+    next.version = same ? previous!.version : this.versionName(); next.anchor = { what: countedFrom(clock.anchor, this.body), on: start instanceof Date ? dateInZone(start, this.ctx.agency.timezone) : start ? String(start).slice(0, 10) : null };
+    const moved = previous?.date && previous.confirmed && previous.date !== next.date;
+    if (moved || previous?.was) next.was = [...(previous?.was ?? []), ...(moved ? [{ date: previous!.date!, replaced: today, passed: previous!.date! < today, from: previous!.anchor?.on ?? null }] : [])].slice(-20);
+    if (moved) await this.log('deadline_replaced', row.step_key, { from: previous!.date, to: next.date, ...(previous!.date! < today ? { message: `The earlier date had passed on ${usDay(previous!.date!)}.` } : {}), ...(next.anchor.on && next.anchor.on !== previous!.anchor?.on ? { note: `${next.anchor.what} is now ${usDay(next.anchor.on)}` } : {}) });
     const changed = previous?.date !== next.date || previous?.confirmed !== next.confirmed || previous?.clock !== next.clock;
     row.deadline = next;
     if (!next.overridden) {
@@ -459,7 +470,7 @@ export class Run {
         subject: quiet ? `Do what is due on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
         status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
         // Task views list, filter and group by what a deadline rests on (TASK-054).
-        ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
+        ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: deadline?.version ?? this.versionName(), ...taskLinks(this.inst.subject_object, subject),
       }, { system: true });
       row.task_id = task.id;
       await this.save(row);
@@ -1263,7 +1274,8 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     owner: person(row.owner_id), ownerNote: row.owner_note === 'manual' ? null : row.owner_note, dueDate: row.due_date, dueAt: row.due_at,
     // A plan's or the state's own deadline passing is not a staff member running late (TASK-141).
     overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today && (row.deadline?.party ?? 'agency') === 'agency'), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
-    deadline: deadline ? { sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
+    ruleVersion: deadline?.version ?? `${run.def.name}, version ${run.def.version}`,
+    deadline: deadline ? { version: deadline.version ?? null, anchor: deadline.anchor ?? null, was: deadline.was ?? [], sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
       state: clockState({ status: row.status, dueDate: row.due_date ?? deadline.date, confirmed: deadline.confirmed, warnDays: deadline.warnDays, doneOn: row.completed_at ? dateInZone(new Date(row.completed_at), run.ctx.agency.timezone) : null }, today),
       clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),

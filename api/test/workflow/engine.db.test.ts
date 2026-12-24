@@ -260,6 +260,12 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(upload).toMatchObject({ status: 'available', due_date: '2026-12-31' });
     expect(upload.deadline).toMatchObject({ confirmed: true, label: 'PLAN', date: '2026-12-31' });
     expect((await engine.getRecord(admin, 'task', upload.task_id!, { system: true })).due_date).toBe('2026-12-31');
+    // Each clock and its task name the version that made them and what the date is counted from. A corrected date replaces the open deadline and keeps the old one; finished steps stay as they were (PROG-005, PROG-006, PROG-033).
+    expect(upload.deadline).toMatchObject({ version: expect.stringMatching(/, version \d+$/), anchor: { what: expect.any(String), on: '2026-12-01' } }); expect((await engine.getRecord(admin, 'task', upload.task_id!, { system: true })).rule_version).toBe((upload.deadline as any).version);
+    const finished = JSON.stringify(rows.get('f_sign')); await engine.updateRecord(admin, 'episode', episode.id, { assessment_due: '2026-12-29' }, { system: true, reason: 'ZZTEST date corrected' }); await settle(); const moved = (await steps(instance.id)).get('f_up')!;
+    expect(moved.deadline).toMatchObject({ date: '2026-12-29', version: (upload.deadline as any).version, was: [{ date: '2026-12-31', passed: expect.any(Boolean) }] }); expect(JSON.stringify((await steps(instance.id)).get('f_sign'))).toBe(finished);
+    expect(await db.query(`select 1 from wf_event where instance_id = $1 and type = 'deadline_replaced' and step_key = 'f_up'`, [instance.id])).toHaveLength(1);
+    await engine.updateRecord(admin, 'episode', episode.id, { assessment_due: '2026-12-31' }, { system: true }); await settle();
     // The care plan clock started when the assessment was signed.
     expect(rows.get('g_timer')!.status).toBe('done');
     expect(rows.get('g_draft')!.status).toBe('available');

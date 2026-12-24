@@ -736,7 +736,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   }
   const contract = payerId ? await resolveContract(ctx, payerId, programId, date) : null;
   // Place of service: what the note says, else the site's, else the agency's mapping for the contact method. Unmapped holds.
-  const pos = (note.place_of_service as string) ?? (site?.place_of_service as string) ?? settings.posByContactMethod[String(note.contact_method ?? '')] ?? null;
+  const pos = (note.place_of_service as string) ?? (note.mobile_team ? '15' : null) ?? (site?.place_of_service as string) ?? settings.posByContactMethod[String(note.contact_method ?? '')] ?? null;
   const telehealth = settings.telehealthMethods.includes(String(note.contact_method ?? '')) || ['02', '10'].includes(String(pos ?? ''));
   // A note is outreach when it is an outreach note, or when the member had not agreed to ECM by the date of service.
   // A non-outreach note on an episode the member accepted is a service, even if the stage has not moved yet.
@@ -894,7 +894,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
     member_id: memberId, episode_id: attempt.episode_id ?? null, outreach_attempt_id: attemptId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
     service_date: date, minutes, ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : 1, unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
-    place_of_service: (attempt.place_of_service as string) ?? settings.posByContactMethod[method] ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
+    place_of_service: (attempt.place_of_service as string) ?? (attempt.mobile_team ? '15' : null) ?? settings.posByContactMethod[method] ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: true, telehealth, contact_method: method || null, start_time: time, paid: 0, adjusted: 0, owner_id: null,
   });
   await logBilling(ctx, `Charge ${line.number} made from an outreach attempt (${method || 'method not given'}, ${String(attempt.outcome ?? '')})`, 'service_line', line.id);

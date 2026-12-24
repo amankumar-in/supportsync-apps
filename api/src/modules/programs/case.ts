@@ -4,11 +4,11 @@ import { programNameSql } from '../../platform/program-name.js';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
-import { onRecordEvent } from '../../platform/engine.js';
+import { onRecordEvent, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { clockSources } from '../casework/due-dates.js';
 import { isEcmType } from '../casework/program-rules.js';
-import { createTask } from '../clinical/common.js';
+import { closeTask, createTask } from '../clinical/common.js';
 import { LEVEL_WORKS } from '../platform-console/readiness/levels.js';
 import { PLANS, PROGRAMS } from '../platform-console/registry.js';
 import { planOfPayer } from '../platform-console/send-gate.js';
@@ -49,10 +49,19 @@ export async function caseProgram(ctx: Ctx, episode: RecordRow) {
 }
 
 // A case whose program and plan have no workflow gets one task that says so. Nothing is borrowed from another plan or program (PROG-007).
-onRecordEvent(async ({ type, ctx, object, record }) => {
-  if (object !== 'episode' || type !== 'created') return; const { matchingDefinitions } = await import('../workflow/runtime.js'); if ((await matchingDefinitions(ctx.agency.id, 'episode', record)).length) return;
+onRecordEvent(async ({ type, ctx, object, record, changes }) => {
+  if (object !== 'episode' || (type !== 'created' && !(type === 'updated' && changes.stage)) || record.stage === 'closed') return; const { matchingDefinitions } = await import('../workflow/runtime.js'); if ((await matchingDefinitions(ctx.agency.id, 'episode', record)).length) return;
   const [names] = await query<{ program: string | null; payer: string | null }>(`select (select name from o_program where id = $1) as program, (select name from o_payer where id = $2) as payer`, [record.program_id ?? null, record.payer_id ?? null]); if (!names?.program) return;
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(r.permissions) order by (r.key = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id]);
-  // One task per program and plan, not one per case.
-  await createTask(ctx, { subject: `Not yet researched: steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}`, assignee_id: admin?.user_id ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow` });
+  // One task per program, plan and stage, not one per case.
+  const stage = type === 'created' ? null : (await picklistOptions(ctx.agency.id, 'episode_stage')).find((o) => o.value === record.stage)?.label ?? null;
+  await createTask(ctx, { subject: `Not yet researched: ${stage ? `${stage} ` : ''}steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}`, assignee_id: admin?.user_id ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow${stage ? `:${String(record.stage)}` : ''}` });
+});
+
+// A referral that arrived by itself is kept without a second person; an administrator is asked for one (PROG-043).
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (object !== 'referral' || type === 'deleted') return; const key = `referral:${String(record.id)}:backup`;
+  if (record.owner_id && record.backup_owner_id) { if (type === 'updated') await closeTask(ctx, key); return; }
+  if (type !== 'created') return; const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
+  await createTask(ctx, { subject: `Choose ${record.owner_id ? 'a backup owner' : 'an owner and a backup owner'} for referral ${String(record.number)}`, assignee_id: admin?.user_id ?? null, source: 'Referral', source_key: key, links: { referral_id: record.id } });
 });

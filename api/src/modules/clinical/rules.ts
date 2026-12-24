@@ -213,10 +213,10 @@ export function noteAging(dueAt: Date, at: Date): { bucket: AgingBucket; hoursLe
 export const signedNoteFields = [
   'member_id', 'episode_id', 'program_id', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service',
   'site_id', 'participants', 'core_services', 'narrative', 'member_response', 'plan', 'billable', 'service_code', 'modifiers', 'units', 'diagnosis_code',
-  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id', 'next_steps', 'attached', 'interventions', 'responses', 'funding_source_id',
+  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id', 'next_steps', 'attached', 'interventions', 'responses', 'funding_source_id', 'mobile_team',
 ] as const;
 /** Added later: left out of the hash while they are empty, so that notes signed before keep their hash. */
-const LATER = new Set<string>(['next_steps', 'attached', 'interventions', 'responses', 'funding_source_id']);
+const LATER = new Set<string>(['next_steps', 'attached', 'interventions', 'responses', 'funding_source_id', 'mobile_team']);
 
 function canonical(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
@@ -232,7 +232,7 @@ export const hashOf = (content: unknown): string => createHash('sha256').update(
 export function noteContentHash(note: Record<string, unknown>): string {
   const content: Record<string, unknown> = {};
   for (const key of signedNoteFields) {
-    let value = note[key]; if (LATER.has(key) && (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length))) continue;
+    let value = note[key]; if (LATER.has(key) && (value === null || value === undefined || value === '' || value === false || (Array.isArray(value) && !value.length))) continue;
     if (key === 'service_date') value = toDay(value);
     if ((key === 'start_time' || key === 'end_time') && typeof value === 'string') value = value.slice(0, 5);
     if ((key === 'duration_minutes' || key === 'units' || key === 'template_version') && value !== null && value !== undefined && value !== '') value = Number(value);

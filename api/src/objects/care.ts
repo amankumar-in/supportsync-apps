@@ -63,7 +63,12 @@ defineObject({
   listColumns: ['name', 'code', 'type', 'status', 'capacity', 'manager_id'],
   related: [{ object: 'episode', field: 'program_id' }, { object: 'referral', field: 'program_id' }],
   defaultSort: { field: 'name', dir: 'asc' },
-  hooks: { beforeSave: (ctx, next, existing) => checkRecordTag(ctx, next, existing) },
+  hooks: { beforeSave: async (ctx, next, existing) => {
+    await checkRecordTag(ctx, next, existing);
+    // Search finds a program by the names it had, and Field Medicine by the state's older name for it (PROG-020).
+    const now_ = { ...(existing ?? {}), ...next }; const names = [...(Array.isArray(now_.aliases) ? now_.aliases.map(String) : []), ...(existing?.name && next.name && next.name !== existing.name ? [String(existing.name)] : []), ...(now_.type === 'street' && (!existing || existing.type !== 'street') ? ['Street Medicine'] : [])];
+    const own = [...new Set(names)].filter((n) => n.toLowerCase() !== String(now_.name ?? '').toLowerCase()); if (names.length && JSON.stringify(own) !== JSON.stringify(now_.aliases ?? [])) next.aliases = own;
+  } },
 });
 
 defineObject({
@@ -503,6 +508,8 @@ defineObject({
         }
         // Without intake staff or supervisors the administrators hold it, so that a referral always has an owner and, where a second person works here, a backup.
         if (!next.owner_id || !next.backup_owner_id) { const admins = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'agency_admin' order by m.created_at`, [ctx.agencyId]); next.owner_id ??= (fit(admins)[0] ?? admins[0])?.user_id ?? null; next.backup_owner_id ??= fit(admins).find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
+        // A person cannot save an ECM referral that nobody stands behind (PROG-043). One that arrives by itself is kept, and an administrator is asked for a backup below.
+        if (!ctx.system && next.program_id && (!next.owner_id || !next.backup_owner_id) && (await ctx.query(`select 1 from o_program p where p.id = $1 and p.agency_id = $2 and ${(await import('../modules/casework/program-rules.js')).isEcmSql('p')}`, [next.program_id, ctx.agencyId])).length) throw fieldError(next.owner_id ? 'backup_owner_id' : 'owner_id', `${next.owner_id ? 'Backup owner' : 'Owner'} is required. No second person is set up to work on referrals.`);
         if (!next.acknowledge_by && next.payer_id) {
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
           if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);
@@ -688,7 +695,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
     pick('took_place', 'How it took place', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),
-    pick('place_of_service', 'Place of service', 'place_of_service', { requiredWhen: [{ field: 'method', in: ['in_person'] }] }), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
+    pick('place_of_service', 'Place of service', 'place_of_service', { requiredWhen: [{ field: 'method', in: ['in_person'] }] }), bool('mobile_team', 'Mobile team visit', { help: 'A mobile team went to the member.' }), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments', { requiredWhen: [{ field: 'outcome', in: ['declined'] }] }), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
     area('consent_exception', 'Why it was made without consent'),
@@ -696,7 +703,7 @@ defineObject({
     pick('declined_by', 'Who decided', 'declined_by', { visibleWhen: { field: 'outcome', in: ['declined'] } }), ref('declined_contact_id', 'Representative', 'member_contact', { visibleWhen: { field: 'declined_by', in: ['representative'] }, requiredWhen: [{ field: 'declined_by', in: ['representative'] }] }),
     bool('wants_other_programs', 'Wants to hear about other programs', { visibleWhen: { field: 'outcome', in: ['declined'] } }),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'took_place', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'took_place', 'outcome', 'place_of_service', 'mobile_team', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
@@ -757,7 +764,7 @@ defineObject({
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
     num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider', { withProgram: true }), ref('coverage_id', 'Coverage', 'coverage'),
     pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Empty: the agency’s own setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true, withProgram: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true, withProgram: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
-    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
+    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('submitted_by_name', 'Submitted by', { readOnly: true }), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
     area('info_requested', 'Information requested', { withProgram: true }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
     datetime('decision_overdue_flagged_at', 'Overdue decision flag date', { readOnly: true }), date('coverage_ended_on', 'Coverage ended: review', { readOnly: true }),
@@ -769,7 +776,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Authorization', columns: 3, fields: ['number', 'member_id', 'episode_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference'] },
     { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used_prior', 'units_used', 'unit_type', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'approved_provider', 'coverage_id', 'alert_percent', 'alert_units_left'] },
-    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'evidence_reference', 'coverage_ended_on', 'notes'] },
+    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'submitted_by_name', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'evidence_reference', 'coverage_ended_on', 'notes'] },
     { key: 'info', label: 'Information request', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
   related: [{ object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
@@ -836,7 +843,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'),
     pick('type', 'Note type', 'note_type', { required: true }), pick('status', 'Status', 'note_status', { default: 'draft', readOnly: true }),
     date('service_date', 'Date of service', { required: true, default: '$today' }), time('start_time', 'Start time'), time('end_time', 'End time'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 1440 }),
-    pick('contact_method', 'Contact method', 'outreach_method'), pick('place_of_service', 'Place of service', 'place_of_service'), ref('site_id', 'Site', 'site'),
+    pick('contact_method', 'Contact method', 'outreach_method'), pick('place_of_service', 'Place of service', 'place_of_service'), bool('mobile_team', 'Mobile team visit', { help: 'A mobile team went to the member.' }), ref('site_id', 'Site', 'site'),
     bool('member_present', 'Member present', { default: true }), text('participants', 'Participants'), multi('core_services', 'ECM core services', 'ecm_core_service'),
     area('narrative', 'Narrative'), area('member_response', 'Member response'), area('plan', 'Plan'),
     bool('billable', 'Billable', { default: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), num('units', 'Units', { min: 0 }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
@@ -870,7 +877,7 @@ defineObject({
     datetime('frozen_at', 'Frozen on', { readOnly: true }), datetime('reopened_at', 'Reopened on', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Note', columns: 3, fields: ['number', 'member_id', 'episode_id', 'program_id', 'type', 'status', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services'] },
+    { key: 'main', label: 'Note', columns: 3, fields: ['number', 'member_id', 'episode_id', 'program_id', 'type', 'status', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'mobile_team', 'site_id', 'participants', 'core_services'] },
     { key: 'body', label: 'Documentation', columns: 1, fields: ['narrative', 'member_response', 'plan'] },
     { key: 'billing', label: 'Billing', columns: 3, fields: ['billable', 'service_code', 'modifiers', 'units', 'diagnosis_code', 'authorization_id', 'service_line_id'] },
     { key: 'sign', label: 'Signatures', columns: 3, fields: ['author_id', 'signed_by', 'signed_at', 'signature_credentials', 'cosigner_id', 'cosigned_at', 'entered_late_at', 'sensitive'] },
