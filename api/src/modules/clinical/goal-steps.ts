@@ -36,7 +36,7 @@ export async function stepsMadeFor(ctx: Ctx, goal: { text: string; objectives: A
 const Written = z.object({ objectives: z.array(z.string().trim().min(3).max(300)).max(4), actions: z.array(z.object({ what: z.string().trim().min(3).max(300), who: z.enum(WHO) })).max(5) });
 async function written(ctx: Ctx, memberId: string, goal: { text: string; domain: string; problem?: string | null; measurable?: string | null }): Promise<Fits> {
   const { generate, readerOf } = await import('../ai/generate.js'); const { memberFor, newNumbers } = await import('../ai/write.js'); const { aiSettings } = await import('../ai/settings.js');
-  if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned AI in the screens off.'); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, memberId);
+  if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned off AI writing help.'); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, memberId);
   const data = { member, goal: goal.text, area: goal.domain, need: goal.problem ?? null, measured_by: goal.measurable ?? null };
   const r = await generate(reader, {
     kind: 'goal_steps', material: { data, pronouns }, schema: Written, form: '{"objectives": ["a small step that can be checked"], "actions": [{"what": "the action", "who": "staff | member | family | outside_provider"}]}',
