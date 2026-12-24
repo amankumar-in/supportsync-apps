@@ -53,3 +53,24 @@ export async function driveLegs(agencyId: string, addresses: Array<string | null
   }
   return legs;
 }
+
+// Address suggestions while typing (SCRM-166), from the same address finder. Only the typed address is sent: no name, no record.
+export interface Suggestion { label: string; street: string; city: string; state: string; zip: string }
+export const addressFinderConnected = () => Boolean(base(process.env.GEOCODE_URL));
+type Found = { address?: Record<string, string | undefined> };
+export async function suggestAddresses(typed: string, fetchImpl: Fetch = fetch): Promise<Suggestion[]> {
+  const params = new URLSearchParams({ q: typed, format: 'jsonv2', addressdetails: '1', limit: '5', countrycodes: 'us' });
+  const res = await fetchImpl(`${base(process.env.GEOCODE_URL)}/search?${params}`, { signal: AbortSignal.timeout(6000), headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`The address finder answered ${res.status}`);
+  const out: Suggestion[] = [];
+  for (const { address: a } of (await res.json()) as Found[]) {
+    const street = [a?.house_number, a?.road].filter(Boolean).join(' ');
+    const city = a?.city ?? a?.town ?? a?.village ?? a?.hamlet ?? '';
+    const state = a?.['ISO3166-2-lvl4']?.split('-')[1] ?? '';
+    if (!a?.house_number || !street || !city) continue;
+    const zip = /^\d{5}/.exec(a.postcode ?? '')?.[0] ?? '';
+    const label = `${street}, ${city}, ${[state, zip].filter(Boolean).join(' ')}`;
+    if (!out.some((s) => s.label === label)) out.push({ label, street, city, state, zip });
+  }
+  return out;
+}

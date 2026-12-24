@@ -1,4 +1,5 @@
 // What belongs to a partner besides people and deals: questions that need an answer, and gifts or other things of value.
+import { waitInQueue } from '../modules/crm/queues.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { memberDetailsIn } from '../modules/crm/partner-notes.js';
@@ -14,9 +15,10 @@ defineObject({
     text('subject', 'Subject', { required: true, searchable: true, maxLength: 200 }), pick('type', 'Type', 'crm_request_type', { default: 'question' }), pick('status', 'Status', 'crm_request_status', { required: true, default: 'open' }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('lead_id', 'Lead', 'lead'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('program_id', 'Program', 'program'),
     date('due_on', 'Due date'), area('description', 'Details'), area('answer', 'Answer'), datetime('answered_at', 'Answered', { readOnly: true }), user('answered_by', 'Answered by', { readOnly: true }),
+    ref('queue_id', 'Queue', 'task_queue'), datetime('queued_at', 'In queue since', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'subject', 'type', 'status', 'priority', 'due_on', 'program_id', 'owner_id'] },
+    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'subject', 'type', 'status', 'priority', 'due_on', 'program_id', 'owner_id', 'queue_id'] },
     { key: 'about', label: 'From', columns: 2, fields: ['organization_id', 'contact_id', 'lead_id', 'opportunity_id'] },
     { key: 'text', label: 'Details', columns: 1, fields: ['description', 'answer', 'answered_at', 'answered_by'] },
   ],
@@ -24,6 +26,7 @@ defineObject({
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
+      waitInQueue(next, existing);
       if (!existing || next.owner_id !== undefined) checkOwners(ctx, next, existing, await mayWork(ctx, next, existing));
       if (!['organization_id', 'contact_id', 'lead_id', 'opportunity_id'].some((k) => next[k] ?? (next[k] === undefined ? existing?.[k] : null))) throw fieldError('organization_id', 'Choose who the request is from.');
       const found = await memberDetailsIn(ctx.agencyId, next.subject as string, next.description as string, next.answer as string);

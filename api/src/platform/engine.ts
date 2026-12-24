@@ -6,6 +6,7 @@ import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
+import { myQueuesSql } from './queue-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -438,7 +439,9 @@ function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<
     ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
     : `t.owner_id = ${me} or t.created_by = ${me}`;
   const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
-  const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  // A CRM record that waits in a queue of mine is mine to see and accept.
+  const queue = def && def.key !== 'task' && def.fields.some((f) => f.key === 'queue_id' && f.type === 'lookup' && f.ref === 'task_queue') ? `t.queue_id in ${myQueuesSql(agency || sql.p(ctx.agency.id), me)}` : null;
+  const reach = `(${own}${care ? ` or ${care}` : ''}${queue ? ` or (t.owner_id is null and ${queue})` : ''}${emergency ? ` or ${emergency}` : ''})`;
   return def?.key === 'referral' ? `(${reach} and ${programOfReferralSql('t', me)})` : reach;
 }
 

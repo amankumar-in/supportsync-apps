@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
+import { ReferCard } from './refer';
 import type { Strings } from './strings';
 import { CalendarOutlined, CarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, GlobalOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -375,7 +376,7 @@ function ContactSwitches({ p, save }: { p: Prefs; save: (patch: Partial<Prefs>) 
   );
 }
 
-type SettingsPart = 'reach' | 'language' | 'helpers' | 'sign-in' | 'records' | 'grievance' | 'leave';
+type SettingsPart = 'reach' | 'language' | 'helpers' | 'sign-in' | 'records' | 'grievance' | 'refer' | 'leave';
 
 export function SettingsPage({ me }: { me: Me }) {
   const { t, lang, setLang } = usePortal();
@@ -388,7 +389,7 @@ export function SettingsPage({ me }: { me: Me }) {
   const p = prefs.data;
   const rows: Array<[string, string, boolean]> = [
     ['/my/profile', t.profile, self], ['/my/settings/reach', t.reachMe, self], ['/my/settings/language', t.readLanguage, true], ['/my/settings/helpers', t.helpers, self],
-    ['/my/settings/sign-in', t.signInPart, true], ['/my/settings/records', t.recordsPart, true], ['/my/settings/grievance', t.grievancePart, true], ['/my/settings/leave', t.leavePart, true],
+    ['/my/settings/sign-in', t.signInPart, true], ['/my/settings/records', t.recordsPart, true], ['/my/settings/grievance', t.grievancePart, true], ['/my/settings/refer', t.referPart, self], ['/my/settings/leave', t.leavePart, true],
   ];
   if (!part) {
     return (
@@ -450,6 +451,7 @@ export function SettingsPage({ me }: { me: Me }) {
         </>
       )}
       {part === 'grievance' && <GrievanceCard helper={!self} />}
+      {part === 'refer' && self && <ReferCard />}
       {part === 'sign-in' && <><PasskeyCard /><SecurityCard /></>}
       {part === 'leave' && (
         <>

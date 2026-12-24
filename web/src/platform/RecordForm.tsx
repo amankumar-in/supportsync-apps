@@ -33,6 +33,14 @@ const PEOPLE = ['member', 'member_contact', 'contact', 'lead'];
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
 
 /** Whether a field has to be filled, given the others. */
+/** Phone, email and ZIP are checked for their form while typing; the server checks them again on save (SCRM-166). */
+const FORMATS: Array<[(f: FieldDef) => boolean, RegExp, string]> = [
+  [(f) => f.type === 'email', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Enter a full email address.'],
+  [(f) => f.type === 'phone', /^(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/, 'Enter a 10-digit phone number.'],
+  [(f) => f.format === 'zip', /^\d{5}(-?\d{4})?$/, 'Enter a 5 or 9 digit ZIP code.'],
+];
+const formatRules = (field: FieldDef) => FORMATS.filter(([is]) => is(field)).map(([, pattern, message]) => ({ pattern, message }));
+
 export const isNeeded = (field: FieldDef, values: Record<string, unknown> | undefined): boolean => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
 
 export function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
@@ -172,7 +180,8 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             label={field.label}
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
-            rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
+            rules={[...(needed(field) ? [{ required: true, message: `${field.label} is required.` }] : []), ...formatRules(field)]}
+            validateDebounce={formatRules(field).length ? 700 : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
           >
             <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />

@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { registerBulkAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { AcceptFromQueue } from './AcceptFromQueue';
 import { AddToCampaign, CampaignPeople, CampaignResults, CampaignsOf } from './Campaign';
 import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
@@ -37,6 +38,7 @@ for (const object of ['contact', 'lead'] as const) registerBulkAction(object, ({
 // A member's duplicates stand in the member's one notice (members/MemberNotice.tsx).
 for (const object of ['lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
 
+for (const object of ['contact', 'organization', 'opportunity', 'crm_request'] as const) registerRecordExtras(object, (record, _def, can) => ({ actions: record.queue_id && !record.owner_id && can(`${object}.edit`) ? <AcceptFromQueue object={object} record={record} /> : null }));
 registerListFoot('lead', () => <><HiddenLeads /><RestrictedLeads object="lead" /></>);
 registerListFoot('crm_request', () => <RestrictedLeads object="crm_request" />);
 registerListColumn('lead', { title: 'Next activity', useValues: useLeadNext });

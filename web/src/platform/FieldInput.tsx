@@ -12,6 +12,7 @@ import { useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
+import { AddressInput } from './AddressInput';
 import { ListInput } from './ListInput';
 import { ZoneSelect } from '../modules/calendar/shared';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
@@ -182,6 +183,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, .
     case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder={field.placeholder ?? 'https://'} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
+      if (field.type === 'text' && /(^|_)street$/.test(field.key)) return <AddressInput {...(p as object)} field={field.key} maxLength={field.maxLength} value={props.value} onChange={(v) => props.onChange?.(v)} />;
       return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format) ?? field.pattern?.replace(/9/g, '0')} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
   }
 }
