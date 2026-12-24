@@ -415,7 +415,7 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 /** A person who cannot read the electronic documents terms, and whose device cannot read them aloud, asks to hear them (PORT-105). */
 export async function askTermsCall(view: View) {
   noPreview(view);
-  const task = await followUp(view, 'Call the member about electronic documents', `The member asks to hear the terms for electronic documents in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
+  const task = await followUp(view, 'Call the member about electronic documents', `The member asked to hear the electronic document terms in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
   if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
   return { ok: true };
 }
@@ -850,7 +850,7 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
     [contact = null] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.contact_id, memberId]);
     if (!contact) throw notFound('Family or helper');
     const [grant] = await query(`select 1 from portal_grant where agency_id = $1 and contact_id = $2 and revoked_at is null`, [ctx.agency.id, contact.id]);
-    if (!grant) throw badRequest('Record what this helper may see first. An invitation can only be made for a helper with a grant.');
+    if (!grant) throw badRequest('Record what this helper may see first. You can invite only a helper who has a grant.');
   } else {
     if (!member.date_of_birth) throw badRequest('Add the member’s date of birth first.');
     if (!memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age)) throw badRequest(`A member under ${settings.min_member_age} does not get a sign-in of their own. Invite a parent or guardian as a helper instead.`);
@@ -926,7 +926,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
   if (!member) throw expiredLink();
   // The member's password or passkey is made only on their own phone or computer (PORT-010).
   if (invite.kind === 'assisted' && onStaffDevice) throw badRequest('This link is for the member’s own phone or computer. Scan the code with it.');
-  if (input.accept_terms !== true) throw badRequest('Please tick the box to agree before you continue.');
+  if (input.accept_terms !== true) throw badRequest('Please check the box to agree before you continue.');
   const askDob = invite.kind === 'link' && !invite.contact_id;
   if (askDob || invite.code_hash) {
     // A second check that was not in the link itself (PORT-017). Wrong answers lock the invitation.
@@ -936,7 +936,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
     if (codeOk && (!askDob || (input.date_of_birth && input.date_of_birth === member.date_of_birth))) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
     else {
       if (!inviteUsable({ ...invite, attempts: row.attempts }, now())) {
-        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The code or date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
+        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The code or date of birth was entered incorrectly too many times, so the invitation no longer works. Check with the member before creating a new one.');
         throw expiredLink();
       }
       throw badRequest(askDob ? 'The code or the date of birth does not match. Check them and try again.' : 'That code does not match. Check it and try again.');
@@ -953,7 +953,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
 
   // One invitation, one account: it is used up before the account is made, and given back when that fails.
   const claim = async () => { if (!(await query(`update portal_invite set used_at = $2 where id = $1 and used_at is null and revoked_at is null returning id`, [invite.id, now()])).length) throw expiredLink(); };
-  const giveBack = (e: unknown): never => { void query(`update portal_invite set used_at = null where id = $1 and used_account_id is null`, [invite.id]).catch(logFailure('Invitation could not be given back')); throw e; };
+  const giveBack = (e: unknown): never => { void query(`update portal_invite set used_at = null where id = $1 and used_account_id is null`, [invite.id]).catch(logFailure('Couldn’t restore the invitation')); throw e; };
   let [user] = await query<{ id: string }>(`select id from "user" where lower(email) = $1`, [email]);
   if (user) {
     // An existing sign-in is linked only by the person who holds it: they must be signed in with it right now.
@@ -1066,7 +1066,7 @@ export async function revokeInvite(ctx: Ctx, inviteId: string) {
 
 /** Staff close a member's app access with a recorded reason. Reopening needs a new invitation with an identity check. */
 export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
-  if (!reason.trim()) throw badRequest('Write why access is being closed.');
+  if (!reason.trim()) throw badRequest('Reason for closing access is required.');
   const at = now();
   const rows = await query<{ id: string; user_id: string }>(`update portal_account set status = 'closed', closed_at = $3, closed_by = $4, closed_reason = $5 where agency_id = $1 and member_id = $2 and status = 'active' returning id, user_id`, [ctx.agency.id, memberId, at, ctx.user.id, clip(reason, 500)]);
   if (!rows.length) throw notFound('Member website access');
@@ -1103,7 +1103,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   const contactId = existing?.contact_id ?? input.contact_id;
   const [contact] = await query<ContactRow & { linked_member_id: string | null }>(`select ${CONTACT_COLUMNS}, linked_member_id from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, contactId ?? null, memberId]);
   if (!contact) throw fieldError('contact_id', 'Choose a person from the member’s family and helpers.');
-  if (contact.linked_member_id === memberId) throw fieldError('contact_id', 'This helper record is the member’s own. A person is not their own helper.');
+  if (contact.linked_member_id === memberId) throw fieldError('contact_id', 'This is the member’s own record. A member can’t be their own helper.');
   const scopes = [...new Set((input.scopes ?? existing?.scopes ?? []).filter(isScope))];
   if (!scopes.length) throw fieldError('scopes', 'Choose at least one thing this helper may see.');
   const ceiling = scopeCeiling(contact);
@@ -1115,7 +1115,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   if (member.is_minor_consent) throw badRequest('This member consents to their own care. Their record cannot be shared with a helper.');
   const age = ageOn(member.date_of_birth, today);
   if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw fieldError('basis', 'Add the member’s date of birth first.');
-  if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older. A parent’s or guardian’s grant ends at 18. For an adult choose Conservator, Court order or Chosen by the member.');
+  if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older, so a parent’s or guardian’s grant no longer applies. Choose Conservator, Court order, or Chosen by the member.');
   if (basis === 'member_choice') {
     if (age! < 18) throw fieldError('basis', 'A member under 18 cannot choose a helper. Choose the parent’s or guardian’s basis, or a court order.');
     if (!(await permits(ctx, memberId, contact, 'general_medical'))) throw fieldError('basis', `Record the member’s signed permission (release of information) naming ${fullName(contact)} first, under Consents.`);
@@ -1131,13 +1131,13 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   if (contact.valid_until && expires > contact.valid_until) throw fieldError('expires_on', `This helper’s authority on record ends on ${formatDay(contact.valid_until)}. The grant cannot end later than that.`);
   const settings = portalSettings(ctx.agency);
   const proof = clip(input.proof ?? existing?.proof ?? '', 1000) || (basis === 'member_choice' ? 'The member’s signed release of information' : '');
-  if (!proof) throw fieldError('proof', `Say what you checked. ${settings.proof_policy[basis] ?? 'For example a court order, a birth certificate or a conservatorship letter.'}`);
+  if (!proof) throw fieldError('proof', `Description of what you checked is required. ${settings.proof_policy[basis] ?? 'For example a court order, a birth certificate or a conservatorship letter.'}`);
 
   // The Episodes named (none: every Episode that is not sensitive). A sensitive one is named only by an adult who chose the helper and permitted it.
   const episodes = [...new Set(input.episodes ?? existing?.episodes ?? [])];
   if (episodes.length) {
     const own = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and id = any($3::uuid[])`, [ctx.agency.id, memberId, episodes]);
-    if (own.length !== episodes.length) throw fieldError('episodes', 'Choose Episodes of this member.');
+    if (own.length !== episodes.length) throw fieldError('episodes', 'Choose this member’s episodes.');
     const sensitive = await sensitiveEpisodes(ctx.agency.id, memberId);
     for (const id of episodes) {
       const info = sensitive.get(id);
@@ -1180,14 +1180,14 @@ export async function approveGrant(ctx: Ctx, memberId: string, grantId: string) 
   const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3 and g.revoked_at is null`, [ctx.agency.id, grantId, memberId]);
   if (!grant) throw notFound('Grant');
   if (grant.approved_at) throw conflict('This grant is already approved.');
-  if (grant.checked_by === ctx.user.id) throw forbidden('You checked the proof. Another person approves it.');
+  if (grant.checked_by === ctx.user.id) throw forbidden('You checked the proof, so someone else must approve it.');
   await approveAsked(ctx, grant.contact_id);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'grant_approved', detail: { grant: grantId } });
   return { ok: true };
 }
 
 export async function revokeGrant(ctx: Ctx, grantId: string, reason: string) {
-  if (!reason.trim()) throw badRequest('Write why this grant is ending.');
+  if (!reason.trim()) throw badRequest('Reason for ending the grant is required.');
   const rows = await query<{ member_id: string; contact_id: string }>(`update portal_grant set revoked_at = $3, revoked_by = $4, revoked_by_name = $5, revoked_reason = $6, updated_at = $3 where agency_id = $1 and id = $2 and revoked_at is null returning member_id, contact_id`, [ctx.agency.id, grantId, now(), ctx.user.id, ctx.user.name, clip(reason, 500)]);
   if (!rows.length) throw notFound('Grant');
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: rows[0]!.member_id, summary: 'Ended a helper’s grant in the member website', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
@@ -1271,12 +1271,12 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   if (!member) throw notFound('Member');
   if (!(TODO_KINDS as readonly string[]).includes(input.kind)) throw badRequest('Choose what kind of to-do this is.');
   const title = clip(input.title, 160);
-  if (!title) throw badRequest('Write a short title the member will see.');
+  if (!title) throw badRequest('Short title (the member sees it) is required.');
   const question = clip(input.question, 1000) || null;
   const asks = input.kind === 'answer' || input.kind === 'confirm' || input.kind === 'rsvp';
-  if (asks && !question) throw badRequest(input.kind === 'answer' ? 'Write the question you want answered.' : input.kind === 'rsvp' ? 'Write what the member is asked to come to or agree to.' : 'Write what the member should confirm.');
+  if (asks && !question) throw badRequest(input.kind === 'answer' ? 'Question is required.' : input.kind === 'rsvp' ? 'Description of what the member is asked to attend or agree to is required.' : 'Description of what the member should confirm is required.');
   const detail = clip(input.detail, 2000) || null;
-  if (input.kind === 'review' && !detail) throw badRequest('Write what the member should read.');
+  if (input.kind === 'review' && !detail) throw badRequest('Write the text the member will read.');
   // A step of an approved care plan keeps the plan's own words.
   const used = input.template_id ? portalSettings(ctx.agency).todo_rules?.[input.template_id] : undefined;
   if (used?.roles?.length && !used.roles.includes(ctx.role.id) && !input.source_key) throw forbidden('Your role may not send this template.');
@@ -1331,11 +1331,11 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
     for (const done of verified) await done(ctx, todo.id);
   } else if (action === 'return') {
     if (todo.status !== 'reported') throw badRequest('Only a response that was sent can be returned.');
-    if (!why) throw badRequest('Write the reason. The member will see it on the to-do.');
+    if (!why) throw badRequest('Reason is required. The member will see it on the to-do.');
     await query(`update portal_todo set status = 'returned', return_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else if (action === 'cancel') {
     if (['verified', 'done', 'cancelled'].includes(todo.status)) throw badRequest('This to-do is already closed.');
-    if (!why) throw badRequest('Write why this to-do is canceled.');
+    if (!why) throw badRequest('Cancellation reason is required.');
     await query(`update portal_todo set status = 'cancelled', cancel_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else {
     if (todo.status !== 'call_requested') throw badRequest('Only a to-do waiting for a call can be reopened.');
@@ -1429,7 +1429,7 @@ export async function followUpUnusedInvites(agencyId?: string): Promise<void> {
           and not exists (select 1 from o_task t where t.agency_id = i.agency_id and t.source_key = 'invite_unused:' || i.id)`,
       [agency.id, now(), new Date(now().getTime() - 14 * 86_400_000)]);
     for (const invite of unused) await createTask(systemCtxFor(agency), { subject: invite.helper ? 'Follow up: the helper’s invitation was not used' : 'Follow up: the member website invitation was not used', member_id: invite.member_id, assignee_id: invite.lead ?? invite.created_by, due_date: todayIn(agency.timezone), source: 'Member website', source_key: `invite_unused:${invite.id}`,
-      description: 'The invitation ran out without being used. Ask whether help is wanted to set up, then send a new invitation by hand. It is not sent again by itself.' });
+      description: 'The invitation expired unused. Ask whether the member wants help with setup, then send a new invitation manually. It isn’t resent automatically.' });
   }
 }
 
@@ -1449,7 +1449,7 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
         where g.agency_id = $1 and g.revoked_at is null and g.basis = 'parent_guardian_of_minor' and m.date_of_birth <= ($2::date - interval '18 years')::date
           and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18:' || g.member_id)`, [agency.id, today]);
     for (const member of grown) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: member.lead, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`,
-      description: 'Parent and guardian access to the member website has stopped. Ask the member who may be told about their care and by what means, and have the consents signed for a minor signed again by the member.' });
+      description: 'Parent and guardian access to the member website has ended. Ask the member who may be told about their care and how, and have the member re-sign consents that were signed for them as a minor.' });
     // A consent signed for a minor ends at 18: the adult member gets one to-do to sign again (PORT-006). The to-do names no form.
     const ended = await query<{ member_id: string }>(
       `select distinct c.member_id from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null
