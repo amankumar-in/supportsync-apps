@@ -66,7 +66,7 @@ export function Criteria({ referralId, editable }: { referralId: string; editabl
       </div>
       {editable && (
         <div className="ri-accept-line ri-crit-foot">
-          {d.may && !d.locked && d.age !== null && <Button size="small" onClick={() => void modal.confirm({ title: 'Lock the checklist?', content: 'Your name and the time are recorded. It is changed only by starting a new review.', okText: 'Lock', onOk: () => run('lock_referral_checklist', {}, 'Checklist locked') })}>Lock checklist</Button>}
+          {d.may && !d.locked && d.age !== null && <Button size="small" onClick={() => void modal.confirm({ title: 'Lock the checklist?', content: 'Your name and the time are recorded. To change it, start a new review.', okText: 'Lock', onOk: () => run('lock_referral_checklist', {}, 'Checklist locked') })}>Lock checklist</Button>}
           {d.may && d.locked && <Button size="small" onClick={() => void run('start_referral_review', {}, 'New review started')}>Start a new review</Button>}
           <Button size="small" onClick={() => setReviewer(null)}>Ask for a second review</Button>
         </div>

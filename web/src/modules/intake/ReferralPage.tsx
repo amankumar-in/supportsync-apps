@@ -131,7 +131,7 @@ export function ReferralPage() {
     { key: 'guided', label: step === null ? 'Guided intake' : 'Show the whole referral', onClick: () => goStep(step === null ? firstOpen() : null) },
     { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
     r.status !== 'waitlisted' && { key: 'waitlist', label: 'Put on the waitlist', onClick: () => setDialog('waitlist') },
-    r.status === 'waitlisted' && { key: 'unlist', label: 'Take off the waitlist', onClick: () => setDialog('unlist') },
+    r.status === 'waitlisted' && { key: 'unlist', label: 'Remove from waitlist', onClick: () => setDialog('unlist') },
     { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
     ...sensitive.items,
     { key: 'decline', label: 'Decline', danger: true, onClick: () => setDialog('decline') },
@@ -269,11 +269,11 @@ export function ReferralPage() {
         <Segmented block vertical value={String(r.status)} options={(picklist('referral_status')?.options ?? []).filter((o) => !CLOSED.includes(o.value) && o.value !== 'waitlisted').map((o) => ({ value: o.value, label: o.label }))}
           onChange={(v) => void act('Status changed', () => api(`/api/o/referral/${id}`, { method: 'PATCH', json: { status: v } }))} />
       </Modal>
-      <Modal title={dialog === 'unlist' ? 'Take off the waitlist' : 'Put on the waitlist'} open={dialog === 'waitlist' || dialog === 'unlist'} onCancel={() => setDialog(null)} destroyOnHidden
+      <Modal title={dialog === 'unlist' ? 'Remove from waitlist' : 'Put on the waitlist'} open={dialog === 'waitlist' || dialog === 'unlist'} onCancel={() => setDialog(null)} destroyOnHidden
         okText={dialog === 'unlist' ? 'Take off' : 'Put on the waitlist'} okButtonProps={{ disabled: !text.trim() || (dialog === 'waitlist' && !priority) }} confirmLoading={busy}
-        onOk={() => void act(dialog === 'unlist' ? 'Taken off the waitlist.' : 'On the waitlist.', () => actions('set_referral_waitlist', { referral_id: id, priority: dialog === 'unlist' ? null : priority, reason: text.trim() }))}>
+        onOk={() => void act(dialog === 'unlist' ? 'Removed from the waitlist.' : 'On the waitlist.', () => actions('set_referral_waitlist', { referral_id: id, priority: dialog === 'unlist' ? null : priority, reason: text.trim() }))}>
         <Space orientation="vertical" className="ss-full">
-          {dialog === 'waitlist' && <label className="ri-field"><span>Priority, 1 to 100. Higher is served first.</span><InputNumber min={1} max={100} precision={0} value={priority} onChange={setPriority} aria-label="Priority" className="ss-full" /></label>}
+          {dialog === 'waitlist' && <label className="ri-field"><span>Priority, 1 to 100. Higher numbers go first.</span><InputNumber min={1} max={100} precision={0} value={priority} onChange={setPriority} aria-label="Priority" className="ss-full" /></label>}
           <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={500} placeholder="Why" aria-label="Why" />
         </Space>
       </Modal>
