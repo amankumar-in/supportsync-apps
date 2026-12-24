@@ -24,7 +24,7 @@ export function asked(boxes: Box[]): string[] {
 }
 
 /** What a text box holds. A rich-text box is read by its plain value: the library refuses to read its formatted one. */
-export function textIn(field: PDFTextField): string { const v = field.acroField.getValue(); return v && 'decodeText' in v ? v.decodeText() : ''; }
+export function textIn(field: { acroField: { getValue(): unknown } }): string { const v = field.acroField.getValue(); return v && typeof v === 'object' && 'decodeText' in v && typeof v.decodeText === 'function' ? String(v.decodeText()) : ''; }
 
 interface Piece { x: number; y: number; w: number; h: number; s: string }
 export async function inventory(bytes: Buffer): Promise<Inventory> {

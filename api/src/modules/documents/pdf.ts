@@ -8,6 +8,7 @@ import {
 } from 'pdf-lib';
 import { anyLine, anyLines, drawLine, handLine, isWestern, simplified } from '../../lib/any-script.js';
 import { badRequest } from '../../lib/errors.js';
+import { textIn } from '../planforms/library/inventory.js';
 import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
 import { evaluateCondition, evaluateSource } from './template.js';
 
@@ -225,7 +226,7 @@ function controlType(field: unknown): ControlType {
 }
 
 function currentValue(field: unknown): string | boolean | null {
-  if (field instanceof PDFTextField) return field.getText() ?? null;
+  if (field instanceof PDFTextField) return textIn(field) || null;
   if (field instanceof PDFCheckBox) return field.isChecked();
   if (field instanceof PDFRadioGroup) return field.getSelected() ?? null;
   if (field instanceof PDFDropdown || field instanceof PDFOptionList) return field.getSelected()[0] ?? null;

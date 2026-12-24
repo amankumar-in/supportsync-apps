@@ -85,7 +85,7 @@
 .wf-worker + .wf-worker { margin-top: var(--ss-16); }
 .wf-worker-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .wf-worker-head h4 { margin: 0; }
-.wf-none { color: var(--ss-ink-2); margin: 0; }
+.wf-none { color: var(--ant-color-text-secondary); margin: 0; }
 .wf-clear-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .wf-clear-on { display: flex; align-items: flex-start; gap: var(--ss-8); margin-bottom: var(--ss-8); }
 .wf-clear-roles { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-16); margin: var(--ss-8) 0 var(--ss-12); }

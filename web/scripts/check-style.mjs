@@ -31,5 +31,8 @@ for (const [name, counts] of Object.entries(now)) for (const [rule, n] of Object
   sum[rule] = (sum[rule] ?? 0) + n; const was = allowed[name]?.[rule] ?? 0;
   if (n > was) { bad += 1; console.error(`${name}: ${n - was} new hand-typed ${rule}${n - was === 1 ? '' : 's'}. Use ${RULES[rule].use}.`); }
 }
+// A name that nobody defined does nothing, and nothing says so: the browser drops the whole line.
+const all = files('src').filter((n) => /\.(css|tsx?)$/.test(n)).map((n) => [n, readFileSync(path.join(root, n), 'utf8')]); const defined = new Set(all.flatMap(([, t]) => [...t.matchAll(/(--ss-[a-z0-9-]+)['"\]]*\s*[:,]/g)].map((m) => m[1])));
+for (const [name, text] of all) for (const m of text.matchAll(/var\((--ss-[a-z0-9-]+)\)/g)) if (!defined.has(m[1])) { bad += 1; console.error(`${name}: ${m[1]} is not defined anywhere. Use a name from tokens.css.`); }
 if (bad) process.exit(1);
 console.log(`Style check passed. Still typed by hand: ${Object.entries(sum).map(([k, n]) => `${k} ${n}`).join(', ')}.`);
