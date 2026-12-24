@@ -44,7 +44,7 @@ const drop = (name, list, here, wide) => `<details class="menu" name="top">
       </details>`
 
 export function layout({ path, title, description, body, script, index = true }) {
-  const url = s.SITE_URL && index ? `<link rel="canonical" href="${esc(s.SITE_URL + path)}">\n<meta property="og:url" content="${esc(s.SITE_URL + path)}">\n<meta property="og:image" content="${esc(s.SITE_URL)}/img/care-visit-1440.webp">` : ''
+  const url = s.SITE_URL && index ? `<link rel="canonical" href="${esc(s.SITE_URL + path)}">\n<meta property="og:url" content="${esc(s.SITE_URL + path)}">\n<meta property="og:image" content="${esc(s.SITE_URL)}/img/caregiver-laughing-1440.webp">` : ''
   return `<!doctype html>
 <html lang="en">
 <head>

@@ -565,7 +565,7 @@ h2 { font-size: clamp(32px, 3.4vw, 48px); line-height: 1.12; letter-spacing: -.0
   .hero-text { padding: 44px 0 0; }
   .hero-art { padding: 14px 0 130px 24px; }
   .head { left: 0; top: 0; width: 27%; }
-  .hero-photo { width: calc(100% + max(20px, (100vw - 640px) / 2)); aspect-ratio: 1.08; object-position: 22% 50%; border-radius: 40% 0 0 0 / 44% 0 0 0; }
+  .hero-photo { width: calc(100% + max(20px, (100vw - 640px) / 2)); aspect-ratio: 1.08; object-position: 70% 50%; border-radius: 40% 0 0 0 / 44% 0 0 0; }
   .hero-note { left: 0; bottom: 32px; width: 300px; padding: 15px; }
   .hero-elig { display: none; }
 

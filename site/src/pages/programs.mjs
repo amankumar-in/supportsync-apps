@@ -17,8 +17,8 @@ export default [
     description: 'ECM software for California providers: outreach, enrollment, assessments, care plans, monthly services, and health plan reporting.',
     h1: 'Enhanced Care Management software',
     lead: 'Manage ECM from the first referral to graduation. SupportSync keeps outreach, assessments, care plans, and services together, and prepares the information your health plans ask for.',
-    tone: 'mist', img: 'veteran-at-home', alt: 'An older man in a veteran cap listening to a visitor in his living room',
-    over: `<div class="ui-row"><b>Darnell White</b>${tag('green', 'Enrolled')}</div><small>Enhanced Care Management</small><p class="over-line">${i('calendar-check')}Last contact Dec 22</p><p class="over-line">${i('clipboard-list')}Care plan review due Jan 8</p>`,
+    tone: 'mist', img: 'holding-hands', alt: 'A care worker holding the hands of a laughing older woman',
+    over: `<div class="ui-row"><b>Dorothy White</b>${tag('green', 'Enrolled')}</div><small>Enhanced Care Management</small><p class="over-line">${i('calendar-check')}Last contact Dec 22</p><p class="over-line">${i('clipboard-list')}Care plan review due Jan 8</p>`,
     sections: [
       steps('Manage each step of ECM', '', [
         ['Referral and outreach', 'Check eligibility and Population of Focus, assign a lead care manager, and log every outreach attempt.'],
@@ -32,7 +32,7 @@ export default [
         list: ['Caseloads by care manager', 'In-person and phone contacts', 'Overdue assessments and care plan reviews'],
         art: bed('navy', 'tl', card('Priya Nair’s caseload', '42 members', rows([
           [av(1, 'RM'), 'Rosa Medina', 'Home visit Dec 21', tag('green', 'Contacted')],
-          [av(4, 'DW'), 'Darnell White', 'Home visit Dec 22', tag('green', 'Contacted')],
+          [av(4, 'DW'), 'Dorothy White', 'Home visit Dec 22', tag('green', 'Contacted')],
           [av(3, 'HP'), 'Hector Pineda', 'Last contact Nov 24', tag('red', 'No contact in Dec')],
           [av(5, 'EC'), 'Elena Cruz', 'Video visit Dec 28', tag('blue', 'Scheduled')],
         ]))),
@@ -99,7 +99,7 @@ export default [
     description: 'Software for community health worker programs: visits, recommendations, plans of care, unit limits, groups, and Medi-Cal billing.',
     h1: 'Software for community health worker programs',
     lead: 'Document visits, keep recommendations on file, and track units, so that your community health workers can spend their time with members.',
-    tone: 'navy', img: 'neighbors-talking', alt: 'A woman listening to an older man outdoors',
+    tone: 'navy', img: 'listening-on-sofa', alt: 'A smiling woman listening to a man on a sofa',
     over: `<div class="ui-row"><b>Karen Boyd</b><small>Dec 23</small></div><small>Health education visit, 45 minutes</small><p class="over-line">${i('check')}Recommendation on file</p><p class="over-line">${i('receipt-text')}2 units ready to bill</p>`,
     sections: [
       caps('Tools for community health workers', [
@@ -163,7 +163,7 @@ export default [
     description: 'Coordinate pre-release services, release planning, and care after release for Medi-Cal members leaving custody.',
     h1: 'Software for justice-involved services',
     lead: 'Coordinate care before a member’s release and keep it going in the community, with one record for both.',
-    tone: 'mist', img: 'two-men-talking', alt: 'Two men talking at a table beside a window',
+    tone: 'mist', img: 'man-on-sofa', alt: 'A smiling man on a sofa talking with a visitor',
     over: `<div class="ui-row"><b>Release planning</b>${tag('blue', '45 days')}</div><small>Expected release Feb 7, 2027</small><p class="over-line">${i('users')}Care team meeting Jan 12</p><p class="over-line">${i('pill')}Medication plan in progress</p>`,
     sections: [
       steps('Plan care before and after release', '', [
