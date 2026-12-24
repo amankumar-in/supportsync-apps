@@ -116,3 +116,6 @@ export const HEADER_LABELS: Record<string, string> = {
   type: 'Note type', contact_method: 'Contact method', place_of_service: 'Place of service', site_id: 'Site', participants: 'Participants', core_services: 'ECM core services', plan: 'Plan',
   service_code: 'Procedure code', modifiers: 'Modifiers', diagnosis_code: 'Diagnosis code', template_form_id: 'Template', narrative: 'Narrative', member_response: 'Member response', content: 'Template answers',
 };
+
+/** Who took part, in one line. A note of a session names the member among the others, so the word is not said again. */
+export const participantsOf = (n: { member_present?: boolean | null; participants?: string | null }): string => [n.member_present === false ? 'Without the member' : /\(Member[,)]/.test(n.participants ?? '') ? null : 'Member', n.participants].filter(Boolean).join(', ');
