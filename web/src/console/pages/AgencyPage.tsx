@@ -11,6 +11,7 @@ import { DataTable } from '../../platform/DataTable';
 import { capi, useConsole, useOperator, useOptions } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { ServiceList } from './ServicesPage';
 import { AuditTable } from './AuditPage';
 import { CopyLink } from './NewAgencyPage';
 import { CellTable } from './ReadinessPage';
@@ -70,6 +71,7 @@ export function AgencyPage() {
 type Dialog = 'edit' | 'agreements' | 'status' | 'reset' | null;
 const signed = (reference: string | null, on: string | null) => (reference ? `${reference}${on ? `, signed ${formatDate(on)}` : ', date not recorded'}` : 'Not on file');
 function Overview({ d, manage }: { d: Detail; manage: boolean }) {
+  const keys = useOperator().data?.keys ?? [];
   const options = useOptions().data;
   const { save, busy, problem, clear } = useSave();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -113,6 +115,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             ]} />
           </Section>
         </Col>
+        {d.info.kind === 'production' && <Col span={24}><ServiceList id={d.agency.id} manage={keys.includes('operations.manage')} /></Col>}
         <Col span={24}>
           <Section title="Administrators" >
             <DataTable<Detail['admins'][number]> rowKey="user_id" size="small" pagination={false} opens={null} dataSource={d.admins} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No administrators' }} columns={[

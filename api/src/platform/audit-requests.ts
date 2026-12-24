@@ -11,7 +11,7 @@ import { audit } from './audit.js';
 import { getObject } from './registry.js';
 
 /** A state of the sign-in or the agency, told by the page itself, and no attempt to reach something. */
-const NO_REFUSAL = ['two_step_required', 'passkey_needed', 'session_locked', 'password_expired', 'agency_closed', 'not_in_package', 'read_only', 'suspended', 'reason_required', 'identity_needed'];
+const NO_REFUSAL = ['two_step_required', 'passkey_needed', 'session_locked', 'password_expired', 'agency_closed', 'not_in_package', 'read_only', 'suspended', 'reason_required', 'identity_needed', 'reference_needed', 'papers_missing'];
 /** Asked by the page itself, again and again, about the person's own things. */
 export const OWN = /^\/api\/(meta|session|me\/|notifications|client-errors|assistant\/|public\/|portal\/|console\/|auth\/|actions\/(open_audit_log|list_record_openings)$)/;
 
@@ -46,7 +46,7 @@ function aboutOf(request: FastifyRequest): { object: string | null; recordId: st
   for (const v of [params.memberId, params.member_id, q.member_id, q.memberId, body.member_id]) if (isUuid(v)) return { object: 'member', recordId: v };
   const other = Object.values(params).find(isUuid); return { object: null, recordId: other ?? null };
 }
-const by = (request: FastifyRequest) => ({ userId: request.staff!.userId, userName: request.staff!.userName, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) });
+const by = (request: FastifyRequest) => ({ ...(request.staff!.support ? { reason: `Support access ${request.staff!.support}` } : {}), userId: request.staff!.userId, userName: request.staff!.userName, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) });
 
 /** A refusal is kept whoever refused: the role, the caseload, another agency's ID, access hours. To the person it reads like every other "not found". */
 export async function noteRefusal(request: FastifyRequest, error: HttpError): Promise<void> {
@@ -60,7 +60,10 @@ export async function noteRefusal(request: FastifyRequest, error: HttpError): Pr
 }
 
 async function noteStep(request: FastifyRequest): Promise<void> {
-  const who = request.staff!; const step = await stepOf(request); if (!step) return; const about = aboutOf(request);
+  const who = request.staff!; const found = await stepOf(request); const about = aboutOf(request);
+  // Of SupportSync's own staff the agency reads every page, list and search, each time.
+  if (who.support) return audit({ agencyId: who.agencyId, ...by(request), action: 'view', ...about, object: about.object ?? (request.params as Record<string, string>)?.object ?? null, summary: found?.title ?? 'Opened a page' });
+  const step = found; if (!step) return;
   const body = request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>) : {}; const q = (request.query ?? {}) as Record<string, unknown>;
   const typed = [body.q, body.search, q.q, q.search].find((v) => typeof v === 'string' && v.trim().length > 1);
   const same = `${who.userId} ${request.method} ${request.routeOptions.url} ${JSON.stringify(request.params ?? {})} ${about.recordId ?? ''}`;
@@ -72,7 +75,7 @@ async function noteStep(request: FastifyRequest): Promise<void> {
 
 export function registerAuditOfRequests(app: FastifyInstance, scopeOf: (request: FastifyRequest) => { trace?: { audited: boolean } } | undefined): void {
   app.addHook('onResponse', async (request, reply) => {
-    if (reply.statusCode >= 400 || !request.staff?.agencyId || OWN.test(request.url.split('?')[0]!) || scopeOf(request)?.trace?.audited) return;
+    if (reply.statusCode >= 400 || !request.staff?.agencyId || (OWN.test(request.url.split('?')[0]!) && !(request.staff.support && !/^\/api\/(meta|session|notifications|client-errors)/.test(request.url))) || scopeOf(request)?.trace?.audited) return;
     await inAgency(request.staff.agencyId, () => noteStep(request)).catch(logFailure('A step could not be written to the audit trail'));
   });
 }

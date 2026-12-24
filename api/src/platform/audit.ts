@@ -47,7 +47,7 @@ export async function audit(entry: AuditEntry, q: typeof query = query): Promise
     [
       entry.agencyId ?? null, entry.userId ?? null, entry.userName && assistantScope() ? `${entry.userName} (assistant)` : entry.userName ?? null, now(), entry.action, entry.object ?? null,
       entry.recordId ?? null, entry.recordLabel ?? null, entry.summary ?? null, entry.changes ? JSON.stringify(entry.changes) : null,
-      entry.reason ?? null, entry.ip ?? null, entry.userAgent ?? null, entry.restricted || null, typeof entry.rows === 'number' ? entry.rows : null,
+      as?.support && !entry.reason?.startsWith('Support access') ? [`Support access ${as.support}`, entry.reason].filter(Boolean).join('. ') : entry.reason ?? null, entry.ip ?? null, entry.userAgent ?? null, entry.restricted || null, typeof entry.rows === 'number' ? entry.rows : null,
       entry.outcome ?? (/refused/.test(entry.action) ? 'refused' : 'allowed'), as?.role ?? null, as?.session ?? null,
     ],
   );

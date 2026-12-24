@@ -4,6 +4,7 @@ import { noteServerError, watchTraffic } from './modules/platform-console/health
 import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
 import { hideProgramIds, seesCodes } from './platform/program-name.js';
 import { CARRIES_AMOUNTS, hideRates, mayHoldRates } from './modules/billing/rates-hidden.js';
+import { supportAnswers } from './modules/platform-console/support-access.js';
 import { registerPens } from './modules/clinical/pen.js';
 import { errorIn as sentenceIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
@@ -146,6 +147,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // No answer with somebody's data is kept by the browser, so Back shows nothing after sign-out. What may be kept says so itself.
   app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.
+  supportAnswers(app);
   registerPens(app);
   // A staff sign-in handed to a signer reaches nothing else until it is unlocked.
   registerHandover(app);

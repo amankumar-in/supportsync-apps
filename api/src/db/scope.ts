@@ -21,7 +21,7 @@ export type Way = keyof typeof WAYS;
 export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
   /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
   /** Who the request is for, so that a notice can say who did it. */ user?: string;
-  /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null };
+  /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
   /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean } }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,

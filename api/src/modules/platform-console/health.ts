@@ -1,6 +1,7 @@
 // How the product is doing: the server, its queues, each agency's connections, the audit chains, storage and errors. It holds counts, codes and times and
 // never a name, a message or a record's content. Each rule below that finds something opens one alert, which closes by itself when the cause is gone.
 // Precedents: Datadog monitors (one open alert per cause, recovery), PagerDuty (acknowledge, assign, incident).
+import { listsToCompare } from './processors.js';
 import { checkAuditChain, linkNewEntries } from '../../platform/audit-chain.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { query, queryAs } from '../../db/client.js';
@@ -87,7 +88,7 @@ async function findings(): Promise<Found[]> {
   const out: Found[] = []; for (const q of await queues()) if (q.late) out.push({ key: `queue:${q.key}`, agency: q.agency_id, severity: 2, title: `${q.name} are waiting too long`, n: q.late }); for (const l of await links()) { if (failing(l, isRare(l.key))) out.push({ key: `link:${l.key}`, agency: l.agency_id, severity: 2, title: `${l.name}: ${l.failed >= TOO_MANY ? 'failures in the last day' : 'the last try failed'}`, n: Math.max(1, l.failed) }); }
   for (const c of await query<{ name: string; agency_id: string | null; n: number | null; detail: string | null }>(`select name, agency_id, n, detail from pc_check where not ok`)) out.push({ key: `check:${c.name}`, agency: c.agency_id, severity: 1, title: { audit_chain: 'The console audit trail does not add up', agency_audit_chain: 'The audit log of an agency does not add up', signature_chain: 'Signature events do not add up', golive_chain: 'Go-live records do not add up', files: 'Files cannot be written and read back' }[c.name] ?? (c.name.startsWith('start:') ? `At the start of the server: ${c.detail}` : c.name), n: c.n ?? 1 });
   const [e] = await query<{ n: number }>(`select count(*)::int as n from pc_server_error where at > $1`, [minutes(15)]); if (e!.n >= 5) out.push({ key: 'server_errors', agency: null, severity: 1, title: 'Server errors in the last 15 minutes', n: e!.n }); const [c] = await query<{ n: number }>(`select count(*)::int as n from client_error where at > $1`, [minutes(60)]); if (c!.n >= 10) out.push({ key: 'browser_errors', agency: null, severity: 2, title: 'Screens that failed in the last hour', n: c!.n });
-  const [old] = await query<{ at: Date | null }>(`select max(at) as at from pc_check where name = 'audit_chain'`); if (old?.at && old.at < minutes(36 * 60)) out.push({ key: 'daily_checks', agency: null, severity: 2, title: 'The daily checks did not run', n: 1 }); return out;
+  const [old] = await query<{ at: Date | null }>(`select max(at) as at from pc_check where name = 'audit_chain'`); if (old?.at && old.at < minutes(36 * 60)) out.push({ key: 'daily_checks', agency: null, severity: 2, title: 'The daily checks did not run', n: 1 }); for (const l of await listsToCompare()) out.push({ key: 'service_list', agency: l.agency, severity: 3, title: l.title, n: 1 }); return out;
 }
 /** One open alert for one cause. It is told once, and closes when the cause is gone. */
 export async function evaluateAlerts(): Promise<{ opened: number; closed: number }> {

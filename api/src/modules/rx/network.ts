@@ -31,14 +31,15 @@ let current: PrescribingNetwork = noNetwork;
 export const network = (): PrescribingNetwork => current;
 /** Whatever vendor is connected, the last check before anything leaves is here. */
 export function setNetwork(next: PrescribingNetwork): void {
+  const leaving = (agencyId: string) => beforeLeaving(agencyId, 'prescribing', { service: 'prescribing', provider: next.name });
   current = next === noNetwork ? noNetwork : {
     ...next,
-    send: async (r) => { await beforeLeaving(r.agencyId, 'prescribing'); return next.send(r); },
-    cancel: async (r) => { await beforeLeaving(r.agencyId, 'prescribing'); return next.cancel(r); },
-    answerRequest: async (r) => { await beforeLeaving(r.agencyId, 'prescribing'); return next.answerRequest(r); },
-    drugWarnings: async (r) => { await beforeLeaving(r.agencyId, 'prescribing'); return next.drugWarnings(r); },
-    coverage: async (r) => { await beforeLeaving(r.agencyId, 'prescribing'); return next.coverage(r); },
-    priorAuthorization: async (r) => { await beforeLeaving(r.agencyId, 'prescribing'); return next.priorAuthorization(r); },
-    medicationHistory: async (r) => { await beforeLeaving(r.agencyId, 'prescribing'); return next.medicationHistory(r); },
+    send: async (r) => { await leaving(r.agencyId); return next.send(r); },
+    cancel: async (r) => { await leaving(r.agencyId); return next.cancel(r); },
+    answerRequest: async (r) => { await leaving(r.agencyId); return next.answerRequest(r); },
+    drugWarnings: async (r) => { await leaving(r.agencyId); return next.drugWarnings(r); },
+    coverage: async (r) => { await leaving(r.agencyId); return next.coverage(r); },
+    priorAuthorization: async (r) => { await leaving(r.agencyId); return next.priorAuthorization(r); },
+    medicationHistory: async (r) => { await leaving(r.agencyId); return next.medicationHistory(r); },
   };
 }

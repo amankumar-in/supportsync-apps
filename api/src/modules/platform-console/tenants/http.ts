@@ -153,7 +153,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   // ---- operators ----
   app.get('/api/console/operators', async (request) => {
     await requireOperator(request, 'operators.manage');
-    return { keys: OPERATOR_KEYS, operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
+    return { keys: OPERATOR_KEYS, operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
   });
   const operatorBody = z.object({ role: z.enum(['admin', 'operator']), title: z.string().max(120).nullish(), keys: z.array(z.enum(Object.keys(OPERATOR_KEYS) as [string, ...string[]])).max(40), scope_agency_id: z.uuid().nullish(), ends_on: day.nullish() });
   const saveOperator = async (userId: string, b: z.infer<typeof operatorBody>) => {

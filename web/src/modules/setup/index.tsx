@@ -9,6 +9,7 @@ registerModule({
     { path: 'settings/:section', element: lazy(() => import('./PersonalSettingsPage').then((m) => ({ default: m.PersonalSettingsPage }))) },
     { path: 'admin/todo', element: lazy(() => import('./TodoSetupPage').then((m) => ({ default: m.TodoSetupPage }))) },
     { path: 'admin/security', element: lazy(() => import('./AdminSecurityPage').then((m) => ({ default: m.AdminSecurityPage }))) },
+    { path: 'admin/support-access', element: lazy(() => import('../security/SupportAccess').then((m) => ({ default: m.SupportAccessPage }))) },
     { path: 'admin', element: lazy(() => import('./AdminHomePage').then((m) => ({ default: m.AdminHomePage }))) },
   ],
   nav: [
