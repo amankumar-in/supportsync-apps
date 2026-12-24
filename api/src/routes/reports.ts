@@ -56,7 +56,7 @@ const measureSpec = z.object({
 const scope = z.enum(['all', 'team', 'mine']);
 const definitionSchema = z.object({
   object: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Choose a record type.'),
-  columns: z.array(z.object({ field: ref, label: z.string().max(80).optional() })).max(40).default([]),
+  columns: z.array(z.object({ field: ref, label: z.string().max(80).optional(), fill: z.array(z.object({ label: z.string().max(80), field: ref })).max(20).optional() })).max(40).default([]),
   filters: z.array(filter).max(30).default([]),
   match: z.enum(['and', 'or']).default('and'),
   logic: z.string().max(200).optional().nullable().transform((v) => v ?? undefined),

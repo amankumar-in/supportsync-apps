@@ -1,7 +1,7 @@
 import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
-import { announceChange } from './refresh';
+import { announceChange, fillsPanel } from './refresh';
 import { restrictedHeader } from './restricted';
 
 const AGENCY_KEY = 'supportsync.agencyId';
@@ -29,7 +29,7 @@ function headers(json: boolean, extra?: HeadersInit): HeadersInit {
 }
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, headers: extra, ...rest } = init;
+  const { json, headers: extra, ...rest } = init; const asks = fillsPanel();
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -41,7 +41,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   } catch {
     throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
-  if (response.ok && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
+  if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {

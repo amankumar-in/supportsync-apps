@@ -29,6 +29,21 @@ describe.skipIf(!url)('the library of ready-made reports', () => {
     expect(wrong).toEqual([]);
   }, 240_000);
 
+  it('names what is missing on an enrollment, and each part leads to a field that can be filled in', async () => {
+    const m = await b.member({ auth: false }); await b.sql(`update o_member set county = null where id = $1`, [m.member.id]); const e = await episode(m.member.id); const { getObject } = await import('../../src/platform/registry.js');
+    const r = await report('enrollment_details_missing'); const row = r.details!.rows.find((x) => x.id === e.id)!; const column = r.details!.columns.find((c) => c.fill)!; const at = r.details!.columns.indexOf(column);
+    expect(String(row.values[at])).toContain('County.'); const member = r.details!.columns.find((c) => c.field === 'member_id')!; expect(row.links[member.id]).toEqual({ object: 'member', id: m.member.id });
+    const formula = library.libraryReport('enrollment_details_missing')!.definition.calcs!.find((c) => c.id === 'missing')!.formula;
+    for (const { label, field } of column.fill!) { expect(formula, label).toContain(`"${label}. "`); const on = field.startsWith('member_id.') ? 'member' : 'episode'; const f = getObject(on)!.fields.find((x) => x.key === field.split('.').at(-1)); expect([label, Boolean(f), Boolean(f?.readOnly)]).toEqual([label, true, false]); }
+  }, 60_000);
+
+  it('gives somebody who does not see rates the counts of a report about money, and says which amounts were left out', async () => {
+    const x = await b.approvedClaim(); await b.sql(`update o_claim set submitted_at = now(), status = 'submitted' where id = $1`, [x.claim.id]);
+    const ctx = { ...b.ctx, can: (p: string) => p !== 'rate.view' && b.ctx.can(p) } as typeof b.ctx; const def = library.libraryReport('ar_summary')!.definition; const as = (d: any) => run.runReport(ctx, d, { details: { page: 1, pageSize: 5 } } as any);
+    const all = await run.runReport(b.ctx, def, {} as any); const r = await as(def); expect(r.measures.map((m) => m.id)).toEqual(['claims']); expect(totals(r).claims).toBe(totals(all).claims); expect(Number(totals(r).claims)).toBeGreaterThan(0); expect(r.warnings.join()).toMatch(/does not show amounts\. Left out: Billed, Paid/);
+    await expect(as({ ...def, chart: { type: 'metric', measure: 'balance' } })).rejects.toThrow(/cannot use in a report/); await expect(as({ ...def, filters: [...def.filters!, { field: 'balance', op: 'gt', value: 100 }] })).rejects.toThrow(/cannot use in a report/);
+  }, 60_000);
+
   it('counts the state of every charge once', async () => {
     const x = await b.approvedClaim(); const held = await b.member({ auth: false }); await b.signedNote(held.member.id);
     const [plain] = await b.sql<any>(`select count(*)::int as n from o_service_line where agency_id = $1 and voided_at is null and deleted_at is null`, [b.ctx.agency.id]);
