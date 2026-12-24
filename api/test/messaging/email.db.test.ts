@@ -108,4 +108,12 @@ describe.skipIf(!url)('email', () => {
     const saved = await act('save_message_file', { message_id: msg.id, file_id: msg.attachments[0].id }); expect(saved.code, JSON.stringify(saved.body)).toBe(200); const eml = await app.inject({ url: `/api/messaging/messages/${msg.id}/file`, headers }); expect(eml.body).toContain('Subject: Beds'); expect(eml.body).toContain(Buffer.from('bytes').toString('base64'));
     expect((await receiveEmail(notice, options({})))!.handled).toBe('duplicate'); await receiveEmail({ ...notice, emailId: 'e2' }, options({ html: null, text: ' Unsubscribe. ', message_id: '<u@x>' })); expect(stops).toEqual([c.email]); env.RESEND_API_KEY = was;
   });
+  it('opens the unsubscribe page for a long address, and stops email to it', async () => {
+    const { unsubscribeToken } = await import('../../src/modules/messaging/service.js');
+    const address = `zz.${'long'.repeat(12)}.name@${slug}.example.test`; const url = `/api/messaging/unsubscribe/${unsubscribeToken(agencyId, address)}`;
+    expect(url.length).toBeGreaterThan(150);
+    expect((await app.inject({ url })).body).toContain('Stop email to this address');
+    const done = await app.inject({ method: 'POST', url, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'List-Unsubscribe=One-Click' }); expect(done.body, String(done.statusCode)).toContain('You are unsubscribed');
+    expect(await db.query(`select 1 from msg_optout where agency_id = $1 and address = $2`, [agencyId, address])).toHaveLength(1);
+  });
 });

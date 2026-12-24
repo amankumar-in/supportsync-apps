@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { inAgency } from '../db/scope.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
 import { quietHours } from '../modules/messaging/rules.js';
@@ -687,12 +688,17 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid. Reply to the email with the word “unsubscribe” instead.'));
     return page('Stop email?', `Press the button to stop email to ${escapeHtml(parsed.address)}.`, `<form method="post"><button type="submit">Stop email to this address</button></form>`);
   });
-  app.post<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
-    const parsed = svc.readUnsubscribeToken(request.params.token);
-    reply.header('content-type', 'text/html; charset=utf-8');
-    if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid.'));
-    await setEmailOptOut(parsed.agencyId, parsed.address, true, 'link', null);
-    return page('You are unsubscribed', `We will not send more email to ${escapeHtml(parsed.address)}.`);
+  // A mail client's one-click button and the button on this page both send a plain form, whose fields do not matter.
+  await app.register(async (scope) => {
+    scope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_request, body, done) => done(null, body));
+    scope.post<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
+      const parsed = svc.readUnsubscribeToken(request.params.token);
+      reply.header('content-type', 'text/html; charset=utf-8');
+      if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid.'));
+      // The signed link names the agency; nobody is signed in.
+      await inAgency(parsed.agencyId, () => setEmailOptOut(parsed.agencyId, parsed.address, true, 'link', null));
+      return page('You are unsubscribed', `We will not send more email to ${escapeHtml(parsed.address)}.`);
+    });
   });
 
   await app.register(webhookRoutes);
