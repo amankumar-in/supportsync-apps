@@ -3,6 +3,7 @@
 // Precedent: the note type and encounter setup of behavioral health records, and Epic's sign-time checks.
 import { caseNameSql } from '../../platform/program-name.js';
 import { isEcmType } from '../casework/program-rules.js';
+import { heldIds } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -81,7 +82,9 @@ export function templateFits(ctx: Ctx, form: Row, q: TemplateQuery): boolean {
   const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
   const types = list(form.note_types); const visits = list(form.appointment_type_ids); const credentials = list(form.credentials);
   if (types.length && q.noteType && !types.includes(q.noteType)) return false;
-  if (form.program_id && q.programId !== undefined && form.program_id !== q.programId) return false;
+  const programs = [...list(form.program_ids), ...(form.program_id ? [String(form.program_id)] : [])]; const roles = list(form.role_ids);
+  if (programs.length && q.programId !== undefined && !programs.includes(String(q.programId))) return false;
+  if (roles.length && ctx.membership.id && !heldIds(ctx).some((r) => roles.includes(r))) return false;
   if (visits.length && q.appointmentTypeId !== undefined && !visits.includes(String(q.appointmentTypeId))) return false;
   if (credentials.length) {
     // Credentials are free text such as "LCSW, PPS": any one of them that the template names is enough.

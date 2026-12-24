@@ -10,6 +10,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
+import { useOtherPrograms } from '../../lib/offered';
 import { searchBox } from '../../ui/Choose';
 import { listRecords } from '../../lib/records';
 import { RecordSelect } from '../calendar/shared';
@@ -27,6 +28,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   const [more, setMore] = useState(false);
   const today = agencyToday();
   const templates = useQuery({ queryKey: ['records', 'task_template', 'active'], queryFn: () => listRecords('task_template', { filters: [{ field: 'active', op: 'ne', value: false }], sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }), enabled: open });
+  const others = useOtherPrograms('task_template', { member_id: (Form.useWatch('member_id', form) as string | undefined) ?? memberId }, open);
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<{ queues: Array<{ id: string; name: string }> }>('/api/tasks/queues'), enabled: open });
   const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ memberRequired: string[] }>('/api/tasks/setup'), enabled: open });
   const category = Form.useWatch('type', form) as string | undefined;
@@ -77,7 +79,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
       footer={<Space className="tk-create-foot"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Add task</Button></Space>}>
       <Form form={form} layout="vertical" requiredMark={(label, { required }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label)} initialValues={{ priority: 'normal', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (
-          <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
+          <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).filter((r) => !others.has(String(r.id))).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
         )}
         <Form.Item label="Subject" name="subject" required rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}>
           <AutoComplete autoFocus options={subjects} filterOption={(input, o) => String(o?.value ?? '').toLowerCase().includes(input.toLowerCase())} placeholder="Task" />

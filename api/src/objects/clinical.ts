@@ -163,7 +163,7 @@ defineObject({
     pick('category', 'Category', 'form_category', { required: true, default: 'other' }), pick('status', 'Status', 'form_status', { default: 'draft', readOnly: true }),
     area('description', 'Description'), multi('note_types', 'Note types', 'note_type'), ref('program_id', 'Program', 'program'),
     // Who a note template is offered to, and who approved it (CLIN-040, 055, 057).
-    json('appointment_type_ids', 'Appointment types', { listOf: 'appointment_type' }), tags('credentials', 'Staff credentials'), bool('copy_forward', 'Copy forward allowed', { default: false }),
+    json('appointment_type_ids', 'Appointment types', { listOf: 'appointment_type' }), tags('credentials', 'Staff credentials'), json('program_ids', 'Programs', { listOf: 'program' }), json('role_ids', 'Roles', { listOf: 'role' }), bool('copy_forward', 'Copy forward allowed', { default: false }),
     num('approved_version', 'Approved version', { readOnly: true }), datetime('approved_at', 'Approved date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     tags('languages', 'Languages'), multi('who_may_fill', 'Completed by', 'form_filler'),
     json('draft', 'Draft', { }),
