@@ -146,7 +146,7 @@ const ALL_REPORTS: LibraryReport[] = [
     sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
   }),
   report('ar_summary', 'Accounts receivable summary', 'Billing', 'Billed, allowed, paid, adjusted, written off and still open, by payer.', arSummary(g('payer_id'))),
-  report('ar_summary_by_month', 'Accounts receivable summary by month', 'Billing', 'Billed, paid, adjusted, written off and still open, by month of service.', arSummary(g('service_date', 'month'), { sort: undefined })),
+  report('ar_summary_by_month', 'Accounts receivable summary by month', 'Billing', 'Billed, paid, adjusted, written off and still open, by month of service.', arSummary(g('service_date', 'month'), { sort: undefined, chart: chart('column', 'balance') })),
   report('ar_summary_by_site', 'Accounts receivable summary by site', 'Billing', 'Billed, paid, adjusted, written off and still open, by site.', arSummary(g('site_id'))),
   report('ar_summary_by_provider', 'Accounts receivable summary by provider', 'Billing', 'Billed, paid, adjusted, written off and still open, by staff member who gave the service.', arSummary(g('rendering_user_id'))),
   report('ar_summary_posted', 'Payments and adjustments by posting month', 'Billing', 'Paid, adjusted and written off, by the month in which it was posted.', {

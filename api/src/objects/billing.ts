@@ -387,7 +387,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'billing_transaction', label: 'Ledger entry', plural: 'Ledger', group: 'billing', icon: 'account-book', numberPrefix: 'TX', hidden: true, phi: true, dateField: 'posted_on',
+  key: 'billing_transaction', label: 'Ledger entry', plural: 'Ledger entries', group: 'billing', icon: 'account-book', numberPrefix: 'TX', hidden: true, phi: true, dateField: 'posted_on',
   description: 'Payments, adjustments, write-offs and reversals',
   nameTemplate: '{number} {type}',
   fields: [
