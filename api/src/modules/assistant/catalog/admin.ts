@@ -1,9 +1,12 @@
 // Assistant catalog: security administration routes (/api/admin).
-import { route, skip } from '../catalog.js';
+import { card, route, skip } from '../catalog.js';
 
 route('GET /api/admin/security', 'get_security_policy', 'Get the security policy', 'read', 'Returns the sign-in and password policy and each person\'s sign-in status.');
 route('PUT /api/admin/security', 'update_security_policy', 'Change the security policy', 'final', 'Changes password, idle time, two-step, lockout and access hour rules for everyone. Needs the permission to customize setup.', { fields: { idleMinutes: 'minutes before sign-out', maxHours: 'longest session in hours', requireTwoStep: 'who must use two-step verification', accessHours: 'allowed days and hours' } });
 route('GET /api/admin/sign-ins', 'list_sign_in_history', 'List sign-in history', 'read', 'Lists recent successful and failed sign-ins.', { fields: { outcome: 'success or failed', userId: 'user id', before: 'only before this date and time' } });
-
-skip('sign-in sessions and two-step keys', 'POST /api/admin/users/:id/reset-two-step', 'POST /api/admin/users/:id/sign-out');
-skip('a person proves who they are and signs themselves', 'POST /api/security/signing/check', 'POST /api/security/signing/pin', 'GET /api/security/signing');
+card('POST /api/admin/users/:id/reset-two-step', 'reset_two_step', 'Reset two-step verification', 'Removes the two-step setup of a colleague who lost their device. They are signed out and set it up again at the next sign-in. id: their user id (find_staff).', { does: 'decide', button: 'Reset two-step verification', note: 'They are signed out, and set it up again at their next sign-in.' });
+card('POST /api/admin/users/:id/sign-out', 'sign_out_staff_member', 'Sign a staff member out everywhere', 'Ends every session of a colleague at once. id: their user id (find_staff).', { does: 'decide', button: 'Sign out everywhere', note: 'They have to sign in again on every device.' });
+route('GET /api/security/signing', 'get_my_signing_pin_state', 'See whether I have a signing PIN', 'read', 'Says whether the signed-in person has set a signing PIN.');
+card('POST /api/security/signing/pin', 'set_my_signing_pin', 'Set my signing PIN', 'The person sets, changes or removes their own signing PIN. Password and PIN are typed on the card.', { does: 'secret', button: 'Save signing PIN', note: 'Leave the PIN empty to remove it.', asks: [{ key: 'password', label: 'Your sign-in password', kind: 'secret' }, { key: 'pin', label: 'New PIN, 4 to 12 digits', kind: 'secret', optional: true, clears: true }] });
+// The password or PIN before a signature is asked for by itself, on a card as on a screen (web/src/lib/identity.ts).
+skip('by_itself', 'POST /api/security/signing/check');

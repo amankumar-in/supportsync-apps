@@ -32,7 +32,7 @@ export function SigningInboxPage() {
   const [member, setMember] = useState<string | null>(null);
   const [basis, setBasis] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
-  const [panel, setPanel] = useState<'many' | 'settings' | 'signature' | null>(null);
+  const [panel, setPanel] = useState<'many' | 'settings' | 'signature' | null>(params.get('panel') === 'signature' ? 'signature' : null);
   const phone = useSize() === 'phone';
 
   const all: InboxRow[] = data ? [...new Map([...data.waiting, ...data.drafts, ...data.completed, ...data.closed, ...data.mine].map((r) => [r.id, r])).values()] : [];

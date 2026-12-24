@@ -1,5 +1,5 @@
 // Assistant catalog: Staff: directory, credentials, training, supervision and time off (/api/workforce).
-import { route, skip } from '../catalog.js';
+import { card, route } from '../catalog.js';
 
 route('GET /api/workforce/home', 'get_workforce_overview', 'Get staff overview', 'read', 'Returns the workforce home figures.');
 route('GET /api/workforce/directory', 'list_staff_directory', 'List the staff directory', 'read', 'Lists staff and their details.');
@@ -32,7 +32,6 @@ route('GET /api/workforce/supervision', 'get_supervision_overview', 'Get supervi
 route('GET /api/workforce/supervision/hours/:userId', 'get_supervision_hours', 'Get a supervision hours log', 'read', 'Returns one person\'s supervision hours. userId: the supervisee.');
 route('POST /api/workforce/supervision/hours/submit', 'submit_supervision_hours', 'Submit supervision hours', 'final', 'Submits a week\'s supervision hours for approval.', { fields: { userId: 'staff user id', week: 'a date in the week' } });
 route('GET /api/workforce/supervision/hours/:userId/file', 'export_supervision_hours', 'Download a supervision hours log', 'read', 'The person\'s log as PDF or CSV, without notes or member names. userId: the supervisee.');
-skip('the person signs on the screen', 'POST /api/workforce/supervision/hours/decide', 'POST /api/workforce/supervision/hours/:id/correct');
 route('GET /api/workforce/time-off', 'get_time_off_overview', 'Get time off requests', 'read', 'Returns time off requests and calendar.');
 route('POST /api/workforce/time-off', 'request_time_off', 'Request time off', 'final', 'Sends a time off request for approval.', { fields: { userId: 'staff user id; omit for yourself' } });
 route('POST /api/workforce/time-off/:id/decide', 'decide_time_off_request', 'Approve or deny time off', 'final', 'Approves or denies a pending request of someone else. id: the request.');
@@ -42,5 +41,9 @@ route('POST /api/workforce/checklists', 'start_staff_checklist', 'Start a staff 
 route('GET /api/workforce/productivity', 'get_staff_productivity', 'Get staff productivity', 'read', 'Returns productivity figures.');
 route('GET /api/workforce/settings', 'get_workforce_settings', 'Get workforce settings', 'read', 'Returns credential, training, screening and supervision settings and what is not confirmed.');
 route('PATCH /api/workforce/settings', 'update_workforce_settings', 'Change workforce settings', 'final', 'Changes those settings, including what blocks scheduling or signing, and confirms values against a source.', { fields: { confirm: 'setting key and the source that confirms it' } });
-skip('shows or makes a sign-in invitation link', 'POST /api/workforce/staff', 'GET /api/workforce/staff/:userId/access', 'POST /api/workforce/staff/:userId/invitation');
-skip('file download', 'GET /api/workforce/training/compliance.csv');
+card('POST /api/workforce/supervision/hours/decide', 'decide_supervision_hours', 'Approve or return supervision hours', 'The supervisor approves or returns a week of hours. userId: the staff member; week: its first day.', { does: 'sign', button: 'Save decision', asks: [{ key: 'approve', label: 'Decision', kind: 'choice', options: [[true, 'Approve'], [false, 'Return']] }, { key: 'note', label: 'Note', kind: 'long', optional: true, fill: true }] });
+card('POST /api/workforce/supervision/hours/:id/correct', 'correct_supervision_hours', 'Correct approved supervision hours', 'The supervisor corrects an approved entry. The earlier one stays on file. id: the entry; date, hours.', { does: 'sign', button: 'Correct', asks: [{ key: 'reason', label: 'Reason', kind: 'text', fill: true, max: 500 }] });
+card('POST /api/workforce/staff', 'add_staff_member', 'Add a staff member', 'Makes the staff profile and the sign-in, and shows the invitation link. name, email, roleId; profile for job title, supervisor, start date and so on.', { does: 'link', button: 'Add and invite', note: 'No email goes out. Send them the link yourself.', show: [{ key: 'token', before: '/invite/', label: 'Invitation link', kind: 'link' }], tell: ['id', 'user_id'] });
+route('GET /api/workforce/staff/:userId/access', 'get_staff_access', 'See a staff member’s access', 'read', 'Role, status, seat, sign-ins and whether an invitation is open. userId: from find_staff.');
+card('POST /api/workforce/staff/:userId/invitation', 'renew_staff_invitation', 'Make a new invitation link', 'A new sign-in invitation for a staff member who has not accepted. The earlier link stops working. userId: from find_staff.', { does: 'link', button: 'Make link', note: 'The old link stops working. No email goes out, so send them the new one yourself.', show: [{ key: 'token', before: '/invite/', label: 'Invitation link', kind: 'link' }] });
+card('GET /api/workforce/training/compliance.csv', 'export_training_compliance', 'Export training compliance', 'Who has completed which required training, as a file.', { does: 'file', button: 'Download' });

@@ -2,7 +2,6 @@
 // person something, or reaches a step that needs their click. A step that cannot be undone is stored with its exact input
 // and runs only from the person's own click (decide). The model has no way to click.
 import { NOUNS, type NounKey } from '../../lib/nouns.js';
-import { agencyWords } from '../../platform/engine.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { HttpError, conflict, notFound } from '../../lib/errors.js';
@@ -14,10 +13,13 @@ import { addMessage, conversationOf, history, type Shown, type Step } from './st
 import { assertAssistant } from './settings.js';
 import { GENDERED, noDash } from './wording.js';
 import { cardWords } from './cards.js';
-import { call, cardDetails, doables, forModel, guideFor, pronounsUnknown, runTool, safePath, TOOLS, wrap, type Caller } from './tools.js';
+import type { Ask, CardSpec } from './catalog.js';
+import { agencyPicklists, agencyWords } from '../../platform/engine.js';
+import { isUuid, type Ctx } from '../../lib/context.js';
+import { call, cardDetails, doables, forModel, guideFor, pronounsUnknown, privateLinks, runTool, safePath, TOOLS, withoutOwn, wrap, type Caller } from './tools.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
-export const CONFIG_VERSION = '2026-12-23.13';
+export const CONFIG_VERSION = '2026-12-24.1';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
 
 /** The agency's own nouns. Tools and record types keep their keys. */
@@ -37,10 +39,13 @@ How to work
 - Take what follows from the person’s own words (why, who, when) and use the usual choice for the rest. Do not ask about optional fields. On a card the person sees every value and can still say no.
 - To do something, search find_actions first. If none fits, use create_record or update_record after describe_record_type.
 - An action with effect "final" cannot be undone. Prepare everything and call it once: the app shows the person a card with the facts and they decide. Never say it is done until the result says so.
+- You can do everything the person can do. Files to download, files to add, links, codes, passwords, signatures and decisions go on a card in this chat: call the action, leave out what the card asks the person, and do not send them to a page for it.
+- You never see a file, link, code, password or key from a card, and you never ask for one in the chat. When somebody writes a password in the chat, tell them to change it.
+- Coverage, eligibility and authorizations are saved by the person on a card. Say which document or answer each value comes from; when there is none, offer to run a check instead.
 - When an action is refused, read the reason, fix the input and try again, or tell the person the reason in plain words. Never work around a check, a hold, a missing approval or a missing consent.
 - When the app refuses to show or change something because of the person’s role, stop there: say that their role does not allow it and who usually can (an administrator, billing, a supervisor). Do not prepare that change.
 - Asked for a member’s next step, or what to do next for them, give “lead” of their case overview, as their page shows it. Mention other open tasks only after it.
-- Signing is the person's own act. Prepare the document, open it, and tell them it is ready to sign.
+- Signing is the person's own act. Prepare the document, open it so that they can read it, then call the signing action: the card for their signature comes in this chat. Never say that you signed.
 
 Facts
 - Never invent a clinical fact, date, code, amount, name, consent or answer. Use only what the app shows or the person said. What is missing stays empty, and you say so.
@@ -69,9 +74,9 @@ How to write
 - Use owe, owes and owed only for money. A report, notice or form is required or due.
 - Say member, never patient or client. Call a person by name, or they. Use she or he only when the record holds the person’s pronouns.`;
 
-export type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Shown; step?: PublicStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'clear' } | { type: 'done'; status: string };
-export interface PublicStep { id: string; title: string; button: string; details: Array<{ label: string; value: string; path?: string }>; status: string; result: string | null; expires_at: string | null }
-export const publicStep = (s: Step): PublicStep => ({ id: s.id, title: s.title, button: s.button ?? s.title, details: s.details ?? [], status: s.status === 'waiting' && s.expires_at && new Date(s.expires_at) < now() ? 'expired' : s.status, result: s.result, expires_at: s.expires_at ? new Date(s.expires_at).toISOString() : null });
+export type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Shown; step?: PublicStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'clear' } | { type: 'private'; items: Array<{ label: string; value: string }> } | { type: 'done'; status: string };
+export interface PublicStep { id: string; title: string; button: string; details: Array<{ label: string; value: string; path?: string }>; status: string; result: string | null; expires_at: string | null; card?: CardSpec | null }
+export const publicStep = (s: Step): PublicStep => ({ id: s.id, title: s.title, button: s.button ?? s.title, details: s.details ?? [], status: s.status === 'waiting' && s.expires_at && new Date(s.expires_at) < now() ? 'expired' : s.status, result: s.result, expires_at: s.expires_at ? new Date(s.expires_at).toISOString() : null, ...(s.card ? { card: s.card } : {}) });
 
 const running = new Map<string, AbortController>();
 export const stopRun = (conversationId: string): boolean => { const a = running.get(conversationId); a?.abort(); return Boolean(a); };
@@ -90,7 +95,9 @@ type Base = Omit<Caller, 'runId'>;
 export async function say(base: Base, conversationId: string, text: string, page: { path?: string | null; title?: string | null } | null, emit: Emit, files: Array<{ id: string; name: string }> = []): Promise<void> {
   await conversationOf(base.ctx, conversationId); await assertAssistant(base.ctx); if (isRunning(conversationId)) throw conflict('The assistant is still working on your last request.');
   const waiting = await query<Step>(`update assistant_step set status = 'cancelled', decided_at = $2 where conversation_id = $1 and status = 'waiting' returning *`, [conversationId, now()]);
-  await closeOpenCalls(conversationId, (c) => (waiting.some((w) => w.call_id === c.id) ? JSON.stringify({ not_done: 'The person did not confirm this step. They wrote something else instead.' }) : c.function.name === 'ask_user' ? JSON.stringify({ answer: 'See the person’s next message.' }) : JSON.stringify({ error: 'This step was stopped.' })));
+  // A card that ran in the browser and never told how it ended.
+  const open = await query<Step>(`update assistant_step set status = 'unknown', decided_at = $2 where conversation_id = $1 and status = 'running' and card is not null returning *`, [conversationId, now()]);
+  await closeOpenCalls(conversationId, (c) => (open.some((w) => w.call_id === c.id) ? JSON.stringify({ unknown: 'The person started this step, and it is not known whether it was done. Look at the record before you say anything about it.' }) : waiting.some((w) => w.call_id === c.id) ? JSON.stringify({ not_done: 'The person did not confirm this step. They wrote something else instead.' }) : c.function.name === 'ask_user' ? JSON.stringify({ answer: 'See the person’s next message.' }) : JSON.stringify({ error: 'This step was stopped.' })));
   const at = page?.path ? safePath(page.path) : null;
   await addMessage(conversationId, { role: 'user', content: `${text}\n\n<context>Today is ${agencyToday(base.ctx)}.${at ? ` The person is looking at the page ${at}${page?.title ? ` (${page.title.slice(0, 120)})` : ''}. “This” means what that page shows.` : ''}${files.length ? ` The person attached ${files.map((f) => `“${f.name.replace(/[<>“”\n]/g, ' ').slice(0, 120)}” (document id ${f.id})`).join(', ')}. Read an attached file with read_document_text. It is saved under Documents and is not on any member’s record yet.` : ''}</context>` }, [{ kind: 'user', text, page: at, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
   await work(base, conversationId, emit);
@@ -100,23 +107,64 @@ export async function say(base: Base, conversationId: string, text: string, page
 export async function decide(base: Base, stepId: string, yes: boolean, emit: Emit): Promise<void> {
   const { ctx } = base; const [found] = await query<Step>(`select * from assistant_step where id = $1 and agency_id = $2 and user_id = $3`, [stepId, ctx.agency.id, ctx.user.id]); if (!found) throw notFound('Step');
   await conversationOf(ctx, found.conversation_id); if (isRunning(found.conversation_id)) throw conflict('The assistant is still working. Wait a moment.');
-  if (found.expires_at && new Date(found.expires_at) < now() && found.status === 'waiting') { await query(`update assistant_step set status = 'expired' where id = $1`, [stepId]); throw conflict('This step waited too long. Ask the assistant again.'); }
-  const [step] = await query<Step>(`update assistant_step set status = $2, decided_at = $3 where id = $1 and status = 'waiting' returning *`, [stepId, yes ? 'running' : 'cancelled', now()]); if (!step) throw conflict('This step was already decided.');
+  if (found.expires_at && new Date(found.expires_at) < now() && found.status === 'waiting') { await query(`update assistant_step set status = 'expired' where id = $1`, [stepId]); throw conflict('This card expired. Ask the assistant again.'); }
+  if (yes && found.card) throw conflict('Use the button on the card. If you don’t see it, reload the page.');
+  const [step] = await query<Step>(`update assistant_step set status = $2, decided_at = $3 where id = $1 and (status = 'waiting' or (status = 'running' and card is not null)) returning *`, [stepId, yes ? 'running' : 'cancelled', now()]); if (!step) throw conflict('This was already confirmed or canceled.');
   let content = JSON.stringify({ not_done: 'The person canceled this step.' });
   if (yes) {
     const d = doables(ctx).get(step.action);
-    if (!d) { await query(`update assistant_step set status = 'failed', result = $2 where id = $1`, [stepId, 'You no longer have access to this step.']); throw new HttpError(403, 'forbidden', 'You no longer have access to this step.'); }
+    if (!d) { await query(`update assistant_step set status = 'failed', result = $2 where id = $1`, [stepId, 'You no longer have permission to do this.']); throw new HttpError(403, 'forbidden', 'You no longer have permission to do this.'); }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', summary: `Confirmed a step prepared by the assistant: ${step.title}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    const q = d.request(step.input); const r = await call({ ...base, runId: step.run_id }, q.method, q.url, q.body); const ok = r.status < 400; const message = ok ? null : String((r.body as { message?: string }).message ?? 'It did not work.');
-    await query(`update assistant_step set status = $2, result = $3 where id = $1`, [stepId, ok ? 'done' : 'failed', message]); content = ok ? wrap(r.body, ctx.agency.timezone) : JSON.stringify({ error: message, fields: (r.body as { fields?: unknown }).fields }); if (ok) emit({ type: 'changed' });
+    const q = d.request(step.input); const r = await call({ ...base, runId: step.run_id }, q.method, q.url, q.body); const ok = r.status < 400;
+    // A step that turns out to need a signature goes on in the person's own browser, which asks who they are.
+    if (r.status === 403 && (r.body as { code?: string }).code === 'identity_needed') { const [asks] = await query<Step>(`update assistant_step set status = 'waiting', card = $2, expires_at = $3 where id = $1 returning *`, [stepId, JSON.stringify({ does: 'sign', button: step.button ?? step.title }), new Date(now().getTime() + CONFIRM_MINUTES * 60_000)]); emit({ type: 'shown', item: { kind: 'confirm', step_id: stepId }, step: publicStep(asks!) }); return emit({ type: 'done', status: 'waiting' }); }
+    const message = ok ? null : String((r.body as { message?: string }).message ?? 'That didn’t work. Try again, or do it on the page.');
+    await query(`update assistant_step set status = $2, result = $3 where id = $1`, [stepId, ok ? 'done' : 'failed', message]); content = ok ? wrap(r.body, ctx.agency.timezone) : JSON.stringify({ error: message, fields: (r.body as { fields?: unknown }).fields }); if (ok) { emit({ type: 'changed' }); const once = privateLinks(r.body); if (once.length) emit({ type: 'private', items: once }); }
   }
   const [after] = await query<Step>(`select * from assistant_step where id = $1`, [stepId]); emit({ type: 'shown', item: { kind: 'confirm', step_id: stepId }, step: publicStep(after!) });
-  await addMessage(step.conversation_id, { role: 'tool', tool_call_id: step.call_id, content }, null);
+  await goOn(base, step, content, emit);
+}
+
+/** Tells the model how a step ended and lets it go on. */
+async function goOn(base: Base, step: Step, content: string, emit: Emit): Promise<void> {
+  const { ctx } = base; await addMessage(step.conversation_id, { role: 'tool', tool_call_id: step.call_id, content }, null);
   // Another card of the same turn may still wait; the assistant goes on after the last one.
-  const [left] = await query(`select 1 from assistant_step where conversation_id = $1 and status = 'waiting' and run_id = $2`, [step.conversation_id, step.run_id]); if (left) return emit({ type: 'done', status: 'waiting' });
+  const [left] = await query(`select 1 from assistant_step where conversation_id = $1 and (status = 'waiting' or (status = 'running' and card is not null)) and run_id = $2`, [step.conversation_id, step.run_id]); if (left) return emit({ type: 'done', status: 'waiting' });
   await assertAssistant(ctx); await work(base, step.conversation_id, emit);
 }
 
+// ---------- A card that the person's own browser runs ----------
+
+/** The card as it is kept: its choices filled in from the lists, and the assistant's suggestions beside the fields they are for. No answer is ever written here. */
+async function cardFor(ctx: Ctx, spec: CardSpec, input: Record<string, unknown>): Promise<{ card: CardSpec; input: Record<string, unknown> }> {
+  const lists = spec.asks?.some((a) => a.list) ? new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options])) : null; const rest = { ...input };
+  const asks = (spec.asks ?? []).map((a): Ask & { value?: string } => { const value = a.fill && typeof rest[a.key] === 'string' ? String(rest[a.key]) : undefined; delete rest[a.key]; return { ...a, ...(a.list ? { options: (lists!.get(a.list) ?? []).filter((o) => o.active !== false).map((o) => [o.value, o.label] as [string, string]) } : {}), ...(value ? { value } : {}) }; });
+  return { card: { ...spec, ...(asks.length ? { asks } : {}) }, input: rest };
+}
+const mine = async (ctx: Ctx, stepId: string): Promise<Step> => { const [s] = await query<Step>(`select * from assistant_step where id = $1 and agency_id = $2 and user_id = $3 and card is not null`, [stepId, ctx.agency.id, ctx.user.id]); if (!s) throw notFound('Step'); await conversationOf(ctx, s.conversation_id); return s; };
+/** The request that the card's button sends, handed to the browser of the person it was made for. What they type or choose is added there and goes to the route alone. `again`: the last try did not say how it ended. */
+export async function takeCard(ctx: Ctx, stepId: string, again: boolean): Promise<{ method: string; url: string; body?: unknown }> {
+  const s = await mine(ctx, stepId); const d = doables(ctx).get(s.action); if (!d) throw new HttpError(403, 'forbidden', 'You no longer have permission to do this.');
+  if (s.status !== 'ready') {
+    if (isRunning(s.conversation_id)) throw conflict('The assistant is still working. Wait a moment.');
+    if (s.status === 'waiting' && s.expires_at && new Date(s.expires_at) < now()) { await query(`update assistant_step set status = 'expired' where id = $1`, [stepId]); throw conflict('This card expired. Ask the assistant again.'); }
+    const [taken] = await query(`update assistant_step set status = 'running', decided_at = $2 where id = $1 and status = any($3) returning id`, [stepId, now(), again ? ['waiting', 'running'] : ['waiting']]); if (!taken) throw conflict('This was already confirmed or canceled.');
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', summary: `Confirmed a step prepared by the assistant: ${s.title}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  }
+  return d.request(s.input);
+}
+/** An id, a number, yes or no, a short stored word, or an address inside the app: nothing else of an answer is passed on. */
+const tellable = (v: unknown): boolean => typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && (isUuid(v) || /^[a-z]{2,16}(_[a-z]{2,16}){0,3}$/.test(v) || (/^\/[\w\-./]{1,200}$/.test(v) && !privateLinks(v).length)));
+/** How the step ended in the browser. After a fault the card waits again: the reason stands on the card, and is not sent here. */
+export async function reportCard(base: Base, stepId: string, ok: boolean, told: Record<string, unknown>, emit: Emit): Promise<void> {
+  const s = await mine(base.ctx, stepId); if (s.status === 'ready') return emit({ type: 'done', status: 'done' });
+  const [after] = await query<Step>(`update assistant_step set status = $2, expires_at = $3 where id = $1 and status = 'running' returning *`, [stepId, ok ? 'done' : 'waiting', ok ? s.expires_at : new Date(now().getTime() + CONFIRM_MINUTES * 60_000)]); if (!after) throw conflict('This was already confirmed or canceled.');
+  emit({ type: 'shown', item: { kind: 'confirm', step_id: stepId }, step: publicStep(after) }); if (!ok) return emit({ type: 'done', status: 'waiting' });
+  const facts = Object.fromEntries((s.card?.tell ?? []).filter((k) => tellable(told[k])).map((k) => [k, told[k]])); await goOn(base, s, JSON.stringify({ done: true, ...facts }), emit);
+}
+
+/** The line above a card, when the model wrote none. */
+const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? 'Select Download to get the file.' : card?.asks?.some((a) => a.kind === 'file') ? 'Choose the file here.' : card?.asks?.some((a) => a.kind === 'secret') ? 'Type it here. I can’t see it.' : card?.does === 'sign' ? 'Read it first, then sign here.' : 'Check this before you confirm.');
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, started_at) values ($1, $2, $3, $4, 'running', $5, $6) returning id`, [ctx.agency.id, conversationId, ctx.user.id, ctx.role.key, CONFIG_VERSION, now()]);
@@ -128,12 +176,12 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       if (turn >= MAX_CALLS) { error = 'This took too many steps, so I stopped. Tell me to go on, or ask for a smaller part.'; status = 'stopped'; await addMessage(conversationId, null, [{ kind: 'error', text: error }]); emit({ type: 'shown', item: { kind: 'error', text: error } }); break; }
       const past = trim(await history(conversationId)); const reply = await complete({ agencyId: ctx.agency.id, messages: [system, ...past], tools: TOOLS, userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
       used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
-      const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
+      const said: ChatMessage = reply.message.tool_calls ? { ...reply.message, tool_calls: reply.message.tool_calls.map((t) => ({ ...t, function: { ...t.function, arguments: keptArguments(t.function.arguments, all) } })) } : reply.message; const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
       // An answer about rules is checked against what was read before anyone sees it.
       if (rules && words && !calls.length) {
         const reads = past.flatMap((m) => (m.role === 'tool' ? readsIn(m.content) : [])); const wrong = citationProblems(words, reads);
         if (wrong.length) {
-          await addMessage(conversationId, reply.message, null);
+          await addMessage(conversationId, said, null);
           if (!sentBack) { sentBack = true; await addMessage(conversationId, { role: 'user', content: `<check>The person has not seen your answer. It has these problems:\n- ${wrong.join('\n- ')}\nWrite the whole answer again without them. Do not mention this check.</check>` }, null); continue; }
           const names = new Map((await query<{ id: string; title: string }>(`select id::text, title from guidance_source where id = any($1::uuid[])`, [[...new Set(reads.map((r) => r.source_id))]])).map((s) => [s.id, s.title])); const text = fallback(reads.slice(-8), names);
           await addMessage(conversationId, null, [{ kind: 'text', text }]); emit({ type: 'shown', item: { kind: 'text', text } }); break;
@@ -141,10 +189,10 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       }
       // The person is about to read this: a guessed gender goes back once, with every open call answered.
       const asking = calls.filter((t) => t.function.name === 'ask_user'); if (reworded < 2 && calls.length === asking.length && GENDERED.test(`${words} ${asking.map((t) => t.function.arguments).join(' ')}`) && (await pronounsUnknown(c))) {
-        reworded += 1; emit({ type: 'clear' }); await addMessage(conversationId, reply.message, null); const why = 'The person has not seen this. The record does not hold the member’s pronouns: write the member’s name or “they” instead of she, her, he, his, Ms. or Mr., and send the whole answer again. Do not mention this check.';
+        reworded += 1; emit({ type: 'clear' }); await addMessage(conversationId, said, null); const why = 'The person has not seen this. The record does not hold the member’s pronouns: write the member’s name or “they” instead of she, her, he, his, Ms. or Mr., and send the whole answer again. Do not mention this check.';
         for (const t of asking) await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: JSON.stringify({ error: why }) }, null); if (!asking.length) await addMessage(conversationId, { role: 'user', content: `<check>${why}</check>` }, null); continue;
       }
-      await addMessage(conversationId, reply.message, words ? [{ kind: 'text', text: words }] : null); if (words) emit({ type: 'shown', item: { kind: 'text', text: words } });
+      await addMessage(conversationId, said, words ? [{ kind: 'text', text: words }] : null); if (words) emit({ type: 'shown', item: { kind: 'text', text: words } });
       if (!calls.length) break;
       let pause: string | null = null;
       for (const t of calls) {
@@ -153,16 +201,17 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         const o = enough ? { model: JSON.stringify({ note: 'You have searched enough. Answer now with what you found, and say what the library does not hold.' }), ok: true, title: 'Search rules and guidance' } as Awaited<ReturnType<typeof runTool>> : await runTool(c, t.function.name, t.function.arguments, all); const effect = t.function.name === 'run_action' ? all.get(callName(t))?.effect ?? 'read' : o.changed ? 'change' : 'read';
         if (o.confirm) {
           const own = await cardWords(ctx, o.confirm.doable.name, o.confirm.input);
-          const before: Shown[] = [...(own?.steps ?? []).map((title) => ({ kind: 'step' as const, title, ok: true, one: `card:${t.id}:${title}` })), ...(own?.lead || !words ? [{ kind: 'text' as const, text: own?.lead ?? 'Please check this and confirm.' }] : [])];
-          if (before.length) { await addMessage(conversationId, null, before); for (const item of before) emit({ type: 'shown', item }); } const details = own?.details ?? await cardDetails(ctx, o.confirm.doable, o.confirm.input); const expires = new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
-          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at, button) values ($1, $2, $3, $4, $5, $6, $7, 'final', $8, $9, 'waiting', $10, $11, $12) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, own?.title ?? o.title, JSON.stringify(o.confirm.input), JSON.stringify(details), now(), expires, own?.button ?? null]);
-          const item: Shown = { kind: 'confirm', step_id: s!.id }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item, step: publicStep(s!) }); pause = 'waiting'; continue;
+          const before: Shown[] = [...(own?.steps ?? []).map((title) => ({ kind: 'step' as const, title, ok: true, one: `card:${t.id}:${title}` })), ...(own?.lead || !words ? [{ kind: 'text' as const, text: own?.lead ?? leadOf(o.confirm.card) }] : [])];
+          if (before.length) { await addMessage(conversationId, null, before); for (const item of before) emit({ type: 'shown', item }); } const made = o.confirm.card ? await cardFor(ctx, o.confirm.card, o.confirm.input) : { card: null, input: o.confirm.input }; const file = made.card?.does === 'file'; const button = own?.button ?? made.card?.button ?? null;
+          const details = [...(o.confirm.warn ? [{ label: 'Safety hold', value: o.confirm.warn }] : []), ...(own?.details ?? await cardDetails(ctx, o.confirm.doable, made.input))]; const expires = file ? null : new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
+          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at, button, card) values ($1, $2, $3, $4, $5, $6, $7, $13, $8, $9, $14, $10, $11, $12, $15) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, own?.title ?? o.title, JSON.stringify(made.input), JSON.stringify(details), now(), expires, button, file ? 'read' : 'final', file ? 'ready' : 'waiting', made.card ? JSON.stringify(made.card) : null]);
+          const item: Shown = { kind: 'confirm', step_id: s!.id }; await addMessage(conversationId, file ? { role: 'tool', tool_call_id: t.id, content: JSON.stringify({ ready: true, note: 'A card with the file is in the chat. The person downloads it there. You do not see the file. Do not say that it was downloaded.' }) } : null, [item]); emit({ type: 'shown', item, step: publicStep(s!) }); if (!file) pause = 'waiting'; continue;
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }
         if (['search_guidance', 'read_guidance_pages'].includes(callName(t))) rules = true;
         const quiet = ['find_actions', 'describe_record_type', 'get_help'].includes(t.function.name); const items: Shown[] = [...(quiet ? [] : [{ kind: 'step' as const, title: o.title, ok: o.ok, ...(o.read ? { read: o.read } : {}), ...(o.did ? { did: o.did } : {}), ...(o.one ? { one: o.one, link: o.link } : {}) }]), ...(o.open ? [{ kind: 'open' as const, ...o.open }] : [])].filter((x) => !(x.kind === 'step' && o.open));
-        await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: o.model }, items.length ? items : null); for (const item of items) emit({ type: 'shown', item }); if (o.changed && o.ok) emit({ type: 'changed' });
-        if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
+        await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: o.model }, items.length ? items : null); for (const item of items) emit({ type: 'shown', item }); if (o.changed && o.ok) emit({ type: 'changed' }); if (o.private) emit({ type: 'private', items: o.private });
+        if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments, all), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
       }
       if (pause) { status = pause; break; }
       await assertAssistant(ctx);
@@ -177,7 +226,9 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
   }
 }
 const callName = (t: ToolCall): string => { if (t.function.name !== 'run_action') return t.function.name; try { return String((JSON.parse(t.function.arguments) as { name?: unknown }).name ?? ''); } catch { return ''; } };
-const safeJson = (raw: string): string => { try { return JSON.stringify(forModel(JSON.parse(raw)) ?? {}); } catch { return '{}'; } };
+/** A call as it is kept and sent on: what only the person may give (a password, a code) is taken out, even when the model wrote it. */
+const keptArguments = (raw: string, all: ReturnType<typeof doables>): string => { try { const v = JSON.parse(raw) as { name?: string; input?: Record<string, unknown> }; if (v.input && typeof v.input === 'object') v.input = withoutOwn(v.input, all.get(String(v.name))); return JSON.stringify(v); } catch { return raw; } };
+const safeJson = (raw: string, all: ReturnType<typeof doables>): string => { try { return JSON.stringify(forModel(JSON.parse(keptArguments(raw, all))) ?? {}); } catch { return '{}'; } };
 
 /** A long conversation loses its oldest turns, whole turns at a time, so that no answer is separated from its call. */
 export function trim(messages: ChatMessage[], limit = HISTORY_CHARS): ChatMessage[] {
