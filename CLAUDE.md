@@ -238,6 +238,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Deadlines belong to the workflow step. A module adds the events; it does not keep a second list of steps.
 - **Events**: react to a save with `onRecordEvent(listener)`. Listeners run after the save, must be safe to run twice,
   and must not fail the save. Tests wait for them with `expect.poll`.
+- **Events for other systems** (`modules/developer`): what another system may want to hear is told with one line, `await publish(agencyId, 'eligibility.recorded', { object: 'eligibility_check', id })`, after the save. The event is named in `EVENTS` (`developer/events.ts`), holds
+  the record type, ID and time and never a word about a person; webhooks, retries, the delivery log and `/api/v1/events` do the rest. Added, changed and deleted records are told by themselves.
+- **The agency's API** (`/api/v1`, page Admin, API) offers every record type by itself, through the engine and with the access of its key; what is only read or left out, and why, is in `developer/catalog.ts`. The reference comes from the same code (`openapi.ts`).
+  A change of what an answer holds is a line in `CHANGES` (`versions.ts`) in the same commit; a field is removed only in a new version.
 - **Calendar**: anything with a time is a `calendar_event` made through `modules/scheduling/actions.ts`, so conflicts,
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.

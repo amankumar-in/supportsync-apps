@@ -1,12 +1,12 @@
 /* Work without a connection (modules/offline). */
-.of { max-width: 860px; }
+.of { max-width: calc(var(--ss-panel) * 2); }
 .of-alone { min-height: 100vh; background: var(--ant-color-bg-layout); }
 .of-alone > main { padding: 0 var(--ss-16) var(--ss-48); }
 .of-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: var(--ss-16); min-height: 56px; padding: var(--ss-8) var(--ss-16); background: var(--ss-surface); border-bottom: 1px solid var(--ss-line); }
 .of-bar > div:empty { display: none; }
 .of-logo img { height: 22px; }
 .of-bar-end { margin-left: auto; }
-.of-lock { max-width: 380px; margin: var(--ss-48) auto 0; }
+.of-lock { max-width: var(--ss-auth-wide); margin: var(--ss-48) auto 0; }
 .of-lock h1 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
 .of-none { color: var(--ant-color-text-secondary); }
 .of-rows, .of-lines { margin: 0; padding: 0; list-style: none; }
@@ -17,7 +17,7 @@
 .of-rows small, .of-rows span, .of-lines span { color: var(--ant-color-text-secondary); }
 .of-lines > li { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .of-lines b { font-weight: 600; }
-.of-write { max-width: 720px; }
+.of-write { max-width: 80ch; }
 .of-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--ss-16); }
 .of-foot { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); padding: var(--ss-12) 0; background: var(--ant-color-bg-layout); color: var(--ant-color-text-secondary); }
 .of-foot .is-late { color: var(--ss-bad); font-weight: 600; }
