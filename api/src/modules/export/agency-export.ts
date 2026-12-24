@@ -1,6 +1,7 @@
 // The agency's whole record as files: every record type as a spreadsheet, the documents, and health records as FHIR. Asked for
 // by one person, approved by another, made in the background, and gone after seven days. The bulk FHIR export that a
 // connected system asks for uses the same line. Precedent: Salesforce Data Export; HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
+import { parseCsv } from '../exchange/table.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { closedTags, inAgency, openTags } from '../../db/scope.js';
@@ -42,6 +43,23 @@ const audience = (row: ExportRow): ListOptions['filters'] => (row.group_id ? [{ 
 
 type Step = (words: string) => Promise<void>;
 async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportFile> {
+  const { entries, total } = await recordTables(ctx, row, step); return keep(ctx, 'records.zip', 'Records', total, buildZip(entries, now()), 'application/zip');
+}
+/** Every record of the agency read back from the export's own files, against what the database holds: the record types whose numbers or IDs differ (CONS-266).
+ *  Nothing is written and no file is kept. */
+export async function reconcileExport(agencyId: string): Promise<string[]> {
+  const ctx = await systemCtx(agencyId); const wrong: string[] = [];
+  await closedTags(async () => {
+    const { entries } = await recordTables(ctx, { parts: ['records'], group_id: null } as unknown as ExportRow, async () => {}); const files = new Map(entries.map((e) => [e.name, e.data]));
+    for (const o of await agencyObjects(agencyId)) {
+      const data = files.get(`${o.key}.csv`); const read = data ? parseCsv(data.toString('utf8').replace(/^\uFEFF/, '')).slice(1).filter((r) => r.length > 1).map((r) => r[0]!) : [];
+      const held = await query<{ id: string }>(`select id from ${tableOf(o)} where agency_id = $1 and deleted_at is null`, [agencyId]); const ids = new Set(read);
+      if (read.length !== held.length || held.some((h) => !ids.has(h.id))) wrong.push(o.key);
+    }
+  });
+  return wrong;
+}
+async function recordTables(ctx: Ctx, row: ExportRow, step: Step): Promise<{ entries: Array<{ name: string; data: Buffer }>; total: number }> {
   const lists = new Map((await agencyPicklists(ctx.agency.id)).map((l) => [l.key, new Map(l.options.map((o) => [o.value, o.label]))])); const entries: Array<{ name: string; data: Buffer }> = []; const index: unknown[][] = []; let total = 0;
   for (const o of await agencyObjects(ctx.agency.id)) {
     const about = o.key === 'member' || o.fieldMap.get('member_id')?.ref === 'member'; if (row.group_id && !about) continue;
@@ -60,7 +78,7 @@ async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportF
   const talk = await exportMessages(ctx.agency.id, row.group_id ? await memberIds(ctx, row) : null); for (const t of talk.tables) if (t.rows.length) { entries.push({ name: t.name, data: csv([...t.head], t.rows) }); index.push([t.name, t.title, t.rows.length]); total += t.rows.length; }
   if (!row.group_id) { for (const t of await exportParts(ctx.agency.id)) { entries.push({ name: t.name, data: csv(t.head, t.rows) }); index.push([t.name, t.title, t.rows.length]); total += t.rows.length; } const set = Object.entries(plainSettings(ctx.agency.settings as Record<string, unknown>)); if (set.length) { entries.push({ name: 'settings.csv', data: csv([...SETTINGS_HEAD], set.map(([k, v]) => [k, JSON.stringify(v)])) }); index.push(['settings.csv', 'Settings of the agency', set.length]); total += set.length; } }
   const left: string[][] = [...NOT_IN_EXPORT, ...(Object.keys(PARTS) as Part[]).filter((p) => !row.parts.includes(p)).map((p) => [PARTS[p], 'Not chosen for this export']), ...(row.group_id ? [['Members outside the chosen group', 'And records that belong to no member'], ['Roles, settings, workflows, reports and staff chat', 'They are in an export of the whole agency']] : [])]; entries.unshift({ name: 'not included.csv', data: csv(['Not included', 'About'], left) });
-  entries.unshift({ name: 'index.csv', data: csv(['File', 'What it holds', 'Rows'], index) }); return keep(ctx, 'records.zip', 'Records', total, buildZip(entries, now()), 'application/zip');
+  entries.unshift({ name: 'index.csv', data: csv(['File', 'What it holds', 'Rows'], index) }); return { entries, total };
 }
 /** Everything with a sensitive tag, apart from the rest: the stored values of each table, what belongs to the records, and their files. */
 async function restrictedZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportFile | null> {

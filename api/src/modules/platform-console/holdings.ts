@@ -4,7 +4,8 @@
 // Precedents: Salesforce editions and permission set licenses; Atlassian product access. Research: PL-133, PL-142.
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { addDays, dayIn } from '../../lib/agency-date.js';
+import { platformInfo } from './tenant-info.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { catalogEntry, checkEntitlement, entitlementsOf } from './entitlements.js';
@@ -53,7 +54,14 @@ export const CLOSING: Record<string, string[]> = {
   exchange: ['exchange_file'], workflow: [], workforce: ['time_entry', 'time_card', 'staff_time', 'staff_expense', 'grant_expense', 'grant_measure', 'grant_document_item'], foster: ['foster_person', 'foster_training', 'foster_absence', 'foster_visit', 'foster_hearing', 'foster_statement'],
 };
 /** Held; ended with work still to finish; ended, so that its records can be read and exported but not changed; or never there. Nothing an agency has on file is hidden from the roles that could read it. */
-export function holding(agency: AgencyLike, module: string): Holding { const a = checkEntitlement(agency, module); return a.allowed ? 'held' : a.reason !== 'ended' ? 'absent' : module in CLOSING && !entitlementsOf(agency)?.modules[module]?.closed ? 'closing' : 'read_only'; }
+function standing(agency: AgencyLike, module: string): Holding { const a = checkEntitlement(agency, module); return a.allowed ? 'held' : a.reason !== 'ended' ? 'absent' : module in CLOSING && !entitlementsOf(agency)?.modules[module]?.closed ? 'closing' : 'read_only'; }
+/** Read-only for the days the contract gives after the last day, then hidden (CONS-203). No days recorded: it stays readable, because the period is not confirmed.
+ *  The agency's own full export holds everything either way. */
+export function holding(agency: AgencyLike, module: string): Holding {
+  const h = standing(agency, module); if (h !== 'read_only') return h;
+  const days = platformInfo(agency).graceDays; const grant = entitlementsOf(agency)?.modules[module]; const last = [grant?.to, grant?.closed].filter((d): d is string => Boolean(d)).sort().at(-1);
+  return days != null && last && addDays(last, days) < dayIn(agency.timezone ?? undefined) ? 'absent' : h;
+}
 /** Whether work of this date still counts for the agency: the module is held, or the date is up to its last day and the work is not finished. */
 export const openFor = (agency: AgencyLike, module: string, day: string): boolean => { const h = holding(agency, module); return h === 'held' || (h === 'closing' && day <= String(entitlementsOf(agency)?.modules[module]?.to ?? '')); };
 

@@ -1,4 +1,5 @@
 // Files of a migration: uploading an export, looking at one original, a source file under step-up, and what the reports download.
+import { assertNoFileImport } from '../modules/platform-console/fictional.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fromNodeHeaders } from 'better-auth/node';
 import { z } from 'zod';
@@ -29,7 +30,7 @@ const note = (ctx: Ctx, id: string, summary: string, rows?: number | 'all') => a
 
 export async function migrationRoutes(app: FastifyInstance) {
   app.post<P>('/api/migrations/:id/files', { bodyLimit: 600 * 1024 * 1024 }, async (request, reply) => {
-    const ctx = await requireMember(request); await openProject(ctx, request.params.id!); const file = await request.file({ limits: { fileSize: 512 * 1024 * 1024 } }); if (!file) throw badRequest('File is required.'); const data = await file.toBuffer(); if (file.file.truncated) throw badRequest('The file is larger than 512 MB. Split it into smaller files.');
+    const ctx = await requireMember(request); await openProject(ctx, request.params.id!); assertNoFileImport(ctx.agency); const file = await request.file({ limits: { fileSize: 512 * 1024 * 1024 } }); if (!file) throw badRequest('File is required.'); const data = await file.toBuffer(); if (file.file.truncated) throw badRequest('The file is larger than 512 MB. Split it into smaller files.');
     return reply.code(201).send(await stage(ctx, request.params.id!, file.filename, data, request.query.wave || null));
   });
   app.get<P>('/api/migrations/:id/items/:item/original', async (request, reply) => { const ctx = await requireMember(request); const f = await itemFile(ctx, request.params.id!, z.uuid().parse(request.params.item)); return attach(reply, f.name, f.mime, f.data, true); });

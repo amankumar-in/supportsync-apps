@@ -180,3 +180,14 @@ export async function detail(id: string) {
     difference: difference ? { same: difference.same.length, added: difference.added, removed: difference.removed, relabeled: difference.relabeled } : null, core: core ? { found: core.found, total: core.total, missing: core.missing.map((e) => e.label), confirmed: core.confirmed } : null, log: await logOf(editions.map((e) => e.id)), two_people: await twoPeople() };
 }
 export type { FormDef };
+
+/** The tests of every map in use, run again on the stored file, and a trial fill with made-up values: the forms whose map no longer passes (CONS-266). */
+export async function retestForms(): Promise<{ checked: number; wrong: string[] }> {
+  const wrong: string[] = []; let checked = 0;
+  // Forms whose file is stored here. A form shipped with the product has no file to test and is held by the release's own tests.
+  for (const { id } of await query<{ id: string }>(`select id from pf_template where status = 'active'`)) {
+    const t = await template(id); const m = (await mapsOf(id)).find((x) => x.status === 'active'); if (!m || !(await templateBytes(t.sha256))) continue; checked++;
+    try { if ((await checkMap(t, m)).some((c) => !c.ok) || (await trial(t, m)).problems.length) wrong.push(t.title); } catch { wrong.push(t.title); }
+  }
+  return { checked, wrong };
+}
