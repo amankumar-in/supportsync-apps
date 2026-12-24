@@ -71,12 +71,12 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
       detail: finals[0] ? (formFresh ? `Final ${finals[0].at}.` : `The final Form D is dated ${finals[0].at}, before this authorization began (${since}). Start a new version.`) : forms.some((f) => f.form_kind === 'care_plan' && f.status === 'draft') ? 'A draft is started and not final yet.' : 'Not prepared yet.', fix: { label: 'Open the care plan form', path: formsPath('care_plan') } });
     const [draft] = await query<{ continue_decision: string | null; continue_decided_on: string | null }>(
       `select continue_decision, to_char(continue_decided_on, 'YYYY-MM-DD') as continue_decided_on from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and type = 'reauthorization' and status = 'draft' order by created_at desc limit 1`, [A, memberId]);
-    items.push({ key: 'still_needs', label: 'A person recorded that the member still needs the service', done: draft?.continue_decision === 'continue', state: draft?.continue_decision === 'continue' ? 'ready' : 'missing',
+    items.push({ key: 'still_needs', label: 'Someone recorded that the member still needs the service', done: draft?.continue_decision === 'continue', state: draft?.continue_decision === 'continue' ? 'ready' : 'missing',
       detail: draft?.continue_decision === 'continue' ? `Recorded ${draft.continue_decided_on ?? ''}`.trim() : 'Look at goal progress below and record the decision.' });
     // Anything else the plan wants is shown as not confirmed until the plan's written answer is on the payer record. It never blocks.
     const [extra] = await query<{ items: string | null; ref: string | null }>(`select renewal_items as items, renewal_items_confirmed_ref as ref from o_payer where agency_id = $1 and id = $2`, [A, episode.payer_id ?? null]);
     for (const [index, line] of String(extra?.items ?? '').split('\n').map((l) => l.trim()).filter(Boolean).entries()) {
-      items.push({ key: `extra_${index}`, label: line, done: false, optional: true, state: extra?.ref ? 'missing' : 'to_confirm', detail: extra?.ref ? `The plan confirmed this list: ${extra.ref}. Attach it to the request.` : 'To confirm with the plan: it has not said in writing that a renewal needs this.', fix: { label: 'Open the payer', path: `/o/payer/${String(episode.payer_id)}` } });
+      items.push({ key: `extra_${index}`, label: line, done: false, optional: true, state: extra?.ref ? 'missing' : 'to_confirm', detail: extra?.ref ? `The plan confirmed this list: ${extra.ref}. Attach it to the request.` : 'Confirm with the plan: it hasn’t said in writing that a renewal needs this.', fix: { label: 'Open the payer', path: `/o/payer/${String(episode.payer_id)}` } });
     }
     if (!String(extra?.items ?? '').trim() && !extra?.ref) items.push({ key: 'extra_unknown', label: 'Anything else the plan wants with a renewal', done: false, optional: true, state: 'to_confirm', detail: 'To confirm with the plan. Only the care management plan is published as required; record the plan’s answer on the payer.', fix: { label: 'Open the payer', path: `/o/payer/${String(episode.payer_id)}` } });
   }
@@ -194,7 +194,7 @@ export async function decideContinue(ctx: Ctx, memberId: string, input: { decisi
     await updateRecord(ctx, 'authorization', String(draft.id), { status: 'cancelled' }, { system: true, reason: 'Renewal not sent: the member is ready to step down' });
     // The graduation review opens with where it came from, so that nobody types it again.
     await (await import('./closing.js')).startReview(ctx, String(episode.id), `Renewal ${String(draft.number)}: ${input.note.trim()}`);
-    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description: `Recorded at renewal: ${input.note.trim()}\n\nThe plan is told through its discontinuation form; the current authorization stays as it is.`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
+    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description: `Recorded at renewal: ${input.note.trim()} Notify the plan with its discontinuation form. The current authorization doesn’t change.`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
     return { decision: 'step_down', taskId: task.id };
   }
   return { decision: 'continue', taskId: null };
@@ -252,7 +252,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   // A renewal goes only after a supervisor approved the packet. Changing the packet after approval is a new review.
   if (kind === 'reauthorization' && draft?.packet_review_status !== 'approved') throw badRequest(draft?.packet_review_status === 'pending' ? 'The packet is waiting for its reviewer.' : draft?.packet_review_status === 'returned' ? 'The reviewer returned the packet. Make the changes and send it for review again.' : 'Send the packet to a supervisor for review before it goes to the plan.');
   // A person may send it anyway (the plan may hold different facts), but says why, and that is kept.
-  if (missing.length && !input.overrideReason?.trim()) throw badRequest(`Not ready to send: ${missing.map((i) => inText(i.label)).join('; ')}. Complete these, or say why the request is going without them.`);
+  if (missing.length && !input.overrideReason?.trim()) throw badRequest(`Not ready to send: ${missing.map((i) => inText(i.label)).join('; ')}. Complete these, or explain why you’re sending without them.`);
   const today = todayOf(ctx);
   const requestedOn = input.requestedOn ?? today;
   if (requestedOn > today) throw badRequest('The date sent cannot be in the future.');
@@ -437,7 +437,7 @@ export async function flagExpiring(): Promise<number> {
     if (stage === undefined || (a.sent !== null && a.sent <= stage)) return;
     const people = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'billing_specialist')`, [a.agency_id]);
     const title = left < 0 ? `Authorization ${a.number} has ended with no renewal approved` : `Authorization ${a.number} ends in ${left} ${left === 1 ? 'day' : 'days'}`;
-    const body = left < 0 ? 'Care continues. Services after the end date are recorded and their charges wait until the plan approves a new period.' : `It ends on ${a.end_date}. Start or finish the renewal on the member’s case. This reminder follows your agency’s own setting (${stages.join(', ')} days).`;
+    const body = left < 0 ? 'Care continues. Record services after the end date; their charges are held until the plan approves a new period.' : `It ends on ${a.end_date}. Start or finish the renewal on the member’s case. This reminder follows your agency’s own setting (${stages.join(', ')} days).`;
     for (const userId of new Set([a.owner, ...people.map((p) => p.user_id)].filter(Boolean) as string[])) await notify(a.agency_id, userId, { event: 'authorization.expiring', kind: left < 0 || left <= 7 ? 'warning' : 'info', title, body, link: `/o/member/${a.member_id}?tab=case` });
     if (a.sent === null && left >= 0) await (await import('./auth-use.js')).renewalTask(a.agency_id, a);
     await query(`update o_authorization set expiry_alert_days = $2 where id = $1`, [a.id, stage]);

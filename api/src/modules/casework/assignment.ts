@@ -55,7 +55,7 @@ defineAction({
     if (!chosen) throw fieldError('user_id', 'Choose somebody who works here now.');
     if (!chosen.in_program) throw fieldError('user_id', `${chosen.name} is not set up for this program. An administrator adds them under the program’s staff.`);
     const note = i.note?.trim() ?? '';
-    if (i.role === 'lead' && before && !note) throw fieldError('note', 'Say what the new care manager needs to know.');
+    if (i.role === 'lead' && before && !note) throw fieldError('note', 'Enter notes for the new care manager.');
     if (!ctx.can('episode.edit')) throw forbidden('Your role cannot change the care team.');
     await updateRecord(ctx, 'episode', episode.id, { [field]: i.user_id }, { reason: `${i.role === 'lead' ? 'Lead care manager' : 'Backup'}: ${chosen.name}${note ? `. ${note}` : ''}`.slice(0, 250) });
     let moved = 0;
@@ -74,7 +74,7 @@ defineAction({
 defineAction({
   name: 'request_care_manager_change', title: 'Record that the member asked for a different care manager or provider', effect: 'change', permission: ['episode.view'],
   description: 'Records the request and gives the supervisor a task. A change of provider is the health plan’s decision.',
-  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The case.'), wants: z.enum(['care_manager', 'provider']).describe('What they asked to change.'), note: z.string().trim().min(1, 'Say what the member asked for.').max(2000).describe('Their request, in their words.') }),
+  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The case.'), wants: z.enum(['care_manager', 'provider']).describe('What they asked to change.'), note: z.string().trim().min(1, 'Enter what the member asked for.').max(2000).describe('Their request, in their words.') }),
   run: async (ctx, i) => {
     const episode = await getRecord(ctx, 'episode', i.episode_id);
     const { supervisorOf } = await import('../clinical/common.js');
