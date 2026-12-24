@@ -169,7 +169,7 @@ class Builder {
   }
 
   /** A program beside a member counts as empty for whoever may not read its name. */
-  private column(object: ResolvedObject, field: FieldDef, alias: string): string { return this.options.system ? columnExpr(field, alias) : programColumn(object, field, alias); }
+  private column(object: ResolvedObject, field: FieldDef, alias: string): string { return this.options.system ? columnExpr(field, alias) : programColumn(this.ctx, object, field, alias); }
 
   private join(path: string, from: string, source: ResolvedObject, field: FieldDef, target: ResolvedObject): string {
     const existing = this.aliases.get(path);

@@ -48,7 +48,7 @@ export async function myConsents(view: View, language: FormLanguage) {
   const [rows, names, waiting, agreement, forms] = await Promise.all([
     query<Row>(`select c.*, d.id as copy_id from o_consent c left join o_document d on d.id = c.document_id and d.deleted_at is null where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.signed_on is not null order by c.signed_on desc, c.created_at desc`, [view.agency.id, view.member.id]),
     import('../../platform/engine.js').then(({ picklistOptions }) => picklistOptions(view.agency.id, 'consent_type')).then((o) => new Map(o.map((x) => [x.value, x.label]))),
-    query<{ id: string }>(`select payload->>'revokes' as id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and payload->>'revokes' is not null`, [view.agency.id, view.member.id]),
+    query<{ id: string }>(`select keys->>'revokes' as id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and keys->>'revokes' is not null`, [view.agency.id, view.member.id]),
     agreementOf(view.agency, view.member.id), allForms(view.agency.id),
   ]);
   const draftOk = draftAllowed(view.agency, view.member as never);
@@ -105,7 +105,7 @@ export async function startVisitConsent(view: View, type: VisitConsent, language
   own(view); if (view.preview) throw badRequest('The preview is read-only.');
   const found = await visitConsentForm(view, type, language);
   if (!found) throw conflict('This consent is already on file.');
-  const [open] = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and payload->>'form_key' = $3 order by created_at desc limit 1`, [view.agency.id, view.member.id, found.form.key]);
+  const [open] = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and keys->>'form_key' = $3 order by created_at desc limit 1`, [view.agency.id, view.member.id, found.form.key]);
   if (open) return open.id;
   const request = await startForMember(view, found.form, found.language, language);
   await log(view, 'visit_consent_started', { type });
@@ -121,7 +121,7 @@ export async function stopConsent(view: View, id: string, language: FormLanguage
   const ctx = ctxOf(view);
   if (mine.can_stop === 'sign') {
     if (mine.revocation_waiting) {
-      const [open] = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and payload->>'revokes' = $3 order by created_at desc limit 1`, [view.agency.id, view.member.id, id]);
+      const [open] = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and keys->>'revokes' = $3 order by created_at desc limit 1`, [view.agency.id, view.member.id, id]);
       return { stopped: false, sign: true, request_id: open?.id };
     }
     const form = await getForm(view.agency.id, 'ascmi_revocation');

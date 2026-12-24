@@ -13,7 +13,7 @@ export function ProgramParts({ object, detail }: { object: string; detail: CaseD
     const rows = detail.counts ?? []; if (detail.record.released_on) return null;
     return <Section title="Records held" count={rows.reduce((n, x) => n + x.records, 0)}><DataTable rowKey="object" pagination={{ pageSize: 15, hideOnSinglePage: true }} dataSource={rows} opens={null} locale={{ emptyText: 'No records yet' }} columns={[{ title: 'Record type', dataIndex: 'label', render: (v: string) => <strong>{v}</strong> }, { title: 'Records', dataIndex: 'records', align: 'right' }]} /></Section>;
   }
-  if (detail.record.record_class !== 'member_service' && !(detail.record.terms as Term[] | null)?.length) return null;
+  if (!['member_service', 'billing'].includes(String(detail.record.record_class)) && !(detail.record.terms as Term[] | null)?.length) return null;
   const rows = [
     ...(detail.retention_plans ?? []).map((p) => ({ id: p.id, name: p.name, period: p.period, source: p.source, plan: true, confirmed: p.confirmed, file: null as string | null })),
     ...((detail.record.terms as Term[] | null) ?? []).map((t) => ({ id: t.id, name: t.name, period: periodOf(t), source: t.source, plan: false, confirmed: true, file: t.document_id })),

@@ -38,6 +38,7 @@ import { usePhraseKit } from './PhraseKit';
 import { useNoteDraft } from './useNoteDraft';
 import '../../../styles/careplan.css';
 import '../../../styles/note.css';
+import { OrRestricted } from '../../../modules/security/RestrictedRecords';
 
 const see = (el: Element | null | undefined) => { el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return el; };
 const press = (id: string) => { const el = see(document.getElementById(id)) as HTMLElement | null; window.setTimeout(() => { el?.focus({ preventScroll: true }); el?.click(); }, 250); };
@@ -199,7 +200,7 @@ function NoteScreen({ id }: { id: string }) {
   // changing the template), never because of a background refresh.
   const { meta } = useMeta(); const writes = query.data?.note.status === 'draft' && Boolean(query.data.can.edit); const pen = useDocumentPen('note', id, writes, query.refetch, query.data?.note.updated_at);
   if (query.isLoading) return <Page><Skeleton active paragraph={{ rows: 12 }} /></Page>;
-  if (query.error || !query.data) return <Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page>;
+  if (query.error || !query.data) return <OrRestricted object="note" id={id} status={query.error}><Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page></OrRestricted>;
   const view = query.data;
   return <Page><NoteBody key={`${writes ? pen.copy : `${pen.copy}-read`}`} view={view} reload={pen.restart} tab={pen.pen.tab} writing={writes && pen.pen.state === 'mine'} stopped={penReason(pen.pen, meta.user.id)} pen={pen.pen} /></Page>;
 }

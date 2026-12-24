@@ -53,7 +53,7 @@ defineAction({
   run: async (ctx, i) => {
     if (!ctx.can('service_line.view')) throw forbidden('Your role does not include charges.');
     const today = agencyToday(ctx); const last = addDays(today, i.days - 1); const tz = ctx.agency.timezone; const from = startOfDay(today, tz); const to = startOfDay(addDays(today, i.days), tz);
-    const rows = (await loadRows(ctx.agency.id, from, to)).filter((r) => r.kind === 'appointment'); const { instances } = await expandRows(ctx.agency.id, rows, from, to, tz); const cache = new Map<string, unknown>(); const visits = [];
+    const rows = (await loadRows(ctx.agency.id, from, to, { tagged: true })).filter((r) => r.kind === 'appointment'); const { instances } = await expandRows(ctx.agency.id, rows, from, to, tz); const cache = new Map<string, unknown>(); const visits = [];
     const booked = instances.filter((v) => !INACTIVE_STATUSES.includes(v.row.status) && v.row.status !== 'no_show' && v.row.billable !== false && !v.row.note_id).sort((a, b) => a.start.getTime() - b.start.getTime());
     const names = new Map<string, { name: string; number: string } | null>(); const caseMonths = new Set<string>(); let hidden = 0;
     for (const v of booked) for (const memberId of new Set([v.row.member_id, ...(v.row.is_group ? (v.row.member_ids ?? []) : [])].filter(Boolean) as string[])) {

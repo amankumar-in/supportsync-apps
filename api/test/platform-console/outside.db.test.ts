@@ -39,7 +39,13 @@ describe.skipIf(!url)('a connected service', () => {
     const mine = () => net.mock.calls.filter(([u, i]) => String(u).includes(channel === 'sms' ? 'twilio' : 'resend') && /15555550123|zz@example\.test/.test(String(i?.body))).length; expect(mine()).toBe(0); // Rows that other test files left in the queue go out in the same round.
     // Texts leave only in production; elsewhere they stay in the simulator, whatever keys are there.
     const { env } = await import('../../src/env.js'); const was = env.NODE_ENV; if (channel === 'sms') { expect((await send(await queue(agency.real, channel, 'message'))).simulated).toBe(true); expect(mine()).toBe(0); env.NODE_ENV = 'production'; }
-    try { expect((await send(await queue(agency.real, channel, 'message'))).simulated).not.toBe(true); expect(mine()).toBe(1); } finally { env.NODE_ENV = was; }
+    try {
+      // Without the vendor's agreement on record, nothing goes to a person (COMM-212, 244).
+      const without = await send(await queue(agency.real, channel, 'message')); expect([without.status, mine()], String(without.error)).toEqual(['blocked', 0]); expect(without.error).toContain('not turned on');
+      const { patchPlatformInfo, NO_AGREEMENTS } = await import('../../src/modules/platform-console/tenant-info.js');
+      await patchPlatformInfo(agency.real, { agreements: { ...NO_AGREEMENTS, textVendorSignedOn: '2026-01-02', textRegisteredOn: '2026-01-02', textReviewedOn: '2026-01-02', emailVendorSignedOn: '2026-01-02' } });
+      expect((await send(await queue(agency.real, channel, 'message'))).simulated).not.toBe(true); expect(mine()).toBe(1);
+    } finally { env.NODE_ENV = was; await (await import('../../src/modules/platform-console/tenant-info.js')).patchPlatformInfo(agency.real, { agreements: undefined as never }); }
   });
   it('email: only its own staff’s way in really leaves a demo agency', async () => {
     const m = await send(await queue(agency.demo, 'email', 'staff_invitation', { staff: true })); expect([m.status, Boolean(m.simulated)]).toEqual(['sent', false]);

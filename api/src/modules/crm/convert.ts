@@ -2,6 +2,7 @@
 // Nothing is typed twice, what the person agreed to goes along, and a person or organization that is already on file is used again.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, logFailure } from '../../lib/errors.js';
@@ -68,16 +69,18 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   if (body.payerId && getObject('coverage')) {
     if (!(await openCoverage(ctx, memberId, body.payerId, agencyToday(ctx)))) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: body.payerId, member_number_text: opt(lead.plan_member_id), status: 'active', rank: 1 }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
   }
+  // Words of a restricted lead do not go into the referral to a program that everybody reads.
+  const [to] = lead.sensitive_tags ? await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, body.programId]) : []; const keepsWords = !(lead.sensitive_tags as string[] | null)?.some((t) => t !== to?.tag);
   const masked = (member._masked as string[] | undefined) ?? [];
   const wanted = ORIGIN[String(lead.source)]; const origin = (await picklistOptions(ctx.agency.id, 'referral_origin')).some((o) => o.value === wanted) ? wanted : 'self_or_family';
   const referral = await createRecord(ctx, 'referral', {
     program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin, urgency: lead.rating === 'urgent' ? 'expedited' : 'routine', person_first_name: member.first_name, person_last_name: member.last_name,
     person_dob: member.date_of_birth, person_cin: masked.includes('cin') ? undefined : opt(member.cin), person_phone: opt(member.phone), person_address: referralAddress(member), person_language: opt(member.spoken_language),
-    source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: opt(lead.need), notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
+    source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: keepsWords ? opt(lead.need) : undefined, notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
   });
   await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: agencyToday(ctx) }, { system: true });
   await carryLeadChecks(ctx, lead.id, memberId).catch(logFailure('The eligibility checks of a lead could not be carried over'));
-  return { memberId, referralId: referral.id, ...(referral.sensitive_tags ? { restricted: 'yes' } : {}) };
+  return { memberId, referralId: referral.id, ...(referral.sensitive_tags ? { restricted: 'yes' } : {}), ...(keepsWords ? {} : { words: 'stay' }) };
 }
 
 async function toPartner(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<string, string>> {
@@ -122,13 +125,16 @@ export async function convertLead(ctx: Ctx, leadId: string, body: Input): Promis
   const result = body.mode === 'member' ? await toMember(ctx, lead, body) : await toPartner(ctx, lead, body);
   if (found && (found.hidden || body.unsureIds?.length)) await askSupervisor(ctx, kind, String(result.memberId ?? result.organizationId));
   if (result.contactId) await carryCampaigns(ctx, lead.id, result.contactId);
-  const attempts = result.memberId ? await carryAttempts(ctx, lead.id, result.memberId, result.referralId!) : [];
+  const attempts = result.memberId && !result.words ? await carryAttempts(ctx, lead.id, result.memberId, result.referralId!) : [];
   // The lead's timeline and files travel with it, so nothing said before conversion is lost.
-  const target = result.memberId ? { object: 'member', id: result.memberId } : { object: 'organization', id: result.organizationId! };
-  await query(
+  // About a restricted program they go to the referral, which is as closed as they are; and the lead closes with it, with all that belongs to it.
+  if (result.restricted) { const { tagsFollow } = await import('../security/sensitive-records.js'); const [r] = await openTags('inherit', () => query<{ tags: string[] }>(`select sensitive_tags as tags from o_referral where agency_id = $1 and id = $2`, [ctx.agency.id, result.referralId])); await tagsFollow(ctx, 'lead', { id: lead.id }, [...new Set([...((lead.sensitive_tags as string[] | null) ?? []), ...(r?.tags ?? [])])]); }
+  if (result.words) return { memberId: result.memberId!, referralId: result.referralId! };
+  const target = result.restricted ? { object: 'referral', id: result.referralId! } : result.memberId ? { object: 'member', id: result.memberId } : { object: 'organization', id: result.organizationId! };
+  await openTags('inherit', () => query(
     `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at)
      select agency_id, $3, $4::uuid, type, subject, body, coalesce(meta, '{}'::jsonb) || '{"from_lead": true}'::jsonb, false, occurred_at, user_id, created_at, updated_at from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type <> 'stage_change' and not id = any($5::uuid[])`,
-    [ctx.agency.id, lead.id, target.object, target.id, attempts]);
+    [ctx.agency.id, lead.id, target.object, target.id, attempts]));
   await query(`update attachment set object = $3, record_id = $4 where agency_id = $1 and object = 'lead' and record_id = $2`, [ctx.agency.id, lead.id, target.object, target.id]);
   return result;
 }

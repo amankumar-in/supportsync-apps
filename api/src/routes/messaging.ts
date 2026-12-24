@@ -1,11 +1,16 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
 import { messageFigures } from '../modules/messaging/figures.js';
+import { outNow } from '../modules/tasks/away.js';
+import { quietHours } from '../modules/messaging/rules.js';
 import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
 import '../modules/messaging/member-files.js';
+import '../modules/messaging/mailboxes.js';
+import '../modules/messaging/outside-summary.js';
+import { openSecureEmail, secureFile, secureShape } from '../modules/messaging/secure-email.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';
 import '../modules/messaging/template-versions.js';
@@ -22,7 +27,8 @@ import { enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
+import { officeView } from '../modules/documents/preview.js';
+import { badRequest, fieldError, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch, visibleIds } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
@@ -34,7 +40,7 @@ import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../m
 import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
 import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
-import { keepFile, refusedFile, sendUpload } from '../modules/messaging/files.js';
+import { keepFile, refusedFile, sendUpload, fileBytes } from '../modules/messaging/files.js';
 import type { Ctx } from '../lib/context.js';
 import { recordSetupChange } from '../platform/setup-history.js';
 import { DEFAULT_SETTINGS, type MessagingSettings, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
@@ -43,7 +49,7 @@ const uuid = z.string().uuid();
 const channelEnum = z.enum(['secure', 'sms', 'email', 'note']);
 const purposeEnum = z.enum(['operational', 'action_prompt', 'secure_prompt', 'sensitive']);
 const attachmentList = z.array(z.object({ id: uuid, name: z.string().max(255), mime: z.string().max(120).optional(), size: z.number().optional() })).max(20);
-const personRef = z.object({ object: z.string().optional(), id: uuid.optional(), userId: z.string().optional(), address: z.string().max(200).optional(), name: z.string().max(120).optional() });
+const personRef = z.object({ object: z.string().optional(), id: uuid.optional(), userId: z.string().optional(), address: z.string().max(200).optional(), name: z.string().max(120).optional(), /** In the To line instead of Cc. */ to: z.boolean().optional() });
 const patchSchema = z.object({
   status: z.enum(['open', 'pending', 'closed']).optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().max(30).optional(),
   tags: z.array(z.string().max(40)).max(30).optional(), addTags: z.array(z.string().max(40)).max(30).optional(), removeTags: z.array(z.string().max(40)).max(30).optional(),
@@ -57,7 +63,7 @@ const listSchema = z.object({
 });
 const sendSchema = z.object({
   channel: channelEnum, body: z.string().max(20000).optional(), subject: z.string().max(200).nullable().optional(), templateId: uuid.nullable().optional(), purpose: purposeEnum.optional(), participantId: uuid.nullable().optional(),
-  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
+  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), signatureName: z.string().max(40).nullable().optional(), secure: secureShape.optional(), fromQueueId: z.string().uuid().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
   promptBy: z.enum(['auto', 'sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(), doc: z.unknown().optional(), cc: z.array(copyShape).max(20).optional(), bcc: z.array(copyShape).max(20).optional(), filesChecked: z.boolean().optional(), undo: z.boolean().optional(), draftId: uuid.nullable().optional(),
 });
 
@@ -82,7 +88,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     ]);
     return {
       counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
-      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
+      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, roles: ctx.can('setup.customize') ? await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]) : [], me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
 
@@ -298,7 +304,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const templates = await svc.templatesFor(ctx.agency.id, ctx.user.id);
     if (body.templateId) {
       const r = await svc.renderFor(ctx.agency, templates, body.templateId, person, { name: ctx.user.name, title: ctx.membership.title });
-      return { templateId: r.template.id, name: r.template.name, language: r.template.language, purpose: r.template.purpose, channel: r.template.channel, approved: r.template.approved === true, usedFallback: r.usedFallback, body: r.body, subject: r.subject, missing: r.missing, sms: smsSegments(r.body) };
+      return { templateId: r.template.id, name: r.template.name, language: r.template.language, purpose: r.template.purpose, channel: r.template.channel, approved: r.template.approved === true, usedFallback: r.usedFallback, documentIds: (r.template as { document_ids?: string[] | null }).document_ids ?? [], body: r.body, subject: r.subject, missing: r.missing, sms: smsSegments(r.body) };
     }
     return { fields: mergeFieldsIn(body.text ?? ''), sms: smsSegments(body.text ?? '') };
   });
@@ -311,8 +317,8 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   const ruleFields = {
     name: z.string().trim().min(1, 'Name is required.').max(120), active: z.boolean(), position: z.number().int().min(0).max(1000),
-    when: z.object({ channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
-    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional() }),
+    when: z.object({ trigger: z.enum(['new', 'every', 'unanswered']).optional(), minutes: z.number().int().min(5).max(43200).nullable().optional(), fromContains: z.array(z.string().max(80)).max(20).optional(), subjectContains: z.array(z.string().max(80)).max(20).optional(), office: z.enum(['open', 'closed']).nullable().optional(), channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
+    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional(), replyTemplateId: uuid.nullable().optional() }),
   };
   // A change names only what it changes. Defaults belong to a new rule: in a change they would wipe the conditions that were not sent.
   const ruleChange = z.object(ruleFields).partial(); const newRule = z.object({ ...ruleFields, active: ruleFields.active.default(true), position: ruleFields.position.default(10), when: ruleFields.when.default({}), then: ruleFields.then.default({}) });
@@ -377,23 +383,39 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.get('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const s = await userSetting(ctx.agency.id, ctx.user.id);
-    return { signature: s.signature, signatureDoc: s.signature_doc, undoSeconds: s.undo_seconds, outOfOffice: s.out_of_office };
+    return { signature: s.signature, signatureDoc: s.signature_doc, replySignatureDoc: s.reply_signature_doc, signatures: s.named_signatures, undoSeconds: s.undo_seconds, outOfOffice: s.out_of_office };
   });
   app.patch('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({
-      signature: z.string().max(1000).nullable().optional(), signatureDoc: z.unknown().optional(), undoSeconds: z.union(UNDO_CHOICES.map((n) => z.literal(n))).optional(),
-      outOfOffice: z.object({ from: z.string().nullable(), until: z.string().nullable(), coverUserId: z.string().nullable().optional(), coverQueueId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional() }).optional(),
+      signature: z.string().max(1000).nullable().optional(), signatureDoc: z.unknown().optional(), replySignatureDoc: z.unknown().optional(), undoSeconds: z.union(UNDO_CHOICES.map((n) => z.literal(n))).optional(),
+      signatures: z.array(z.object({ name: z.string().trim().min(1).max(40), doc: z.unknown() })).max(10).optional(),
+      outOfOffice: z.object({ from: z.string().nullable(), until: z.string().nullable(), coverUserId: z.string().nullable().optional(), coverQueueId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional(), autoReply: z.string().max(1000).nullable().optional() }).optional(),
     }).parse(request.body);
     if (body.outOfOffice?.from && body.outOfOffice.until && new Date(body.outOfOffice.until) < new Date(body.outOfOffice.from)) throw badRequest('The return date is before the first day away.');
     if (body.outOfOffice?.coverUserId === ctx.user.id) throw badRequest('Choose someone else to cover for you.');
     // The plain words of a formatted signature are made from it, so that both always say the same.
     const doc = cleanDoc(body.signatureDoc); const signature = body.signatureDoc !== undefined ? { signature_doc: doc, signature: doc ? docText(doc).slice(0, 1000) : null } : body.signature !== undefined ? { signature: body.signature, signature_doc: null } : {};
-    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...signature, ...(body.undoSeconds !== undefined ? { undo_seconds: body.undoSeconds } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
+    const named = body.signatures?.flatMap((x) => { const d = cleanDoc(x.doc); return d ? [{ name: x.name, doc: d }] : []; });
+    if (named && new Set(named.map((x) => x.name.toLowerCase())).size !== named.length) throw badRequest('Give each signature its own name.');
+    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...(named ? { named_signatures: named } : {}), ...signature, ...(body.replySignatureDoc !== undefined ? { reply_signature_doc: cleanDoc(body.replySignatureDoc) } : {}), ...(body.undoSeconds !== undefined ? { undo_seconds: body.undoSeconds } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
     return { ok: true };
   });
 
   // ----- Files shared in conversations and chat -----
+  /** For the person who got a secure email: no sign-in, the link and the password. */
+  const secureHits = new Map<string, number[]>();
+  const secureLimit = (ip: string) => {
+    const at = Date.now(); const recent = (secureHits.get(ip) ?? []).filter((t) => at - t < 60_000);
+    if (recent.length >= 30) throw new HttpError(429, 'too_many_requests', 'Too many requests. Please wait a minute and try again.');
+    recent.push(at); secureHits.set(ip, recent);
+  };
+  const asked = z.object({ password: z.string().max(100).optional(), file_id: z.string().uuid().optional() });
+  app.post<{ Params: { token: string } }>('/api/public/secure-email/:token', async (request) => (secureLimit(request.ip), openSecureEmail(request.params.token, asked.parse(request.body ?? {}).password, request.ip, true)));
+  app.post<{ Params: { token: string } }>('/api/public/secure-email/:token/file', async (request, reply) => {
+    secureLimit(request.ip); const i = asked.parse(request.body ?? {}); return sendUpload(reply, await secureFile(request.params.token, i.password ?? '', i.file_id ?? '', request.ip));
+  });
+
   app.post('/api/messaging/files', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!ctx.can('conversation.edit') && !ctx.can('conversation.view')) throw forbidden();
@@ -410,15 +432,22 @@ export async function messagingRoutes(app: FastifyInstance) {
     return keepFile(ctx.agency.id, { name: file.filename, mime: file.mimetype, data, object: scope, recordId, uploadedBy: ctx.user.id });
   });
 
-  app.get<{ Params: { id: string } }>('/api/messaging/files/:id', async (request, reply) => {
-    const ctx = await requireMember(request);
-    const [row] = await query<{ name: string; mime: string; storage_key: string; object: string | null; record_id: string | null; uploaded_by: string | null }>(`select name, mime, storage_key, object, record_id, uploaded_by from attachment where id = $1 and agency_id = $2 and deleted_at is null and category = 'message'`, [request.params.id, ctx.agency.id]);
+  /** A file of a conversation or channel, for whoever may open where it stands. */
+  const openFile = async (ctx: Awaited<ReturnType<typeof requireMember>>, id: string) => {
+    if (!isUuid(id)) throw notFound('File');
+    const [row] = await query<{ name: string; mime: string; storage_key: string; object: string | null; record_id: string | null; uploaded_by: string | null }>(`select name, mime, storage_key, object, record_id, uploaded_by from attachment where id = $1 and agency_id = $2 and deleted_at is null and category = 'message'`, [id, ctx.agency.id]);
     if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
     if (row.object === 'conversation' && row.record_id) await svc.threadFor(ctx, row.record_id);
     // A file attached to a message not sent yet is only for the person who attached it.
     else if (!row.record_id && row.uploaded_by !== ctx.user.id) throw notFound('File');
     else if (row.object === 'chat_channel' && row.record_id) await chat.channelFor(ctx, row.record_id);
-    return sendUpload(reply, row);
+    return row;
+  };
+  app.get<{ Params: { id: string } }>('/api/messaging/files/:id', async (request, reply) => sendUpload(reply, await openFile(await requireMember(request), request.params.id)));
+  /** Word, Excel and CSV files as safe HTML, so that they are read without leaving the conversation. */
+  app.get<{ Params: { id: string } }>('/api/messaging/files/:id/view', async (request) => {
+    const file = await openFile(await requireMember(request), request.params.id);
+    return { html: await officeView(file.mime, await fileBytes(file)) };
   });
 
   /** An email as a file that other mail programs open. */
@@ -521,29 +550,57 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Notification centre -----
   app.get('/api/messaging/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
+    const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'bookmarked', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), from: z.string().max(64).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
     const at = now();
     const where = ['agency_id = $1', 'user_id = $2', '$3::timestamptz is not null'];
     const params: unknown[] = [ctx.agency.id, ctx.user.id, at];
     if (q.filter === 'archived') where.push('archived_at is not null');
     else if (q.filter === 'snoozed') where.push('snoozed_until > $3 and archived_at is null');
-    else { where.push('archived_at is null', '(snoozed_until is null or snoozed_until <= $3)'); if (q.filter === 'unread') where.push('read_at is null'); if (q.filter === 'mentions') where.push(`(kind = 'mention' or event like '%.mention')`); if (q.filter === 'assigned') where.push(`event like '%assigned'`); if (q.filter === 'approvals') where.push(`(kind = 'approval' or event like 'approval%' or event like 'template.%')`); if (q.filter === 'system') where.push(`(event like 'import.%' or event like 'integration.%' or event like 'calendar.outside' or event = 'broadcast.finished')`); }
+    else if (q.filter === 'bookmarked') where.push('bookmarked_at is not null');
+    else {
+      where.push('archived_at is null', '(snoozed_until is null or snoozed_until <= $3)');
+      if (q.filter === 'unread') where.push('read_at is null');
+      if (q.filter === 'mentions') where.push(`(kind = 'mention' or event like '%.mention')`);
+      if (q.filter === 'assigned') where.push(`event like '%assigned'`);
+      if (q.filter === 'approvals') where.push(`(kind = 'approval' or event like 'approval%' or event like 'template.%')`);
+      if (q.filter === 'system') where.push(`(event like 'import.%' or event like 'integration.%' or event like 'calendar.outside' or event = 'broadcast.finished')`);
+    }
     if (q.kind) { params.push(q.kind); where.push(`kind = $${params.length}`); }
+    if (q.from) { params.push(q.from); where.push(`actor_id = $${params.length}`); }
     const [items, counts] = await Promise.all([
-      query(`select id, kind, event, title, body, link, read_at, snoozed_until, archived_at, created_at from notification where ${where.join(' and ')} order by created_at desc limit 50 offset ${(q.page - 1) * 50}`, params),
+      query<{ link: string | null }>(`select id, kind, event, title, body, link, read_at, snoozed_until, archived_at, bookmarked_at, actor_id, created_at from notification where ${where.join(' and ')} order by created_at desc limit 50 offset ${(q.page - 1) * 50}`, params),
       query<{ total: number; unread: number }>(`select count(*)::int as total, count(*) filter (where read_at is null)::int as unread from notification where ${where.join(' and ')}`, params),
     ]);
-    return { items, total: counts[0]?.total ?? 0, unread: counts[0]?.unread ?? 0 };
+    // Whom the person can filter by: whoever caused any notice of theirs.
+    const people = await query<{ id: string; name: string }>(`select id, name from "user" where id in (select actor_id from notification where agency_id = $1 and user_id = $2 and actor_id is not null) order by name`, [ctx.agency.id, ctx.user.id]);
+    // A notice about a task the person may still open offers following and a reply in place.
+    const taskOf = (link: string | null) => /^\/tasks\?task=([0-9a-f-]{36})$/.exec(link ?? '')?.[1] ?? null;
+    const ids = [...new Set(items.map((i) => taskOf(i.link)).filter((id): id is string => Boolean(id)))];
+    const open = ids.length && ctx.can('task.view') ? await visibleIds(ctx, 'task', ids) : new Set<string>();
+    const tasks = open.size ? await query<{ id: string; watcher_ids: string[] | null }>(`select id, watcher_ids from o_task where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...open]]) : [];
+    const following = new Map(tasks.map((t) => [t.id, (t.watcher_ids ?? []).includes(ctx.user.id)]));
+    return { items: items.map((i) => { const task = taskOf(i.link); return { ...i, task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: counts[0]?.total ?? 0, unread: counts[0]?.unread ?? 0 };
+  });
+  // Who is out of office or not to be disturbed right now, for the mark on their picture. Never why.
+  app.get('/api/messaging/presence', async (request) => {
+    const ctx = await requireMember(request);
+    const people = await query<{ user_id: string; notify: { pausedUntil?: string | null; quietStart?: string | null; quietEnd?: string | null } | null }>(
+      `select m.user_id, s.notify from membership m left join msg_user_setting s on s.agency_id = m.agency_id and s.user_id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
+    const at = now();
+    const out = await outNow(ctx.agency.id, ctx.agency.timezone, people.map((p) => p.user_id));
+    const quiet = people.filter((p) => Boolean(p.notify?.pausedUntil && new Date(p.notify.pausedUntil) > at) || quietHours(at, ctx.agency.timezone, p.notify?.quietStart, p.notify?.quietEnd).quiet).map((p) => p.user_id);
+    return { out, quiet };
   });
   app.post('/api/messaging/notifications/update', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ ids: z.array(uuid).max(500).optional(), all: z.boolean().optional(), read: z.boolean().optional(), archived: z.boolean().optional(), snoozedUntil: z.string().nullable().optional() }).parse(request.body);
+    const body = z.object({ ids: z.array(uuid).max(500).optional(), all: z.boolean().optional(), read: z.boolean().optional(), archived: z.boolean().optional(), bookmarked: z.boolean().optional(), snoozedUntil: z.string().nullable().optional() }).parse(request.body);
     if (!body.all && !body.ids?.length) throw badRequest('Choose at least one notification.');
     const at = now();
     const sets: string[] = []; const params: unknown[] = [ctx.agency.id, ctx.user.id];
     const push = (sql: string, value: unknown) => { params.push(value); sets.push(sql.replace('?', `$${params.length}`)); };
     if (body.read !== undefined) push('read_at = ?', body.read ? at : null);
     if (body.archived !== undefined) push('archived_at = ?', body.archived ? at : null);
+    if (body.bookmarked !== undefined) push('bookmarked_at = ?', body.bookmarked ? at : null);
     if (body.snoozedUntil !== undefined) {
       const until = body.snoozedUntil ? new Date(body.snoozedUntil) : null;
       if (until && (Number.isNaN(until.getTime()) || until <= at)) throw badRequest('Choose a time in the future.');

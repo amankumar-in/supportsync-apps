@@ -510,7 +510,7 @@ export async function trashDocument(ctx: Ctx, id: string, reason?: string): Prom
   }
   await assertChangeable(ctx, doc, 'delete');
   await assertFileLevel(ctx, doc, 'editor');
-  const open = await query(`select 1 from o_signature_request where agency_id = $1 and document_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') limit 1`, [ctx.agency.id, id]);
+  const open = await openTags('keeping', () => query(`select 1 from o_signature_request where agency_id = $1 and document_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') limit 1`, [ctx.agency.id, id]));
   if (open.length) throw badRequest('This document is out for signature. Cancel the signature request first.');
   await refuseHeld(ctx, 'document', { id });
   const at = now();

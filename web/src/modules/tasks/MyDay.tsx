@@ -4,13 +4,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Skeleton } from 'antd';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
-import { formatClock, formatDate, formatTime } from '../../lib/format';
+import { formatClock, formatDate, formatTime, zoned } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
 import { Status, type Tone } from '../../ui/Page';
 import { openVisitFor } from '../visits/api';
 import '../../styles/day.css';
 
-interface Appointment { kind: 'appointment' | 'video_visit' | 'event'; id: string; event_id: string; title: string; start: string; end: string; all_day: boolean; status: string; member: { id: string; name: string } | null; visit: { id: string | null; status: string; outcome: string | null; waiting: number; note_id: string | null } | null; note_id: string | null }
+interface Appointment { kind: 'appointment' | 'video_visit' | 'event'; id: string; event_id: string; title: string; start: string; end: string; all_day: boolean; status: string; member: { id: string; name: string } | null; visit: { id: string | null; status: string; outcome: string | null; waiting: number; note_id: string | null } | null; note_id: string | null; /** Of a restricted case that is not opened: it opens from the calendar, with a reason. */ restricted?: boolean }
 interface DayTask { kind: 'task'; id: string; subject: string; due_date: string; due_time: string | null; priority: string | null; status: string; overdue: boolean; member: { id: string; name: string } | null }
 export interface Day { date: string; appointments: Appointment[]; tasks: DayTask[]; counts: { appointments: number; video_visits: number; tasks_due: number; tasks_overdue: number } }
 
@@ -24,7 +24,7 @@ const clock = (at: string) => formatClock(at).replace(/ [AP]M$/, '');
 function AppointmentLine({ a }: { a: Appointment }) {
   const navigate = useNavigate();
   const join = async () => navigate(`/visits/${a.visit?.id ?? (await openVisitFor(a.id)).id}`);
-  const event = `/o/calendar_event/${a.event_id}`; const status = a.visit?.outcome ?? a.status; const video = a.kind === 'video_visit';
+  const event = a.restricted ? `/calendar?date=${zoned(a.start).format('YYYY-MM-DD')}&event=${a.event_id}` : `/o/calendar_event/${a.event_id}`; const status = a.visit?.outcome ?? a.status; const video = a.kind === 'video_visit';
   return (
     <li className={`dy-line${['completed', 'cancelled', 'no_show'].includes(status) ? ' is-done' : ''}`}>
       <span className="dy-time">{a.all_day ? 'All day' : <>{clock(a.start)}<small>{formatClock(a.end)}</small></>}</span>
@@ -35,7 +35,7 @@ function AppointmentLine({ a }: { a: Appointment }) {
       <span className="dy-end">
         {a.note_id ? <Link to={`/notes/${a.note_id}`}>Note</Link> : null}
         {a.visit?.waiting ? <Status tone="warn">{a.visit.waiting} waiting</Status> : status && !['scheduled', 'confirmed'].includes(status) ? <Status tone={TONE[status] ?? 'none'}>{words(status)}</Status> : null}
-        {video && !a.visit?.outcome && <Button size="small" onClick={() => void join()}>{a.visit?.status === 'open' ? 'Join' : 'Open visit'}</Button>}
+        {video && !a.restricted && !a.visit?.outcome && <Button size="small" onClick={() => void join()}>{a.visit?.status === 'open' ? 'Join' : 'Open visit'}</Button>}
       </span>
     </li>
   );

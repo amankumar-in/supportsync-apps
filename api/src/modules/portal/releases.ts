@@ -4,6 +4,7 @@
 // Precedent: MyChart's record release requests.
 import type { Ctx } from '../../lib/context.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
 import { sysCreate, sysUpdate } from '../clinical/common.js';
@@ -18,11 +19,12 @@ export interface Release {
   id: string; number: string; member_id: string; recipient: string; contact: string | null; what: string | null; purpose: string | null; categories: DisclosureCategory[]; until_on: string | null;
   received_on: string; status: string; note: string | null; signed: boolean; form_sent: boolean;
 }
-const list = (agencyId: string, where: string, params: unknown[]) => query<Release>(
+// Whether it is signed belongs to the request itself, which staff work on, also when the release stands in a restricted case.
+const list = (agencyId: string, where: string, params: unknown[]) => openTags('records request', () => query<Release>(
   `select r.id, r.number, r.member_id, r.requester_name as recipient, r.deliver_to as contact, r.request_note as what, r.release_purpose as purpose, coalesce(r.release_categories, '{}') as categories,
           r.release_until::text as until_on, r.received_on::text as received_on, r.status, r.member_note as note, r.release_request_id is not null as form_sent,
           exists (select 1 from o_consent c where c.agency_id = r.agency_id and c.id = r.consent_id and c.deleted_at is null and c.status in ('active', 'expiring')) as signed
-     from o_records_request r where r.agency_id = $1 and r.requester = 'third_party' and r.source = '${SOURCE}' and r.deleted_at is null and ${where} order by r.received_on desc, r.created_at desc limit 200`, [agencyId, ...params]);
+     from o_records_request r where r.agency_id = $1 and r.requester = 'third_party' and r.source = '${SOURCE}' and r.deleted_at is null and ${where} order by r.received_on desc, r.created_at desc limit 200`, [agencyId, ...params]));
 const FINISHED = ['completed', 'denied', 'withdrawn'];
 
 const own = (view: View) => { if (!view.self) throw forbidden('Only the member can ask for this.'); };

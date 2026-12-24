@@ -54,7 +54,7 @@ export const formConfig = z.object({
   fields: z.array(z.string()).max(12).optional(),
   /** A referral form: the programs a sender can choose. Its questions are fixed (modules/intake/web-referral.ts). */
   programs: z.array(z.string().uuid()).max(20).optional(),
-  source: z.string().max(60).optional(), ownerId: z.string().nullable().optional(), queueId: z.string().uuid().nullable().optional(), campaignId: z.string().uuid().nullable().optional(),
+  source: z.string().max(60).optional(), ownerId: z.string().nullable().optional(), queueId: z.string().uuid().nullable().optional(), campaignId: z.string().uuid().nullable().optional(), /** The program the form is about. The visitor does not see it; with a sensitive tag every answer arrives closed. */ programId: z.string().uuid().nullable().optional(),
   consentText: z.string().max(600).optional(), privacyNoticeUrl: z.union([z.literal(''), z.string().url('Enter a full web address.').max(500).refine((v) => v.startsWith('https://'), 'The notice must start with https://.')]).nullable().optional(),
 });
 export type FormConfig = z.infer<typeof formConfig>;
@@ -101,6 +101,7 @@ async function check(ctx: Ctx, config: FormConfig): Promise<void> {
   }
   if (!asked.some((q) => ['phone', 'email'].includes(q.key) && !q.hidden && !q.showIf)) throw badRequest('Add phone or email.');
   if (config.queueId && !(await query(`select 1 from o_task_queue where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, config.queueId])).length) throw badRequest('Queue: choose one of the options.');
+  if (config.programId && !(await query(`select 1 from o_program where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, config.programId])).length) throw badRequest('Program: choose one of the options.');
 }
 const askKey = (id: string) => `lead_form_approval:${id}`;
 
@@ -206,7 +207,7 @@ export async function submitForm(token: string, raw: Record<string, unknown>, fr
   const facts = await readAnswers(form.agency_id, form.config, raw, before);
   const c = form.config; const wording = c.consentText || DEFAULT_CONSENT; const text = typeof facts.need === 'string' ? facts.need : null;
   // Refused answers come back beside their question instead of making half a lead.
-  const lead = { ...facts, type: kindOf(c), source: c.source ?? 'website_form', source_detail: facts.source_detail ?? form.name, campaign_id: c.campaignId ?? undefined, consent_to_contact: true, consent_method: 'electronic', consent_on: agencyToday(ctx), ...(c.queueId ? { queue_id: c.queueId } : {}) };
+  const lead = { ...facts, type: kindOf(c), source: c.source ?? 'website_form', source_detail: facts.source_detail ?? form.name, campaign_id: c.campaignId ?? undefined, ...(kindOf(c) === 'member' && c.programId ? { program_id: c.programId } : {}), consent_to_contact: true, consent_method: 'electronic', consent_on: agencyToday(ctx), ...(c.queueId ? { queue_id: c.queueId } : {}) };
   await checkRecord(ctx, 'lead', null, { status: 'new', ...lead }, { system: true });
   await takeInquiry(ctx, { facts: lead, ownerId: c.queueId ? null : c.ownerId ?? form.created_by, business: kindOf(c) === 'partner', title: `Web-to-lead form: ${form.name}`, text, meta: { form_id: form.id, consent: true, consent_text: wording, consent_at: now().toISOString() } });
   await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);

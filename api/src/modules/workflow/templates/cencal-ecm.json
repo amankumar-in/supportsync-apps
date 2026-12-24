@@ -9378,9 +9378,8 @@
        "match": "all",
        "conditions": [
         {
-         "field": "loop_status",
-         "op": "eq",
-         "value": "loop_closed"
+         "field": "closed_on",
+         "op": "is_not_empty"
         }
        ]
       }

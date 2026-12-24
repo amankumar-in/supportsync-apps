@@ -112,7 +112,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
         { title: 'Staff', key: 's', render: (_, c: OutsideChange) => c.event._labels?.staff_id ?? '' },
         { title: 'Change', key: 'c', render: (_, c: OutsideChange) => (c.kind === 'deleted' ? <Tag color="red">Deleted</Tag> : <span>Moved to {whenText({ ...c.event, start_at: c.start_at!, end_at: c.end_at! }, tz, format)}</span>) },
         { title: 'Made in', key: 'p', render: (_, c: OutsideChange) => c.provider },
-        { title: '', key: 'a', width: 200, render: (_, c: OutsideChange) => <Space onClick={(e) => e.stopPropagation()}><Button size="small" type="primary" onClick={() => setAccepting(c)}>Accept</Button><Button size="small" onClick={() => void answer(c, { accept: false }, 'Change declined')}>Decline</Button></Space> },
+        { title: '', key: 'a', width: 200, render: (_, c: OutsideChange) => c.event.restricted ? null : <Space onClick={(e) => e.stopPropagation()}><Button size="small" type="primary" onClick={() => setAccepting(c)}>Accept</Button><Button size="small" onClick={() => void answer(c, { accept: false }, 'Change declined')}>Decline</Button></Space> },
       ])}
     /></div>
   );

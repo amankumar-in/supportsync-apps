@@ -130,7 +130,7 @@
 }
 @media (max-width: 767px) {
   .tk-row { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(0, 1fr) 84px; grid-template-areas: 'sel chk main due' 'sel chk who who'; row-gap: 0; }
-  .tk-row .tk-select { grid-area: sel; } .tk-row .tk-check { grid-area: chk; } .tk-row .tk-main { grid-area: main; } .tk-row .tk-due { grid-area: due; }
+  .tk-row .tk-select { grid-area: sel; } .tk-row .tk-check { grid-area: chk; } .tk-row .tk-name { grid-area: main; } .tk-row .tk-due { grid-area: due; }
   .tk-row .tk-assignee, .tk-row .tk-claim { display: inline-flex; grid-area: who; justify-self: start; width: auto; }
   .tk-search.ant-input-affix-wrapper, .tk-search.ant-input { width: 100%; }
   .tk-history-row { grid-template-columns: 1fr; }
@@ -211,6 +211,8 @@
   /* A phone row is the box, the task and its date; a queue's own buttons go on a second line. */
   .tk-row.tk-row-my, .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "sel chk main due more" "sel chk acts acts acts"; }
   .tk-row-my .tk-check, .tk-row-my .tk-check-gap { grid-area: chk; }
+  .tk-row-my .tk-name { grid-area: main; }
+  .tk-row-my .tk-row-edit.ant-btn { display: none; }
   .tk-row-my > .ant-btn:last-child { grid-area: more; }
   .tk-row-my .tk-acts { grid-area: acts; }
   .tk-row-my .tk-due { justify-self: end; }
@@ -309,7 +311,7 @@
   .tk-print-title { display: block; }
   .tk-layout { display: block; }
   .tk-page .tk-row.tk-row-my { display: flex; }
-  .tk-row .tk-main { flex: 1; }
+  .tk-row .tk-name, .tk-row .tk-main { flex: 1; }
   .tk-row .tk-check { border: 0; }
   body:has(.tk-drawer) #root { display: none; }
   body:has(.tk-drawer) :is(.ant-drawer, .ant-drawer-content-wrapper, .ant-drawer-section, .ant-drawer-body) { position: static !important; width: 100% !important; height: auto !important; overflow: visible !important; box-shadow: none !important; transform: none !important; visibility: visible !important; display: block !important; }
@@ -317,3 +319,14 @@
 }
 .todo-escalation { display: grid; grid-template-columns: max-content 140px; gap: var(--ss-8) var(--ss-12); align-items: center; margin: 0 0 var(--ss-12); }
 .todo-escalation dd { margin: 0; }
+
+/* Changing a task where it stands: the pencil and the word Priority appear when the row is pointed at or focused. */
+.tk-priority-pick { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; min-width: var(--ss-48); min-height: var(--ss-24); }
+.tk-priority-none, .tk-row-edit.ant-btn { opacity: 0; color: var(--ant-color-text-tertiary); }
+.tk-priority-none { font-size: var(--ss-text-small); }
+.tk-row:hover .tk-priority-none, .tk-row:focus-within .tk-priority-none, .tk-row:hover .tk-row-edit.ant-btn, .tk-row:focus-within .tk-row-edit.ant-btn { opacity: 1; }
+@media (hover: none) { .tk-row-edit.ant-btn { display: none; } }
+.tk-name { display: flex; align-items: center; gap: var(--ss-4); min-width: 0; }
+.tk-name > .tk-main { flex: 1; min-width: 0; }
+button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.tk-wl-shown { display: contents; }

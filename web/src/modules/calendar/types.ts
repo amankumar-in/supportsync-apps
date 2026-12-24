@@ -12,6 +12,8 @@ export interface Attendee {
 }
 export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance?: string | null; attendance_note?: string; note_id?: string; added_at?: string;
   evidence?: 'signature' | 'remote_identity' | 'staff_verified'; evidence_at?: string; makeup_for?: { event_id: string; date: string }; makeup_event_id?: string }
+import type { About } from '../../lib/restricted';
+
 export interface EventLabels {
   staff_id?: string | null; organizer_id?: string | null; member_id?: string | null; member_phones?: string[]; appointment_type_id?: string | null; site_id?: string | null; room_id?: string | null;
   payer_id?: string | null; payer_2_id?: string | null; payer_3_id?: string | null; referring_provider_id?: string | null; lead_id?: string | null; opportunity_id?: string | null; contact_id?: string | null; organization_id?: string | null;
@@ -20,6 +22,8 @@ export interface EventLabels {
 
 export interface CalEvent {
   id: string; instance_id: string; series_id: string | null; occurrence: string | null; is_recurring: boolean; is_exception: boolean; version?: string;
+  /** An entry of a restricted case that is not opened: its time, staff and room. `open_with` is there for somebody on it who may open it. */
+  restricted?: boolean; open_with?: About; sensitive_tags?: string[] | null;
   access: 'details' | 'busy'; can_edit: boolean; locked?: boolean; calendar_id: string; calendar_color?: string | null;
   kind: EventKind; title: string; description?: string | null; status: string; color?: string | null;
   start_at: string; end_at: string; all_day: boolean; start_date?: string | null; end_date?: string | null; time_zone?: string | null; end_time_zone?: string | null;

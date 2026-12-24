@@ -26,7 +26,7 @@ export interface ObjectDef {
   outOfUse?: { field: string; values: string[] };
   key: string; label: string; plural: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; processField?: string; dateField?: string;
-  numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; addOnly?: boolean; kept?: boolean; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
+  numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; addOnly?: boolean; kept?: boolean; neverDeleted?: string; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
 export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string; /** The standard value an added one counts as in rules and reports. */ counts_as?: string | null; /** First and last day the value can be chosen. `dated`: only its dates keep it out today. */ start_date?: string | null; end_date?: string | null; dated?: boolean }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
@@ -54,5 +54,5 @@ export interface Filter { field: string; op: FilterOp; value?: unknown }
 export interface FilterSet { filters: Filter[]; match?: 'and' | 'or'; within?: FilterSet[] }
 export interface Sort { field: string; dir: 'asc' | 'desc' }
 export interface ListResult { records: RecordRow[]; total: number; page: number; pageSize: number }
-export interface ViewConfig { filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
+export interface ViewConfig { /** The view everyone starts with who has not chosen one. */ forEveryone?: boolean; filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
 export interface SavedView { id: string; name: string; config: ViewConfig; /** Everyone at the agency sees it. */ shared: boolean; /** These teams see it. */ team_ids?: string[] | null; mine?: boolean; by_name?: string | null; position: number }

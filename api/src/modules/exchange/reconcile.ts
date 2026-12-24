@@ -3,6 +3,7 @@
 // a reported contact with no charge, a charge that is held or not yet sent, and a billed service that the file
 // does not carry. It changes nothing; each difference links to the record where a person fixes it.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { isEcmSql } from '../casework/program-rules.js';
@@ -58,7 +59,8 @@ export async function reconcile(ctx: Ctx, fileId: string): Promise<Reconciliatio
 
   // What the file reports. The ECM return file counts contacts by its own rule (contacts.ts); the tracker lists the outreach attempts up to the enrollment;
   // the Community Supports file is compared with the notes of its cases.
-  const found: CountedContact[] = file.kind === 'ECM_RTF' ? await contactsOf(ctx.agency.id, tz, await ecmCasesFor(ctx.agency.id, file.payer_id, file.period_start, file.period_end), file.period_start, file.period_end)
+  // The file covers the contacts of restricted cases as well, so the comparison counts them; it names no program.
+  const found: CountedContact[] = await openTags('plan and state figures', async () => file.kind === 'ECM_RTF' ? await contactsOf(ctx.agency.id, tz, await ecmCasesFor(ctx.agency.id, file.payer_id!, file.period_start!, file.period_end!), file.period_start!, file.period_end!)
     : file.kind === 'CS_RTF' ? await query<CountedContact>(
     `select 'note' as kind, n.id, n.episode_id, n.member_id, n.service_date::text as date, n.contact_method as method, n.number, n.status, n.billable, case when n.status = 'pending_cosign' then 'unsigned' end as why
        from o_note n join o_episode e on e.id = n.episode_id and e.deleted_at is null join o_program p on p.id = e.program_id
@@ -68,7 +70,7 @@ export async function reconcile(ctx: Ctx, fileId: string): Promise<Reconciliatio
        from o_outreach_attempt o join o_episode e on e.id = o.episode_id and e.deleted_at is null join o_program p on p.id = e.program_id
       where o.agency_id = $1 and o.deleted_at is null and e.payer_id = $2 and ${isEcmSql('p')} and coalesce(o.method, '') <> 'mass' and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and (o.attempted_at at time zone $5)::date between $3::date and $4::date
         and (e.enrolled_on is null or (o.attempted_at at time zone $5)::date <= e.enrolled_on)
-        and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [...args, tz]);
+        and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [...args, tz]));
   const contacts = found.filter((c) => !c.why || c.why === 'unsigned'); const whyNot = new Map(found.filter((c) => c.why && c.why !== 'unsigned').map((c) => [c.id, c.why!]));
   const lines = await query<Line>(
     `select l.id, l.number, l.member_id, l.note_id, l.outreach_attempt_id, to_char(l.service_date, 'YYYY-MM-DD') as date, l.status, l.hold_reason, l.hold_detail, l.non_billable_reason, l.claim_id, c.number as claim_number, c.status as claim_status,

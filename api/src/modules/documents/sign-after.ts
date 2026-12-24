@@ -3,7 +3,7 @@
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
 import { createHash, randomBytes } from 'node:crypto';
 import { query, queryAs } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
@@ -220,7 +220,7 @@ export async function sendMany(ctx: Ctx, input: BulkInput) {
     let request: RequestRow | null = null;
     try {
       request = await make();
-      await query(`update o_signature_request set payload = coalesce(payload, '{}'::jsonb) || jsonb_build_object('batch', $2::text) where id = $1`, [request.id, batch]);
+      await query(`update o_signature_request set keys = coalesce(keys, '{}'::jsonb) || jsonb_build_object('batch', $2::text) where id = $1`, [request.id, batch]);
       const out = await sendRequest(ctx, request.id);
       results.push({ name, request_id: request.id, number: request.number, problem: out.links.find((l) => l.refused)?.refused ?? null });
     } catch (error) {
@@ -269,11 +269,11 @@ export async function removeSelfLink(ctx: Ctx, templateId: string) {
 }
 async function openLink(token: string) {
   const [link] = await query<{ id: string; agency_id: string; template_id: string; created_by: string; today: number }>(
-    `select l.id, l.agency_id, l.template_id, l.created_by, (select count(*)::int from o_signature_request r where r.agency_id = l.agency_id and r.payload->>'self_link' = l.id::text and r.created_at > $2::timestamptz - interval '1 day') as today from sig_self_link l where l.token_hash = $1 and l.active`, [linkHash(token), now()]);
+    `select l.id, l.agency_id, l.template_id, l.created_by, (select count(*)::int from o_signature_request r where r.agency_id = l.agency_id and r.keys->>'self_link' = l.id::text and r.created_at > $2::timestamptz - interval '1 day') as today from sig_self_link l where l.token_hash = $1 and l.active`, [linkHash(token), now()]);
   const [agency] = link ? await query<AgencyRow>(`select * from agency where id = $1 and status <> 'closed'`, [link.agency_id]) : [];
   const [template] = link ? await query<{ name: string; language: string | null; status: string }>(`select name, language, status from o_document_template where id = $1 and agency_id = $2 and deleted_at is null`, [link.template_id, link.agency_id]) : [];
   if (!link || !agency || template?.status !== 'active') throw notFound('Link');
-  enterAgency(link.agency_id);
+  enterAgency(link.agency_id); enterTagsBy('own link');
   return { link, agency, template };
 }
 export async function publicLinkState(token: string) {

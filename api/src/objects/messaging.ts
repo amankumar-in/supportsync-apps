@@ -1,6 +1,7 @@
 // Communications: conversations (the shared inbox), team queues, message templates and broadcasts.
 // The messages themselves, staff chat and the delivery queue live in tables owned by
 // modules/messaging (they are not edited as ordinary records).
+import { query } from '../db/client.js';
 import { memberContentSql } from '../modules/messaging/member-content.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
@@ -36,17 +37,18 @@ defineObject({
   key: 'message_queue', label: 'Team inbox', plural: 'Team inboxes', group: 'messaging', icon: 'inbox', hidden: true, nameField: 'name',
   description: 'Shared team inbox',
   fields: [
-    text('name', 'Name', { required: true, searchable: true }), area('description', 'Description'),
-    json('member_ids', 'Members'), pick('assignment_method', 'Assignment method', 'queue_assignment', { default: 'manual' }),
+    text('name', 'Name', { required: true, searchable: true, unique: true }), area('description', 'Description'),
+    json('member_ids', 'Members'), json('role_access', 'Access by role'), pick('assignment_method', 'Assignment method', 'queue_assignment', { default: 'manual' }),
     num('first_response_minutes', 'First response target (minutes)', { min: 1, max: 43200 }),
+    num('next_response_minutes', 'Next reply target (minutes)', { min: 1, max: 43200 }),
     num('max_open_per_person', 'Maximum open per user', { min: 1, max: 500 }),
-    email('email_address', 'Email address', { help: 'Email to this address comes to this inbox, and answers go back to it.' }), text('from_name', 'Sender name', { maxLength: 60, help: 'Shown as the sender of email from this inbox.' }),
+    email('email_address', 'Email address', { help: 'Email to this address comes to this inbox, and answers go back to it.' }), area('email_signature', 'Email signature', { maxLength: 1000, help: 'Added to email from this inbox instead of the writer’s own signature.' }), text('from_name', 'Sender name', { maxLength: 60, help: 'Shown as the sender of email from this inbox.' }),
     json('office_hours', 'Office hours'), ref('after_hours_template_id', 'After-hours reply', 'message_template'),
     multiCategories(), bool('is_default', 'Default inbox'), bool('active', 'Active', { default: true }),
     text('rr_last_user_id', 'Last assigned user', { readOnly: true }),
   ],
   hooks: { beforeSave: async (ctx, next) => { if (next.office_hours !== undefined) next.office_hours = checkedHours(next.office_hours); if (next.after_hours_template_id) await (await import('../modules/messaging/after-hours.js')).checkTemplate(ctx.agencyId, String(next.after_hours_template_id)); } },
-  sections: [{ key: 'main', label: 'Team inbox', columns: 2, fields: ['name', 'description', 'assignment_method', 'first_response_minutes', 'max_open_per_person', 'email_address', 'from_name', 'categories', 'is_default', 'active'] }],
+  sections: [{ key: 'main', label: 'Team inbox', columns: 2, fields: ['name', 'description', 'assignment_method', 'first_response_minutes', 'next_response_minutes', 'max_open_per_person', 'email_address', 'from_name', 'email_signature', 'categories', 'is_default', 'active'] }],
   listColumns: ['name', 'assignment_method', 'first_response_minutes', 'is_default', 'active'],
 });
 
@@ -87,7 +89,7 @@ defineObject({
     pick('language', 'Language', 'language', { default: 'english', required: true }), ref('variant_of_id', 'Language variant of', 'message_template'),
     pick('folder', 'Folder', 'template_folder'), pick('scope', 'Visibility', 'template_scope', { default: 'team' }),
     pick('todo_kind', 'To-do type', 'todo_kind', { help: 'For member to-dos.' }), text('subject', 'Subject or title', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
-    text('shortcut', 'Shortcut', { maxLength: 30 }),
+    text('shortcut', 'Shortcut', { maxLength: 30 }), json('document_ids', 'Files', { listOf: 'document' }),
     bool('approved', 'Approved for external sending', { default: false, readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     pick('used_for', 'Sent for', 'template_use', { help: 'The product sends this template by itself for that event, in place of its own words.' }),
     bool('active', 'Active', { default: true }), num('use_count', 'Use count', { readOnly: true }),
@@ -97,9 +99,12 @@ defineObject({
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const body = String(next.body ?? existing?.body ?? '');
+      // A saved reply goes to anybody: a file of one member never travels in it (COMM-263).
+      const files = (next.document_ids as string[] | null | undefined) ?? [];
+      if (files.length && (await query(`select 1 from o_document where agency_id = $1 and id = any($2::uuid[]) and (member_id is not null or coalesce(sensitive, false))`, [ctx.agencyId, files])).length) throw fieldError('document_ids', 'Choose files that are not about one member.');
       if ((next.channel ?? existing?.channel) === 'sms' && body.length > 600) throw badRequest('Text message templates can be at most 600 characters.');
-      if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(member|record)\.(?!first_name|preferred_name)/.test(body)) {
-        throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency name and the link.');
+      if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(?!agency\.|link\.|me\.|(?:member|person)\.(?:first_name|preferred_name))/.test(body)) {
+        throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency’s name and the link.');
       }
       if ((next.channel ?? existing?.channel) === 'todo') {
         const title = String(next.subject ?? existing?.subject ?? '').trim();

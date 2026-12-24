@@ -4,6 +4,7 @@ import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { checkOpportunity } from '../modules/crm/pipelines.js';
 import { myQueuesSql } from '../modules/crm/queues.js';
+import { ownLead } from '../modules/intake/restricted.js';
 import { crmSettings, responseHours } from '../modules/crm/settings.js';
 import { defineObject } from '../platform/registry.js';
 import { resultOf } from '../platform/stages.js';
@@ -97,7 +98,7 @@ export const leadType = (lead: Record<string, unknown>): 'member' | 'partner' =>
 };
 
 defineObject({
-  key: 'lead', label: 'Lead', plural: 'Leads', group: 'crm', icon: 'user-add', numberPrefix: 'LD', phi: true,
+  key: 'lead', taggable: true, memberFrom: 'converted_member_id', label: 'Lead', plural: 'Leads', group: 'crm', icon: 'user-add', numberPrefix: 'LD', phi: true,
   description: 'Prospective members and partners',
   nameTemplate: '{first_name} {last_name}', stageField: 'status', processField: 'type',
   fields: [
@@ -110,6 +111,8 @@ defineObject({
     pick('status', 'Status', 'lead_status', { required: true, default: 'new' }),
     pick('source', 'Source', 'lead_source', { required: true }), text('source_detail', 'Source detail', { placeholder: 'No health details' }),
     ref('campaign_id', 'Campaign', 'campaign'), ref('referred_by_org_id', 'Referring organization', 'organization'), ref('referred_by_contact_id', 'Referring contact', 'contact'),
+    // What the person asks for. A program with a sensitive tag closes the lead like a referral to it (intake/restricted.ts).
+    ref('program_id', 'Program', 'program', { visibleWhen: { field: 'type', in: ['member', null] } }),
     multi('interests', 'Interested in', 'lead_interest', { visibleWhen: { field: 'type', in: ['member', null] } }),
     pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true, offByDefault: true }),
     date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }), text('plan_member_id', 'Health plan member ID', { visibleWhen: { field: 'type', in: ['member', null] } }),
@@ -131,7 +134,7 @@ defineObject({
     { key: 'main', label: 'Lead', columns: 2, fields: ['number', 'type', 'first_name', 'last_name', 'company', 'job_title', 'status', 'rating', 'owner_id', 'queue_id', 'assigned_by'] },
     { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'email', 'preferred_contact', 'language', 'best_time', 'contact_instructions'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_to_contact', 'sms_ok', 'ok_voicemail', 'ok_mail', 'consent_method', 'consent_on', 'consent_by', 'do_not_contact'] },
-    { key: 'need', label: 'Needs', columns: 2, fields: ['interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm'] },
+    { key: 'need', label: 'Needs', columns: 2, fields: ['program_id', 'interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm'] },
     { key: 'source', label: 'Source', columns: 2, fields: ['source', 'source_detail', 'campaign_id', 'referred_by_org_id', 'referred_by_contact_id'] },
     { key: 'address', label: 'Address', columns: 2, fields: [...addressKeys(), 'county'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['response_due_at', 'first_response_at', 'contact_attempts', 'last_contact_date', 'next_follow_up', 'lost_reason', 'converted_member_id', 'converted_referral_id', 'converted_organization_id', 'converted_opportunity_id', 'converted_on', 'closed_on', 'details_removed_on', 'tags'] },
@@ -158,6 +161,7 @@ defineObject({
       // In a queue it waits without an owner. Taking it out of the queue, or giving it to someone, is a choice of its own.
       if (next.queue_id !== undefined && (next.queue_id || null) !== (existing?.queue_id ?? null)) { next.queued_at = next.queue_id ? now().toISOString() : null; if (next.queue_id && (next.owner_id === undefined || !existing)) next.owner_id = null; }
       await stampConsent(ctx, next, existing);
+      await ownLead(ctx, next, existing);
       if (next.other_ecm === 'reviewed' && existing?.other_ecm !== 'reviewed' && !ctx.system) {
         const [may] = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and r.key in ('supervisor', 'agency_admin')`, [ctx.agencyId, ctx.userId]);
         if (!may) throw fieldError('other_ecm', 'A supervisor reviews this.');

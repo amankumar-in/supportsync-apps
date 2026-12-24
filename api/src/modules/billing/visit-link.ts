@@ -1,4 +1,5 @@
 // What the appointment decided about payment reaches the charge its note makes: self-pay, the copay and the referring provider.
+import { openTags } from '../../db/scope.js';
 import { query } from '../../db/client.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { HttpError, badRequest, conflict, forbidden } from '../../lib/errors.js';
@@ -49,7 +50,7 @@ export { evidenceMissing };
 /** Charges the agency's own fee for a missed visit to a member who can be billed. A person decides it each time. */
 export async function chargeMissedVisit(ctx: Ctx, eventId: string) {
   if (!ctx.can('billing.post')) throw forbidden('Your role does not allow you to bill members.');
-  const event = await loadEventRow(ctx.agency.id, eventId);
+  const event = await openTags('billing', () => loadEventRow(ctx.agency.id, eventId));
   if (!event || !event.member_id) throw badRequest('Choose a missed appointment with a member.');
   const fee = await missedFee(ctx, event);
   if (!fee) throw conflict('No fee can be charged for this appointment.');

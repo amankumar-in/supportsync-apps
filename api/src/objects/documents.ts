@@ -222,7 +222,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'signature_request', label: 'Signature request', plural: 'Signature requests', group: 'documents', icon: 'signature', numberPrefix: 'SIG', phi: true, route: '/documents/signing',
+  key: 'signature_request', taggable: true, unsealed: ['keys', 'related_object', 'related_id', 'source_sha256', 'signed_sha256', 'progress'], label: 'Signature request', plural: 'Signature requests', group: 'documents', icon: 'signature', numberPrefix: 'SIG', phi: true, route: '/documents/signing',
   description: 'Signature requests',
   nameField: 'title', stageField: 'status',
   fields: [
@@ -233,7 +233,7 @@ defineObject({
     json('child_treatment', 'Child gets substance use treatment', { readOnly: true, sensitive: true }),
     pick('order_mode', 'Signing order', 'signing_order', { default: 'sequential' }), pick('identity_check', 'Identity check', 'signer_identity_check', { default: 'none' }),
     area('message', 'Message'), datetime('expires_at', 'Expiration date'), num('remind_every_days', 'Reminder interval (days)', { min: 0, max: 30 }),
-    bool('require_explanation', 'Require explanation'), json('explanation', 'Explanation', { readOnly: true }), json('payload', 'Signed payload', { readOnly: true }),
+    bool('require_explanation', 'Require explanation'), json('explanation', 'Explanation', { readOnly: true }), json('payload', 'Signed payload', { readOnly: true }), json('keys', 'Links', { readOnly: true, ownScreen: true }),
     bool('verbal_allowed', 'Verbal consent allowed'), pick('category', 'Signed copy category', 'document_category'),
     text('source_sha256', 'Source hash', { readOnly: true }), text('signed_sha256', 'Signed copy hash', { readOnly: true }),
     ref('signed_document_id', 'Signed copy', 'document', { readOnly: true }), text('progress', 'Progress', { readOnly: true }),

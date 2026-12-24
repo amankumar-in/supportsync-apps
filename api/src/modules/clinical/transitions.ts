@@ -89,7 +89,7 @@ onRecordEvent(async (event) => {
   }
   const owner = (record.owner_user_id as string | null) && record.owner_user_id !== 'system' ? String(record.owner_user_id) : null;
   const [episode] = await query<{ id: string; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null }>(
-    `select id, care_manager_id, backup_care_manager_id, supervisor_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' ${record.episode_id ? 'and id = $3' : ''} order by created_at desc limit 1`,
+    `select id, care_manager_id, backup_care_manager_id, supervisor_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' ${record.episode_id ? 'and id = $3' : ''} order by (sensitive_tags is not null), created_at desc limit 1`,
     record.episode_id ? [ctx.agency.id, record.member_id, record.episode_id] : [ctx.agency.id, record.member_id]);
   const assignee = owner ?? (await leadFor(ctx, record)) ?? episode?.care_manager_id ?? (ctx.user.id !== 'system' ? ctx.user.id : null);
   // The backup on the case, else its supervisor, unless a person was named.

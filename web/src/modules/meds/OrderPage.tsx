@@ -19,6 +19,7 @@ import { LabTrend } from './LabTrend';
 import { About, Late, MedStatus, stepsOf, Trail, Unread, useFile, useNext } from './parts';
 import { ResultDrawer, ReviewDrawer } from './ResultForms';
 import { labelOf, type Item, type OrderDetail, type Result } from './types';
+import { OrRestricted } from '../../modules/security/RestrictedRecords';
 
 const BACK = { to: '/orders', label: 'Orders and results' };
 const DONE = ['final', 'corrected', 'completed'];
@@ -28,7 +29,7 @@ export function OrderPage() {
   const { id = '' } = useParams(); const q = useQuery({ queryKey: ['orders', 'one', id], queryFn: () => api<OrderDetail>(`/api/orders/${id}`) });
   const back = useWayBack(BACK);
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
-  if (!q.data) return <Unread what="Order" back={back} error={q.error} retry={() => void q.refetch()} />;
+  if (!q.data) return <OrRestricted object="clinical_order" id={id} status={q.error}><Unread what="Order" back={back} error={q.error} retry={() => void q.refetch()} /></OrRestricted>;
   return <OrderDocument d={q.data} back={back} />;
 }
 

@@ -48,6 +48,18 @@ describe.skipIf(!url)('lists', () => {
     await views.changeView(ana, ours.id, { name: 'Coast list' }); expect(await seen(ben)).toEqual(['Coast list']); await views.changeView(ana, ours.id, { team_ids: null }); expect(await seen(ben)).toEqual([]);
     const all = (await view(admin, 'Everyone', { shared: true })) as { id: string }; expect(await seen(ben)).toEqual(['Everyone']); await views.changeView(admin, all.id, { shared: false }); expect(await seen(ben)).toEqual([]); expect(await seen(admin)).toEqual(['Everyone']);
   });
+  it('lets an admin set one view that everyone starts with (TASK-051)', async () => {
+    const make = (ctx: Ctx, name: string, config: Record<string, unknown>, shared = true) => views.createView(ctx, 'task', { name, config, shared }) as Promise<{ id: string }>;
+    const flagged = async () => (await views.listViews(ben, 'task') as Array<{ name: string; config: { forEveryone?: boolean } }>).filter((v) => v.config.forEveryone).map((v) => v.name);
+    await expect(make(ana, 'Mine', { forEveryone: true }, false)).rejects.toThrow('Only an administrator');
+    const first = await make(admin, 'By due date', { forEveryone: true }); const second = await make(admin, 'By owner', {});
+    expect(await flagged()).toEqual(['By due date']);
+    await views.changeView(admin, second.id, { config: { forEveryone: true } });
+    expect(await flagged()).toEqual(['By owner']);
+    await views.changeView(admin, second.id, { config: {} });
+    expect(await flagged()).toEqual([]);
+    await expect(views.changeView(ana, first.id, { config: { forEveryone: true } })).rejects.toThrow();
+  });
   it('makes a task for each chosen record once, for its owner or one person', async () => {
     const { ids } = await s.engine.listIds(admin, 'organization', {}); const ask = { object: 'organization', ids, subject: 'ZZTEST Call them', assign_to: 'owner' }; expect(await run(admin, 'create_record_tasks', ask)).toEqual({ tasks: 4, assigned_to_you: 0, left_out: 0 }); await run(admin, 'create_record_tasks', ask);
     const tasks = (await s.engine.listRecords(admin, 'task', { filters: [f('subject', 'eq', 'ZZTEST Call them')], pageSize: 50 } as never)).records; expect(tasks).toHaveLength(4); expect(tasks.filter((t) => t.assignee_id === ana.user.id)).toHaveLength(1); expect(tasks.every((t) => ids.includes(String(t.organization_id)))).toBe(true);

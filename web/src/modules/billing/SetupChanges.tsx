@@ -17,6 +17,7 @@ import { act } from '../cards/data';
 import { billingPost, useAlone } from './data';
 import { useDone } from './memberShared';
 import { dayBefore } from './SetupRates';
+import { useSecondPerson } from './SecondPerson';
 import { count, errorText, FormDialog, label, LoadError, Money, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 import { None, SetupPage } from './setupShared';
 
@@ -62,7 +63,7 @@ function SentCharges({ id }: { id: string }) {
 }
 
 export function ChangePage({ id }: { id: string }) {
-  const { meta, can } = useMeta(); const alone = useAlone(); const objects = meta.objects; const done = useDone(); const { message } = App.useApp(); const q = useRecord('billing_change', id); const [reason, setReason] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const back = { to: paths.setupAt('changes'), label: 'Changes' }; const c = q.data;
+  const { meta, can } = useMeta(); const alone = useAlone(); const objects = meta.objects; const done = useDone(); const { message } = App.useApp(); const q = useRecord('billing_change', id); const [reason, setReason] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const back = { to: paths.setupAt('changes'), label: 'Changes' }; const c = q.data; const nobody = useSecondPerson('setup_change', c?.status === 'pending' && c.requested_by === meta.user.id && !alone);
   if (!c) return <Page><Head title="Change" back={back} />{q.isLoading ? <Skeleton active /> : <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this change" />}</Page>;
   const mine = c.requested_by === meta.user.id; const pending = c.status === 'pending'; const approves = pending && (!mine || alone) && can('billing.approve_setup'); const contract = c.object_key === 'payer_contract' ? c.record_id : ((c.after ?? {}) as Record<string, unknown>).contract_id ?? ((c.before ?? {}) as Record<string, unknown>).contract_id;
   const approve = async () => { setBusy(true); try { await done(billingPost(`/changes/${c.id}/approve`, {}), 'Change approved'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
@@ -70,7 +71,7 @@ export function ChangePage({ id }: { id: string }) {
   return (
     <SetupPage title={String(c.summary ?? 'Change')} tab="Change of billing setup" back={back} status={<ChangeStatus c={c} />} about={`${String(c.number)}. Asked for by ${label(c, 'requested_by')}, ${formatDateTime(c.created_at)}.`}
       actions={<>{pending && (mine || approves) && <Button onClick={no}>{mine ? 'Take back' : 'Refuse'}</Button>}{approves && <Button type="primary" loading={busy} onClick={() => void approve()}>Approve</Button>}</>}>
-      <Notice of={[pending && mine && !approves && { tone: 'info', title: 'A second person approves this change', why: 'You asked for it, so you cannot approve it.' }, pending && !mine && !approves && { tone: 'info', title: 'Someone with more rights decides this', why: 'It needs the right to change agency setup or to approve write-offs.' }]} />
+      <Notice of={[nobody, pending && mine && !approves && { tone: 'info', title: 'A second person approves this change', why: 'You asked for it, so you cannot approve it.' }, pending && !mine && !approves && { tone: 'info', title: 'Someone with more rights decides this', why: 'It needs the right to change agency setup or to approve write-offs.' }]} />
       <Section title="What changes"><Fields change={c} /></Section>
       <Section title="About the change"><Facts items={[
         ['In effect from', formatDate(c.effective_date as string)], ['Changes', objects.find((o) => o.key === c.object_key)?.label ?? 'Setup'], Boolean(contract) && can('payer_contract.view') && ['Contract', <Link key="c" to={paths.setupAt('contracts', String(contract))}>Open the contract</Link>],

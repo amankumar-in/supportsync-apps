@@ -16,7 +16,6 @@ import { act as actions } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { RecordForm } from '../../platform/RecordForm';
 import { CreateDocument } from '../documents/files/CreateDocument';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../platform/FieldInput';
@@ -28,6 +27,7 @@ import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { DataTable } from '../../platform/DataTable';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { RestrictedRecord } from '../security/RestrictedRecords';
+import { NewReferralDrawer } from '../clinical/referrals/NewReferral';
 import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
 import { Criteria } from './Criteria';
@@ -157,7 +157,7 @@ export function ReferralPage() {
       {sensitive.dialog}
       {reading && <ReadText referralId={id} onClose={() => setReading(false)} onUse={(values) => { form.setFieldsValue(values); setDirty(true); }} />}
       {letter && d.member && <CreateDocument record={{ object: 'referral', id }} onClose={() => setLetter(false)} />}
-      {onward && d.member && <RecordForm object="referral_out" open defaults={{ member_id: d.member.id, referral_id: id }} defaultLabels={{ member_id: d.member.name, referral_id: String(r.number) }} title="Refer elsewhere" onClose={() => setOnward(false)} onSaved={() => setOnward(false)} />}
+      {onward && d.member && <NewReferralDrawer open member={d.member} from={{ referralId: id, reason: r.reason ? String(r.reason) : null }} onClose={() => setOnward(false)} />}
       <Notice of={[
         editable && d.missing.length > 0 && { tone: 'warn', title: `${d.missing.length} required ${d.missing.length === 1 ? 'item is' : 'items are'} missing`, why: 'Each one is marked on its field.' },
         editable && !d.member && { tone: 'info', title: 'No member is linked yet', why: 'Link one before you accept.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Link member</Button> },
@@ -185,8 +185,6 @@ export function ReferralPage() {
               </div>
             )}
           </section>
-          <StatusHistory referralId={id} memberId={d.member?.id ?? null} />
-          {(r.referrer_kind === 'family' || r.referral_type === 'plan') && <p className="ri-small ri-muted">No closure notice goes to the referrer: {r.referral_type === 'plan' ? 'the plan identified this member' : 'it was the member or family'}.</p>}
           {can('plan_form.view') && Boolean(r.payer_id) && <PlanFormsCard subject={{ referralId: id }} kinds={['referral', 'screening']} />}
           {d.duplicates.length > 0 && (
             <section className="ri-card ri-card-warn" aria-label="Possible duplicates">
@@ -210,6 +208,7 @@ export function ReferralPage() {
           </section>
       </div>}>
         <div className="ri-left">
+        {r.direction !== 'out' && step === null && <StatusHistory referralId={id} memberId={d.member?.id ?? null} />}
         <Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {

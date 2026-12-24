@@ -12,6 +12,7 @@ import { Facts, MoreActions, Nothing, Notice } from '../../ui/Page';
 import { act } from '../cards/data';
 import { listRefunds, type MemberRefund, type MemberRefunds } from './memberData';
 import { Amount, future, useDone, type Filters } from './memberShared';
+import { SecondPerson, useSecondPerson } from './SecondPerson';
 import { count, FormDialog, LoadError, Money, money, paths, PickTag, ReasonField, required, usePickLabel } from './shared';
 
 const METHODS = [{ value: 'check', label: 'Check' }, { value: 'cash', label: 'Cash' }, { value: 'bank', label: 'Bank transfer' }];
@@ -41,10 +42,10 @@ export function RefundTable({ rows, loading, onOpen, empty, own }: { rows: Membe
 export const refundStep = (r: MemberRefund, rights: Pick<MemberRefunds, 'can_ask' | 'can_approve' | 'two_people'>): 'decide' | 'pay' | null => (r.status === 'approved' && rights.can_ask ? 'pay' : r.status === 'requested' && rights.can_approve && (!r.asked_by_me || !rights.two_people) ? 'decide' : null);
 export type RefundAsk = { kind: 'decide' | 'pay' | 'withdraw'; refund: MemberRefund };
 export function RefundPanel({ refund: r, rights, onClose }: { refund: MemberRefund | null; rights: MemberRefunds; onClose: () => void }) {
-  const [ask, setAsk] = useState<RefundAsk | null>(null); const pick = usePickLabel(); if (!r) return null; const step = refundStep(r, rights);
+  const [ask, setAsk] = useState<RefundAsk | null>(null); const pick = usePickLabel(); const nobody = useSecondPerson('member_refund', Boolean(r?.asked_by_me) && r?.status === 'requested' && rights.two_people); if (!r) return null; const step = refundStep(r, rights); const waits = r.status === 'requested' && !step;
   return (
     <Drawer open size={640} onClose={onClose} title={<span className="bl-row">Refund {r.number}<PickTag list="member_refund_status" value={r.status} /></span>} extra={<div className="bl-row">{rights.can_ask && isOpen(r) && <MoreActions items={[{ key: 'w', label: 'Withdraw refund', onClick: () => setAsk({ kind: 'withdraw', refund: r }) }]} />}{step && <Button type="primary" onClick={() => setAsk({ kind: step, refund: r })}>{step === 'pay' ? 'Record refund' : 'Decide refund'}</Button>}</div>}>
-      <Notice of={[r.status === 'requested' && !step && { tone: 'info', title: 'Waits for a second person', why: 'A supervisor or administrator who did not ask for it decides.' }, r.status === 'approved' && { tone: 'info', title: `Pay ${r.member_name} ${money(r.amount)}`, why: 'Your agency pays the member. Then record how it was paid.' }]} />
+      <Notice of={[nobody, waits && !nobody && { tone: 'info', title: 'Waits for a second person', why: 'A supervisor or administrator who did not ask for it decides.' }, r.status === 'approved' && { tone: 'info', title: `Pay ${r.member_name} ${money(r.amount)}`, why: 'Your agency pays the member. Then record how it was paid.' }]} />
       <Facts items={[['Member', <Link key="m" to={paths.memberAccount(r.member_id)}>{r.member_name}</Link>], ['Amount', <Money key="a" value={r.amount} strong />], ['Refund method', pick('member_refund_method', r.method)], ['Reason', r.reason], ['Asked for by', `${r.asked_by ?? 'Unknown'}, ${formatDateTime(r.requested_on)}`],
         r.decided_by && [r.status === 'returned' ? 'Not approved by' : 'Approved by', r.decided_by], r.decision_note && ['Comment', r.decision_note], r.sent_on && ['Paid', `${formatDate(r.sent_on)}, ${r.proof ?? ''}`]]} />
       {ask && <RefundDialog ask={ask} onClose={() => setAsk(null)} />}
@@ -71,7 +72,7 @@ export function RequestRefund({ memberId, credit, onClose }: { memberId: string;
   const done = useDone();
   return (
     <FormDialog<Record<string, unknown>> title="Refund credit" ok="Request refund" about="A second person approves it before the money goes back. A card payment is refunded to the card instead, under Card payments." initial={{ amount: credit, method: 'check' }} onClose={onClose} onSave={(v) => done(act('request_member_refund', { member_id: memberId, ...v }), 'Refund requested')}>
-      <Amount max={credit} /><Form.Item name="method" label="Refund method" rules={[required('Refund method')]}><Choose options={METHODS} /></Form.Item><ReasonField />
+      <SecondPerson step="member_refund" /><Amount max={credit} /><Form.Item name="method" label="Refund method" rules={[required('Refund method')]}><Choose options={METHODS} /></Form.Item><ReasonField />
     </FormDialog>
   );
 }

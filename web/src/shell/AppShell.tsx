@@ -1,3 +1,4 @@
+import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -235,7 +236,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
           <Notifications />
           <Dropdown trigger={['click']} menu={accountMenu}>
-            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Button></Tooltip>
+            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
           </Dropdown>
         </>
       )}

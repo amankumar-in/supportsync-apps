@@ -241,7 +241,7 @@ export async function submitCarePlan(ctx: Ctx, planId: string, reviewerId?: stri
 async function tasksFromActions(ctx: Ctx, plan: RecordRow): Promise<number> {
   const actions = await query<Row>(`select id, description, responsible_user_id, due_date, start_date, frequency from o_care_plan_intervention where agency_id = $1 and care_plan_id = $2 and deleted_at is null and responsible_type = 'staff' and responsible_user_id is not null and due_date is not null and task_id is null and status in ('planned','in_progress')`, [ctx.agency.id, plan.id]);
   for (const action of actions) {
-    const task = await createTask(ctx, { subject: String(action.description).slice(0, 200), assignee_id: String(action.responsible_user_id), due_date: toDay(action.due_date), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'to_do', description: `Care plan ${plan.number} action${action.frequency ? `, ${action.frequency}` : ''}.`, source: 'Care plan', source_key: `care_plan_action:${action.id}` });
+    const task = await createTask(ctx, { subject: String(action.description).slice(0, 200), assignee_id: String(action.responsible_user_id), due_date: toDay(action.due_date), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'to_do', description: `Care plan ${plan.number} action${action.frequency ? `, ${action.frequency}` : ''}.`, source: 'Care plan', source_key: `care_plan_action:${action.id}`, words: true });
     await sysUpdate(ctx, 'care_plan_intervention', String(action.id), { task_id: task.id });
   }
   return actions.length;
@@ -347,7 +347,7 @@ export async function taskForAction(ctx: Ctx, actionId: string) {
   const action = await getRecord(ctx, 'care_plan_intervention', actionId);
   if (action.task_id) throw conflict('This action already has a task.');
   const plan = await getRecord(ctx, 'care_plan', String(action.care_plan_id), { system: true });
-  const task = await createTask(ctx, { subject: String(action.description).slice(0, 200), assignee_id: (action.responsible_user_id as string | null) ?? ctx.user.id, due_date: toDay(action.due_date) ?? todayOf(ctx), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'to_do', source: 'Care plan', source_key: `care_plan_action:${action.id}` });
+  const task = await createTask(ctx, { subject: String(action.description).slice(0, 200), assignee_id: (action.responsible_user_id as string | null) ?? ctx.user.id, due_date: toDay(action.due_date) ?? todayOf(ctx), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'to_do', source: 'Care plan', source_key: `care_plan_action:${action.id}`, words: true });
   await sysUpdate(ctx, 'care_plan_intervention', actionId, { task_id: task.id });
   return { task };
 }

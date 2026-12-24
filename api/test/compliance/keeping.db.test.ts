@@ -49,9 +49,9 @@ describe.skipIf(!url)('Legal holds and retention', () => {
     await release(h.id); await files.trashDocument(backup, doc);
   });
 
-  it('starts with six types of records, none confirmed, and keeps everything until each line is approved', async () => {
+  it('starts with seven types of records, none confirmed, and keeps everything until each line is approved', async () => {
     const lines = await f.db.query<{ record_class: string; period: string; status: string }>(`select record_class, period, status from o_retention_rule where agency_id = $1 and deleted_at is null order by created_at, record_class`, [f.agencyId]);
-    expect(Object.fromEntries(lines.map((l) => [l.record_class, l.period]))).toEqual({ member_service: '10 years', audit_disclosure: '6 years', compliance: '6 years', operational_log: '13 months', reference: 'Permanently', transient: '30 days' }); expect(new Set(lines.map((l) => l.status))).toEqual(new Set(['unconfirmed']));
+    expect(Object.fromEntries(lines.map((l) => [l.record_class, l.period]))).toEqual({ member_service: '10 years', billing: '10 years', audit_disclosure: '6 years', compliance: '6 years', operational_log: '13 months', reference: 'Permanently', transient: '30 days' }); expect(new Set(lines.map((l) => l.status))).toEqual(new Set(['unconfirmed']));
     const doc = await file([{ object: 'member', recordId: member }]); expect(await k.keeping(officer, 'document', doc)).toMatchObject({ kept: true, why: 'not_approved' }); const { trashDocument } = await import('../../src/modules/documents/files.js'); await trashDocument(backup, doc);
     const lib = await import('../../src/modules/documents/library.js'); await expect(lib.purgeDocument(backup, doc)).rejects.toThrow(/until the retention schedule is approved/); expect(await k.keeping(officer, 'document', await file([]))).toMatchObject({ kept: false });
     await expect(f.engine.updateRecord(officer, 'retention_rule', await rule('compliance'), { keep_for: 1 })).rejects.toThrow(/its own step/);

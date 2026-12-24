@@ -7,7 +7,7 @@ import { useDeleteRecord, useSaveRecord } from '../../../lib/records';
 import { DataTable } from '../../../platform/DataTable';
 import { PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { Choose, searchBox } from '../../../ui/Choose';
-import { Notice, Status } from '../../../ui/Page';
+import { Notice, Status, Section } from '../../../ui/Page';
 import { errorText, type OfficeHours, type Queue, useBootstrap, useRefreshMessaging } from '../data';
 import { hoursWords, type SettingsData } from './data';
 import { HoursInput } from './HoursInput';
@@ -15,6 +15,7 @@ import { HoursInput } from './HoursInput';
 const span = (m: number) => (m >= 60 ? `${Math.round((m / 60) * 10) / 10} h` : `${m} min`);
 type Values = Partial<Queue> & { own_hours: 'agency' | 'own' };
 
+const ACCESS = [{ value: 'view', label: 'Read only' }, { value: 'reply', label: 'Read and reply' }, { value: 'none', label: 'No access' }];
 function InboxForm({ queue: q, agency, onClose }: { queue: Queue | null; agency: SettingsData; onClose: () => void }) {
   const { message, modal } = App.useApp(); const { can } = useMeta(); const { data: boot } = useBootstrap(); const refresh = useRefreshMessaging(); const save = useSaveRecord('message_queue'); const remove = useDeleteRecord('message_queue');
   const [form] = Form.useForm<Values>(); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null); const which = Form.useWatch('own_hours', form); const own = (which ?? (q?.office_hours ? 'own' : 'agency')) === 'own';
@@ -35,10 +36,15 @@ function InboxForm({ queue: q, agency, onClose }: { queue: Queue | null; agency:
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={80} /></Form.Item>
         <Form.Item name="description" label="Description"><Input maxLength={300} /></Form.Item>
         <Form.Item name="member_ids" label="Staff"><UserInput multiple /></Form.Item>
+        {(boot?.roles.length ?? 0) > 0 && <Section title="Access by role">
+          {boot!.roles.map((r) => <Form.Item key={r.key} name={['role_access', r.key]} label={r.name}><Select allowClear placeholder="As the role allows" options={ACCESS} /></Form.Item>)}
+        </Section>}
         <Form.Item name="categories" label="Categories"><PicklistInput picklist="conversation_category" multiple /></Form.Item>
         {shares && <><Form.Item name="assignment_method" label="New conversations go to"><Choose options={[{ value: q.assignment_method!, label: q.assignment_method === 'round_robin' ? 'Each person in turn' : 'Whoever has the fewest' }, { value: 'manual', label: 'Nobody, staff take them' }]} /></Form.Item><Form.Item name="max_open_per_person" label="Most open conversations for one person"><InputNumber min={1} max={500} precision={0} /></Form.Item></>}
         <Form.Item name="email_address" label="Email address" extra="Email to this address comes here, and replies leave from it." rules={[{ type: 'email', message: 'Enter an email address such as care@example.org.' }]}><Input maxLength={120} /></Form.Item>
         <Form.Item name="from_name" label="Sender name" extra="Empty: the agency’s name."><Input maxLength={60} /></Form.Item>
+        <Form.Item name="next_response_minutes" label="Later replies within" extra="Empty uses the first-reply target."><InputNumber min={1} max={43200} precision={0} suffix="minutes" className="msg-form-select" /></Form.Item>
+        <Form.Item name="email_signature" label="Email signature" extra="Used on email from this inbox instead of the writer’s own."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         <Form.Item name="first_response_minutes" label="Reply within"><InputNumber min={1} max={43200} precision={0} suffix="minutes" className="msg-form-select" placeholder={agency.settings.responseTargetMinutes ? String(agency.settings.responseTargetMinutes) : 'No target'} /></Form.Item>
         <Form.Item name="own_hours" label="Hours" required rules={[{ required: true, message: 'Choose the hours.' }]}><Choose options={[{ value: 'agency', label: 'Same as the agency', note: agencyHours ?? 'Always open' }, { value: 'own', label: 'Own hours' }]} /></Form.Item>
         {own && <Form.Item name="office_hours" label="Own hours" rules={[{ validator: (_, h: OfficeHours | null) => (!h ? Promise.reject(new Error('Choose at least one open day.')) : Object.values(h).some((d) => d && d.to <= d.from) ? Promise.reject(new Error('Closing time must be after opening time.')) : Promise.resolve()) }]} required><HoursInput /></Form.Item>}

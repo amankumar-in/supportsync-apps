@@ -1,8 +1,9 @@
 // What the reply box and the compose window share: copies, files, drafts that save themselves, sending later and taking a message back.
 // Precedents: Gmail (undo, schedule, autosave), Front (shared drafts).
+import { findRecords } from '../../lib/lookup';
 import type { JSONContent } from '@tiptap/core';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Modal, Select, Spin, Tag, Upload } from 'antd';
+import { App, Button, Checkbox, Dropdown, Modal, Select, Spin, Tag, Upload, Input } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { zoned } from '../../lib/format';
@@ -10,7 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { LookupInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
 import { act } from '../cards/data';
-import { type Attachment, type Channel, type Copy, errorText, fileSize, type Purpose, type SendResult, uploadFile, useRefreshMessaging } from './data';
+import { type Attachment, type Channel, type Copy, errorText, fileSize, type Purpose, type SendResult, uploadFile, useRefreshMessaging, useBootstrap } from './data';
 
 /** What a draft holds: everything the screen needs to go on where the person stopped. */
 export interface Words {
@@ -23,7 +24,10 @@ export interface Draft { id: string; version: number; shared: boolean; content: 
 const keyOf = (c: Copy) => (c.userId ? `user:${c.userId}` : c.object && c.id ? `${c.object}:${c.id}` : `address:${c.address}`);
 /** People who get a copy: records, colleagues, or an address that is on file. Each one is checked by the sending rules. */
 export function CopyField({ label, value, onChange, autoFocus }: { label: string; value: Copy[]; onChange: (v: Copy[]) => void; autoFocus?: boolean }) {
-  const { meta } = useMeta(); const [term, setTerm] = useState(''); const q = term.trim();
+  const { meta, can, personName } = useMeta(); const { data: boot } = useBootstrap(); const [term, setTerm] = useState(''); const q = term.trim();
+  const orgs = useQuery({ queryKey: ['messaging', 'copy-organizations', q], enabled: q.length > 1 && can('organization.view'), staleTime: 15_000, queryFn: () => findRecords('organization', { q, limit: 6 }) });
+  // A team inbox stands for the people in it, so a group is written to by one choice.
+  const teams = q.length > 1 ? (boot?.queues ?? []).filter((x) => x.active !== false && x.member_ids?.length && x.name.toLowerCase().includes(q.toLowerCase())) : [];
   const { data, isFetching } = useQuery({ queryKey: ['messaging', 'people', q], enabled: q.length > 1, staleTime: 15_000, queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/messaging/people?q=${encodeURIComponent(q)}`) });
   const staff = q.length > 1 ? meta.people.filter((p) => p.status === 'active' && p.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
   const typed = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q) ? q : null;
@@ -31,13 +35,18 @@ export function CopyField({ label, value, onChange, autoFocus }: { label: string
     ...(typed ? [{ label: 'Address', options: [{ value: `address:${typed}`, label: typed }] }] : []),
     ...(staff.length ? [{ label: 'Staff', options: staff.map((p) => ({ value: `user:${p.id}`, label: p.name })) }] : []),
     ...(q.length > 1 ? data?.groups ?? [] : []).map((g) => ({ label: g.label, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: r.name })) })),
+    ...(q.length > 1 && orgs.data?.options.length ? [{ label: 'Organizations', options: orgs.data.options.map((o) => ({ value: `organization:${o.id}`, label: o.name })) }] : []),
+    ...(teams.length ? [{ label: 'Groups', options: teams.map((x) => ({ value: `team:${x.id}`, label: `Everyone in ${x.name}` })) }] : []),
   ];
+  const expand = (v: { value: string; label?: React.ReactNode }): Copy[] => (v.value.startsWith('team:')
+    ? (boot?.queues.find((x) => `team:${x.id}` === v.value)?.member_ids ?? []).map((id) => ({ userId: id, name: personName(id) }))
+    : [read(v)]);
   const read = (v: { value: string; label?: React.ReactNode }): Copy => { const had = value.find((c) => keyOf(c) === v.value); if (had) return had; const at = v.value.indexOf(':'); const kind = v.value.slice(0, at); const id = v.value.slice(at + 1); const name = String(v.label ?? id); return kind === 'address' ? { address: id, name: id } : kind === 'user' ? { userId: id, name } : { object: kind, id, name }; };
   return (
     <div className="msg-copy-row"><span className="msg-compose-label">{label}</span>
       <Select mode="multiple" labelInValue variant="borderless" className="ss-full" autoFocus={autoFocus} aria-label={label} suffix={null} placeholder="Name or email" value={value.map((c) => ({ value: keyOf(c), label: c.name ?? c.address }))} options={options}
         showSearch={{ filterOption: false, onSearch: setTerm, searchValue: term }} notFoundContent={q.length < 2 ? null : isFetching ? <Spin size="small" /> : 'No results'}
-        onChange={(next: Array<{ value: string; label?: React.ReactNode }>) => { setTerm(''); onChange(next.map(read)); }} onBlur={() => { if (typed && !value.some((c) => c.address === typed)) onChange([...value, { address: typed, name: typed }]); setTerm(''); }} />
+        onChange={(next: Array<{ value: string; label?: React.ReactNode }>) => { setTerm(''); const all = next.flatMap(expand); onChange(all.filter((c, i) => all.findIndex((o) => keyOf(o) === keyOf(c)) === i)); }} onBlur={() => { if (typed && !value.some((c) => c.address === typed)) onChange([...value, { address: typed, name: typed }]); setTerm(''); }} />
     </div>
   );
 }
@@ -137,4 +146,17 @@ export function useAfterSend(onTakenBack?: (threadId: string) => void) {
       if (r.noNotice?.length) notification.warning({ title: 'Secure message sent. Notice not sent', description: <ul className="msg-reasons">{r.noNotice.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
     };
   }, [message, notification, refresh, onTakenBack]);
+}
+
+export type SecureChoice = { days: number; password: string } | null;
+/** Secure email: the words stay with us, the email carries a link that ends, and the password goes another way. */
+export function SecureFields({ value, onChange }: { value: NonNullable<SecureChoice>; onChange: (next: SecureChoice) => void }) {
+  return (
+    <div className="msg-secure">
+      <Select aria-label="Link ends after" value={value.days} onChange={(days) => onChange({ ...value, days })} popupMatchSelectWidth={false} options={[1, 7, 30, 90].map((d) => ({ value: d, label: d === 1 ? 'Ends in 1 day' : `Ends in ${d} days` }))} />
+      <Input aria-label="Password for the reader" placeholder="Password for the reader" value={value.password} maxLength={100} autoComplete="off" onChange={(e) => onChange({ ...value, password: e.target.value })} />
+      <Button type="link" size="small" onClick={() => onChange(null)}>Not secure</Button>
+      <p>The email only carries a link. Tell the reader the password by phone.</p>
+    </div>
+  );
 }

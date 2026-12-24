@@ -32,7 +32,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'transition_decision', label: 'Transition decision', plural: 'Transition decisions', group: 'clinical', icon: 'swap', hidden: true, phi: true, numberPrefix: 'TD', dateField: 'decided_on',
+  key: 'transition_decision', taggable: true, label: 'Transition decision', plural: 'Transition decisions', group: 'clinical', icon: 'swap', hidden: true, phi: true, numberPrefix: 'TD', dateField: 'decided_on',
   description: 'A clinician’s decision to transition mental health services or add services, and whether the member is connected',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }),
@@ -73,7 +73,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'reassessment_offer', label: 'Reassessment offer', plural: 'Reassessment offers', group: 'clinical', icon: 'reload', hidden: true, phi: true,
+  key: 'reassessment_offer', taggable: true, unsealed: ['source_key'], label: 'Reassessment offer', plural: 'Reassessment offers', group: 'clinical', icon: 'reload', hidden: true, phi: true,
   description: 'A reassessment offered after a change in needs or a transition',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), pick('trigger', 'Trigger', 'reassessment_trigger', { required: true, readOnly: true }),

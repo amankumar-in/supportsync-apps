@@ -26,6 +26,7 @@ import { ApproveModal, claimFindings, ClaimStages, ClaimTags, kindOf, placeName,
 import { billingPost, useBillingRefresh, useClaim, useClaimFiling, useSettings } from './data';
 import { FacilityDrawer, FacilitySection } from './FacilityTab';
 import { MoveBalance, NegativePayment } from './PayerCredits';
+import { useSecondPerson } from './SecondPerson';
 import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import { StatusChecks, Submissions } from './claimSending';
 import { entryReason, inOrder, useReverseWriteOff } from './Ledger';
@@ -61,7 +62,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const go = (next: string) => setParams((p) => { const n = new URLSearchParams(p); if (next === 'claim') n.delete('tab'); else n.set('tab', next); return n; }, { replace: true });
   const [ask, setAsk] = useState<Ask>(null); const [reason, setReason] = useState<ReasonRequest | null>(null); const [correcting, setCorrecting] = useState<{ charge: Charge; field: string | null } | null>(null); const [writeOff, setWriteOff] = useState<WriteOffTarget | null>(null); const [busy, setBusy] = useState<string | null>(null); const [sending, setSending] = useState<string | null>(null);
   const draft = claim.status === 'draft'; const approved = claim.status === 'approved'; const rejected = claim.status === 'rejected'; const sent = SENT.includes(claim.status); const isVoid = claim.frequency === '8'; const isFix = claim.frequency === '7';
-  const settings = useSettings(); const ownWork = draft && Boolean(settings.data?.settings.separationOfDuty) && claim.prepared_by === meta.user.id;
+  const settings = useSettings(); const ownWork = draft && Boolean(settings.data?.settings.separationOfDuty) && claim.prepared_by === meta.user.id; const nobody = useSecondPerson('claim', ownWork && can('billing.submit'));
   const twice = useFundingFlag({ claim: claim.id }); const filing = useClaimFiling(draft || approved || rejected ? claim.id : null); const latest = submissions[0] ?? null;
   const canSubmit = can('billing.submit'); const canFix = can('billing.correct'); const canReturn = canSubmit || canFix; const canPost = can('billing.post'); const canEdit = draft && can('claim.edit'); const canCorrect = draft && can('service_line.edit') && !claim.primary_claim_id;
   const byHand = latest?.transport === 'manual' && latest.status !== 'withdrawn'; const waiting = ['submitted', 'accepted'].includes(claim.status); const noAnswer = claim.status === 'submitted' && byHand && !latest.answered_on;
@@ -131,7 +132,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     claim.status === 'voided' && { tone: 'info', title: claim.void_reason ?? 'Voided', why: claim.voided_at ? formatDateTime(claim.voided_at) : undefined },
     ...(draft ? claimFindings(findings?.errors ?? [], 'bad', goes) : []),
     late && { tone: late.state === 'late' || late.state === 'past' ? 'bad' as const : 'warn' as const, title: late.message, why: filing.data?.terms.confirmed === false ? 'The filing limit is not confirmed against the signed contract.' : undefined, action: canEdit && late.state === 'past' && !claim.delay_reason && <Button size="small" onClick={() => setAsk('edit')}>Add reason</Button> },
-    ownWork && !blocked && !unchecked && canSubmit && { tone: 'info', title: 'Ready for approval by someone else', why: 'You prepared this claim, so another person approves it.' },
+    nobody, ownWork && !blocked && !unchecked && canSubmit && { tone: 'info', title: 'Ready for approval by someone else', why: 'You prepared this claim, so another person approves it.' },
     changed.length > 0 && { tone: 'warn', title: `Changed after the approval: ${[...new Set(changed.map((s) => `${placeName(s.object).toLowerCase()} ${s.name}`))].join(', ')}`, why: 'The claim goes out as it was approved. Return it to draft to take the new values.', action: canReturn && <Button size="small" onClick={toDraft}>Return to draft</Button> },
     route_missing && { tone: 'warn', title: `${route_missing} has no approved way for ${way.way === 'edi_837p' ? 'claim files' : way.way === 'paper' ? 'paper claims' : way.way === 'invoice' ? 'invoices' : 'claims on its website'}`, why: 'This claim can go once it is approved in Billing setup.', action: can('payer_contract.view') && <Link className={small} to={paths.setupAt('routes')}>Billing setup</Link> },
     approved && way.because && { tone: 'info', title: `This claim goes ${way.way === 'edi_837p' ? 'in an electronic file' : way.way === 'paper' ? 'on paper' : 'through the payer’s website'}`, why: way.because },

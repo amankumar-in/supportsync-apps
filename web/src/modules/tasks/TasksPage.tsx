@@ -2,7 +2,7 @@
 // tasks, in sections), the team queues I belong to with their counts (Salesforce queues; counts beside names as in
 // Epic In Basket folders), Unassigned for supervisors, and Workload for supervisors (Asana Workload). Recently deleted
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
-import { BarChartOutlined, AppstoreOutlined, CalendarOutlined, PlusOutlined, PrinterOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
+import { BarChartOutlined, AppstoreOutlined, CalendarOutlined, PlusOutlined, PrinterOutlined, UnorderedListOutlined, UserAddOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography, Dropdown } from 'antd';
 import dayjs from 'dayjs';
@@ -22,7 +22,7 @@ import { searchBox } from '../../ui/Choose';
 import { useSize } from '../../ui/size';
 import { useRun } from './run';
 import { usePrintTasks } from './print';
-import { GROUP_FIELDS, isGroupField, type GroupField } from './grouping';
+import { groupFields, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
 import { TaskRowView, useTaskActions } from './TaskRowView';
 import { compareTasks, type TaskRow, useOff } from './taskUtils';
@@ -32,7 +32,7 @@ interface Queue { id: string; name: string; description: string | null; color: s
 interface Queues { queues: Queue[]; unassigned: number | null; canRoute: boolean }
 
 export function TasksPage() {
-  const { meta, can, personName, picklist } = useMeta();
+  const { meta, can, personName, picklist, object } = useMeta();
   const [params, setParams] = useSearchParams();
   // Addresses from before (a member's "all tasks", an older notification) still open something.
   const asked = params.get('view') ?? 'my';
@@ -44,9 +44,10 @@ export function TasksPage() {
   const openId = params.get('task');
   const layout = (['board', 'calendar', 'timeline'].includes(params.get('layout') ?? '') ? params.get('layout') : 'list') as MyLayout;
   const show = (['completed', 'all'].includes(params.get('show') ?? '') ? params.get('show') : 'incomplete') as MyShow;
-  const sort = (['due', 'priority', 'alpha', 'created', 'updated'].includes(params.get('sort') ?? '') ? params.get('sort') : 'manual') as MySort;
-  const group = isGroupField(params.get('group')) ? (params.get('group') as GroupField) : null;
-  const then = group && isGroupField(params.get('then')) ? (params.get('then') as GroupField) : null;
+  const fields = groupFields(object('task')?.fields ?? []); const isGroupField = (v: string | null) => fields.some((f) => f.value === v);
+  const sort = (['due', 'priority', 'alpha', 'created', 'updated'].includes(params.get('sort') ?? '') || fields.some((f) => f.field && f.value === params.get('sort')) ? params.get('sort') : 'manual') as MySort;
+  const group: GroupField | null = isGroupField(params.get('group')) ? params.get('group') : null;
+  const then: GroupField | null = group && isGroupField(params.get('then')) ? params.get('then') : null;
   const [selecting, setSelecting] = useState(false);
   const set = (patch: Record<string, string | null>) => { const n = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) { if (v === null) n.delete(k); else n.set(k, v); } setParams(n, { replace: true }); };
   const open = (id: string | null) => set({ task: id });
@@ -75,11 +76,11 @@ export function TasksPage() {
   );
   const sortSelect = layout !== 'calendar' && layout !== 'timeline' && (
     <Select value={sort} onChange={(v) => set({ sort: v === 'manual' ? null : v })} aria-label="Sort" className="tk-filter-sm"
-      options={[{ value: 'manual', label: 'My order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }]} />
+      options={[{ value: 'manual', label: 'My order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }, ...fields.filter((f) => f.field).map((f) => ({ value: f.value, label: `Sort: ${f.label.toLowerCase()}` }))]} />
   );
   const groupSelect = layout === 'list' && (
     <Select value={group ?? 'sections'} onChange={(v) => set({ group: v === 'sections' ? null : v, then: null })} aria-label="Group by" className="tk-filter-sm"
-      options={[{ value: 'sections', label: 'My sections' }, ...GROUP_FIELDS.map((f) => ({ value: f.value, label: `By ${f.label.toLowerCase()}` }))]} />
+      options={[{ value: 'sections', label: 'My sections' }, ...fields.map((f) => ({ value: f.value, label: `By ${f.label.toLowerCase()}` }))]} />
   );
   return (
     <Page className="tk-page">
@@ -99,7 +100,7 @@ export function TasksPage() {
       <h2 className="tk-print-title">{title}</h2>
       {view === 'my' && (
         <div className="tk-filterbar">
-          <Input.Search allowClear placeholder="Search tasks" defaultValue={params.get('q') ?? ''} onSearch={(v) => set({ q: v || null })} className="tk-search" aria-label="Search tasks" />
+          <Input.Search enterButton={<Button icon={<SearchOutlined />} aria-label="Search" />} allowClear placeholder="Search tasks" defaultValue={params.get('q') ?? ''} onSearch={(v) => set({ q: v || null })} className="tk-search" aria-label="Search tasks" />
           {!phone && showSelect}
           {!phone && sortSelect}
           {!phone && groupSelect}
@@ -108,7 +109,7 @@ export function TasksPage() {
               {phone && <label className="tk-filter-field"><span>Status</span>{showSelect}</label>}
               {phone && layout !== 'calendar' && layout !== 'timeline' && <label className="tk-filter-field"><span>Sort</span>{sortSelect}</label>}
               {phone && layout === 'list' && <label className="tk-filter-field"><span>Group by</span>{groupSelect}</label>}
-              {layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...GROUP_FIELDS.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
+              {layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...fields.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
               <label className="tk-filter-field"><span>Type</span><Select allowClear placeholder="Any" value={params.get('type') ?? undefined} onChange={(v) => set({ type: v ?? null })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} aria-label="Type" /></label>
               <label className="tk-filter-field"><span>Priority</span><Select allowClear placeholder="Any" value={params.get('priority') ?? undefined} onChange={(v) => set({ priority: v ?? null })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} aria-label="Priority" /></label>
               <label className="tk-filter-field"><span>Due</span><Select value={params.get('due') ?? 'any'} onChange={(v) => set({ due: v === 'any' ? null : v })} options={[{ value: 'any', label: 'Any due date' }, { value: 'week', label: 'Due this week' }, { value: 'overdue', label: 'Overdue' }]} aria-label="Due" /></label>

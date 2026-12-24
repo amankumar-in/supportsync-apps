@@ -46,7 +46,8 @@ const no = (...reasons: string[]): SendAnswer => ({ sent: false, reasons, checks
 
 export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [input.agencyId]); if (!agency) throw notFound('Agency');
-  const rule: SendUseRule = SEND_USES[input.use]; if (rule.neutral ? input.words || input.templateId : Boolean(input.words) === Boolean(input.templateId)) throw badRequest(rule.neutral ? 'This notice has fixed words. Leave the words and the template out.' : 'Give the words of the message or a template, one of the two.');
+  const rule: SendUseRule = SEND_USES[input.use]; if (!rule) { const error = new Error(`Unknown kind of message: ${String(input.use)}`); logFailure('Send request')(error); throw badRequest('This kind of message is not known, so nothing was sent.'); }
+  if (rule.neutral ? input.words || input.templateId : Boolean(input.words) === Boolean(input.templateId)) throw badRequest(rule.neutral ? 'This notice has fixed words. Leave the words and the template out.' : 'Give the words of the message or a template, one of the two.');
   const who = 'person' in input.to ? input.to.person : 'memberId' in input.to ? { object: 'member', id: input.to.memberId } : { object: 'member_contact', id: input.to.helperId }; const person = await loadPerson(agency.id, who.object, who.id); if (!person) throw notFound(who.object === 'member' ? 'Member' : who.object === 'member_contact' ? 'Helper' : 'Person');
   if (input.key && !input.ask) {
     const [before] = await query<{ id: string; channel: 'sms' | 'email' }>(`select id, channel from outbox_message where agency_id = $1 and kind = $2 and meta ->> 'key' = $3 and status in ('queued', 'sent', 'delivered') limit 1`, [agency.id, input.use, input.key]); if (before) return { sent: true, channel: before.channel, messageId: before.id, at: null, waits: null, again: true };

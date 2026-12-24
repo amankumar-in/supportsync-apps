@@ -89,7 +89,7 @@ export async function stepsToWork(ctx: Ctx, note: RecordRow): Promise<number> {
     }
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ctx.agency.id, key])).length) continue;
     // The words of a restricted note stay in the note: a task is read by more people.
-    const task = await createTask(ctx, { subject: note.sensitive === true ? `Follow up on note ${String(note.number)}` : s.text, description: `Next step from note ${String(note.number)}.`, assignee_id: s.assignee_id ?? String(note.author_id), due_date: s.due_date, member_id: String(note.member_id), episode_id: (note.episode_id as string | null) ?? null, type: 'follow_up', source: 'Note', source_key: key });
+    const task = await createTask(ctx, { subject: note.sensitive === true ? `Follow up on note ${String(note.number)}` : s.text, description: `Next step from note ${String(note.number)}.`, assignee_id: s.assignee_id ?? String(note.author_id), due_date: s.due_date, member_id: String(note.member_id), episode_id: (note.episode_id as string | null) ?? null, type: 'follow_up', source: 'Note', source_key: key, words: true });
     if (s.backup_id) await updateRecord(ctx, 'task', task.id, { backup_assignee_id: s.backup_id }, { system: true }); made += 1;
   }
   return made;

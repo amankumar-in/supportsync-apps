@@ -86,7 +86,7 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   const seeGuests = row.guest_permissions?.see_guests !== false;
   let sent = 0;
   for (const person of people) {
-    const neutral = (person.outside ? neutralOutside : aboutPerson(row)) || isDvService(row.group_service);
+    const neutral = (person.outside ? neutralOutside : aboutPerson(row)) || isDvService(row.group_service) || Boolean((row.sensitive_tags as string[] | null)?.length);
     const title = !neutral ? row.title : person.outside ? neutralTitle(row) : titleInEmail(row);
     // An entry about a person: only its kind and time, also to staff. Names, place and notes stay in the product; the link opens them.
     const ics = buildIcs([toIcsEvent(row, agency.timezone, {
@@ -182,7 +182,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const when = formatWhen(start, tz, row.all_day === true, lang);
   const to = channel === 'sms' ? phone! : member.email!;
   // A visit of a case tagged sensitive, substance use or minor consent is told the same way (PORT-183). The answer is only used to choose the words.
-  const taggedCase = row.episode_id ? (await openTags('case privacy', () => query(`select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null`, [agency.id, row.episode_id]))).length > 0 : false;
+  const taggedCase = (row.sensitive_tags as string[] | null | undefined)?.length ? true : row.episode_id ? (await openTags('case privacy', () => query(`select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null`, [agency.id, row.episode_id]))).length > 0 : false;
   if (mostSensitive(member) || taggedCase) {
     // An offer or a "taken" notice makes no sense without its time: staff call instead.
     if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed' || purpose === 'feedback') return { ok: false, reason: 'call_only' };

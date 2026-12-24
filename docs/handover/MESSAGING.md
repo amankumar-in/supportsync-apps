@@ -1,30 +1,31 @@
 # Messaging: handover (module 10, COMM)
 
-State on 2026-12-23. Branch `claude/project-thread-hekuhj`. The latest `main` is not merged in. Real sending is off; everything uses the simulator.
+State on 2026-12-24, branch `area/member-website`, `main` merged up to the shared program name. Real sending is off; everything uses the simulator.
+Every COMM row carries its verdict and reason in `docs/requirements/tracker.csv`.
 
 ## Done
-- Email as a full channel, organizing the inbox, broadcasts, templates with approval and versions, office hours, assignment rules, message Setup.
-- Staff notices outside the app name no member and quote nothing.
-- Texting safety, server side: numbers of the agency (`messaging/numbers.ts`), incoming texts and pictures (`text-in.ts`), opt-out with its method, one call task for a message that did not arrive, "do not call me" kept on the number, "No reply" on appointments, no billing words in appointment templates, who else has a number.
+- Email as in a shared inbox: formatting, Cc and Bcc, From by team inbox, signatures, automatic reply, reminder when unanswered, secure email with expiry and withdrawal.
+- Rules on new, every and unanswered messages with automatic replies; reply targets; access to a team inbox by role.
+- One list of mailboxes, fax lines and phone lines (`messaging/mailboxes.ts`), intake included; saved email, fax PDF or voicemail added by hand.
+- Vendor agreements on the agency's record must exist before anything real goes to a person (`vendorMissing`).
+- Secure summary to an outside care team member after the may-share check (`messaging/outside-summary.ts`).
+- Member details beside a conversation; sends and assignments in the audit log.
 
-## Texting safety: finished on 2026-12-23 (branch `area/member-website`)
-The screens were looked at (computer, phone, dark), every rule has a test, and Numbers has a help article and a line in CLAUDE.md.
-
-## Left, in order
-1. Old look: `Dialogs.tsx` (snooze, merge, link, task) and the warnings in `Conversation.tsx`.
-2. Open COMM rows against the code: 057, 060, 067, 069, 071, 111, 115, 124, 128, 130.
-3. `mayDiscussCare` (`portal/access.ts`): ask it before care details go to a helper or relative. Write no second rule.
-4. Help for templates, Setup, broadcasts, discreet notices and staff-assisted members; figures for the messaging reports.
+## Open
+- Needs an outside service: connecting Google, Microsoft or IMAP (014), the Reconnect banner (275), calling with the agency number (225), fax sending (230), transcripts (227).
+- Needs approved wording from a named translator: language help notice (131), Spanish of fixed wording (258, 261).
+- Comes with the forms area: asking for a form or signature from a thread (106).
+- To confirm: staff-typed texts can be switched on by an administrator (110); no extra identity check to read messages (097).
+- Smaller parts still partial: see the tracker (retention and attachments in records packets 012, WCAG review 277, and others).
 
 ## Known faults and risks
 - Real texting works only when `NODE_ENV=production`; elsewhere the simulator always answers.
-- The old single number moves to the new table in the start-up step `text_numbers`. It was not tried on a copy of a used database.
-- An incoming text that cannot be filed now answers the provider with an error. Before, it was lost silently.
+- `inbox.db.test.ts` "answers once while the office is closed" can fail in a long run when other files left mail in the queue; it passes alone.
+- Two team inboxes may have the same name.
 - No full test run was made; only the tests of what was touched.
 
 ## Decisions and why
 - A person is answered from the number they last wrote to, so a conversation keeps one number.
 - Limits without a written agreement are fixed in code, because an agency setting must not loosen a federal limit.
-- "1" and "2" are matched by phone number and only to a reminder that really left. With two people on one phone nothing changes and staff see it.
-- "No reply" never means absent.
 - Names of other people on a number are shown only when the user may open their record; the rest are counted.
+- A received fax or voicemail is a conversation with a note, never a text or an email, so nothing can answer it by mistake.

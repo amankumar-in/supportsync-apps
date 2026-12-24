@@ -2,6 +2,7 @@
 // per kind of event, whether it shows in the app, arrives by email (at once or in a daily or weekly
 // summary) and as a browser notification. Email and browser notifications never carry details:
 // they say that something is waiting and link back to SupportSync.
+import { scopeNow } from '../../db/scope.js';
 import { inOwnWords } from '../../platform/engine.js';
 import { usDays } from '../../lib/words.js';
 import { createPrivateKey, createSign } from 'node:crypto';
@@ -44,6 +45,8 @@ export interface NotifyInput {
   kind?: string;
   /** Urgent notifications ignore the person's do-not-disturb hours. */
   urgent?: boolean;
+  /** Who did it, for the filter by person. Left out, it is the person whose request this is. */
+  actorId?: string | null;
 }
 export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; id: string | null }
 
@@ -69,12 +72,14 @@ export async function notify(agencyId: string, userId: string | null | undefined
     const pref = prefFor(setting.notify.events, event);
     const at = now();
     const paused = Boolean(setting.notify.pausedUntil && new Date(setting.notify.pausedUntil) > at);
-    const dnd = !input.urgent && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet);
+    // Do not disturb and being out of office both hold back email and browser notices; the list in the app still fills.
+    const away = async () => (await (await import('../tasks/away.js')).outNow(agencyId, member[0]!.timezone, [userId])).length > 0;
+    const dnd = !input.urgent && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet || await away());
     let id: string | null = null;
     if (pref.in_app) {
       const rows = await query<{ id: string }>(
-        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
-        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event]);
+        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event, actor_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event, input.actorId ?? scopeNow()?.user ?? null]);
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
