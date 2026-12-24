@@ -4,15 +4,17 @@
   python3 server/release.py release [commit]   backup, then server and pages of that commit (without one: origin/main)
   python3 server/release.py back [commit]      the version that ran before the last release (or that commit)
   python3 server/release.py show               what runs, what ran before, and what a way back would do
+  python3 server/release.py automatic on|off   the server looks at main every minute and puts online what is new, without waiting for the checks
   A release needs the checks of that commit to have succeeded. In an emergency: --without-checks="reason", which is written down.
   When the owner says that a release needs no backup: --without-backup="reason", which is written down. --keep-images leaves the older images on the server.
   Add --dry to release or back: every check runs and every step is named, nothing is changed.
 
 Needs .env, or ~/.config/secrets.env, with COOLIFY_URL, COOLIFY_API_TOKEN, COOLIFY_API_APP_UUID, COOLIFY_WEB_APP_UUID, COOLIFY_SSH and the addresses API_ADDRESS and WEB_ADDRESS.
+After a way back, or when a version did not start, the server leaves main alone until something newer is on it.
 Nobody deploys in another way. The list of releases is kept on the server beside the backups."""
 import base64, json, os, re, shlex, subprocess, sys, time, urllib.error, urllib.request
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get('RELEASE_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEPT = '/data/supportsync-backups'
 S = {}
 for file in (os.path.join(ROOT, '.env'), os.path.expanduser('~/.config/secrets.env'), os.environ.get('RELEASE_ENV', '')):
@@ -23,6 +25,8 @@ for file in (os.path.join(ROOT, '.env'), os.path.expanduser('~/.config/secrets.e
 DRY = '--dry' in sys.argv
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 WAIT = 10
+HERE = '--on-the-server' in sys.argv  # started by the timer on the server itself
+QUIET = HERE  # what fails before something was started is tried again a minute later and not written down
 
 
 def stop(why):
@@ -42,7 +46,7 @@ def git(*a, ok=False):
 
 def host(script, tty=False):
     """Runs a script on the server as root. Its exit code counts."""
-    r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=5', need('COOLIFY_SSH'), 'sudo -n bash -s'], input='set -euo pipefail\n' + script, capture_output=True, text=True)
+    r = subprocess.run(['bash', '-s'] if HERE else ['ssh', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=5', need('COOLIFY_SSH'), 'sudo -n bash -s'], input='set -euo pipefail\n' + script, capture_output=True, text=True)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
 
@@ -65,7 +69,7 @@ def answers(url, headers=None, method='GET'): return curl(url, headers, method)[
 
 def report(ok, what):
     """One line in the list of releases on the server. A failure there is told and stops nothing."""
-    if DRY or not S.get('COOLIFY_SSH'): return
+    if DRY or (QUIET and not ok) or not S.get('COOLIFY_SSH'): return
     code, _, err = host(f'printf "%s\\n" {shlex.quote(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ok": ok, "what": what[:300]}))} >> {KEPT}/releases.log')
     if code: print('The list of releases could not be written:', err[:150])
 
@@ -164,6 +168,44 @@ def undoes_keys(now, then):
     return bool(mine and mine != theirs)
 
 
+def tried(commit):
+    """Written before anything starts: the timer starts each version once, whoever began it."""
+    global QUIET
+    QUIET = False; report(True, f'trying {commit}')
+
+
+def newest():
+    """What the timer does. A part whose folder did not change is not built again."""
+    if git('fetch', '-q', 'origin', 'main', ok=True) is None: return
+    to = git('rev-parse', 'origin/main')
+    if any(re.match(rf'(trying|released) {to}\b', x['what']) for x in entries()): return
+    runs = {a: running(a) for a in ('COOLIFY_API_APP_UUID', 'COOLIFY_WEB_APP_UUID')}
+    parts = [a for a, folder in (('COOLIFY_API_APP_UUID', 'api'), ('COOLIFY_WEB_APP_UUID', 'web')) if git('diff', '--quiet', runs[a], to, '--', folder, ok=True) is None]
+    if not parts: return
+    if DRY: print('would start', ' and '.join('server' if 'API' in a else 'pages' for a in parts), 'of', to[:9]); return
+    tried(to); settings(to)
+    for a in parts: deploy(a, to)
+    report(True, f'released {to} before it {runs["COOLIFY_API_APP_UUID"]}'); look(); tidy()
+
+
+def automatic(on):
+    """Puts this script, its settings (readable by root only) and a timer on the server, or stops the timer."""
+    if not on:
+        code, _, err = host('systemctl disable --now supportsync-newest.timer'); print('automatic releases are off' if not code else 'not switched off: ' + err[:200]); sys.exit(code)
+    keys = ('COOLIFY_URL', 'COOLIFY_API_TOKEN', 'COOLIFY_API_APP_UUID', 'COOLIFY_WEB_APP_UUID', 'COOLIFY_DB_UUID', 'API_ADDRESS', 'WEB_ADDRESS')
+    kept = '\n'.join(f'{k}={need(k)}' for k in keys) + '\nCOOLIFY_SSH=here\n'; repo = re.sub(r'^git@github\.com:', 'https://github.com/', git('remote', 'get-url', 'origin'))
+    put = lambda text, file: f"base64 -d > {file} <<'E'\n{base64.b64encode(text.encode()).decode()}\nE\n"
+    unit = lambda name: open(os.path.join(ROOT, 'server/newest', name)).read()
+    script = f"""umask 077; mkdir -p /etc/supportsync /opt/supportsync; command -v git python3 curl >/dev/null
+[ -d /opt/supportsync/newest/.git ] || git clone -q {shlex.quote(repo)} /opt/supportsync/newest
+{put(open(os.path.abspath(__file__)).read(), '/opt/supportsync/newest/release.py')}{put(kept, '/etc/supportsync/newest.env')}{put(unit('supportsync-newest.service'), '/etc/systemd/system/supportsync-newest.service')}{put(unit('supportsync-newest.timer'), '/etc/systemd/system/supportsync-newest.timer')}chmod 644 /etc/systemd/system/supportsync-newest.*
+systemctl daemon-reload"""
+    if DRY: print('would put on the server: this script, its settings and the timer, and start the timer'); return
+    code, _, err = host(script + '\nsystemctl enable --now supportsync-newest.timer')
+    if code: print('STOPPED:', err[-300:]); sys.exit(1)
+    print('automatic releases are on. Every push to main goes online by itself, beginning with what is on main now.')
+
+
 def commit_of(name):
     git('fetch', '-q', 'origin', 'main'); full = git('rev-parse', '--verify', '-q', name + '^{commit}', ok=True)
     if not full: stop('there is no commit ' + name)
@@ -173,7 +215,11 @@ def commit_of(name):
 
 def main():
     what = args[0] if args else ''
-    if what not in ('release', 'back', 'show'): print(__doc__); sys.exit(2)
+    if what not in ('release', 'back', 'show', 'automatic', 'newest'): print(__doc__); sys.exit(2)
+    if what == 'newest': return newest()
+    if what == 'automatic':
+        if args[1:] not in (['on'], ['off']): print(__doc__); sys.exit(2)
+        return automatic(args[1] == 'on')
     server, pages = running('COOLIFY_API_APP_UUID'), running('COOLIFY_WEB_APP_UUID'); before = previous(server)
     print(f'runs now: server {server[:9]}, pages {pages[:9]}; before the last release: {(before or "not written down")[:9 if before else None]}')
     if what == 'show':
@@ -185,7 +231,7 @@ def main():
         checked(to)
         if DRY: print(f'would: back up, send the settings (health checks, 40 seconds to finish, web server), start server and pages of {to[:9]}, look from outside'); return
         backup()
-        settings(to)
+        tried(to); settings(to)
         deploy('COOLIFY_API_APP_UUID', to); deploy('COOLIFY_WEB_APP_UUID', to); report(True, f'released {to} before it {server}'); look(); '--keep-images' in sys.argv or tidy(); return
     to = commit_of(args[1]) if len(args) > 1 else before
     if not to: stop('the version before is not written down. Name it: back <commit>')

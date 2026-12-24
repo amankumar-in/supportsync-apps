@@ -6,8 +6,8 @@ OLD, NOW, NEW = 'a' * 40, 'b' * 40, 'c' * 40
 
 
 class Release(unittest.TestCase):
-    def go(self, *args, broken=(), log=(), old_script='one'):
-        r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r); done = []; r.WAIT = 0; r.args = list(args); r.DRY = False
+    def go(self, *args, broken=(), log=(), old_script='one', same=()):
+        r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r); done = []; r.WAIT = 0; r.args = list(args); r.DRY = False; r.HERE = r.QUIET = args[0] == 'newest'
         r.S = {k: k for k in ('COOLIFY_URL', 'COOLIFY_API_TOKEN', 'COOLIFY_SSH', 'COOLIFY_DB_UUID', 'API_ADDRESS', 'WEB_ADDRESS')} | {'COOLIFY_API_APP_UUID': 'api', 'COOLIFY_WEB_APP_UUID': 'web'}
         apps = {a: {'git_commit_sha': NOW, 'settings': {}} for a in ('api', 'web')}; kept = [json.dumps(x) for x in log]
 
@@ -31,6 +31,8 @@ class Release(unittest.TestCase):
         def git(*a, ok=False):
             if a[0] == 'rev-parse' and 'go-back' in a[-1]: return {OLD: old_script}.get(a[-1].split(':')[0], 'one')
             if a[0] == 'rev-parse': return {'origin/main': NEW}.get(a[-1].split('^')[0], a[-1].split('^')[0])
+            if a[0] == 'diff': return '' if a[-1] in same else None
+            if a[0] == 'fetch' and 'fetch' in broken: return None
             return ''
         r.coolify, r.host, r.git = coolify, host, git; r.checked = lambda c: done.append('checks'); r.answers = lambda *a, **k: 500 if 'outside' in broken else 200; out = io.StringIO(); code = 0
         with contextlib.redirect_stdout(out):
@@ -53,6 +55,16 @@ class Release(unittest.TestCase):
         self.assertEqual(self.go('back', log=log, old_script=None, broken=('keys',))[:2], (1, ['backup', 'keys']))
         # Back already: the version before the last release is the one that runs, and nothing starts again.
         self.assertEqual(self.go('back', log=[{'ok': True, 'what': f'released {NEW} before it {NOW}'}])[:2], (1, []))
+
+        # A version that was tried is not started again by the timer, also after a way back.
+        self.assertEqual(self.go('newest', log=[{'ok': True, 'what': f'trying {NEW}'}])[:2], (0, []))
+
+    def test_every_push(self):
+        code, done, _, kept = self.go('newest'); self.assertEqual((code, done), (0, ['settings api', 'settings web', 'start api c', 'start web c', 'tidy bc']))
+        self.assertEqual([json.loads(x)['what'] for x in kept], [f'trying {NEW}', f'released {NEW} before it {NOW}'])
+        self.assertEqual(self.go('newest', same=('api',))[1], ['settings api', 'settings web', 'start web c', 'tidy bc']); self.assertEqual(self.go('newest', same=('api', 'web'))[1], [])
+        self.assertEqual(self.go('newest', broken=('fetch',))[:2], (0, []))
+        code, done, _, kept = self.go('newest', broken=('api',)); self.assertEqual((code, done[-1]), (1, 'start api c')); self.assertEqual(self.go('newest', log=[json.loads(x) for x in kept])[1], [])
 
 
 if __name__ == '__main__': unittest.main()

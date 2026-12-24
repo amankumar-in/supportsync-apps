@@ -1,0 +1,10 @@
+[Unit]
+Description=Looks every minute whether main has a newer version
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+OnActiveSec=5s
+
+[Install]
+WantedBy=timers.target
