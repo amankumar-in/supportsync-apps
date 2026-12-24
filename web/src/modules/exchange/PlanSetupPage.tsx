@@ -196,7 +196,7 @@ function TemplateDialog({ read, options, kind, busy, onSheet, onUse, onClose }: 
 function Confirm({ detail, options, onClose, onDone }: { detail: ProfileDetail; options: Options; onClose: () => void; onDone: () => void }) {
   const open = KINDS.some((k) => detail.profile.files[k]?.enabled !== false && (detail.profile.files[k]?.cadences ?? []).some((c) => !c.confirmed));
   return (
-    <FormDialog<{ ref: string; on: string; route: string; file?: ProofFile; cites?: string; columns?: Record<string, string>; timing?: boolean }> title="Record confirmation" ok="Record" wide initial={{ on: options.today, route: detail.profile.delivery_route }} onClose={onClose} onSave={async (v) => {
+    <FormDialog<{ ref: string; on: string; route: string; file?: ProofFile; cites?: string; columns?: Record<string, string>; timing?: boolean }> title="Record confirmation" ok="Record" wide initial={{ on: options.today, route: detail.profile.delivery_route ?? undefined }} onClose={onClose} onSave={async (v) => {
       const columns: Partial<Record<FileKind, Record<string, string>>> = {}; detail.proposed.forEach((p, i) => { const answer = v.columns?.[i]; if (answer) (columns[p.kind] ??= {})[p.header] = answer; });
       await api(`/api/exchange/profiles/${detail.profile.id}/confirm`, { json: { confirmationRef: v.ref, confirmedOn: v.on, deliveryRoute: v.route, documentId: v.file?.id ?? null, cites: v.cites || null, columns, timing: v.timing === true } }); onDone();
     }}>

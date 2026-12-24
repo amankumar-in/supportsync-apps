@@ -92,7 +92,7 @@ async function fetchFile(path: string, json?: unknown): Promise<Response> {
   const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return download(path, json); }
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fetchFile(path, json); }
     // A file that names people is handed out after the person confirmed who they are, like a signature.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');

@@ -33,7 +33,7 @@ export function WidgetDrawer({ open, initial, onClose, onSave }: { open: boolean
     return onSave({ id, kind: base.rows.length ? 'report' : 'metric', title: title ?? (x.fn === 'count' ? current!.plural : `${x.fn === 'sum' ? 'Total' : 'Average'} ${(numeric?.label ?? '').toLowerCase()}`), definition, compare: x.compare, w: initial?.w ?? 3, h: initial?.h ?? 2 });
   };
   const start: Values = {
-    kind: initial ? (initial.kind === 'report' && was ? 'metric' : initial.kind) : 'report', title: initial?.title, reportId: initial?.reportId, chart: initial?.chart, text: initial?.text, from: was && !usedMetric ? 'own' : 'library', metric: usedMetric, fn: (was?.measures[0]?.fn as Values['fn']) ?? 'count',
+    kind: initial && initial.kind !== 'image' ? (initial.kind === 'report' && was ? 'metric' : initial.kind) : 'report', title: initial?.title, reportId: initial?.reportId, chart: initial?.chart, text: initial?.text, from: was && !usedMetric ? 'own' : 'library', metric: usedMetric, fn: (was?.measures[0]?.fn as Values['fn']) ?? 'count',
     object: was?.object, field: was?.measures[0]?.field, compare: initial?.compare ?? false, target: was?.chart.target ?? null, goal: was?.chart.goal ?? 'at_least',
   };
   return (

@@ -228,4 +228,15 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     await db.query(`update role set permissions = array_append(permissions, 'privacy.grant_sensitive') where id = $1`, [roles.clinician]); const r = await act('officer', 'decide_tag_approval', own); expect(r.s).toBe(403); expect(r.text).toContain('your own role');
     expect((await act('officer', 'decide_tag_approval', { ...own, approved: null })).s).toBe(200);
   });
+  it('moves open work on a tagged case when the approval of its person ends, and asks for an approval when nobody is left (TASK-116)', async () => {
+    const decide = async (who: string, approved: boolean) => { const r = await act('officer', 'decide_tag_approval', { tag: 'mental_health', user_id: people[who]!.id, approved }); expect(r.s, r.text.slice(0, 300)).toBe(200); };
+    await decide('ana', true); await decide('clin', false); await decide('nell', false);
+    const program = await make('program', { name: 'ZZTEST Handover', type: 'ecm' }); const e = await make('episode', { member_id: other, program_id: program, stage: 'enrolled', care_manager_id: people.ana!.id, supervisor_id: people.clin!.id, sensitive_tags: ['mental_health'] });
+    const task = (await engine.createRecord(sys, 'task', { subject: 'ZZTEST handover', member_id: other, episode_id: e, assignee_id: people.ana!.id, due_date: '2026-01-05', status: 'open' }, { system: true })).id;
+    const now = async () => { const [t] = await db.query<any>(`select assignee_id, to_char(due_date, 'YYYY-MM-DD') as due from o_task where id = $1`, [task]); const asks = await db.query<any>(`select subject, member_id, status from o_task where agency_id = $1 and source_key = $2`, [agencyId, `episode:${e}:approve`]); return { to: Object.keys(people).find((k) => people[k]!.id === t.assignee_id), due: t.due, asks: asks.map((a: any) => a.status) , text: JSON.stringify(asks) }; };
+    // Nobody is approved any more: the work stays where it is and the privacy officer is asked once, without a name.
+    await decide('ana', false); await decide('ana', false); const left = await now(); expect(left).toMatchObject({ to: 'ana', due: '2026-01-05', asks: ['open'] }); expect(left.text).not.toMatch(/Zztest Second|Handover/); expect(left.text).toContain('"member_id":null');
+    // The supervisor of the case is approved: the work moves to them with its date, and the question is closed.
+    await decide('clin', true); expect(await now()).toMatchObject({ to: 'clin', due: '2026-01-05', asks: ['done'] });
+  });
 });

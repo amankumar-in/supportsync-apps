@@ -1,7 +1,7 @@
 // The actions and tabs the generic record page needs for program records: duties, policies,
 // access reviews and corrective actions.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Progress, Space, Tag, Typography } from 'antd';
+import { App, Button, Progress, Tag } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
