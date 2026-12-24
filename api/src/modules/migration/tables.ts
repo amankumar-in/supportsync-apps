@@ -35,6 +35,13 @@ registerDdl(
   `create table if not exists mig_snapshot (id uuid primary key default gen_random_uuid(), ${PROJECT}, wave_id uuid, number integer not null, data jsonb not null, hash text not null, made_by_name text not null, made_at timestamptz not null, unique (project_id, number))`,
   `create table if not exists mig_sample (id uuid primary key default gen_random_uuid(), ${PROJECT}, slot text not null, object text not null, external_id text not null, result text, comments text, by_name text, at timestamptz, unique (project_id, slot, object, external_id))`,
   `create table if not exists mig_signoff (id uuid primary key default gen_random_uuid(), ${PROJECT}, wave_id uuid, slot text not null, user_id text not null, user_name text not null, snapshot_id uuid not null, evidence jsonb not null, exception_reason text, at timestamptz not null, withdrawn_at timestamptz)`,
+  `alter table mig_signoff add column if not exists record jsonb`,
+  // An approval and the report it rests on are evidence: an approval can be withdrawn, once, and nothing else of it changes.
+  `create or replace function mig_evidence_fixed() returns trigger language plpgsql as $$ begin
+     if to_jsonb(old) ? 'withdrawn_at' and to_jsonb(old)->>'withdrawn_at' is null and to_jsonb(new)->>'withdrawn_at' is not null and to_jsonb(new) - 'withdrawn_at' = to_jsonb(old) - 'withdrawn_at' then return new; end if;
+     raise exception 'A saved report or approval of a migration cannot be changed'; end $$`,
+  `create or replace trigger mig_signoff_fixed before update on mig_signoff for each row execute function mig_evidence_fixed()`,
+  `create or replace trigger mig_snapshot_fixed before update on mig_snapshot for each row execute function mig_evidence_fixed()`,
   `create table if not exists mig_check (id uuid primary key default gen_random_uuid(), ${PROJECT}, kind text not null, key text not null, label text not null, position integer not null default 0, owner_id text, due_on date, state text not null default 'open', comments text, by_name text, at timestamptz, unique (project_id, kind, key))`,
   `create table if not exists mig_disposal (id uuid primary key default gen_random_uuid(), ${PROJECT}, at timestamptz not null, by_name text not null, method text not null, lines jsonb not null)`,
   `create table if not exists mig_log (id bigserial primary key, ${AGENCY}, project_id uuid, at timestamptz not null, user_id text, user_name text, action text not null, file_name text, detail text, ip text)`,
@@ -46,16 +53,31 @@ registerDdl(
 );
 
 export const STAGES = { planned: 'Planned', inventory: 'Inventory', mapping: 'Mapping', rehearsal: 'Trial run', reconciling: 'Reconciling', signed_off: 'Signed off', cut_over: 'Cut over', closed: 'Closed' } as const; export type Stage = keyof typeof STAGES;
+/** A stage as an agency has it: the eight that the work itself moves through, under the agency's names, and its own ones between them. */
+export interface AgencyStage { key: string; label: string; own?: true }
+const FIXED = Object.keys(STAGES) as Stage[]; export const isFixed = (key: string): key is Stage => key in STAGES;
+/** The saved list made whole: the fixed stages always, in their order, whatever was saved. */
+export function wholeStages(saved: unknown): AgencyStage[] {
+  const list = (Array.isArray(saved) ? saved : []).filter((s): s is AgencyStage => Boolean(s && typeof s.key === 'string' && typeof s.label === 'string'));
+  if (FIXED.some((k, i) => list.filter((s) => isFixed(s.key))[i]?.key !== k)) return FIXED.map((key) => ({ key, label: STAGES[key] }));
+  return list.map((s) => (isFixed(s.key) ? { key: s.key, label: s.label } : { key: s.key, label: s.label, own: true }));
+}
+export const stagesOf = async (agencyId: string): Promise<AgencyStage[]> => wholeStages((await query<{ s: unknown }>(`select settings->'migration_stages' as s from agency where id = $1`, [agencyId]))[0]?.s);
+/** Where a person may put the migration by hand: the fixed stage its work has reached, and the agency's own stages before the next one. */
+export function openStages(stages: AgencyStage[], at: string): AgencyStage[] {
+  const i = Math.max(0, stages.findIndex((s) => s.key === at)); let from = i; while (from > 0 && stages[from]!.own) from--; let to = i + 1; while (to < stages.length && stages[to]!.own) to++;
+  return stages.slice(from, to);
+}
 export const SLOTS = { clinical: 'Clinical', billing: 'Billing', privacy: 'Privacy', owner: 'Agency owner' } as const; export type Slot = keyof typeof SLOTS;
 export const CATEGORIES = { people: 'People and cases', appointments: 'Appointments', tasks: 'Open tasks', restricted: 'Restricted note classes', signed: 'Signed notes and documents', consents: 'Consents and restrictions', billing: 'Billing', identifiers: 'Identifiers', staff: 'Staff assignments', timestamps: 'Timestamps', attachments: 'Attachments' } as const; export type Category = keyof typeof CATEGORIES;
 export const REASONS = { identity: 'Uncertain identity', missing_original: 'Missing signed note', orphan: 'Attachment without owner', unreadable: 'Unreadable file', restriction: 'Uncertain restriction label', value: 'Value not matched', conflict: 'Changed in both systems', signature: 'Author and signature differ', inaccessible: 'Inaccessible record' } as const; export type Reason = keyof typeof REASONS;
 
-export interface Settings { unmatched: 'error' | 'quarantine'; strong_key: string[]; sample_size: number | null; disposal_days: number; warn_days: number | null; parallel_days: number | null; retention_years: number | null; retention_confirmed: boolean; file_pattern: string | null; sensitive_types: string[]; one_person_two_slots: string | null }
-export const DEFAULTS: Settings = { unmatched: 'quarantine', strong_key: [], sample_size: null, disposal_days: 30, warn_days: null, parallel_days: null, retention_years: null, retention_confirmed: false, file_pattern: null, sensitive_types: [], one_person_two_slots: null };
+export interface Settings { unmatched: 'error' | 'quarantine'; strong_key: string[]; sample_size: number | null; disposal_days: number; warn_days: number | null; parallel_days: number | null; file_pattern: string | null; sensitive_types: string[]; one_person_two_slots: string | null }
+export const DEFAULTS: Settings = { unmatched: 'quarantine', strong_key: [], sample_size: null, disposal_days: 30, warn_days: null, parallel_days: null, file_pattern: null, sensitive_types: [], one_person_two_slots: null };
 export interface Approval { by_name: string; reference: string; on: string; recorded_by: string; recorded_at: string }
 export interface Billing { legacy_on: boolean; approved_by: string | null; approved_at: string | null; totals: Array<{ payer: string; bucket: string; count: number; balance: number }>; /** The day the prior system's totals were taken. Claims are aged as of the same day. */ as_of: string | null; explained: Record<string, string>; bills_before: Record<string, 'prior' | 'here'> }
 const NO_BILLING: Billing = { legacy_on: false, approved_by: null, approved_at: null, totals: [], as_of: null, explained: {}, bills_before: {} };
-export interface Project { id: string; agency_id: string; name: string; source_system: string; source_zone: string; kind: 'fictional' | 'real'; stage: Stage; cutover_on: string | null; approval: Approval | null; export_right: { by_name: string; at: string } | null; approvers: Partial<Record<Slot, string>>; lead_id: string; settings: Settings; billing: Billing; created_by_name: string; created_at: Date; signed_off_at: Date | null; cut_over_at: Date | null; closed_at: Date | null }
+export interface Project { id: string; agency_id: string; name: string; source_system: string; source_zone: string; kind: 'fictional' | 'real'; /** A fixed stage or one of the agency's own. */ stage: string; cutover_on: string | null; approval: Approval | null; export_right: { by_name: string; at: string } | null; approvers: Partial<Record<Slot, string>>; lead_id: string; settings: Settings; billing: Billing; created_by_name: string; created_at: Date; signed_off_at: Date | null; cut_over_at: Date | null; closed_at: Date | null }
 export interface FileRow { id: string; project_id: string; wave_id: string | null; name: string; folder: string | null; category: Category | null; object: string | null; sha256: string; size: number; mime: string | null; kind: 'table' | 'document' | 'unreadable'; sheet: string | null; rows: number | null; pages: number | null; headers: string[]; profile: Record<string, Profile>; version: number; replaced_by: string | null; state: 'staged' | 'disposed'; problem: string | null; scan: string | null; uploaded_by_name: string; uploaded_at: Date }
 /** How one file fills one record type. Files are named by their headings, so a later export of the same report finds its mapping. */
 export interface SheetMap { file_name: string; object: string; columns: ColumnMap[]; special: Partial<Record<Special, string>>; decisions: Record<string, string> }
@@ -74,6 +96,5 @@ export async function openProject(ctx: Ctx, id: string, need: { slot?: Slot; lea
   if (need.lead && p.lead_id !== ctx.user.id && !slots.includes('owner')) throw forbidden('Only the migration lead or the agency owner can do this.');
   return p;
 }
-const ORDER = Object.keys(STAGES) as Stage[];
 /** Stages only move forward by themselves; a rollback or a reopened sign-off moves them back on purpose. */
-export async function reach(projectId: string, stage: Stage, back = false): Promise<void> { const before = ORDER.slice(0, ORDER.indexOf(stage)); await query(`update mig_project set stage = $2, updated_at = $3 where id = $1 and ($4 or stage = any($5))`, [projectId, stage, now(), back, before]); }
+export async function reach(projectId: string, stage: Stage, back = false): Promise<void> { const [p] = await query<{ agency_id: string }>(`select agency_id from mig_project where id = $1`, [projectId]); if (!p) return; const order = (await stagesOf(p.agency_id)).map((s) => s.key); const before = order.slice(0, order.indexOf(stage)); await query(`update mig_project set stage = $2, updated_at = $3 where id = $1 and ($4 or stage = any($5))`, [projectId, stage, now(), back, before]); }

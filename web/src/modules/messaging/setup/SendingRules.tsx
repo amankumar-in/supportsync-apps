@@ -2,6 +2,7 @@
 import { Alert, Button, Checkbox, Form, Input, InputNumber } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
+import { formatPhone } from '../../../lib/format';
 import { ApiError } from '../../../lib/api';
 import { PicklistInput } from '../../../platform/FieldInput';
 import { TimePicker } from '../../../platform/pickers';
@@ -18,7 +19,7 @@ const Time = ({ label, ...rest }: { label: string; value?: Dayjs | null; onChang
 const namesService = (name: unknown) => /recovery|mental|behavio|housing|homeless|substance|addiction|rehab|counsel|psych|detox|sober|hiv|shelter/i.test(String(name ?? ''));
 export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSaved: () => Promise<unknown>; said: (text: string) => void }) {
   const [form] = Form.useForm<Values>(); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const s = data.settings;
-  const start = { ...s, quietStart: time(s.quietStart), quietEnd: time(s.quietEnd) }; const unsure = !s.capsConfirmed && <Status tone="warn">Not confirmed</Status>;
+  const start = { ...s, quietStart: time(s.quietStart), quietEnd: time(s.quietEnd), helpPhone: s.helpPhone ? formatPhone(s.helpPhone) : s.helpPhone }; const unsure = !s.capsConfirmed && <Status tone="warn">Not confirmed</Status>;
   const save = async (v: Values) => {
     setBusy(true); setProblem(null); const empty = (x: string | null | undefined) => x?.trim() || null;
     const next: Partial<Settings> = { ...v, quietStart: v.quietStart?.format('HH:mm') ?? null, quietEnd: v.quietEnd?.format('HH:mm') ?? null, helpPhone: empty(v.helpPhone), discreetName: empty(v.discreetName), secureLink: empty(v.secureLink), inboundEmail: empty(v.inboundEmail), emailNotice: empty(v.emailNotice), languageNotice: empty(v.languageNotice) };
@@ -60,7 +61,7 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         <Form.Item name="freeTextSms" valuePropName="checked" extra="A member gets them only after hearing that texts are not encrypted and still wanting them. Never from a sensitive conversation. Off: every text starts from an approved template."><Checkbox>Staff may write their own texts</Checkbox></Form.Item>
         <Form.Item name="defaultLanguage" label="Language when the person’s is not known" rules={[{ required: true, message: 'Language is required.' }]}><PicklistInput picklist="language" /></Form.Item>
         <Form.Item name="emailNotice" label="Notice under every email" extra="Have your counsel approve the words."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
-        <Form.Item name="languageNotice" label="Language help notice" extra="Under every email and on the member website’s messages. Write it in each language your members read. Empty: none."><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>
+        <Form.Item name="languageNotice" label="Language help notice" extra="Under every email, and on the member website where people set up their account, read messages and give consent. Write it in each language your members read. Empty: none."><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>
       </Section>
       <Section title="Broadcasts">
         <Form.Item name="broadcastTo" label="May also go to" extra="Contacts and organizations can always be chosen."><Checkbox.Group options={[{ value: 'member', label: 'Members' }, { value: 'lead', label: 'Leads' }]} /></Form.Item>

@@ -1,8 +1,6 @@
 // Agency profile: the facts of the agency, its logo and color, the head of its paper, and beside them what they look like before they are saved.
 // Precedent: Salesforce Setup, "Company Information"; the letterhead of Docusign; the contrast check of the Material theme builder.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import dayjs from 'dayjs';
-import { agencyToday, DATE_PATTERN, NUMBER_LOOKS, type Region } from '../../lib/format';
 import { App, Button, Checkbox, ColorPicker, ConfigProvider, Form, Input, Segmented, Select, Skeleton, Upload } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -14,11 +12,12 @@ import { BRAND_CHOICES, buildTheme } from '../../theme';
 import { Icon } from '../../ui/Icon';
 import { Columns, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { PdfPages } from '../documents/PdfPages';
+import { HoursSection } from './HoursSection';
 import { PaperAddresses } from './PlaceLetterhead';
 import { EmailSheet } from '../messaging/EmailSheet';
 
 interface Place { street?: string; unit?: string; city?: string; state?: string; zip?: string }
-interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null; second_color: string | null; icon_url: string | null; sign_in_url: string | null; email_header: string | null; date_format: Region['date_format']; number_format: Region['number_format']; time_format: Region['time_format'] }
+interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null; second_color: string | null; icon_url: string | null; sign_in_url: string | null; email_header: string | null }
 interface Data { version: number; profile: Profile; logo_on_paper: boolean; print_line: string; sender: string; sign_in: string; member_site: string }
 interface Check { color: string; ratio: number; passes: boolean; nearest: string; needed: number }
 type Values = Profile & { other_mailing: boolean };
@@ -75,11 +74,8 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="other_mailing" valuePropName="checked"><Checkbox>Different mailing address</Checkbox></Form.Item>
           {other && place('mailing', true)}
         </Section>
-        <Section title="Dates and numbers">
-          <p className="ap-note">For staff who have not chosen their own under Settings.</p>
-          <div className="fs-three"><Form.Item name="date_format" label="Date format"><Select options={(Object.keys(DATE_PATTERN) as Array<keyof typeof DATE_PATTERN>).map((value) => ({ value, label: dayjs(agencyToday()).format(DATE_PATTERN[value]) }))} /></Form.Item><Form.Item name="number_format" label="Number format"><Select options={NUMBER_LOOKS} /></Form.Item><Form.Item name="time_format" label="Time format"><Select options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} /></Form.Item></div>
-        </Section>
-        <Section title="Logo and color">
+        <HoursSection />
+        <div id="branding"><Section title="Logo and color">
           <Form.Item name="logo_url" label="Logo" extra="PNG, JPG or WebP, up to 5 MB. A transparent PNG looks best.">
             <div className="ap-logo">{logo && <span className="ss-own-logo"><img src={logo} alt={values.name} /></span>}<Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={loading} beforeUpload={(f) => { void upload(f as unknown as File); return false; }}><Button loading={loading}>{logo ? 'Replace logo' : 'Upload logo'}</Button></Upload>{logo && <Button type="text" onClick={() => put({ logo_url: null })}>Remove</Button>}</div>
           </Form.Item>
@@ -91,7 +87,7 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="icon_url" label="Browser icon" extra="A square PNG, JPG or WebP, best at 180 by 180 pixels or more."><Picture url={values.icon_url} what="icon" busy={loading} onFile={(f) => void picture('icon_url', f)} onRemove={() => put({ icon_url: null })} /></Form.Item>
           <Form.Item name="sign_in_url" label="Sign-in picture" extra="At least 800 by 600 pixels. The edges are cut to fit the screen."><Picture url={values.sign_in_url} what="picture" busy={loading} onFile={(f) => void picture('sign_in_url', f)} onRemove={() => put({ sign_in_url: null })} /></Form.Item>
           <Form.Item name="app_name" label="Name in the menu"><Input maxLength={40} placeholder={logo ? undefined : 'SupportSync'} /></Form.Item>
-        </Section>
+        </Section></div>
         <Section title="Letterhead">
           <Form.Item name="print_logo" valuePropName="checked" hidden={!logo}><Checkbox>Print the logo</Checkbox></Form.Item>
           {logo && !logo.startsWith('/api/public/brand/') && <p className="ap-note">This logo is a link. Upload it as a file to print it on letters.</p>}

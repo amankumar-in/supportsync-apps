@@ -50,6 +50,8 @@ export interface WriteOptions {
   notify?: boolean;
   notify_note?: string | null;
   check_conflicts?: boolean;
+  /** Only the server sets it: the contact takes place now, so a warning about its time is recorded with the reason and needs no right to override. Credentials, authorizations and the agency's rules still do. */
+  under_way?: boolean;
   /** Links only the server sets: the request a booking answers, the session a make-up replaces. */
   /** The recall this visit answers; without it, an open recall of the same type closes. */
   recall_id?: string | null;
@@ -177,6 +179,9 @@ async function requireRow(ctx: Ctx, id: string): Promise<EventRow> {
   return row;
 }
 
+/** Warnings that are only about when something is booked. */
+const ABOUT_TIME = new Set(['staff_double_booked', 'member_double_booked', 'buffer', 'time_off', 'holiday', 'outside_working_hours', 'notice', 'daily_limit', 'weekly_limit', 'block_limit']);
+
 function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOptions): void {
   if (!warnings.length) return;
   // What the agency's rules refuse cannot be overridden with a reason.
@@ -184,6 +189,7 @@ function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOp
   const reason = options.override_reason?.trim();
   if (!reason) throw new ScheduleConflict(warnings);
   if (warnings.some((w) => w.code === 'authorization') && !ctx.can('scheduling.override_authorization')) throw forbidden('Your role does not allow you to book past an authorization. Ask a supervisor.');
+  if (options.under_way && warnings.every((w) => ABOUT_TIME.has(w.code))) return;
   if (!canOverrideConflicts(ctx)) throw forbidden('Your role does not allow scheduling over these warnings. Pick another time or ask a supervisor.');
 }
 

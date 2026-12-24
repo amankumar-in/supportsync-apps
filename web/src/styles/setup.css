@@ -102,3 +102,53 @@
 .nm-samples .nm-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ss-8); margin-top: var(--ss-8); color: var(--ant-color-text-secondary); }
 /* Links to the rest of the setup of a record type. */
 .fs-links { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); }
+/* Admin home and the setup pages of an agency */
+.st-steps { max-width: var(--ss-panel-wide); }
+.st-progress { display: grid; gap: var(--ss-4); margin-bottom: var(--ss-16); font-weight: 500; }
+.st-list, .st-found, .st-areas ul, .st-items, .st-defaults, .st-checks, .st-thread, .st-versions { margin: 0; padding: 0; list-style: none; }
+.st-list > li { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.st-list > li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.st-list small, .st-about, .st-defaults small, .st-checks small, .st-thread small, .st-found small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.st-done { color: var(--ant-color-success); }
+.st-open { color: var(--ant-color-text-tertiary); }
+.st-find { max-width: var(--ss-panel-wide); margin-bottom: var(--ss-24); }
+.st-found > li { display: grid; gap: var(--ss-4); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.st-found a { display: flex; align-items: baseline; gap: var(--ss-8); }
+.st-areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--ss-8) var(--ss-32); align-items: start; }
+.st-areas li { padding: var(--ss-4) 0; }
+.st-defaults > li { display: grid; grid-template-columns: minmax(0, 1fr) 240px 250px; gap: var(--ss-16); align-items: center; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.st-defaults > li > div:first-child { display: grid; }
+.st-defaults label { font-weight: 500; }
+.st-origin { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-4); }
+.st-defaults .st-wrong { color: var(--ant-color-error); }
+.st-items > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-16); align-items: center; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.st-more { grid-column: 1 / -1; display: grid; gap: var(--ss-4); padding-left: var(--ss-24); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); overflow-wrap: anywhere; }
+.st-more .pg-tag { margin-left: var(--ss-8); }
+.st-checks { display: grid; gap: var(--ss-8); }
+.st-checks > li { display: flex; gap: var(--ss-8); align-items: baseline; }
+.st-checks > li > span { display: grid; }
+.st-checks .ss-icon { flex: none; color: var(--ant-color-success); }
+.st-checks .is-no .ss-icon { color: var(--ant-color-error); }
+.st-thread { display: grid; gap: var(--ss-12); margin: var(--ss-16) 0; }
+.st-thread > li { padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius-lg); }
+.st-thread > li.is-theirs { background: var(--ant-color-fill-quaternary); }
+.st-thread header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-4) var(--ss-8); }
+.st-thread p { margin: var(--ss-4) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-versions h3 { margin: 0 0 var(--ss-4); font-size: var(--ant-font-size); }
+.st-versions > li { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.st-versions p { margin: 0 0 var(--ss-4); }
+.st-hours { display: grid; gap: var(--ss-16); justify-items: start; }
+.st-hours fieldset { display: grid; gap: var(--ss-8); margin: 0; padding: 0; border: 0; }
+.st-hours legend, .st-field label { margin-bottom: var(--ss-4); font-weight: 500; }
+.st-hours p { margin: 0; }
+.st-hours small { color: var(--ant-color-text-secondary); }
+.st-field { display: grid; }
+.ap-stack { display: grid; gap: var(--ss-8); }
+@media (max-width: 767px) {
+  .st-defaults > li { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); }
+  .st-list > li { flex-wrap: wrap; }
+  .st-list > li > span { flex-basis: calc(100% - var(--ss-32)); }
+}
+.st-quiet { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.st-link { padding: 0; height: auto; display: block; }
+.st-origin-cell { min-width: 13em; }

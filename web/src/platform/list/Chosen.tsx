@@ -137,7 +137,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
         {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
         {front.map((x) => <Button key={x.key} size="small" icon={x.icon} danger={x.danger} onClick={x.onClick}>{x.label}</Button>)}
         {!phone && own}
-        {(files.length > 0 || (phone && shown.length > 1)) && <Dropdown trigger={['click']} menu={{ items: [...(phone ? shown.slice(1) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}
+        {(files.length > 0 || (phone && shown.length > 1)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...(phone ? shown.slice(1) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}
         <span className="ss-toolbar-spacer" />
         <Button size="small" type="text" onClick={clear}>Clear</Button>
       </div>

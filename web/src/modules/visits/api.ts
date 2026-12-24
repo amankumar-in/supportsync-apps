@@ -59,7 +59,7 @@ export const takeSeat = (id: string, askConsent = false) => api<Seat>(`/api/visi
 export const getQueue = () => api<{ now: string; visits: QueueVisit[] }>('/api/visits/queue');
 export const setLock = (id: string, locked: boolean) => api<{ locked: boolean }>(`/api/visits/${id}/lock`, { json: { locked } });
 export const setPasscode = (id: string, code: string | null) => api<{ hasPasscode: boolean }>(`/api/visits/${id}/passcode`, { json: { code } });
-export const makeGuestLink = (id: string, role: string) => api<{ url: string; role: string }>(`/api/visits/${id}/guest-links`, { json: { role } });
+export const makeGuestLink = (id: string, role: string, helper?: string | null) => api<{ url: string; role: string }>(`/api/visits/${id}/guest-links`, { json: { role, contact_id: helper ?? null } });
 export const saveChecks = (id: string, body: Record<string, unknown>) => api<VisitView>(`/api/visits/${id}/checks`, { json: body });
 export const setModality = (id: string, modality: 'video' | 'audio_only') => api<VisitView>(`/api/visits/${id}/modality`, { json: { modality } });
 export const logFallback = (id: string, what: 'called_callback_number' | 'resent_link' | 'other', note?: string | null) => api<VisitView>(`/api/visits/${id}/fallback`, { json: { what, note: note ?? null } });
@@ -97,6 +97,9 @@ export interface Recs {
 export interface OneRec { visit_id: string; member: { id: string; name: string } | null; id: string; seconds: number | null; started_at: string | null; recorded_by: string | null; has_audio: boolean; transcript: Passage[] | null; transcript_source: string | null; transcript_version: number | null; can: { download: boolean; export: boolean } }
 export const getRecordings = (id: string) => api<Recs>(`/api/visits/${id}/recordings`);
 export const sendRecording = (id: string, capture: string, seconds: number, sound: Blob, mime: string) => api<unknown>(`/api/visits/${id}/recordings?seconds=${seconds}&capture=${encodeURIComponent(capture)}`, { method: 'POST', body: sound, headers: { 'Content-Type': mime } });
+
+/** Where the link beside a stop leads, in words. */
+export const stopLink = (to: string): string => (to.startsWith('/admin') ? 'Open settings' : to.includes('tab=consents') ? 'Open consents' : 'Open member');
 
 // ----- Note drafts -----
 

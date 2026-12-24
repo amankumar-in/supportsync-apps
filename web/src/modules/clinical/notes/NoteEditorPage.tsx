@@ -15,7 +15,7 @@ import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } fr
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Notice, Page, Status, type Situation } from '../../../ui/Page';
 import { useAiButtons } from '../../ai/WriteWithAi';
-import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
+import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act } from '../../cards/data';
 import { uploadFile } from '../../documents/api';
 import { MemberFacts } from '../../members/Head';
@@ -65,23 +65,23 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const cosigner = cosign.required || note.cosign_requested ? note._labels?.cosigner_id ?? view.supervisor?.name ?? 'A supervisor' : null;
 
   const problems = useMemo<Problem[]>(() => {
-    const list: Problem[] = []; const add = (message: string, go?: () => void) => list.push({ message, go }); if (!draft) return list;
+    const list: Problem[] = []; const add = (message: string, go?: () => void, rule?: string) => list.push({ message, go, rule }); if (!draft) return list;
     if (!note.type) add('Note type is required.', () => press('nt-type')); if (!note.service_date) add('Date of service is required.', () => press('nt-date')); if (!note.contact_method) add('Contact method is required.', () => press('nt-method'));
     if (template) for (const e of evaluation?.errors ?? []) { const inWords = document.querySelector(`[data-part="${partKey(id, `content.${e.field}`)}"]`); add(e.message, () => (inWords ? toPart(core, partKey(id, `content.${e.field}`)) : focusFormField('note', e.field))); }
     const wrote = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim()) || Object.values(content).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
     if (!wrote && !(template && evaluation?.errors.length)) add('Narrative is required.', () => (template ? undefined : toPart(core, partKey(id, 'narrative'))));
     if ([note.narrative, note.member_response, note.plan, ...Object.values(content)].some((v) => typeof v === 'string' && v.includes('***'))) add('Fill in or delete every *** in the text.', () => core?.commands.focus());
     const status = note.encounter_status ?? 'completed'; const minutes = Number(note.duration_minutes ?? 0); const span = note.start_time && note.end_time;
-    if (status === 'completed' && note.billable && !(minutes > 0) && !span) add('A billable service needs start and end times.', () => press('nt-time'));
+    if (status === 'completed' && note.billable && !(minutes > 0) && !span) add('A billable service needs start and end times.', () => press('nt-time'), 'note.time');
     // An attempt that reached no one can be billed as outreach; the server decides from the agency's outreach note types.
-    if (!['completed', 'attempted'].includes(status) && note.billable === true) add('A visit that did not happen cannot be billed.', () => setOpen('billing'));
-    if (note.contact_method === 'in_person' && ['02', '10'].includes(String(note.place_of_service ?? ''))) add('The contact was in person, but the place of service is telehealth.', () => press('nt-place'));
+    if (!['completed', 'attempted'].includes(status) && note.billable === true) add('A visit that did not happen cannot be billed.', () => setOpen('billing'), 'note.billable');
+    if (note.contact_method === 'in_person' && ['02', '10'].includes(String(note.place_of_service ?? ''))) add('The contact was in person, but the place of service is telehealth.', () => press('nt-place'), 'note.place');
     // What the agency's rules ask for this kind of note.
     const has: Record<string, boolean> = { start_end: Boolean(note.start_time && note.end_time), duration: minutes > 0, method: Boolean(note.contact_method), place: Boolean(note.place_of_service), site: Boolean(note.site_id), participants: Boolean(note.participants), diagnosis: Boolean(note.diagnosis_code), core_service: Boolean(note.core_services?.length), member_response: Boolean(note.member_response || note.responses?.length), plan: Boolean(note.plan || note.next_steps?.some((s) => s.text.trim()) || content.plan), funding: Boolean(note.funding_source_id) };
     const GO: Record<string, () => void> = { start_end: () => press('nt-time'), duration: () => press('nt-time'), method: () => press('nt-method'), place: () => press('nt-place'), participants: () => press('nt-who'), core_service: () => press('nt-core'), member_response: () => press('nt-response'), diagnosis: () => setOpen('billing'), funding: () => setOpen('billing'), plan: () => document.querySelector<HTMLElement>('.nt-steps button')?.click() };
     if (status === 'completed' || status === 'attempted') for (const r of view.rules.required) if (!has[r.key] && !(r.key === 'method' && !note.contact_method)) { if (r.key === 'start_end' && list.some((p) => p.message === 'A billable service needs its time.')) list.splice(list.findIndex((p) => p.message === 'A billable service needs its time.'), 1); add(`${r.label} is required.`, GO[r.key]); }
-    for (const s of note.copied_fields?.sections ?? []) if (!s.confirmed) add(`Confirm what was copied into ${s.label}.`, () => see(document.querySelector('.nt-copied')));
-    if (note.sensitive && !note.restriction_reason) add('Restriction reason is required.', () => setOpen('privacy')); return list;
+    for (const s of note.copied_fields?.sections ?? []) if (!s.confirmed) add(`Confirm what was copied into ${s.label}.`, () => see(document.querySelector('.nt-copied')), 'note.copied');
+    if (note.sensitive && !note.restriction_reason) add('Restriction reason is required.', () => setOpen('privacy'), 'note.restriction'); return list;
   }, [note, template, evaluation, content, draft, id, core, view.rules.required]);
   const needed = useMemo(() => new Set(edit ? [...(!note.service_date ? ['service_date'] : []), ...(!note.contact_method ? ['contact_method'] : []), ...(note.billable && !note.duration_minutes && !(note.start_time && note.end_time) || (view.rules.required.some((r) => r.key === 'start_end') && !(note.start_time && note.end_time)) ? ['time'] : []), ...(view.rules.required.some((r) => r.key === 'core_service') && !note.core_services?.length ? ['core_services'] : []), ...(view.rules.required.some((r) => r.key === 'place') && !note.place_of_service ? ['place_of_service'] : [])] : []), [edit, note, view.rules.required]);
 
@@ -147,6 +147,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const state = saving.state === 'saving' || saving.state === 'dirty' ? 'Saving…' : failed ? <span className="pl-unsaved"><Icon name="warning" />Not saved</span> : saving.state === 'kept' ? `No connection. Saved on this device ${formatClock(saving.at)}` : saving.at ? `Saved ${formatClock(saving.at)}` : null;
   const others = usePenSituation(pen, meta.user.id);
   const situations: Array<Situation | null | false | undefined | ''> = [
+    proposedSituation(written.length),
     failed && { tone: 'warn', title: 'Your last changes are not saved', why: `${(saving.error ?? 'Check your connection').replace(/\.$/, '')}. Your words are still on this page.`, action: <Button size="small" onClick={retry}>{saving.state === 'conflict' ? 'Show saved version' : 'Try again'}</Button> },
     signature.data?.signed && signature.data.intact === false && { tone: 'bad', title: 'This note differs from its signed copy', why: 'Tell your privacy officer. The audit trail shows what changed.' },
     draft && note.returned_at && note.return_comment && { tone: 'warn', title: `Returned ${formatDateTime(note.returned_at)}`, why: note.return_comment }, corrections.situation, frozen && { tone: 'warn', title: 'This note is locked', why: frozen.message, action: frozen.canReopen ? <Button size="small" onClick={() => void reopen()}>Reopen</Button> : undefined }, mayEdit && others, mayEdit || !draft || frozen ? null : { tone: 'info', title: 'You can read this draft', why: 'Your role cannot change it.' },
@@ -155,13 +156,14 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const signTip = stopped ?? (failed ? 'Save the note first' : !view.can.sign ? 'Only the author can sign this note' : !can('notes.sign') && !cosign.required ? 'Your role cannot sign notes' : undefined);
   const sensitive = useSensitiveTags('note', { id, memberId: note.member_id, tags: (note as { sensitive_tags?: string[] | null }).sensitive_tags }, !draft);
   const signatureOf = useMemberSignature('note', id, !draft && Boolean(note.member_id));
+  const toSession = async () => { if (!(await save())) return; setBusy(true); try { const r = await act<{ visit_id: string }>('open_note_session', { note_id: id }); navigate(`/visits/${r.visit_id}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   const actions = (
     <>
       {sensitive.dialog}<MoreActions items={[
         ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), ...(can('feature.print') ? [{ key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }] : []), ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
         ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...(signatureOf.mayAsk ? [{ key: 'member-sign', label: 'Ask for member signature', onClick: () => setOpen('member-sign') }] : []), ...sensitive.items, { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
         ...(corrections.items.length || view.rules.delete.allowed ? [{ type: 'divider' as const }] : []), ...corrections.items, ...(view.rules.delete.allowed ? [{ key: 'delete', danger: true, label: 'Delete draft', onClick: () => void discard() }] : []),
-      ]}>{draft ? <Button onClick={() => setOpen('reference')}>Reference</Button> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
+      ]}>{draft ? <>{edit && note.member_id && note.author_id === meta.user.id && !note.group_session_id && !note.visit_id && can('calendar_event.view') && String(note.service_date ?? '').slice(0, 10) === agencyToday() && <Button icon={<Icon name="mic" />} loading={busy} onClick={() => void toSession()}>Record session</Button>}<Button onClick={() => setOpen('reference')}>Reference</Button></> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
       {draft ? (mayEdit || view.can.sign) && <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : view.can.cosign ? <Button type="primary" icon={<Icon name="signature" />} loading={busy} onClick={() => void cosignNow()}>Co-sign</Button> : view.can.amend && <Button onClick={() => setOpen('amend')}>Amend note</Button>}
     </>
   );

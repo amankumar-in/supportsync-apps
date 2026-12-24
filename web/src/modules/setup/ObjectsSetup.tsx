@@ -1,13 +1,15 @@
 // Record types and how an agency shapes each: fields, page layout, list columns and names. Precedent: Salesforce Object Manager, one list of record types and
 // one page for each, with its parts as tabs.
+import { Stopped } from '../../platform/Stopped';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, Result, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
 import { useCallback, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
 import type { ObjectDef } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { useOrigin } from '../../platform/origin';
 import { GROUPS } from '../../shell/nav';
 import '../../styles/crm.css';
 import '../../styles/setup.css';
@@ -18,6 +20,7 @@ import { FieldsTab } from './FieldsTab';
 import { LayoutTab, type RecordTypeData } from './LayoutTab';
 
 export function ObjectsSetup() {
+  const origin = useOrigin<ObjectDef>('record_types', (o) => o.key, 'shipped');
   const { meta } = useMeta(); const [search, setSearch] = useState(''); const own = (o: ObjectDef) => o.fields.filter((f) => f.custom).length;
   const rows = meta.objects.filter((o) => `${o.label} ${o.plural} ${o.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <Page>
@@ -29,6 +32,7 @@ export function ObjectsSetup() {
       { title: 'Description', dataIndex: 'description', ellipsis: true },
       { title: 'Fields', key: 'fields', align: 'right', render: (_, o) => o.fields.length },
       { title: 'Custom fields', key: 'own', align: 'right', sorter: (a, b) => own(a) - own(b), render: (_, o) => own(o) || '' },
+      ...origin,
     ]} />
   </Page>;
 }
@@ -38,7 +42,7 @@ export function ObjectSetup() {
   const { object = '' } = useParams(); const { modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [dirty, setDirty] = useState(false); const onDirty = useCallback((d: boolean) => setDirty(d), []);
   const type = useQuery({ queryKey: ['record-type', object], queryFn: () => act<RecordTypeData>('get_record_type', { object }) }); const fields = useQuery({ queryKey: ['record-fields', object], queryFn: () => act<FieldsData>('get_record_fields', { object }) });
   const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'fields'; const go = (key: string) => setParams(key === 'fields' ? {} : { tab: key }, { replace: true }); const d = type.data; const error = type.error ?? fields.error;
-  if (error) return <Result status="404" title={(error as Error).message || 'Record type not found'} extra={<Link to="/setup/objects"><Button type="primary">Object manager</Button></Link>} />;
+  if (error) return <Stopped error={error} to={{ path: '/setup/objects', label: 'Object manager' }} />;
   if (!d || !fields.data) return <Page><Skeleton active /></Page>;
   const reload = () => Promise.all([type.refetch(), fields.refetch()]);
   return <Page>

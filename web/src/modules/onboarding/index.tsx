@@ -2,9 +2,10 @@ import { lazy } from 'react';
 import { registerModule, registerRecordExtras } from '../registry';
 import { CustomerAccount } from './CustomerAccount';
 import { OpportunityPapers } from './OpportunityPapers';
+import { SalePlan } from './SalePlan';
 import { OpportunityRequests } from './OpportunityRequests';
 
-registerRecordExtras('opportunity', (record) => ({ banner: <><OpportunityRequests opportunity={record} /><OpportunityPapers opportunity={record} /></> }));
+registerRecordExtras('opportunity', (record) => ({ banner: <><OpportunityRequests opportunity={record} /><OpportunityPapers opportunity={record} /><SalePlan opportunity={record} /></> }));
 registerRecordExtras('organization', (record) => ({ banner: <CustomerAccount organizationId={record.id} /> }));
 registerModule({
   routes: [

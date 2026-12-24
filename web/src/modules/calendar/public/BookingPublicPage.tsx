@@ -33,7 +33,7 @@ interface PageInfo {
   appointment_types: Array<{ id: string; name: string; description: string | null; color: string | null; duration_minutes: number; modalities: string[] | null }>;
 }
 interface Slots { time_zone: string; duration_minutes: number; slots: Array<{ start: string; end: string }>; days: string[] }
-interface Booked { status: 'scheduled' | 'requested'; start: string; end: string; time_zone: string; appointment_type: string; confirmation_message: string | null; manage_url: string; ics_url: string; intake_form: string | null }
+interface Booked { status: 'scheduled' | 'requested'; start: string; end: string; time_zone: string; appointment_type: string; confirmation_message: string | null; manage_url: string; ics_url: string; intake_form: string | null; forms: Array<{ title: string; url: string | null }> }
 
 const W = {
   en: {
@@ -42,7 +42,7 @@ const W = {
     minutes: 'minutes', video: 'Video visit', withUs: (n: number) => `${n} minutes with a member of our team`, held: 'Your time is held until staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number for callbacks', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
     okText: 'You may text me about this appointment. Message and data rates may apply. Reply STOP to stop.', noHealth: 'Do not include health details here. Your contact details are used only for this appointment.',
-    book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'Staff will confirm your time soon.', confirmation: 'A confirmation is on its way.',
+    book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'Staff will confirm your time soon.', confirmation: 'A confirmation is on its way.', fillBefore: 'Please fill in before your visit:', sentLater: 'we will send it to you',
     addCal: 'Add to my calendar', change: 'Change or cancel', needFirst: 'First name is required.', needLast: 'Last name is required.', badEmail: 'Enter a valid email address.', needContact: 'Enter an email or a phone number.', oneContact: 'Enter an email, a mobile phone, or both.', needPhone: 'Enter a phone number for callbacks.', answer: 'Answer is required.', badCin: 'Enter 8 numbers followed by a letter.', other: 'Something went wrong. Please try again.', zone: 'Time zone', back: 'Back', organization: 'Organization', next: 'Continue', start: 'A few questions first', contactTitle: 'How can we reach you?', sendContact: 'Send', sent: 'Message sent', sentSub: 'Thank you for contacting us. We will be in touch.', okContact: 'You may text me. Message and data rates may apply. Reply STOP to stop.',
   },
   es: {
@@ -51,7 +51,7 @@ const W = {
     minutes: 'minutos', video: 'Visita por video', withUs: (n: number) => `${n} minutos con alguien de nuestro equipo`, held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.',
     details: 'Sus datos', first: 'Nombre', last: 'Apellido', email: 'Correo electrónico', phone: 'Teléfono celular', phoneCall: 'Teléfono para devolverle la llamada', dob: 'Fecha de nacimiento', cin: 'Número de Medi-Cal (CIN)', cinHelp: 'En su tarjeta de Medi-Cal: 8 números y una letra.', plan: 'Plan de salud',
     okText: 'Pueden enviarme mensajes de texto sobre esta cita. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.', noHealth: 'No incluya información de salud aquí. Sus datos de contacto se usan solo para esta cita.',
-    book: 'Programar', send: 'Enviar solicitud', requestSent: 'Solicitud enviada', booked: 'Su cita está programada', willConfirm: 'El personal confirmará su hora pronto.', confirmation: 'Le enviaremos una confirmación.',
+    book: 'Programar', send: 'Enviar solicitud', requestSent: 'Solicitud enviada', booked: 'Su cita está programada', willConfirm: 'El personal confirmará su hora pronto.', confirmation: 'Le enviaremos una confirmación.', fillBefore: 'Complete antes de su cita:', sentLater: 'se lo enviaremos',
     addCal: 'Agregar a mi calendario', change: 'Cambiar o cancelar', needFirst: 'El nombre es obligatorio.', needLast: 'El apellido es obligatorio.', badEmail: 'Escriba un correo electrónico válido.', needContact: 'Escriba un correo o un teléfono.', oneContact: 'Escriba un correo, un teléfono celular o ambos.', needPhone: 'Escriba un teléfono para devolverle la llamada.', answer: 'La respuesta es obligatoria.', badCin: 'Escriba 8 números seguidos de una letra.', other: 'Algo salió mal. Inténtelo de nuevo.', zone: 'Zona horaria', back: 'Atrás', organization: 'Organización', next: 'Continuar', start: 'Primero, unas preguntas', contactTitle: '¿Cómo podemos comunicarnos con usted?', sendContact: 'Enviar', sent: 'Mensaje enviado', sentSub: 'Gracias por escribirnos. Nos comunicaremos con usted.', okContact: 'Pueden enviarme mensajes de texto. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.',
   },
 };
@@ -196,7 +196,14 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
           <Button key="ics" href={booked.ics_url.startsWith('http') ? booked.ics_url : `${API_URL}${booked.ics_url}`} icon={<CalendarOutlined />}>{t.addCal}</Button>,
           <Button key="manage" type="primary" href={booked.manage_url}>{t.change}</Button>,
         ]}
-      />
+      >
+        {booked.forms.length > 0 && (
+          <>
+            <p><strong>{t.fillBefore}</strong></p>
+            <ul>{booked.forms.map((f) => <li key={f.title}>{f.url ? <a href={f.url} target="_blank" rel="noreferrer">{f.title}</a> : `${f.title} (${t.sentLater})`}</li>)}</ul>
+          </>
+        )}
+      </Result>
     );
   } else if (sent) {
     main = <Result status="success" title={t.sent} subTitle={sent.message ?? t.sentSub} />;

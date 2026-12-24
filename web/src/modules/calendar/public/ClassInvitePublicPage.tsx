@@ -32,7 +32,7 @@ export function ClassInvitePublicPage() {
       <Card className="calp-card calp-narrow">
         <Typography.Text type="secondary">{o.agency}</Typography.Text>
         <Typography.Paragraph className="ss-gap-top">{w.hello(o.first_name)}{o.neutral ? '' : ` ${w.lead}`}</Typography.Paragraph>
-        <Typography.Title level={3} aria-level={1} className="calp-title">{o.title}</Typography.Title>
+        <h1 className="ss-page-name">{o.title}</h1>
         {o.topic && <Typography.Paragraph>{w.topic}: {o.topic}</Typography.Paragraph>}
         <Typography.Paragraph className="calp-when"><CalendarOutlined /> {o.when}</Typography.Paragraph>
         {o.where && <Typography.Paragraph className="calp-when"><EnvironmentOutlined /> {o.where}</Typography.Paragraph>}

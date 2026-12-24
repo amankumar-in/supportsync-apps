@@ -84,16 +84,18 @@ async function facts(agencyId: string, wanted: Set<AutoKey>): Promise<Set<AutoKe
        (select count(*)::int from o_site where agency_id = a.id and deleted_at is null) as site, (select count(*)::int from o_program where agency_id = a.id and deleted_at is null) as program,
        (select count(*)::int from o_payer_contract where agency_id = a.id and deleted_at is null and terms_confirmed) as contract, (select count(*)::int from o_billing_provider where agency_id = a.id and deleted_at is null and tax_id is not null) as provider,
        (select count(*)::int from membership m where m.agency_id = a.id and m.status in ('active', 'invited')) as staff,
-       (select count(*)::int from membership m join role r on r.id = m.role_id where m.agency_id = a.id and m.status = 'active' and r.key = 'agency_admin') as admins,
+       (select count(*)::int from membership m join role r on r.id = m.role_id where m.agency_id = a.id and m.status = 'active' and coalesce(r.based_on, r.key) = 'agency_admin') as admins,
        (select count(*)::int from membership m join "user" u on u.id = m.user_id where m.agency_id = a.id and m.status = 'active' and not coalesce(u.two_factor_enabled, false)) as no_two_factor,
        (select count(*)::int from membership m where m.agency_id = a.id and m.status = 'active') as active,
-       (select count(*)::int from pc_cell c where c.agency_id = a.id and c.golive_status = 'approved') as approved, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as production
+       (select count(*)::int from mig_project where agency_id = a.id and signed_off_at is not null) as migrated, (select count(*)::int from mig_project where agency_id = a.id and signed_off_at is null and closed_at is null) as moving, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.golive_status = 'approved') as approved, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as production
       from agency a where a.id = $1`, [agencyId]);
   const out = new Set<AutoKey>();
   if (!n) return out;
   const yes = (key: AutoKey, value: unknown) => { if (value) out.add(key); };
   yes('baa', platformInfo({ settings: n.settings }).baaReference); yes('identity', n.identity); yes('site', n.site); yes('program', n.program); yes('contract', n.contract); yes('billing_provider', n.provider);
   yes('staff', (n.staff ?? 0) > 1); yes('admin_joined', n.admins); yes('two_factor', (n.active ?? 0) > 1 && n.no_two_factor === 0); yes('golive_approved', n.approved); yes('production_on', n.production);
+  // The imported records count as approved once the four approvals of every open migration are signed. Without a migration a person ticks the step.
+  yes('members', n.migrated && !n.moving);
   if (wanted.has('clearance')) {
     const { agencyClearance } = await import('../../workforce/clearance.js'); const c = await agencyClearance(agencyId);
     yes('clearance', c.enforced && c.cleared > 0 && c.blocked.length === 0);
@@ -107,9 +109,8 @@ async function facts(agencyId: string, wanted: Set<AutoKey>): Promise<Set<AutoKe
 export async function refreshProject(projectId: string, agencyId: string): Promise<void> {
   const open = (await tasksOf(projectId)).filter((x) => x.auto_key && isOpen(x.status));
   if (!open.length) return;
-  // Records are approved by a person: finding members on file is not the same as someone having checked them.
   const known = await facts(agencyId, new Set(open.map((x) => x.auto_key!)));
-  const ready = open.filter((x) => x.auto_key !== 'members' && known.has(x.auto_key!)).map((x) => x.id);
+  const ready = open.filter((x) => known.has(x.auto_key!)).map((x) => x.id);
   if (ready.length) await query(`update ob_task set status = 'done', completed_at = $2, completed_by = null, automatic = true, updated_at = $2 where id = any($1::uuid[]) and status in ('not_started', 'in_progress')`, [ready, now()]);
 }
 

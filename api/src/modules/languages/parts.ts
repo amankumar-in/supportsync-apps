@@ -24,7 +24,7 @@ const HOMES: Array<[RegExp, Part]> = [
   [/modules\/billing\/|billing\/public/, 'billing'],
   [/clinical\/forms|modules\/forms\/|intake\/web-referral|PublicLeadFormPage|crm\/forms/, 'forms'],
   [/documents\/public\/|accessibility|platform-console\/barriers|modules\/resources\/|shell\/Service/, 'public'],
-  [/modules\/messaging\/|scheduling\/(notify|member-words|message-language|classes)/, 'messages'],
+  [/modules\/messaging\/|documents\/ask-member|scheduling\/(notify|member-words|message-language|classes)/, 'messages'],
   [/calendar\/public|modules\/scheduling\/|platform\/(SlotPicker|slot-words)|calendar\/time/, 'booking'],
   [/portal|lib\/spanish|platform\/|ui\/antd|clinical\/(plan-work|health-record)/, 'site'],
 ];

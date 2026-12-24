@@ -15,8 +15,8 @@ import { badRequest, forbidden, ifMissing } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { agencyPicklists, getRecord } from '../../platform/engine.js';
 import { addVersion, createDocument, getDocument, linkDocument, listDocuments, logAccess, updateDocument, type DocumentRow } from './files.js';
-import { addImage, extractPages, loadPdf } from './library.js';
-import { keepBuffer } from './storage.js';
+import { addImage, combineDocuments, extractPages, loadPdf } from './library.js';
+import { keepBuffer, keepUpload } from './storage.js';
 import { assertAllowedType } from './uploads.js';
 
 export type Source = 'scan' | 'fax' | 'email' | 'upload' | 'dictation';
@@ -112,7 +112,7 @@ export interface Incoming { name: string; data: Buffer; source: Source; sender?:
 export async function receiveFile(ctx: Ctx, input: Incoming): Promise<{ document: DocumentRow; filed: boolean }> {
   assertFiler(ctx);
   const type = assertAllowedType(ctx, input.name, input.data.subarray(0, 2048));
-  const kept = await keepBuffer(ctx.agency.id, input.data, type.mime);
+  const kept = await keepUpload(ctx.agency.id, input.data, type.mime, input.name);
   const code = await findCoverCode(input.data, type.mime);
   const named = code ? readCoverCode(ctx.agency.id, code) : null;
   const member = named ? await getRecord(ctx, 'member', named.memberId).catch(ifMissing(null)) : null;
@@ -190,6 +190,23 @@ export async function splitUnfiled(ctx: Ctx, documentId: string, parts: Array<Fi
   return made;
 }
 
+/** Several waiting documents that belong together into one PDF, in the order given. It waits in their place; they go to Trash. */
+export async function mergeUnfiled(ctx: Ctx, ids: string[], name: string): Promise<DocumentRow> {
+  assertFiler(ctx);
+  const rows = await query<{ document_id: string; source: Source; sender: string | null; received_at: string }>(`select document_id, source, sender, received_at from doc_intake where agency_id = $1 and document_id = any($2::uuid[]) and filed_at is null order by received_at`, [ctx.agency.id, ids]);
+  if (rows.length !== new Set(ids).size) throw badRequest('One of these documents was filed in the meantime. Choose again.');
+  if (rows.length < 2) throw badRequest('Choose at least two documents.');
+  const merged = await combineDocuments(ctx, ids, name);
+  await query(`insert into doc_intake (document_id, agency_id, source, sender, received_at) values ($1,$2,$3,$4,$5)`, [merged.id, ctx.agency.id, rows[0]!.source, rows.find((r) => r.sender)?.sender ?? null, rows[0]!.received_at]);
+  for (const id of ids) {
+    const doc = await getDocument(ctx, id);
+    await query(`update doc_intake set filed_at = $3, filed_by = $4, needs_check = false where agency_id = $1 and document_id = $2`, [ctx.agency.id, id, now(), ctx.user.id]);
+    await query(`update o_document set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
+    await logAccess(ctx, doc, 'trash', 'Merged into one document');
+  }
+  return merged;
+}
+
 /** Phone photos into one PDF. The photos as taken are kept as version 1; the cropped pages are version 2. */
 export async function saveScan(ctx: Ctx, input: { name: string; pages: Buffer[]; originals: Buffer[]; fields: Record<string, string> }): Promise<DocumentRow> {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
@@ -198,10 +215,10 @@ export async function saveScan(ctx: Ctx, input: { name: string; pages: Buffer[];
   const { uploadHome } = await import('./uploads.js');
   const { folderId, link } = await uploadHome(ctx, input.fields);
   const originals = input.originals.length ? input.originals : input.pages;
-  const first = await keepBuffer(ctx.agency.id, await pdfOf(originals), 'application/pdf');
+  const first = await keepUpload(ctx.agency.id, Buffer.from(await pdfOf(originals)), 'application/pdf');
   const name = `${input.name.replace(/\.pdf$/i, '').trim() || 'Scan'}.pdf`;
   const document = await createDocument(ctx, { ...first, name, mime: 'application/pdf', folderId, links: link ? [link] : [], category: input.fields.category || null, source: 'scan', pages: originals.length, note: 'Photos as taken' });
-  const cropped = await keepBuffer(ctx.agency.id, await pdfOf(input.pages), 'application/pdf');
+  const cropped = await keepUpload(ctx.agency.id, Buffer.from(await pdfOf(input.pages)), 'application/pdf');
   const saved = cropped.sha256 === first.sha256 ? document : await addVersion(ctx, document.id, { ...cropped, mime: 'application/pdf', name }, 'Cropped pages');
   if (input.fields.unfiled === 'true') await markUnfiled(ctx, saved.id, 'scan');
   return saved;
@@ -219,5 +236,6 @@ const toFiling = (i: FilingInput): Filing => ({ memberId: i.member_id, category:
 defineAction({ name: 'list_unfiled_documents', title: 'See unfiled documents', effect: 'read', permission: ['document.create', 'member.view'], description: 'Scans, faxes, email, dictation, and uploads waiting to be filed.', input: z.object({}), run: (ctx) => unfiledQueue(ctx) });
 defineAction({ name: 'file_document', title: 'File an unfiled document', effect: 'change', permission: ['document.create', 'document.edit', 'member.view'], description: 'Files a waiting document to a member and category, a folder, or a record.', input: z.object({ document_id: z.string().uuid().describe('The document.'), ...filing }), run: (ctx, i) => fileUnfiled(ctx, i.document_id, toFiling(i)) });
 defineAction({ name: 'arrange_unfiled_pages', title: 'Arrange pages of an unfiled document', effect: 'change', permission: ['document.edit', 'member.view'], description: 'Turns, reorders, or drops pages, as a new version.', input: z.object({ document_id: z.string().uuid().describe('The document.'), pages: z.array(z.object({ page: z.number().int().min(1), rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional() })).min(1).max(500).describe('Pages in the new order.') }), run: (ctx, i) => arrangeUnfiled(ctx, i.document_id, i.pages) });
+defineAction({ name: 'merge_unfiled_documents', title: 'Merge unfiled documents', effect: 'change', permission: ['document.create', 'document.edit', 'member.view'], description: 'Makes one PDF from several waiting documents, in the order given; they go to Trash.', input: z.object({ document_ids: z.array(z.string().uuid()).min(2).max(50).describe('The documents, in order.'), name: z.string().trim().min(1, 'Name is required.').max(160).describe('Name.') }), run: (ctx, i) => mergeUnfiled(ctx, i.document_ids, i.name) });
 defineAction({ name: 'split_unfiled_document', title: 'Split an unfiled document', effect: 'change', permission: ['document.create', 'document.edit', 'member.view'], description: 'Makes several documents from one packet, each filed to its own place; the packet goes to Trash.', input: z.object({ document_id: z.string().uuid().describe('The document.'), parts: z.array(z.object({ pages: z.array(z.number().int().min(1)).min(1).max(500), ...filing })).min(2).max(30).describe('The parts.') }), run: (ctx, i) => splitUnfiled(ctx, i.document_id, i.parts.map((p) => ({ ...toFiling(p), pages: p.pages }))) });
 

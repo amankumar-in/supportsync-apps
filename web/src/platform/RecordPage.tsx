@@ -1,7 +1,8 @@
+import { Stopped } from './Stopped';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
-import { MAY_BE_DELETED, useAskAdmin } from './denied';
-import { App, Badge, Button, Result, Select, Skeleton, Tabs } from 'antd';
+import { App, Badge, Button, Select, Skeleton, Tabs } from 'antd';
+import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -41,7 +42,7 @@ export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
 export function RecordHistory({ object, id }: { object: string; id: string }) {
   const { meta } = useMeta();
   const def = meta?.objects.find((o) => o.key === object);
-  return def ? <HistoryTab def={def} id={id} /> : null;
+  return def ? <><HistoryTab def={def} id={id} /><AppliedSetup object={object} id={id} /></> : null;
 }
 
 const ACTION: Record<string, string> = { create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', activity: 'Activity added', export: 'Exported', sign: 'Signed', submit: 'Submitted' };
@@ -86,7 +87,6 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
 const CASE_PAGES: Record<string, string> = { corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
 
 function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
-  const askAdmin = useAskAdmin();
   const params = useParams();
   const object = objectProp ?? params.object!;
   const id = params.id!;
@@ -112,16 +112,14 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const kind = def?.label; const number = record?.number ? String(record.number) : '';
   useEffect(() => { if (kind) { setPageTitle([kind, number].filter(Boolean).join(' ')); sortOf(`/o/${object}/${id}`, kind); } }, [kind, number, object, id]);
 
-  if (!def) return <Result status="404" title="Record type not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (!def) return <Stopped kind="missing" />;
   if (isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
   if (error || !record) {
     const status = error instanceof ApiError ? error.status : 500;
     return (
-      <OrRestricted object={object} id={id} status={error}><Result
-        status={status === 403 ? '403' : status === 404 ? '404' : 'warning'}
-        title={status === 403 ? `No access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : 'Could not load record'}
-        subTitle={status === 404 ? MAY_BE_DELETED : status === 403 ? askAdmin : error instanceof Error ? error.message : undefined}
-        extra={<>{status !== 403 && status !== 404 && <Button type="primary" onClick={() => void refetch()}>Try again</Button>}<Link to={listPath(def)}><Button type={status === 403 || status === 404 ? 'primary' : 'default'}>Back to {def.plural.toLowerCase()}</Button></Link></>}
+      <OrRestricted object={object} id={id} status={error}><Stopped
+        error={error} title={status === 403 ? `You do not have access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : undefined}
+        onRetry={() => void refetch()} to={{ path: listPath(def), label: def.plural }}
       /></OrRestricted>
     );
   }
@@ -218,7 +216,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
-            { key: 'history', label: 'History', children: <HistoryTab def={def} id={id} /> },
+            { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
           ]}
         />
       </Columns>

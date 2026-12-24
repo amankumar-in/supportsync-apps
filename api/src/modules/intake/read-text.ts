@@ -8,6 +8,7 @@ import { getObject } from '../../platform/registry.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closedToAi, generate, readerOf } from '../ai/generate.js';
 import { aiSettings } from '../ai/settings.js';
+import { aiText } from '../ai/texts.js';
 
 export const READ_FIELDS = ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_address', 'referrer_name', 'referrer_phone', 'referrer_email', 'reason', 'needs'] as const;
 const plain = (s: string) => s.toLowerCase().replace(/[“”"’'‘]/g, '').replace(/\s+/g, ' ').trim();
@@ -31,7 +32,7 @@ defineAction({
   input: z.object({ referral_id: z.uuid('Referral is required.').describe('The referral.'), text: z.string().trim().min(20, 'Paste the text of the referral.').max(8000, 'This is too long. Paste at most 8,000 characters.').describe('The text that came in.') }),
   run: async (ctx, i) => closedToAi(async () => {
     if (assistantScope()) throw forbidden('A person pastes the text on the referral’s page.');
-    if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned “Write with AI” off.');
+    if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off'));
     const reader = readerOf(ctx); const r = await getRecord(reader, 'referral', i.referral_id);
     if (r.sensitive_tags) throw forbidden('Restricted referrals are never sent to the AI.');
     const label = (key: string) => getObject('referral')!.fields.find((f) => f.key === key)?.label ?? key;

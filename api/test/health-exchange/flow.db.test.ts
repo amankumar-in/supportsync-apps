@@ -69,6 +69,31 @@ describe.skipIf(!url)('health record exchange', () => {
     const g3 = String((await authorize(client, 'patient/Patient.rs')).headers.location).split('/connect/')[1]!; expect((await call('POST', `/api/connect/${g3}/member`, mila, { allow: false })).body.redirect).toMatch(/error=access_denied/);
   });
 
+  it('lets a connected app do only what the member allowed, through the same check, and keeps what it saw', async () => {
+    const app_ = (more: Json) => call('POST', '/api/health-exchange/apps', admin, { name: 'ZZTEST Helper App', kind: 'member', redirect_uris: ['https://app.test/cb'], resources: [], ...more });
+    expect((await app_({})).status).toBe(400); const made = await app_({ services: ['appointments', 'messages', 'documents'] }); expect(made.status).toBe(200); const client = made.body.app.client_id as string; expect(made.body.app.services).toEqual(['appointments', 'messages', 'documents']);
+    // What the agency did not allow the app (forms) is not even asked for.
+    const go = await authorize(client, 'member/forms member/appointments member/messages offline_access'); const grant = String(go.headers.location).split('/connect/')[1]!; expect((await call('GET', `/api/connect/${grant}/member`, mila)).body.resources).toEqual(['appointments', 'messages']);
+    const code = new URL((await call('POST', `/api/connect/${grant}/member`, mila, { allow: true, resources: ['messages', 'documents'] })).body.redirect).searchParams.get('code')!; const t = (await form(`/fhir/${slug}/auth/token`, { grant_type: 'authorization_code', code, redirect_uri: 'https://app.test/cb', client_id: client, code_verifier: verifier })).body; expect(t.scope).toBe('member/messages offline_access');
+    const bearer = { authorization: `Bearer ${t.access_token}` }; const at = (path: string) => `/fhir/${slug}/services/${path}`;
+    expect((await call('GET', at('messages'))).status).toBe(401); for (const path of ['appointments', 'documents', 'forms', 'booking']) expect((await call('GET', at(path), bearer)).status).toBe(403); expect((await call('GET', `/fhir/${slug}/Patient/${milaId}`, bearer)).status).toBe(403);
+    const sent = await call('POST', at('messages'), bearer, { body: 'Zztest words from the app', topic: 'Care question', key: 'one' }); expect(sent.status).toBe(200); expect((await call('POST', at('messages'), bearer, { body: 'Zztest words from the app', key: 'one' })).body.id).toBe(sent.body.id); expect((await call('POST', at('messages'), bearer, { body: 'x', member_id: otherId })).status).toBe(400);
+    expect((await call('GET', at('messages'), bearer)).text).toContain('Zztest words from the app');
+    expect(await db.query(`select allowed, reason from portal_visibility where agency_id = $1 and member_id = $2 and door = 'app' and part = 'messages'`, [agencyId, milaId])).toEqual([{ allowed: true, reason: 'own_record' }]);
+    // Hidden by the agency, or no longer in its contract: the app stops at once.
+    await db.query(`update agency set settings = jsonb_set(settings, '{entitlements}', '{"modules":{"portal":{"on":true},"clinical":{"on":true}}}') where id = $1`, [agencyId]); expect((await call('GET', at('messages'), bearer)).status).toBe(403); await db.query(`update agency set settings = settings - 'entitlements' where id = $1`, [agencyId]); expect((await call('GET', at('messages'), bearer)).status).toBe(200);
+    const doc = (await call('GET', at('openapi.json'))).body; expect(Object.keys(doc.paths)).toContain('/booking/{id}/times'); expect(doc.paths['/messages'].post.requestBody.content['application/json'].schema.required).toEqual(['body']);
+    expect((await call('GET', '/api/portal/health/sharing', mila)).body.apps[0].resources).toEqual(['messages']);
+  });
+
+  it('shows a member the records of a connected organization with their source, and nothing before there is one', async () => {
+    const see = async () => (await call('GET', '/api/portal/health/outside', mila)).body; expect(await see()).toEqual({ connected: false, records: [] });
+    await db.query(`update o_outside_record set via = 'connection', sender = 'ZZTEST Clinic' where agency_id = $1 and member_id = $2 and status = 'done'`, [agencyId, milaId]);
+    const [sys] = await db.query<{ id: string }>(`insert into fhir_app (agency_id, name, kind, client_id, scopes, may_send, created_by, created_at) values ($1, 'ZZTEST Network', 'system', $2, 'system/Patient.rs', true, 'zz', now()) returning id`, [agencyId, `zztest-net-${agencyId}`]);
+    const got = await see(); expect(got.connected).toBe(true); expect(got.records).toHaveLength(1); expect(got.records[0]).toMatchObject({ from: 'ZZTEST Clinic' }); const names = got.records[0].groups.flatMap((g: Json) => g.items.map((x: Json) => x.name)); expect(names).toContain('Hypertension'); expect(names).not.toContain('Zztestcillin');
+    await db.query(`update fhir_app set status = 'off' where id = $1`, [sys!.id]); expect((await see()).connected).toBe(false);
+  });
+
   it('lets a staff app see what that staff member sees, for the member it was opened from', async () => {
     const made = (await call('POST', '/api/health-exchange/apps', admin, { name: 'ZZTEST Chart App', kind: 'staff', redirect_uris: ['https://app.test/cb'], launch_url: 'https://app.test/launch', resources: ['Patient', 'MedicationRequest'], confidential: true })).body; expect(made.secret).toBeTruthy(); const link = new URL((await call('POST', `/api/health-exchange/apps/${made.app.id}/launch`, manager, { member_id: milaId })).body.url); expect(link.searchParams.get('iss')).toBe(base);
     const go = await authorize(made.app.client_id, 'launch user/*.read', { launch: link.searchParams.get('launch')! }); const grant = String(go.headers.location).split('/connect/')[1]!; expect((await call('GET', `/api/connect/${grant}/staff`, admin)).status).toBe(404); expect((await call('GET', `/api/connect/${grant}/staff`, manager)).body).toMatchObject({ member: { id: milaId }, needs_member: false });

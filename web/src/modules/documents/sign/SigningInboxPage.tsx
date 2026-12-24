@@ -14,6 +14,7 @@ import { Icon } from '../../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
+import { SignDrawer } from './SignDrawer';
 import { SendManyDrawer, SettingsDrawer } from './SigningDialogs';
 import { StartSigningButton } from './StartSigning';
 import type { Inbox, InboxRow } from './types';
@@ -42,21 +43,22 @@ export function SigningInboxPage() {
   const asked = params.get('tab') as Tab | null;
   const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
   // One solid button on the page: the request of mine that runs out first.
-  const next = [...rows.mine].filter((r) => r.my_turn).sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
+  const next = [...rows.mine].filter((r) => r.my_turn && r.my_role !== 'editor').sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
+  const [signing, setSigning] = useState<{ url: string; title: string } | null>(null);
   const sign = async (row: InboxRow) => {
     setOpening(row.id);
-    try { const link = await api<{ url: string }>(`/api/esign/requests/${row.id}/my-link`, { json: {} }); void navigate(link.url); }
+    try { const link = await api<{ url: string }>(`/api/esign/requests/${row.id}/my-link`, { json: {} }); setSigning({ url: link.url, title: row.title }); }
     catch (e) { message.error(errorText(e)); } finally { setOpening(null); }
   };
 
   // Whose it is comes first, then what it is.
   const whose = (r: InboxRow) => r.member_name || (r.signers ?? []).map((s) => s.name).join(', ') || r.title;
-  const name: TableColumnsType<InboxRow>[number] = { title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{whose(r)}</b><small>{r.title} · {r.number}</small></div> };
+  const name: TableColumnsType<InboxRow>[number] = { title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{whose(r)}</b><small>{whose(r) === r.title ? r.number : `${r.title} · ${r.number}`}</small></div> };
   const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}</> };
   const when = (title: string, key: 'sent_at' | 'expires_at' | 'completed_at'): TableColumnsType<InboxRow>[number] => ({ title, dataIndex: key, render: (v: string | null) => (v ? formatDate(v) : '') });
   const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> };
   const owner: TableColumnsType<InboxRow>[number] = { title: 'Sent by', dataIndex: 'owner_id', render: (v: string | null) => (v ? personName(v) : '') };
-  const go: TableColumnsType<InboxRow>[number] = { title: '', key: 'go', align: 'right', render: (_, r) => (r.my_turn ? <Button type={r.id === next ? 'primary' : 'default'} loading={opening === r.id} onClick={() => void sign(r)}>Review and sign</Button> : <span>Waiting for {(r.waiting_on ?? []).join(', ')}</span>) };
+  const go: TableColumnsType<InboxRow>[number] = { title: '', key: 'go', align: 'right', render: (_, r) => (r.my_turn && r.my_role === 'editor' ? <Button onClick={() => void navigate(`/documents/signing/${r.id}`)}>Review and edit</Button> : r.my_turn ? <Button type={r.id === next ? 'primary' : 'default'} loading={opening === r.id} onClick={() => void sign(r)}>Review and sign</Button> : <span>Waiting for {(r.waiting_on ?? []).join(', ')}</span>) };
   const columns: Record<Tab, TableColumnsType<InboxRow>> = {
     mine: [name, when('Sent', 'sent_at'), when('Expires', 'expires_at'), go],
     waiting: [name, status, people, { title: 'Signed', dataIndex: 'progress' }, when('Sent', 'sent_at'), when('Expires', 'expires_at'), owner],
@@ -70,7 +72,7 @@ export function SigningInboxPage() {
   const near = (r: InboxRow) => (r.expires_at && ['sent', 'viewed', 'partly_signed'].includes(r.status) && dayjs(r.expires_at).diff(agencyToday(), 'day') <= 7 ? `Expires ${formatDate(r.expires_at)}` : null);
   const line: TableColumnsType<InboxRow>[number] = {
     title: 'Name', key: 'title', render: (_, r) => (
-      <div className="sg-name"><b>{whose(r)}</b><small>{r.title}</small><span className="sg-line"><RequestStatus value={r.status} /><small>{[r.waiting_on?.length && `Waiting for ${r.waiting_on.join(', ')}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
+      <div className="sg-name"><b>{whose(r)}</b>{whose(r) !== r.title && <small>{r.title}</small>}<span className="sg-line"><RequestStatus value={r.status} /><small>{[r.waiting_on?.length && `Waiting for ${r.waiting_on.join(', ')}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
     ),
   };
   return (
@@ -99,6 +101,7 @@ export function SigningInboxPage() {
         </>
       )}
       {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}
+      <SignDrawer url={signing?.url ?? null} title={signing?.title ?? ''} onClose={() => { setSigning(null); void refetch(); }} />
       {panel === 'settings' && <SettingsDrawer onClose={() => setPanel(null)} />}
       {panel === 'signature' && <MySignature onClose={() => setPanel(null)} />}
     </Page>

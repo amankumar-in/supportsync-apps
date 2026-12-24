@@ -1,5 +1,6 @@
 // Parts of the note editor: labelled fields, goals addressed, billing, the sign dialog, version history,
 // the reference side panel and the amendment dialog.
+import { AddAuthorization } from '../../members/AddAuthorization';
 import { afterOutage } from '../../../platform/AfterOutage';
 import { WriteWithAi } from '../../ai/WriteWithAi';
 import { RollbackOutlined } from '@ant-design/icons';
@@ -93,6 +94,7 @@ export function BillingSection({ note, set, disabled, marks, codes: offered, uni
           <Field label="Diagnosis code (ICD-10)" id="cln-dx" mark={marks.diagnosis_code}><DiagnosisInput id="cln-dx" memberId={note.member_id} disabled={disabled} value={note.diagnosis_code} onChange={(v) => set({ diagnosis_code: v })} /></Field>
           <Field label="Authorization" id="cln-auth" wide>
             <LookupInput key={note.authorization_id ?? 'none'} id="cln-auth" disabled={disabled} object="authorization" filters={[{ field: 'member_id', op: 'eq', value: note.member_id }]} initialLabel={note._labels?.authorization_id} value={note.authorization_id ?? undefined} onChange={(v) => set({ authorization_id: v ?? null })} placeholder="Search authorizations" />
+            {!disabled && !note.authorization_id && <AddAuthorization memberId={note.member_id} />}
           </Field>
         </div>
       )}

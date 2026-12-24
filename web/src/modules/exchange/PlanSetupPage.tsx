@@ -167,7 +167,7 @@ function ColumnDialog({ column: c, spec, out, schemas, edit, onClose, onSave }: 
       onSave({ rename, valueMaps: maps, refusedCodes, extraCodes });
     }}>
       {facts}<Form.Item name="header" label="Header in the file"><Input maxLength={250} placeholder={spec.header === 'id' ? c.id : c.label} /></Form.Item>
-      {codes.map((x) => <Form.Item key={x.code} name={['values', x.code]} label={`Plan’s value for ${x.code === x.meaning ? x.code : `${x.code}, ${x.meaning}`}`}><Select mode="tags" open={false} suffixIcon={null} placeholder="Same as the state" /></Form.Item>)}
+      {codes.map((x) => <Form.Item key={x.code} name={['values', x.code]} label={`Plan’s value for ${x.code === x.meaning ? x.code : `${x.code}, ${x.meaning}`}`}><Select mode="tags" open={false} suffix={null} placeholder="Same as the state" /></Form.Item>)}
       {out && codes.length > 0 && <Form.Item name="refused" label="Codes the plan does not accept"><Select mode="multiple" optionFilterProp="label" placeholder="None" options={codes.map((x) => ({ value: x.code, label: x.code === x.meaning ? x.code : `${x.code}, ${x.meaning}` }))} /></Form.Item>}
       {!out && codes.length > 0 && <Form.Item label="Extra codes of this plan">
         <Form.List name="extra">{(rows, { add, remove }) => <>

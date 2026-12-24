@@ -8,9 +8,11 @@ import type { Ctx } from '../../lib/context.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { textToPdf } from '../documents/pdf.js';
 import { headOfPlace, letterheadOf, PAPERS, paperAddresses, uploaded, type PaperAddress, type PlaceHead } from './brand.js';
+
+registerSetupItem({ kind: 'letterhead', label: 'Letterhead', permission: 'setup.agency' });
 
 const PERMISSION = ['setup.agency'];
 const PLACE = { site: 'Site', program: 'Program' } as const;

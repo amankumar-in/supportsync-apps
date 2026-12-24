@@ -8,14 +8,14 @@ import type { RangePickerProps } from 'antd/es/date-picker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { DATE_FORMATS, DATETIME_FORMATS, dayShortcut, TIME_FORMATS, typedDate } from '../lib/dates-input';
-import { regionNow, zoned } from '../lib/format';
+import { zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 
 type Format = DatePickerProps['format'];
 const listed = (format: Format): string[] => (Array.isArray(format) ? format : [format]).filter((f): f is string => typeof f === 'string');
 /** How it is shown first, then every way a person may type it. No way with a two-digit year. */
-const ways = (format: Format, all: string[]): string[] => [...new Set([...(regionNow().date_format === 'iso' && all === DATE_FORMATS ? ['YYYY-MM-DD'] : []), ...listed(format), ...all])].filter((f) => !/(?<!Y)YY(?!Y)/.test(f));
+const ways = (format: Format, all: string[]): string[] => [...new Set([...listed(format), ...all])].filter((f) => !/(?<!Y)YY(?!Y)/.test(f));
 const same = (a: Dayjs | null | undefined, b: Dayjs | null | undefined, unit: 'day' | 'minute') => (a && b ? a.isSame(b, unit) : !a && !b);
 
 /** Hands a value over once: at blur, and not again when Ant's own answer about the same value follows. */
@@ -37,7 +37,7 @@ function usePhoneCalendar(first = false) {
     const later = window.setTimeout(() => document.addEventListener('pointerdown', away, true), 0); return () => { window.clearTimeout(later); document.removeEventListener('pointerdown', away, true); };
   }, [shown]);
   const button = <button type="button" className="ss-date-open" aria-label="Open calendar" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); setShown(true); }}><Icon name="calendar" size={20} /></button>;
-  return { phone, close: () => setShown(false), props: phone ? { open: shown, suffixIcon: button, allowClear: false as const, classNames: { popup: { root: 'ss-date-sheet' } } } : {} };
+  return { phone, close: () => setShown(false), props: phone ? { open: shown, suffix: button, allowClear: false as const, classNames: { popup: { root: 'ss-date-sheet' } } } : {} };
 }
 /** The agency's clock, as the pickers hold a time: what the wall shows, without a zone. */
 const wallNow = (showTime?: unknown) => () => { const at = dayjs(zoned().format('YYYY-MM-DDTHH:mm')); return showTime ? at : at.startOf('day'); };

@@ -277,7 +277,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   await refuseOthersPen(ctx, 'note', id);
   const settings = settingsOf(ctx);
   const personFlag = ctx.membership.preferences?.requires_cosign === true || cosignFor(ctx)?.required === true;
-  const decision = cosignRequirement({ roleKey: ctx.role.key, noteType: note.type as string | null, personFlag, requested: note.cosign_requested === true || Boolean(input.cosignerId) }, settings);
+  const decision = cosignRequirement({ roleKey: ctx.role.key, roleKind: ctx.role.based_on, noteType: note.type as string | null, personFlag, requested: note.cosign_requested === true || Boolean(input.cosignerId) }, settings);
   // People whose notes always go to a supervisor sign as the author even when their role cannot sign notes on its own.
   if (!ctx.can('notes.sign') && !decision.required) throw forbidden('Your role does not allow you to sign notes.');
   const problems = signingProblems(note, { billableAttempt: await outreachAttempt(ctx, note) });

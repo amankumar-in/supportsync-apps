@@ -87,6 +87,7 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
   a filtered list without matches keeps them, with "Clear filters".
 
 ## 10. Phone (up to 600) and tablet
+- A dialog that is filled in takes the whole screen; a short question rises from the bottom. At any size a dialog over a dialog hides the lower one until it is answered (`app.css`, nothing to do per screen).
 - One main button; everything else under `…`. Nothing to press is lower than 44 pixels in a page, 32 inside a row.
 - Dialogs come from the bottom edge, side panels fill the screen. Choices next to each other must fit 358 pixels or become a list; they are never squeezed or stacked half-width.
 - The right column goes under the main one. Only the next step stays above.

@@ -1,12 +1,13 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
-import { count, usDay } from '../../lib/words.js';
+import { An, count, usDay } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query, rehearsing } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
@@ -287,7 +288,7 @@ export class Run {
         case 'agency_role':
         case 'team':
         case 'users': {
-          const pool = people.filter((p) => (resolver.type === 'agency_role' ? p.role_key === resolver.roleKey : resolver.type === 'team' ? p.team_id === resolver.teamId : resolver.userIds.includes(p.user_id))).map((p) => p.user_id);
+          const pool = people.filter((p) => (resolver.type === 'agency_role' ? p.role_keys.includes(resolver.roleKey) : resolver.type === 'team' ? p.team_id === resolver.teamId : resolver.userIds.includes(p.user_id))).map((p) => p.user_id);
           const picked = await pickFrom(agencyId, pool, resolver.pick ?? 'least_loaded', rotation);
           if (picked) return { userId: picked, via: resolver.type };
           break;
@@ -463,23 +464,24 @@ export class Run {
   private async createTask(row: StepRow, def: StepDef): Promise<void> {
     const { subject } = await this.context();
     if (!subject) return;
-    const deadline = row.deadline;
+    // A step without a deadline only notes which step led to it: that is no deadline, and nothing about it is unverified.
+    const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
     const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255);
     const lines = [quiet ? named : null, def.description];
-    if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
-    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted business days excluding weekends only. No holiday list is set up.' : ''}`);
+    if (def.kind === 'decision' || def.exclusive) lines.push(`Select an outcome on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' or ')}.`);
+    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
     if (row.owner_note) lines.push(row.owner_note);
-    if (def.evidence?.some((e) => e.required)) lines.push(`Needed to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
+    if (def.evidence?.some((e) => e.required)) lines.push(`Required to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
     const type = def.task?.taskType ?? (def.source.humanSignature ? 'signature_needed' : def.kind === 'decision' ? 'review' : def.kind === 'document' ? 'document_needed' : deadline?.confirmed && deadline.date ? 'deadline' : 'to_do');
     const remindAt = deadline && !deadline.confirmed && deadline.date ? new Date(startOfDayInZone(deadline.date, this.ctx.agency.timezone).getTime() + 9 * 3600_000).toISOString() : null;
     // The case's backup is the task's backup too (TASK-075).
     const [backup] = this.inst.subject_object === 'episode' ? await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [this.inst.subject_id, this.inst.agency_id]) : [];
     try {
       const task = await createRecord(this.ctx, 'task', {
-        subject: quiet ? `Do what is due on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
+        subject: quiet ? `Complete a task on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
         status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
         // Task views list, filter and group by what a deadline rests on (TASK-054).
         ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : deadline?.weekendsOnly ? { due_date_basis: WEEKENDS_ONLY } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: deadline?.version ?? this.versionName(), ...taskLinks(this.inst.subject_object, subject),
@@ -842,7 +844,7 @@ export class Run {
         const state = this.phaseState(phase.key);
         const busy = state.status === 'active' && [...this.rows.values()].some((r) => r.phase_key === phase.key && isOpen(r));
         if (busy || (phase.mode === 'once' && state.status === 'done')) continue;
-        await this.startPhase(phase.key, `A ${getObject(event.object)?.label.toLowerCase() ?? 'record'} was added.`).catch(logFailure('Starting a workflow phase'));
+        await this.startPhase(phase.key, `${An(getObject(event.object)?.label.toLowerCase() ?? 'record')} was added.`).catch(logFailure('Starting a workflow phase'));
       }
     }
   }
@@ -884,7 +886,7 @@ export class Run {
   }
 
   async canOverride(ctx: Ctx): Promise<boolean> {
-    if (ctx.can('setup.customize') || this.setup.settings.overrideRoles.includes(ctx.role.key)) return true;
+    if (ctx.can('setup.customize') || hasRole(ctx, ...this.setup.settings.overrideRoles)) return true;
     if (!this.body.responsibilities.some((r) => r.key === 'supervisor')) return false;
     return (await this.resolveRole('supervisor')).userId === ctx.user.id;
   }
@@ -979,7 +981,7 @@ export class Run {
     if (row.task_id) await this.syncTask(row, { assignee_id: userId, owner_id: userId });
     else if (this.needsTask(def)) await this.createTask(row, def);
     await this.log('step_reassigned', stepKey, { from: previous, to: userId, reason }, actorOf(ctx));
-    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: this.inst.subject_object === 'episode' && await quietCase(this.inst.agency_id, this.inst.subject_id) ? 'A workflow step was given to you' : `A workflow step was given to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
+    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: this.inst.subject_object === 'episode' && await quietCase(this.inst.agency_id, this.inst.subject_id) ? 'Workflow step assigned to you' : `Workflow step assigned to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
   }
 
   async changeDueDate(ctx: Ctx, stepKey: string, dueDate: string | null, reason: string): Promise<void> {
@@ -988,7 +990,7 @@ export class Run {
     if (!reason.trim()) throw badRequest('Give a reason for changing the due date.');
     if (!isOpen(row)) throw badRequest('Only an open step has a due date to change.');
     const previous = row.due_date;
-    const base = row.deadline ?? ({ clock: null, name: null, label: 'AGENCY', text: 'Set by a supervisor.', confirmed: true, amount: null, unit: 'calendar_days', direction: 'after', party: 'agency', date: dueDate, at: null, reminders: this.setup.settings.defaultReminderDays, escalateAfterDays: this.setup.settings.escalateAfterDays, escalateTo: this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null } satisfies StoredDeadline);
+    const base = row.deadline?.label ? row.deadline : ({ ...(row.deadline ?? {}), clock: null, name: null, label: 'AGENCY', text: 'Set by a supervisor.', confirmed: true, amount: null, unit: 'calendar_days', direction: 'after', party: 'agency', date: dueDate, at: null, reminders: this.setup.settings.defaultReminderDays, escalateAfterDays: this.setup.settings.escalateAfterDays, escalateTo: this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null } satisfies StoredDeadline);
     row.deadline = { ...base, overridden: { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), reason, previous } };
     row.due_date = dueDate; row.due_at = null; row.reminders_sent = []; row.escalated_at = null;
     await this.save(row);

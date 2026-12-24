@@ -60,6 +60,20 @@ body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: 2050; }
 /* Files on their way and the round button of a phone stay at the bottom: the end of the page can be scrolled clear of them. */
 body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bottom) + 88px); }
 
+/* The head of a record in one line, once it has scrolled away. It takes no room of its own; what sticks to the top of the page stands under it. */
+.fr-kept-place { position: sticky; top: calc(var(--ss-bar) + var(--ss-notices, 0px)); z-index: 98; flex: none; height: 0; }
+.fr-kept { position: absolute; inset: 0 0 auto; height: var(--ss-kept); box-sizing: border-box; padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
+.fr-kept-line { display: flex; align-items: center; gap: var(--ss-16); height: 100%; overflow: hidden; white-space: nowrap; color: var(--ant-color-text-secondary); }
+.fr-kept-line > strong { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; color: var(--ss-ink); }
+.fr-kept-line > span { flex: none; }
+.fr-kept-line > .is-alert { color: var(--ss-bad); font-weight: 600; }
+.fr-kept-line > .is-last { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ss-content { --ss-kept: 40px; }
+.fr-kept-place { --ss-kept: 40px; }
+.fr-body:has(.fr-kept) .ss-content { --ss-top: calc(var(--ss-bar) + var(--ss-notices, 0px) + var(--ss-kept)); }
+@media (max-width: 600px) { .fr-kept-line { gap: var(--ss-12); font-size: var(--ss-text-small); } }
+@media print { .fr-kept-place { display: none; } }
+
 /* Top bar */
 .fr-top { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: var(--ss-12); flex: none; height: var(--ss-bar); box-sizing: border-box; padding: 0 var(--ss-pad); background: var(--ss-surface); line-height: normal; }
 .fr-tool, .fr-tools .ant-btn-text { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--ss-touch); height: var(--ss-touch); padding: 0 6px; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
@@ -79,6 +93,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-crumbs ol { display: flex; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
 .fr-crumbs li { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fr-crumbs li::before { content: '/'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
+.fr-crumbs li:first-child::before { content: none; }
+.fr-back:not(.is-bare) + .fr-crumbs { padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-line); }
+@media (min-width: 901px) { .fr-back.is-bare > span { display: none; } }
 .fr-crumbs a { color: var(--ant-color-text-secondary); }
 .fr-crumbs a:hover { color: var(--ss-ink); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 900px) { .fr-crumbs { display: none; } }
@@ -100,7 +117,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .ss-content > .ant-skeleton { box-sizing: border-box; padding: var(--ss-pad-top) var(--ss-pad); }
 .fr-gap { flex: 1; }
 .fr-look { display: none; }
-.fr-tools { display: flex; align-items: center; gap: 2px; }
+.fr-tools, .fr-near { display: flex; align-items: center; gap: 2px; }
 
 @media (max-width: 1220px) { .fr-logo { height: 22px; } }
 
@@ -115,9 +132,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .is-rail .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
 @media (min-width: 601px) and (max-width: 900px) {
   .fr-fold { display: none; }
-  .fr-where { display: inline-flex; }
-  .fr-back, .fr-where { flex: 0 1 auto; min-width: 64px; max-width: 24%; }
-  .fr-search { min-width: 80px; }
+  .fr-where { display: inline-flex; flex: 0 0 auto; max-width: 24%; }
+  .fr-search { min-width: 0; }
+  .fr-back, .fr-where { flex-shrink: 1; min-width: 0; }
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
   .fr-menu .fr-mark { display: flex; }
   .fr-menu .fr-brand { padding: 0; justify-content: center; }
@@ -127,6 +144,8 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
 }
 
+/* These areas stand in the menu beside the page already: on a narrow screen the search field gets their room. */
+@media (max-width: 1100px) { .fr-near { display: none; } }
 @media (max-width: 900px) { .fr-tool-word { display: none; } }
 
 /* Phone */
@@ -143,6 +162,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-tools { gap: 0; }
   .fr-top.is-looking :is(.fr-top-mark, .fr-where, .fr-back, .fr-tools, .fr-gap) { display: none; }
   .fr-top.is-looking .fr-search { display: block; flex: 1; }
+  /* Search takes the whole screen, over the page and the bar at the bottom. */
+  .fr-top.is-looking { position: fixed; inset: 0 0 auto; z-index: 1001; }
+  .fr-top.is-looking::before { content: ''; position: fixed; inset: var(--ss-bar) 0 0; background: var(--ss-surface); }
   .fr-bottom { position: fixed; inset: auto 0 0; z-index: 90; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: var(--ss-bottom); box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--ss-surface); border-top: 1px solid var(--ss-line); }
   .fr-bottom > * { position: relative; display: grid; place-items: center; align-content: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-tag); font-weight: 500; line-height: 1.2; cursor: pointer; }
   .fr-bottom .is-here { color: var(--ss-ink); font-weight: 650; }
@@ -155,6 +177,12 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-more-own { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-8); padding: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 .fr-more-own :is(.ant-btn, a) { width: 100%; justify-content: flex-start; }
 @media print { .fr-menu, .fr-top, .fr-bottom { display: none !important; } }
+/* On paper stands what a page says, not what can be done with it. */
+@media print {
+  main :is(.pg-actions, .ss-list-toolbar, .ss-sort, .ss-bulk-bar, .dx-bulk, .tk-bulk, .rd-pencil, .ss-star, .ss-cell-actions, .at-open, .at-start, .ant-typography-copy, .ant-tabs-nav-operations, .ant-pagination, .ss-table-away .ant-btn, .ant-table-selection-column > *, .ant-table-column-sorter, .ant-btn, .ant-input-search, .ant-input-affix-wrapper) { display: none !important; }
+  main :is(.ant-table-content, .ant-table-thead > tr > th) { position: static !important; overflow: visible !important; }
+  .ant-table-tbody > tr { break-inside: avoid; }
+}
 /* While somebody types on a phone, the bar gives its room to the words (lib/typing.ts). */
 @media (max-width: 600px) { :root[data-typing] { --ss-bottom: 0px; } :root[data-typing] :is(.fr-bottom, .pt-bottom) { display: none; } }
 
@@ -167,7 +195,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media (max-width: 600px) { .tk-run:not(.is-inside) > a { flex-basis: 70%; } }
 
 .ss-printed-by { display: none; }
-@media print { .ss-printed-by { display: block; position: fixed; inset: auto 0 0 0; font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); } body:has(.cl-print-foot) .ss-printed-by { display: none; } }
+@media print { .ss-printed-by { display: block; margin-top: var(--ss-16); font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); } body:has(.cl-print-foot) .ss-printed-by { display: none; } }
 
 /* The bell and who else is here */
 .bl-head { display: flex; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }

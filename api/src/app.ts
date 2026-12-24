@@ -1,4 +1,5 @@
 import { freshSpanish, spanishHeader } from './modules/languages/review.js';
+import { keepSeen } from './modules/portal/service.js';
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
@@ -21,11 +22,14 @@ import './lib/zod-messages.js';
 import './objects/index.js';
 import { checkSession } from './auth/sessions.js';
 import { auth } from './auth/auth.js';
+import { ssoRoutes } from './auth/sso.js';
 import { query } from './db/client.js';
 import { across, enterWay, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
 import { now } from './lib/clock.js';
+import { askedAt, MEMBER_ROUTES } from './lib/own-addresses.js';
 import { dropForeignCookie } from './lib/same-site.js';
+import { freshOwnAddresses } from './modules/messaging/own-domain.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { forbidden, HttpError, logFailure, unauthenticated } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
@@ -39,8 +43,11 @@ import { registerHandover } from './modules/documents/handover.js';
 const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/v1/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/messaging/unsubscribe/', 'public'], ['/api/status', 'public'], ['/api/portal/face', 'public'], ['/api/portal/recovery/', 'sign-in'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
+/** The headers our own pages send. They stand on another address than the server, so the browser asks first whether each is allowed; one that is missing here stops the whole request. */
+export const OWN_HEADERS = ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view',
+  'x-form-proof', 'x-partner-session', 'x-pay-check', 'x-remember-device', 'x-request-reference', 'x-visit-ticket'];
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
-const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|ok$|error)/;
+const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|sso\/|ok$|error)/;
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
@@ -48,6 +55,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // A signed link carries what it is about (an unsubscribe link holds the email address), so a part of an address can be long.
   const app = Fastify({ routerOptions: { maxParamLength: 600 }, trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
 
+  // An agency's own address opens its member website only; work of staff and the console answer at ours.
+  app.addHook('onRequest', async (request, reply) => { await freshOwnAddresses(); if (askedAt(request.headers) && !MEMBER_ROUTES.test(request.url)) return reply.code(404).send({ code: 'not_found', message: 'Not found.' }); });
   app.addHook('onRequest', async (request) => { dropForeignCookie(request); });
   // Before anything else: a request reaches no agency until its person, link or address is recognized (db/scope.ts).
   const scopes = new WeakMap<object, Scope>();
@@ -72,7 +81,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
       // The agency's API is called with a key, never with a cookie. From a browser only our own explorer calls it: a key does not belong in a web page.
       : (request.url ?? '').startsWith('/api/v1/') ? { origin: env.WEB_ORIGINS, credentials: false, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'Retry-After', 'X-Request-Id', 'X-API-Version'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-spanish'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access', 'x-conversation', 'x-file-sha256', 'x-thumbnail-wanted', 'x-spanish'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -141,6 +150,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     return { status: 'ok' };
   });
 
+  ssoRoutes(app);
   app.route({
     method: ['GET', 'POST'],
     url: '/api/auth/*',
@@ -149,7 +159,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       if (request.url.startsWith('/api/auth/sign-up')) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
       const url = new URL(request.url, env.BETTER_AUTH_URL);
       // Behind a locked screen, or after the time of a sign-in, nothing about the account can be read or changed here either.
-      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined)) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
+      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined, request.headers['user-agent'])) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
       const response = await auth.handler(
         new Request(url, {
           method: request.method,
@@ -169,13 +179,16 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   });
 
   // No answer with somebody's data is kept by the browser, so Back shows nothing after sign-out. What may be kept says so itself.
+  // What the member website showed or refused in this answer, with the reasons (PORT-057).
+  app.addHook('onSend', async (request) => { await keepSeen(request); });
   app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
   // A page of members is in Spanish only as far as somebody approved it (languages/review.ts).
   app.addHook('onRequest', async () => { await freshSpanish(); });
   app.addHook('onSend', async (request, reply) => { if (/^\/api\/(portal|public|visits|status)\b/.test(request.url)) reply.header('x-spanish', spanishHeader(scopes.get(request)?.agency)); });
   // A route that forgot to ask who is there hands nothing out (PLAT-030): without a recognized person, link or agency the answer is a refusal. Addresses without a sign-in stand in OPEN.
   app.addHook('onSend', async function refuseUnrecognized(request, reply) {
-    const scope = scopes.get(request);
+    // A browser on another address asks first whether it may send the request. That question carries no sign-in, and its answer holds headers only.
+    if (request.method === 'OPTIONS') return; const scope = scopes.get(request);
     if (reply.statusCode < 400 && request.url.startsWith('/api/') && !openWay(request.url) && !request.staff && !scope?.agency && !scope?.way) { reply.code(401); throw unauthenticated(); }
   });
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.

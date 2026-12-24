@@ -15,6 +15,7 @@ import { api, ApiError } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { usePickLabel } from '../clinical/shared';
 import { listRecords, useRecord } from '../../lib/records';
 import { phoneNotes } from '../../lib/phone-note';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
@@ -175,7 +176,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const number = t?.number ? String(t.number).replace(/^T-0*/, 'T-') : null;
   const menu = t ? [
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
-    { key: 'print', icon: <PrinterOutlined />, label: 'Print task' },
+    ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print task' }] : []),
     ...(t.member_id && can('member.edit') ? [{ key: 'ask', icon: <Icon name="inbox" />, label: <Link to={`/o/member/${t.member_id}?tab=member-app&ask=${t.id}`}>Ask the member</Link> }] : []),
     ...(can('task.create') && !fromWorkflow ? [{ key: 'copy', icon: <Icon name="copy" />, label: 'Copy task' }] : []),
     ...(editable && can('task.delete') && !fromWorkflow ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, label: 'Delete task', danger: true }] : []),
@@ -183,7 +184,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const waiting = blocker.data && !['done', 'cancelled'].includes(blocker.data.status) ? blocker.data : null;
 
   return (
-    <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer" aria-label={t ? `Task: ${t.subject}` : 'Task'}
+    <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
         <Space>
           <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
@@ -210,7 +211,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open task</Button> },
             fromNote ? { tone: 'info' as const, title: 'Next step from a note', action: <Link to={`/notes/${fromNote}`}><Button size="small">Open note</Button></Link> } : null,
             fromWorkflow && step.data?.stepId ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
-            complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Billing', 'Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
+            complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
           ]} />
           {editable && !done && t.status !== 'cancelled' && <div className="tk-wait"><TaskWait taskId={t.id} size="small" overdue={Boolean(t.due_date) && String(t.due_date).slice(0, 10) < agencyToday()} onDone={() => void task.refetch()} /></div>}
           {t.member_id && can('member.view') && <MemberWork task={t} />}
@@ -369,14 +370,17 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
 
 /** The way into the work for a task about a member: the number to call, the case, and a note (Epic In Basket's patient actions). */
 function MemberWork({ task }: { task: TaskRow }) {
-  const { can } = useMeta();
+  const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
   if (!member) return null;
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
+  // Known before the call starts, so that an interpreter is on the line (NFR-194).
+  const spoken = String(member.spoken_language ?? member.written_language ?? ''); const speaks = [spoken && spoken !== 'english' ? label('language', spoken) : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', ');
   return (
     <div className="tk-work">
       {phone ? <span className={notes.length ? 'tk-work-alert' : undefined}><a href={`tel:${phone}`}>{formatPhone(phone)}</a> {notes.join(', ')}</span> : <span>No phone</span>}
+      {speaks && <span className="tk-work-alert">{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
       <Link to={`/o/member/${task.member_id}`}>Open member</Link>
       {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button size="small" icon={<Icon name="note" />}>Write note</Button></Link>}
     </div>

@@ -4,7 +4,9 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 const CHANGED = 'supportsync:changed';
-const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|run-widget|test|ecm-summary|signal|heartbeat|preferences|directions|how-counted)$|^\/api\/auth\/|^\/api\/public\/secure-email\/|^\/api\/portal\/recovery\/start$|^\/api\/reports\/schedules\/recipients$|^\/api\/portal\/recovery\/start$|^\/api\/dashboards\/run-widget$/;
+/** This tab saved something itself: what was typed is no longer only on the screen (ui/antd.tsx, 8). */
+export const SAVED = 'supportsync:saved';
+const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|run-widget|test|ecm-summary|signal|heartbeat|preferences|directions|how-counted)$|^\/api\/auth\/|^\/api\/public\/secure-email\/|^\/api\/portal\/recovery\/start$|^\/api\/reports\/schedules\/recipients$/;
 
 // What a panel asks to fill itself (`useQuery`) is a question, also when it is sent as a POST. Without this its own answer would reload the page, which asks again, without end.
 let filling = false;
@@ -13,7 +15,7 @@ export const fillsPanel = () => filling;
 
 export function announceChange(path: string, method: string) {
   const at = path.split('?')[0]!; if (method === 'GET' || (!at.startsWith('/api/actions/') && READS.test(at))) return;
-  window.dispatchEvent(new Event(CHANGED));
+  window.dispatchEvent(new Event(SAVED)); window.dispatchEvent(new Event(CHANGED));
 }
 
 /** Something changed on the server that this tab did not send itself. */

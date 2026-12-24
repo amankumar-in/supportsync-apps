@@ -35,11 +35,12 @@ import { LAW, UNCONFIRMED, type ComplianceSettings } from '../modules/compliance
 import { saveSettings, settingsFor, unconfirmed } from '../modules/compliance/settings.js';
 import * as work from '../modules/compliance/work.js';
 import '../modules/compliance/store.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidentSteps, privacy_incident: privacy.privacySteps, records_request: requests.requestSteps, corrective_action: program.actionSteps, corrective_plan: planSteps, chart_audit: auditSteps, legal_hold: program.holdSteps, retention_rule: program.retentionSteps };
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const words = (n = 4000) => z.string().trim().min(1).max(n);
 const register = z.enum(['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action', 'corrective_plan', 'chart_audit', 'legal_hold', 'retention_rule']);
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 /** People who only reported the incident see their report, not who is affected or what was preserved. */
 async function privacyExtras(ctx: Ctx, r: RecordRow) {
@@ -71,7 +72,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   work.installCompliance();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = setInterval(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000); timer.unref();
+    timer = every(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000);
   });
 
   app.get('/api/compliance/items', async (request) => { const ctx = await requireMember(request); return { items: await work.openItems(ctx, z.object({ mine: z.enum(['true', 'false']).default('false') }).parse(request.query).mine === 'true'), manages: manages(ctx) }; });
@@ -114,7 +115,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   app.post('/api/compliance/policies/:id/acknowledge', async (request) => program.acknowledgePolicy(await requireMember(request), id(request)));
   app.post('/api/compliance/policies/:id/publish', async (request) => program.publishPolicy(await requireMember(request), id(request), z.object({ effective_on: day, reack: z.boolean().default(true) }).parse(request.body)));
   app.post('/api/compliance/policies/:id/retire', async (request) => program.retirePolicy(await requireMember(request), id(request)));
-  app.post('/api/compliance/holds', async (request, reply) => { reply.code(201); return program.placeHold(await requireMember(request), z.object({ matter: words(200), matter_reference: z.string().max(200).nullish(), ordered_by: words(200), reason: words(), scope: z.enum(['member', 'episode', 'agency']), member_id: uuid.nullish(), episode_id: uuid.nullish(), from_on: day.nullish(), to_on: day.nullish() }).parse(request.body)); });
+  app.post('/api/compliance/holds', async (request, reply) => { reply.code(201); return program.placeHold(await requireMember(request), z.object({ matter: words(200), matter_reference: z.string().max(200).nullish(), ordered_by: words(200), reason: words(), scope: z.enum(['member', 'episode', 'folder', 'agency']), member_id: uuid.nullish(), episode_id: uuid.nullish(), folder_id: uuid.nullish(), from_on: day.nullish(), to_on: day.nullish() }).parse(request.body)); });
   /** The holds over one member, for the people who may know of them. */
   app.get('/api/compliance/holds/of/:id', async (request) => { const ctx = await requireMember(request); if (!manages(ctx) && !ctx.can('compliance.legal_hold')) throw forbidden(); return { holds: await heldAbout(ctx.agency.id, { memberId: id(request) }) }; });
   app.post('/api/compliance/access-reviews', async (request, reply) => { reply.code(201); return program.startAccessReview(await requireMember(request)); });

@@ -30,7 +30,7 @@ export async function staffQueue(ctx: Ctx, memberId: string | null = null): Prom
   const signing = await query<{ id: string; request_id: string; title: string; member_id: string; member_name: string; wants_paper_at: Date | null; staff_explain_needed: boolean }>(
     `select s.id, r.id as request_id, r.title, r.member_id, ${NAME} as member_name, s.wants_paper_at, s.staff_explain_needed
        from sig_signer s join o_signature_request r on r.id = s.request_id and r.agency_id = s.agency_id and r.deleted_at is null and r.status in ('sent', 'viewed', 'partly_signed') join o_member m on m.id = r.member_id and m.agency_id = r.agency_id and m.deleted_at is null
-      where s.agency_id = $1 and s.status <> 'signed' and (s.wants_paper_at is not null or s.staff_explain_needed) order by s.wants_paper_at nulls last limit 200`, [agency]);
+      where s.agency_id = $1 and s.status not in ('signed', 'skipped') and (s.wants_paper_at is not null or s.staff_explain_needed) order by s.wants_paper_at nulls last limit 200`, [agency]);
   const releases = await staffReleases(agency, memberId);
   const names = new Map((await query<{ id: string; name: string }>(`select m.id, ${NAME} as name from o_member m where m.agency_id = $1 and m.id = any($2::uuid[]) and m.deleted_at is null`, [agency, releases.map((r) => r.member_id)])).map((m) => [m.id, m.name]));
   const seen = await visibleIds(ctx, 'member', [...new Set([...todos, ...changes, ...signing, ...releases].map((r) => r.member_id))]);

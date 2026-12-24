@@ -1,8 +1,9 @@
 // One outside record: confirm whose it is, then decide each entry beside what the chart has. Nothing goes into the chart without a
 // person choosing it. Precedent: Epic Care Everywhere, Reconcile Outside Information.
+import { Stopped } from '../../platform/Stopped';
 import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Drawer, Dropdown, Form, Input, Modal, Result, Row, Skeleton, Space, Tag, Typography, type MenuProps } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Drawer, Dropdown, Form, Input, Modal, Row, Skeleton, Space, Tag, Typography, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { RecordBack } from '../../platform/RecordBack';
@@ -33,14 +34,14 @@ function Review() {
   const q = useQuery({ queryKey: ['outside-record', id], queryFn: () => api<RecordDetail>(`/api/health-exchange/records/${id}`) }); const d = q.data; const r = d?.record; const number = String(r?.number ?? '');
   useEffect(() => { setPageTitle(`Outside record ${number}`.trim()); }, [number]);
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
-  if (!d || !r) return <Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title="Outside record not found" extra={<Link to="/clinical/outside-records"><Button type="primary">Back to outside records</Button></Link>} />;
+  if (!d || !r) return <Stopped error={q.error ?? undefined} kind={q.error ? undefined : 'missing'} onRetry={() => void q.refetch()} to={{ path: '/clinical/outside-records', label: 'Outside records' }} />;
   const live = d.can_edit && ['unmatched', 'review'].includes(String(r.status)); const waiting = d.groups.filter((g) => g.object).flatMap((g) => g.items).filter((i) => i.state === 'open'); const used = d.groups.some((g) => g.items.some((i) => ['added', 'updated'].includes(i.state)));
   const decide: Decide = async (decisions) => {
     setBusy(decisions.length === 1 ? decisions[0]!.item_id : 'all'); setProblems([]);
     try { const done = await api<{ changed: number; problems: Array<{ message: string }> }>(`/api/health-exchange/records/${id}/decide`, { json: { decisions } }); setProblems(done.problems.map((p) => p.message)); await q.refetch(); return done.problems.length === 0; } catch (e) { setProblems([text(e)]); return false; } finally { setBusy(null); }
   };
   const finish = async () => { if (waiting.length) { setAsk('finish'); return; } setBusy('finish'); try { await api(`/api/health-exchange/records/${id}/finish`, { json: {} }); void message.success('Review finished'); } catch (e) { setProblems([text(e)]); } finally { setBusy(null); } };
-  const menu: MenuProps['items'] = [{ key: 'original', label: 'Download original', onClick: () => { void download(`/api/health-exchange/records/${id}/original`).catch((e) => message.error(text(e))); } }, ...(live && d.member && !used ? [{ key: 'undo', label: 'Change member', onClick: () => setAsk('undo') }] : []), ...(live && !used ? [{ key: 'discard', label: 'Discard', danger: true, onClick: () => setAsk('discard') }] : [])];
+  const menu: MenuProps['items'] = [...(can('feature.print') ? [{ key: 'original', label: 'Download original', onClick: () => { void download(`/api/health-exchange/records/${id}/original`).catch((e) => message.error(text(e))); } }] : []), ...(live && d.member && !used ? [{ key: 'undo', label: 'Change member', onClick: () => setAsk('undo') }] : []), ...(live && !used ? [{ key: 'discard', label: 'Discard', danger: true, onClick: () => setAsk('discard') }] : [])];
   const warnings = (r.warnings as string[] | null) ?? []; const person = r.person as PersonOn | null;
   return (
     <div className="ss-page ss-record">

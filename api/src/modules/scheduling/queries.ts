@@ -1,10 +1,12 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
+import { HEALTH_TYPES } from '../workforce/objects-people.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
 import { getRecord, resolveObject } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { addDays } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isDvService } from '../programs/services-list.js';
@@ -19,8 +21,10 @@ import { fromLocal, localDate, localKey, parseDate, parseTime, startOfDay, toLoc
 
 const MAX_RANGE_DAYS = 400;
 
-export function parseRange(from: unknown, to: unknown, maxDays = MAX_RANGE_DAYS): { from: Date; to: Date } {
-  const a = new Date(String(from)); const b = new Date(String(to));
+/** A day without a time is the agency's own day, from its first moment to its last: read as a time it would be midnight in Greenwich, and the last day would be missing. */
+const edge = (value: unknown, zone: string | undefined, end: boolean): Date => { const s = String(value); return zone && /^\d{4}-\d{2}-\d{2}$/.test(s) ? startOfDay(end ? addDays(s, 1) : s, zone) : new Date(s); };
+export function parseRange(from: unknown, to: unknown, maxDays = MAX_RANGE_DAYS, zone?: string): { from: Date; to: Date } {
+  const a = edge(from, zone, false); const b = edge(to, zone, true);
   if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b <= a) throw badRequest('Choose a start and an end for the date range.');
   if (b.getTime() - a.getTime() > maxDays * 86_400_000) throw badRequest(`Choose a range of ${count(maxDays, 'day')} or less.`);
   return { from: a, to: b };
@@ -56,6 +60,18 @@ async function tasksInRange(ctx: Ctx, fromDate: string, toDate: string, staffIds
   });
 }
 
+/** Days on which something runs out: a person's own credentials, and with the permission to keep them those of all staff, and the agency's contracts. Health items are for HR and the person. */
+async function expirationsInRange(ctx: Ctx, from: string, to: string): Promise<Array<Record<string, unknown>>> {
+  const all = ['credentialing.manage', 'credentialing.read', 'workforce.manage'].some((p) => ctx.can(p)); const contracts = ctx.can('workforce.manage') || ctx.can('compliance.manage');
+  const rows = await query<{ id: string; title: string; day: string; link: string; staff_id: string | null }>(`select c.id::text as id, concat_ws(': ', c.name || ' expires', u.name) as title, c.expiry_date::text as day, '/o/staff_credential/' || c.id as link, c.user_id as staff_id from o_staff_credential c left join "user" u on u.id = c.user_id
+       where c.agency_id = $1 and c.deleted_at is null and c.expiry_date between $2::date and $3::date and (c.user_id = $4 or $6 or ($5 and coalesce(c.type, '') <> all($8::text[]))) and (c.user_id is null or exists (select 1 from membership m where m.agency_id = c.agency_id and m.user_id = c.user_id and m.status <> 'deactivated'))
+     union all select k.id::text, k.name || ' ends', k.end_date::text, '/o/agency_contract/' || k.id, k.owner_id from o_agency_contract k where $7 and k.agency_id = $1 and k.deleted_at is null and k.end_date between $2::date and $3::date
+     union all select k.id::text || ':notice', 'Last day to give notice: ' || k.name, (k.end_date - k.notice_days::int)::text, '/o/agency_contract/' || k.id, k.owner_id from o_agency_contract k where $7 and k.agency_id = $1 and k.deleted_at is null and k.notice_days > 0 and k.end_date - k.notice_days::int between $2::date and $3::date
+     order by day limit 2000`, [ctx.agency.id, from, to, ctx.user.id, all, ctx.can('workforce.hr'), contracts, HEALTH_TYPES]);
+  const tz = ctx.agency.timezone;
+  return rows.map((r) => ({ id: `expiry_${r.id}`, kind: 'task', link: r.link, title: r.title, status: 'open', all_day: true, start_date: r.day, end_date: r.day, start_at: startOfDay(r.day, tz).toISOString(), end_at: new Date(startOfDay(r.day, tz).getTime() + 86_400_000).toISOString(), staff_id: r.staff_id, member_id: null, done: false }));
+}
+
 export async function listEvents(ctx: Ctx, q: EventQuery) {
   const calendars = await calendarsWithLevels(ctx);
   const visible = new Map(calendars.map((c) => [c.id, c]));
@@ -79,7 +95,7 @@ export async function listEvents(ctx: Ctx, q: EventQuery) {
   const fromDate = localDate(q.from, tz); const toDate = localDate(q.to.getTime() - 1, tz);
   if (include.has('holidays')) out.holidays = (await holidaysBetween(ctx.agency.id, fromDate, toDate)).map((h) => ({ id: `holiday_${h.id}_${h.date}`, holiday_id: h.id, kind: 'holiday', title: h.name, all_day: true, start_date: h.date, end_date: h.date, closed: h.closed, site_id: h.site_id }));
   if (include.has('reminders')) { const states = await reminderStates(ctx, instances.filter((i) => rowOpened(i.row))); out.events = events.map((e) => ({ ...e, ...(states.has(String(e.instance_id)) ? { reminder_state: states.get(String(e.instance_id)) } : {}) })); }
-  if (include.has('tasks')) out.tasks = await tasksInRange(ctx, fromDate, toDate, q.staffIds);
+  if (include.has('tasks') || include.has('expirations')) out.tasks = [...(include.has('tasks') ? await tasksInRange(ctx, fromDate, toDate, q.staffIds) : []), ...(include.has('expirations') ? await expirationsInRange(ctx, fromDate, toDate) : [])];
   if (include.has('working_hours') && q.staffIds?.length) {
     const working = await workingFor(ctx.agency.id, q.staffIds, q.from, q.to, tz);
     out.working_hours = Object.fromEntries(Object.entries(working).map(([id, blocks]) => [id, blocks ? blocks.map((b) => ({ start: new Date(b.start).toISOString(), end: new Date(b.end).toISOString(), location: b.block.location ?? null, site_id: b.block.site_id ?? null })) : null]));
@@ -195,8 +211,8 @@ export interface SearchInput { q?: string; member_id?: string; staff_id?: string
 
 export async function searchEvents(ctx: Ctx, input: SearchInput) {
   const at = now();
-  const from = input.from ? new Date(input.from) : new Date(at.getTime() - 365 * 86_400_000);
-  const to = input.to ? new Date(input.to) : new Date(at.getTime() + 365 * 86_400_000);
+  const from = input.from ? edge(input.from, ctx.agency.timezone, false) : new Date(at.getTime() - 365 * 86_400_000);
+  const to = input.to ? edge(input.to, ctx.agency.timezone, true) : new Date(at.getTime() + 365 * 86_400_000);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) throw badRequest('Choose a valid date range.');
   if (to.getTime() - from.getTime() > 3 * 366 * 86_400_000) throw badRequest('Search three years or less at a time.');
   const calendars = (await calendarsWithLevels(ctx)).filter((c) => !input.calendar_ids?.length || input.calendar_ids.includes(c.id));
@@ -346,7 +362,7 @@ export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: str
   const languageMatched = !language || speakers.length > 0;
   const matching = languageMatched ? speakers : people;
   staffIds = matching.map((p) => p.user_id).slice(0, 40);
-  const from = input.from ? new Date(input.from) : now();
+  const from = input.from ? new Date(Math.max(edge(input.from, ctx.agency.timezone, false).getTime(), now().getTime())) : now();
   const to = new Date(from.getTime() + Math.min(Math.max(1, input.days ?? 30), 120) * 86_400_000);
   const duration = input.duration_minutes ?? Number(type?.default_duration ?? 60);
   const results = [];

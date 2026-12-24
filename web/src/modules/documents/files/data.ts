@@ -12,7 +12,7 @@ export interface Scope {
   record?: { object: string; id: string; label?: string };
 }
 
-export interface Filters { q?: string; category?: string; type?: string; tag?: string; signature?: string; sensitive?: boolean; owner?: string; member?: string; kind?: string; from?: string; to?: string }
+export interface Filters { q?: string; category?: string; type?: string; tag?: string; signature?: string; sensitive?: boolean; owner?: string; member?: string; kind?: string; /** A folder and everything under it. */ within?: string; from?: string; to?: string }
 export interface Sort { key: string; dir: 'asc' | 'desc' }
 
 export const documentsKey = ['documents'] as const;
@@ -38,7 +38,7 @@ export function listPath(scope: Scope, filters: Filters, sort: Sort, page: numbe
   if (filters.tag) params.set('tag', filters.tag);
   if (filters.signature) params.set('signature', filters.signature);
   if (filters.sensitive) params.set('sensitive', '1');
-  for (const key of ['owner', 'from', 'to'] as const) if (filters[key]) params.set(key, filters[key]!);
+  for (const key of ['owner', 'within', 'from', 'to'] as const) if (filters[key]) params.set(key, filters[key]!);
   if (filters.member && !scope.record) params.set('member', filters.member);
   params.set('sort', sort.key);
   params.set('dir', sort.dir);
@@ -76,7 +76,7 @@ export function useRefreshDocuments() {
 export const needsReason = (error: unknown) => error instanceof ApiError && error.status === 428;
 
 export const isFolderRow = (row: BrowserRow): row is FolderItem => row.rowType === 'folder';
-export interface FolderItem { rowType: 'folder'; id: string; name: string; color: string | null; count: number; parent_id: string | null; restricted: boolean; shared: boolean }
+export interface FolderItem { rowType: 'folder'; id: string; name: string; color: string | null; count: number; parent_id: string | null; restricted: boolean; shared: boolean; /** Files can be added, but not seen. */ blind: boolean }
 export type FileItem = DocumentRow & { rowType: 'file' };
 export type BrowserRow = FolderItem | FileItem;
 

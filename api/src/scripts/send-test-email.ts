@@ -23,7 +23,7 @@ async function main(): Promise<string> {
   enterAgency(agency.id);
   const [m] = await query<{ id: string; user_id: string; name: string; email: string; role_id: string; key: string; role: string; record_access: Ctx['role']['record_access']; permissions: string[] }>(
     `select m.id, m.user_id, u.name, u.email, r.id as role_id, r.key, r.name as role, r.record_access, r.permissions from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id
-      where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [agency.id]);
+      where m.agency_id = $1 and m.status = 'active' and coalesce(r.based_on, r.key) = 'agency_admin' order by m.created_at limit 1`, [agency.id]);
   if (!m) return 'This agency has no administrator to send as.';
   const permissions = new Set(m.permissions);
   const ctx: Ctx = { user: { id: m.user_id, name: m.name, email: m.email }, agency, membership: { id: m.id, role_id: m.role_id, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: m.role_id, key: m.key, name: m.role, record_access: m.record_access }, permissions, can: (p) => permissions.has(p), ip: 'script', userAgent: 'send-test-email' };

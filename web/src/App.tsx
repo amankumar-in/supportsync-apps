@@ -1,8 +1,9 @@
+import { StoppedPage } from './platform/Stopped';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HOME, places } from './lib/sign-in';
 import { RouteBoundary } from './shell/ErrorBoundary';
 import { OpenLink } from './platform/OpenLink';
-import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
+import { App as AntApp, ConfigProvider, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
 import { Icon } from './ui/Icon';
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -22,6 +23,8 @@ import './portal/staff';
 import './modules/assistant';
 import './modules/guidance';
 
+import { OWN_ADDRESS } from './config';
+import { OwnHome } from './portal/OwnHome';
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
 import { ClosedPage } from './shell/Service';
@@ -29,6 +32,7 @@ const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
+const SignIdentityReturn = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.SignIdentityReturn })));
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const SharedFilePage = lazy(() => import('./modules/documents/public/SharedFilePage').then((m) => ({ default: m.SharedFilePage })));
 const UploadRequestPage = lazy(() => import('./modules/documents/public/UploadRequestPage').then((m) => ({ default: m.UploadRequestPage })));
@@ -38,6 +42,8 @@ const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPu
 const VisitJoinPage = lazy(() => import('./modules/visits/JoinPage').then((m) => ({ default: m.VisitJoinPage })));
 const AppointmentPublicPage = lazy(() => import('./modules/calendar/public/AppointmentPublicPage').then((m) => ({ default: m.AppointmentPublicPage })));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const SignInSsoPage = lazy(() => import('./pages/SignInSsoPage').then((m) => ({ default: m.SignInSsoPage })));
+const SignInConfirmPage = lazy(() => import('./pages/SignInConfirmPage').then((m) => ({ default: m.SignInConfirmPage })));
 const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) => ({ default: m.SignInVerifyPage })));
 const ChoosePage = lazy(() => import('./pages/ChoosePage').then((m) => ({ default: m.ChoosePage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
@@ -95,7 +101,7 @@ function Loading() {
 }
 
 function CannotLoad({ message, retry }: { message: string; retry: () => void }) {
-  return <div className="ss-center-screen"><Result status="warning" title="We could not load your workspace" subTitle={message} extra={<Button type="primary" onClick={retry}>Try again</Button>} /></div>;
+  return <div className="ss-center-screen"><StoppedPage kind={navigator.onLine ? 'failed' : 'offline'} title={navigator.onLine ? 'SupportSync did not load' : undefined} why={navigator.onLine ? message : undefined} onRetry={retry} /></div>;
 }
 function Elsewhere({ message, retry }: { message: string; retry: () => void }) {
   const mine = useQuery({ queryKey: ['places'], queryFn: places, retry: false, staleTime: 0 });
@@ -142,7 +148,7 @@ function NotLoaded({ error, again }: { error: Error | null; again: () => void })
   const away = !error || (error instanceof ApiError && error.status === 0); const alone = useAlone(); const [kept, setKept] = useState<boolean | null>(away ? null : false);
   useEffect(() => { if (away) void people().then((list) => setKept(list.length > 0), () => setKept(false)); }, [away]);
   if (kept || alone) return <OfflineAlone />; if (kept === null) return <Loading />;
-  return <div className="ss-center-screen"><Result status="warning" title="We could not load your workspace" subTitle={error instanceof ApiError ? error.message : away ? 'Could not reach the server. Check your connection and try again.' : 'Something went wrong while loading SupportSync.'} extra={<Button type="primary" onClick={again}>Try again</Button>} /></div>;
+  return <div className="ss-center-screen"><StoppedPage kind={away ? 'offline' : 'failed'} title={away ? undefined : 'SupportSync did not load'} why={error instanceof ApiError && !away ? error.message : undefined} onRetry={again} /></div>;
 }
 
 export function App() {
@@ -172,7 +178,7 @@ export function App() {
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>
-            <Route path="/sign-in" element={<SignInPage />} />
+            <Route path="/sign-in" element={OWN_ADDRESS ? <OwnHome /> : <SignInPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="/status" element={<StatusPage />} />
             <Route path="/accessibility" element={<AccessibilityPage />} />
@@ -182,6 +188,7 @@ export function App() {
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
             <Route path="/n/:to" element={<OpenLink />} />
+            <Route path="/sign/identity" element={<SignIdentityReturn />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
             <Route path="/shared/:token" element={<SharedFilePage />} />
             <Route path="/upload/:token" element={<UploadRequestPage />} />
@@ -205,14 +212,16 @@ export function App() {
             <Route path="/web-form/:token" element={<OpenFormPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/sign-in/sso" element={<SignInSsoPage />} />
+            <Route path="/sign-in/confirm" element={<SignInConfirmPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />
             <Route path="/choose" element={<ChoosePage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />
-            <Route path="/console/*" element={<><ScreenLock /><ConsoleApp /></>} />
+            <Route path="/console/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><ConsoleApp /></>} />
             <Route path="/my/*" element={<PortalApp />} />
-            <Route path="/*" element={<><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
+            <Route path="/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
           </Routes>
         </Suspense>
         </RouteBoundary>

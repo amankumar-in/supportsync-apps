@@ -1,6 +1,8 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
 import { beforeLeaving } from '../platform-console/outside.js';
+import { priorAsOriginal, priorLeftOut } from './prior-claims.js';
+import { syncUnitEntries } from '../casework/auth-history.js';
 import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
@@ -270,7 +272,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
   // Medicare Part B: the contractor of the place of service, with its own IDs (BILL-293).
   const mac = isMedicareB(payer) && claim.form !== 'invoice' ? claimMac(await macsOf(ctx, payer!.id), await Promise.all(lines.map(async (l) => ({ date: String(l.service_date), place: servicePlace(l, { member, provider, site: await siteOf(ctx, l) }) })))) : null;
   const doc: ClaimDoc = {
-    claimId: claim.id, claimNumber: String(claim.number), frequency: (['7', '8'].includes(claim.frequency) ? claim.frequency : '1') as ClaimDoc['frequency'], originalPayerClaimNumber: ['7', '8'].includes(claim.frequency) ? (original?.payer_claim_number as string) ?? null : null,
+    claimId: claim.id, claimNumber: String(claim.number), frequency: (['7', '8'].includes(claim.frequency) ? claim.frequency : '1') as ClaimDoc['frequency'], originalPayerClaimNumber: ['7', '8'].includes(claim.frequency) ? (original?.payer_claim_number as string) ?? (claim.prior_payer_claim_number as string) ?? null : null,
     billingProvider: {
       name: String(provider?.legal_name ?? ''), clia: (provider?.clia_number as string) ?? null, npi: String(provider?.npi ?? ''), taxId: (provider?.tax_id as string) ?? null, taxonomy: provider?.taxonomy ?? null, street: provider?.street ?? null, unit: provider?.unit ?? null,
       city: provider?.city ?? null, state: provider?.state ?? null, zip: provider?.zip ?? null, phone: provider?.phone ?? null, contactName: provider?.contact_name ?? null, payerProviderNumber,
@@ -345,7 +347,9 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
   const groups = new Map<string, { lines: Row[]; contract: Row | null; providerId: string | null; period: string }>();
   for (const line of lines) {
     if (!line.payer_id) { skipped.push({ line: line.number, reason: 'The charge has no payer.' }); continue; }
-    const prior = await billedInPriorSystem(ctx.agency.id, line.payer_id, String(isoDate(line.service_date))); if (prior) { skipped.push({ line: line.number, reason: prior }); continue; }
+    // Charges that replace a claim of the prior system go on one claim, all of them or none: what is left out, the payer would take back.
+    if (line.prior_payer_claim_number) { const left = await priorLeftOut(ctx, line, lines); if (left) { skipped.push({ line: line.number, reason: left }); continue; } }
+    const prior = line.prior_payer_claim_number ? null : await billedInPriorSystem(ctx.agency.id, line.payer_id, String(isoDate(line.service_date))); if (prior) { skipped.push({ line: line.number, reason: prior }); continue; }
     if (!contracts.has(line.contract_id ?? '')) contracts.set(line.contract_id ?? '', await raw(ctx, 'payer_contract', line.contract_id));
     const contract = contracts.get(line.contract_id ?? '') ?? null;
     const date = String(line.service_date);
@@ -358,7 +362,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
     // Services of two Medicare contractors never share a claim.
     if (!macs.has(line.payer_id)) macs.set(line.payer_id, isMedicareB(await raw(ctx, 'payer', line.payer_id)) ? await macsOf(ctx, line.payer_id) : []);
     const contractors = macs.get(line.payer_id)!; const mac = contractors.length ? macFor(contractors, servicePlace(line, { provider, member: await raw(ctx, 'member', line.member_id), site: await siteOf(ctx, line) }), date)?.id ?? 'none' : '';
-    const key = [mac, line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period, contract?.invoice_format ? '' : line.claim_form ?? ''].join('|');
+    const key = line.prior_payer_claim_number ? ['prior', line.member_id, line.payer_id, line.prior_payer_claim_number].join('|') : [mac, line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period, contract?.invoice_format ? '' : line.claim_form ?? ''].join('|');
     if (!groups.has(key)) groups.set(key, { lines: [], contract, providerId: provider?.id ?? null, period: date.slice(0, 7) });
     groups.get(key)!.lines.push(line);
   }
@@ -371,7 +375,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
       const first = chunk[0]!;
       const claim = await create(ctx, 'claim', {
         member_id: first.member_id, payer_id: first.payer_id, coverage_id: first.coverage_id ?? null, billing_provider_id: group.providerId, contract_id: first.contract_id ?? null,
-        form: group.contract?.invoice_format ? 'invoice' : first.claim_form ?? group.contract?.claim_form ?? '837p', frequency: '1', status: 'draft', payer_rank: 1, prepared_by: ctx.user.id, claim_period: group.period, owner_id: ctx.user.id,
+        form: group.contract?.invoice_format ? 'invoice' : first.claim_form ?? group.contract?.claim_form ?? '837p', ...(first.prior_payer_claim_number ? { frequency: '7', rebilled: true, prior_payer_claim_number: first.prior_payer_claim_number } : { frequency: '1' }), status: 'draft', payer_rank: 1, prepared_by: ctx.user.id, claim_period: group.period, owner_id: ctx.user.id,
       });
       for (const line of chunk) await update(ctx, 'service_line', line.id, { claim_id: claim.id, status: 'on_claim', hold_reason: null, hold_detail: null });
       await recomputeClaim(ctx, claim.id);
@@ -916,6 +920,8 @@ export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Prom
       await recomputeClaim(ctx, original.id);
     } else if (claim.frequency !== '8') await releaseLines(ctx, lines);
     if (claim.frequency === '8' && claim.original_claim_id) throw badRequest('This void is ready to send. If the original claim should stand after all, contact the payer; the original was already marked voided.');
+    // A discarded void of a prior system claim cancels nothing, so nothing is owed for it.
+    if (claim.frequency === '8') for (const c of await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status = 'open'`, [claimId])) await update(ctx, 'overpayment_case', c.id, { status: 'closed' }, 'The void was discarded');
     const saved = await update(ctx, 'claim', claimId, { status: 'voided', voided_at: at, void_reason: reason.slice(0, 250), balance: 0 }, reason);
     return { claim: saved, voidClaim: null, overpayment: null };
   }
@@ -933,6 +939,7 @@ export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Prom
     await update(ctx, 'service_line', l.id, { status: 'non_billable', voided_at: at, void_reason: reason.slice(0, 250), non_billable_reason: `Voided with claim ${claim.number}`, auth_counted: false, expected: 0, balance: 0 }, reason);
     if (l.authorization_id) auths.add(l.authorization_id);
   }
+  for (const l of await query<{ line_id: string }>(`select distinct line_id from auth_unit_ledger where agency_id = $1 and authorization_id = any($2::uuid[])`, [ctx.agency.id, [...auths]])) await syncUnitEntries(ctx, l.line_id);
   for (const id of auths) await recomputeAuthorization(ctx, id);
   let overpayment: RecordRow | null = null;
   if (n(claim.total_paid) > 0) {
@@ -1093,6 +1100,7 @@ export async function combineLines(ctx: Ctx, claimId: string, lineIds?: string[]
     if (keep!.authorization_id) auths.add(String(keep!.authorization_id));
   }
   if (!combined) throw badRequest('There are no lines with the same date, code, modifiers and staff member to combine.');
+  for (const l of await query<{ line_id: string }>(`select distinct line_id from auth_unit_ledger where agency_id = $1 and authorization_id = any($2::uuid[])`, [ctx.agency.id, [...auths]])) await syncUnitEntries(ctx, l.line_id);
   for (const a of auths) await recomputeAuthorization(ctx, a);
   await recomputeClaim(ctx, claimId);
   const checked = await scrub(ctx, claimId);
@@ -1164,8 +1172,8 @@ export async function boxesWithSource(ctx: Ctx, claimId: string, kind: 'cms1500'
  */
 export async function correctionForm(ctx: Ctx, claimId: string) {
   const claim = await get(ctx, 'claim', claimId);
-  if (!['7', '8'].includes(String(claim.frequency)) || !claim.original_claim_id) throw badRequest('Only a replacement or a void has a correction to send.');
-  const original = await get(ctx, 'claim', String(claim.original_claim_id));
+  if (!['7', '8'].includes(String(claim.frequency)) || !(claim.original_claim_id || claim.prior_payer_claim_number)) throw badRequest('Only a replacement or a void has a correction to send.');
+  const original = claim.original_claim_id ? await get(ctx, 'claim', String(claim.original_claim_id)) : await priorAsOriginal(ctx, claim);
   const payer = await find(ctx, 'payer', claim.payer_id);
   const doc = (claim.snapshot as ClaimDoc | null) ?? await buildClaimDoc(ctx, claim);
   const before = original.snapshot as ClaimDoc | null;

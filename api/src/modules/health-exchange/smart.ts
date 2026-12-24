@@ -8,10 +8,14 @@ import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
+import { agencyHas } from '../platform-console/entitlements.js';
 import './tables.js';
 
 export const RESOURCES = ['Patient', 'Condition', 'MedicationRequest', 'AllergyIntolerance', 'Immunization', 'Observation', 'DiagnosticReport', 'Goal', 'CarePlan', 'CareTeam', 'Procedure', 'FamilyMemberHistory', 'Encounter', 'Coverage', 'DocumentReference', 'Provenance', 'Organization', 'QuestionnaireResponse'] as const;
 export type Served = (typeof RESOURCES)[number];
+/** What a member's app may do beside reading the health record (portal/connected.ts). Asked for as member/<service>. */
+export const SERVICES = ['forms', 'appointments', 'messages', 'visits', 'documents'] as const;
+export type Service = (typeof SERVICES)[number];
 export type AppKind = 'member' | 'staff' | 'system';
 export interface AppRow { id: string; agency_id: string; name: string; kind: AppKind; client_id: string; secret_hash: string | null; keys: { keys: Array<Record<string, unknown>> } | null; redirect_uris: string[]; scopes: string; launch_url: string | null; organization_id: string | null; purpose: string | null; contact: string | null; may_send: boolean; may_bulk: boolean; status: string; created_at: Date; last_used_at: Date | null }
 export interface GrantRow { id: string; agency_id: string; app_id: string; redirect_uri: string; state: string | null; challenge: string; asked: string; launch_member_id: string | null; launch_user_id: string | null; expires_at: Date; code_expires_at: Date | null; used_at: Date | null; scopes: string | null; member_id: string | null; user_id: string | null; account_id: string | null; denied_at: Date | null; code_hash: string | null }
@@ -37,6 +41,7 @@ export function scopesFor(kind: AppKind, asked: string, allowed: string | null):
   const out = new Set<string>(); const permitted = allowed === null ? null : new Set(allowed.split(/\s+/)); const mine = context[kind];
   for (const s of asked.split(/\s+/).filter(Boolean)) {
     if (PLAIN.includes(s)) { if (kind !== 'system') out.add(s); continue; }
+    if (kind === 'member' && SERVICES.some((x) => s === `member/${x}`)) { if (!permitted || permitted.has(s)) out.add(s); continue; }
     const m = SCOPE.exec(s); if (!m || !(m[1] === mine || (kind === 'staff' && m[1] === 'patient'))) continue;
     // A search or write letter without reading gives nothing: this server is read-only.
     if (!(m[3] === 'read' || m[3] === '*' || /[rs]/.test(m[3]!))) continue;
@@ -45,6 +50,7 @@ export function scopesFor(kind: AppKind, asked: string, allowed: string | null):
   return [...out];
 }
 export const scopeAllows = (scopes: string, resource: string) => scopes.split(' ').some((s) => new RegExp(`^(patient|user|system)/${resource}\\.rs$`).test(s));
+export const servicesIn = (scopes: string): Service[] => SERVICES.filter((x) => scopes.split(' ').includes(`member/${x}`));
 export const resourcesIn = (scopes: string): Served[] => RESOURCES.filter((r) => scopeAllows(scopes, r));
 
 // ---------- Apps ----------
@@ -63,7 +69,7 @@ export function publicKeysOf(value: unknown): { keys: Array<Record<string, unkno
   const set = value as { keys?: unknown } | null; const list = Array.isArray(set?.keys) ? set.keys as Array<Record<string, unknown>> : set && typeof set === 'object' && 'kty' in set ? [set as Record<string, unknown>] : []; if (!list.length) throw badRequest('Paste the app’s public keys (JWK Set).');
   return { keys: list.map((k) => { if (['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'].some((x) => x in k)) throw badRequest('This is a private key. Ask the app’s maker for the public keys only.'); try { createPublicKey({ key: k as import('node:crypto').webcrypto.JsonWebKey, format: 'jwk' }); } catch { throw badRequest('One of the keys cannot be read. RSA and EC public keys are supported.'); } return k; }) };
 }
-export interface AppInput { name: string; kind: AppKind; redirect_uris: string[]; launch_url?: string | null; resources: Served[]; organization_id?: string | null; purpose?: string | null; contact?: string | null; may_send?: boolean; may_bulk?: boolean; confidential?: boolean; keys?: unknown }
+export interface AppInput { name: string; kind: AppKind; redirect_uris: string[]; launch_url?: string | null; resources: Served[]; services?: Service[]; organization_id?: string | null; purpose?: string | null; contact?: string | null; may_send?: boolean; may_bulk?: boolean; confidential?: boolean; keys?: unknown }
 const mayManage = (ctx: Ctx) => { if (!ctx.can('setup.integrations')) throw forbidden('Only an administrator can manage connected apps.'); };
 
 export async function saveApp(ctx: Ctx, id: string | null, input: AppInput): Promise<{ app: AppRow; secret: string | null }> {
@@ -72,8 +78,9 @@ export async function saveApp(ctx: Ctx, id: string | null, input: AppInput): Pro
   for (const u of [...input.redirect_uris, ...(input.launch_url ? [input.launch_url] : [])]) { const problem = redirectProblem(u); if (problem) throw badRequest(problem); }
   if (system && !input.organization_id) throw badRequest('Choose the organization that runs this system. It’s required for sharing checks.'); if (system && !input.purpose) throw badRequest('Choose the purpose.');
   if (input.organization_id && !(await query(`select 1 from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.organization_id])).length) throw badRequest('Choose an organization on file.');
-  if (!input.resources.length) throw badRequest('Choose what this app may read.'); const keys = input.keys ? publicKeysOf(input.keys) : before?.keys ?? null;
-  const scopes = input.resources.map((r) => `${context[input.kind]}/${r}.rs`).join(' '); const wantsSecret = !before && !keys && (system || input.confidential === true); const plain = wantsSecret ? secret() : null; const at = now();
+  const services = input.kind === 'member' ? input.services ?? [] : []; if (services.length && !agencyHas(ctx.agency, 'portal.interfaces')) throw badRequest('Member website interfaces are not part of your agency’s package.');
+  if (!input.resources.length && !services.length) throw badRequest('Choose what this app may read.'); const keys = input.keys ? publicKeysOf(input.keys) : before?.keys ?? null;
+  const scopes = [...input.resources.map((r) => `${context[input.kind]}/${r}.rs`), ...services.map((x) => `member/${x}`)].join(' '); const wantsSecret = !before && !keys && (system || input.confidential === true); const plain = wantsSecret ? secret() : null; const at = now();
   const values = [input.name.trim(), JSON.stringify(input.redirect_uris), scopes, input.launch_url ?? null, input.organization_id ?? null, input.purpose ?? null, input.contact ?? null, system && input.may_send === true, keys ? JSON.stringify(keys) : null, system && input.may_bulk === true];
   const [app] = before ? await query<AppRow>(`update fhir_app set name = $3, redirect_uris = $4, scopes = $5, launch_url = $6, organization_id = $7, purpose = $8, contact = $9, may_send = $10, keys = $11, may_bulk = $12 where agency_id = $1 and id = $2 returning *`, [ctx.agency.id, before.id, ...values])
     : await query<AppRow>(`insert into fhir_app (agency_id, client_id, name, redirect_uris, scopes, launch_url, organization_id, purpose, contact, may_send, keys, may_bulk, kind, secret_hash, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`, [ctx.agency.id, secret(18), ...values, input.kind, plain ? hashOf(plain) : null, ctx.user.id, at]);
@@ -182,9 +189,9 @@ export async function bearer(agency: AgencyRow, header: unknown): Promise<{ toke
 
 // ---------- Connections people see ----------
 
-export interface Connection { id: string; app: string; app_id: string; member_id: string | null; user_name: string | null; connected_at: Date; last_used_at: Date | null; resources: Served[]; by_account: string | null }
+export interface Connection { id: string; app: string; app_id: string; member_id: string | null; user_name: string | null; connected_at: Date; last_used_at: Date | null; resources: Array<Served | Service>; by_account: string | null }
 export async function connectionsOf(agencyId: string, where: { memberId?: string; appId?: string }): Promise<Connection[]> {
   const rows = await query<TokenRow & { app_name: string; user_name: string | null; last_used_at: Date | null }>(`select t.*, a.name as app_name, u.name as user_name from fhir_token t join fhir_app a on a.id = t.app_id left join "user" u on u.id = t.user_id where t.agency_id = $1 and t.revoked_at is null and a.kind <> 'system' and ($2::uuid is null or t.member_id = $2) and ($3::uuid is null or t.app_id = $3) and (t.access_expires_at > $4 or t.refresh_expires_at > $4) order by t.created_at desc`, [agencyId, where.memberId ?? null, where.appId ?? null, now()]);
-  return rows.map((r) => ({ id: r.id, app: r.app_name, app_id: r.app_id, member_id: r.member_id, user_name: r.user_name, connected_at: r.created_at, last_used_at: r.last_used_at, resources: resourcesIn(r.scopes), by_account: r.account_id }));
+  return rows.map((r) => ({ id: r.id, app: r.app_name, app_id: r.app_id, member_id: r.member_id, user_name: r.user_name, connected_at: r.created_at, last_used_at: r.last_used_at, resources: [...resourcesIn(r.scopes), ...servicesIn(r.scopes)], by_account: r.account_id }));
 }
 export const disconnect = async (agencyId: string, id: string, reason: string) => (await query(`update fhir_token set revoked_at = $3, revoked_reason = $4 where agency_id = $1 and id = $2 and revoked_at is null returning id`, [agencyId, id, now(), reason])).length > 0;

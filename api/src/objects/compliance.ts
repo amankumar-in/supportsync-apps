@@ -3,6 +3,7 @@
 // Workflows follow docs/requirements/17-compliance.md. The leading products are RLDatix and Symplr for incidents and
 // grievances, and MRO and Epic Release of Information for records requests.
 // Nothing here appears on the member's chart or timeline: a complaint must not change how a member is treated.
+import { An } from '../lib/words.js';
 import { isSystemWrite } from './clinical.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, url, user } from './helpers.js';
 import { mustBeFictional, platformInfo } from '../modules/platform-console/tenant-info.js';
@@ -99,7 +100,7 @@ const viaSteps = (label: string, closed: (existing: RecordRow) => boolean, check
       if (found) throw badRequest(`Remove the ${found}. People without member access can see this register. Link the member instead.`);
     }
   },
-  beforeDelete: () => { throw badRequest(`You can’t delete ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}. Close it instead.`); },
+  beforeDelete: () => { throw badRequest(`${An(label)} is kept for the record and cannot be deleted. Close it instead.`); },
 });
 
 /** The legal clocks count from the day of discovery, which follows from the moment in the agency's time zone. */
@@ -345,35 +346,36 @@ defineObject({
   description: 'Policies and procedures', nameField: 'name',
   fields: [
     text('name', 'Policy', { required: true, searchable: true }), pick('area', 'Area', 'duty_area', { required: true }), num('version', 'Version', { default: 1, readOnly: true }), pick('status', 'Status', 'policy_status', { required: true, default: 'draft', readOnly: true }), date('effective_on', 'Effective date', { readOnly: true }), date('review_due', 'Next review date'),
-    user('assignee_id', 'Policy owner', { required: true, default: '$me' }), ref('document_id', 'Policy document', 'document'), area('summary', 'Summary'), multi('ack_roles', 'Only these roles', 'wf_role', { help: 'Leave empty to ask all staff.' }), bool('needs_ack', 'Staff must acknowledge', { default: true }), bool('is_runbook', 'Incident runbook'), user('approved_by', 'Approved by', { readOnly: true }),
+    user('assignee_id', 'Policy owner', { required: true, default: '$me' }), ref('document_id', 'Policy document', 'document'), area('summary', 'Summary'), multi('ack_roles', 'Only these roles', 'wf_role', { help: 'Leave empty to ask all staff.' }), bool('needs_ack', 'Staff must acknowledge', { default: true }), num('ack_days', 'Days to acknowledge', { min: 1, max: 365, visibleWhen: { field: 'needs_ack', in: ['true'] } }), bool('is_runbook', 'Incident runbook'), user('approved_by', 'Approved by', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Policy', columns: 2, fields: ['name', 'area', 'document_id', 'review_due', 'assignee_id', 'needs_ack', 'ack_roles', 'is_runbook', 'summary', 'status', 'version', 'effective_on', 'approved_by'] }],
+  sections: [{ key: 'main', label: 'Policy', columns: 2, fields: ['name', 'area', 'document_id', 'review_due', 'assignee_id', 'needs_ack', 'ack_days', 'ack_roles', 'is_runbook', 'summary', 'status', 'version', 'effective_on', 'approved_by'] }],
   listColumns: ['name', 'area', 'status', 'version', 'effective_on', 'review_due', 'assignee_id'], defaultSort: { field: 'name', dir: 'asc' },
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });
-list('hold_scope', 'Records covered', [c('member', 'One member'), c('episode', 'One Episode'), c('agency', 'The whole agency')], true);
+list('hold_scope', 'Records covered', [c('member', 'One member'), c('episode', 'One Episode'), c('folder', 'One folder of documents'), c('agency', 'The whole agency')], true);
 list('hold_status', 'Legal hold status', [c('active', 'In effect', 'blue'), c('released', 'Released', undefined, true)], true);
 defineObject({
   key: 'legal_hold', label: 'Legal hold', plural: 'Legal holds', group: 'compliance', icon: 'stop', numberPrefix: 'LH', hidden: true, route: '/compliance/holds', noClone: true, dateField: 'placed_on',
   description: 'Legal holds', nameTemplate: '{number}',
   fields: [
     text('matter', 'Name', { required: true, searchable: true }), text('matter_reference', 'Matter reference', { searchable: true, placeholder: 'Case or claim number' }), text('ordered_by', 'Ordered by', { required: true, placeholder: 'Attorney, court or agency' }), area('reason', 'Reason', { required: true }), ref('order_file_id', 'Written order', 'document'),
-    pick('scope', 'Records covered', 'hold_scope', { required: true }), ref('member_id', 'Member', 'member', { visibleWhen: { field: 'scope', in: ['member', 'episode'] }, requiredWhen: [{ field: 'scope', in: ['member', 'episode'] }] }), ref('episode_id', 'Episode', 'episode', { visibleWhen: { field: 'scope', in: ['episode'] }, requiredWhen: [{ field: 'scope', in: ['episode'] }] }),
+    pick('scope', 'Records covered', 'hold_scope', { required: true }), ref('member_id', 'Member', 'member', { visibleWhen: { field: 'scope', in: ['member', 'episode'] }, requiredWhen: [{ field: 'scope', in: ['member', 'episode'] }] }), ref('episode_id', 'Episode', 'episode', { visibleWhen: { field: 'scope', in: ['episode'] }, requiredWhen: [{ field: 'scope', in: ['episode'] }] }), ref('folder_id', 'Folder', 'document_folder', { visibleWhen: { field: 'scope', in: ['folder'] }, requiredWhen: [{ field: 'scope', in: ['folder'] }] }),
     date('from_on', 'Records from'), date('to_on', 'Records to', { help: 'Leave both dates empty to hold records of every date.' }), date('placed_on', 'Start date', { required: true, default: '$today', readOnly: true }), user('placed_by', 'Placed by', { default: '$me', readOnly: true }), pick('status', 'Status', 'hold_status', { required: true, default: 'active', readOnly: true }), num('record_count', 'Records held', { readOnly: true }), date('counted_on', 'Counted on', { readOnly: true }),
     date('released_on', 'Released date', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), area('release_reason', 'Release reason', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Legal hold', columns: 2, fields: ['matter', 'matter_reference', 'ordered_by', 'placed_on', 'placed_by', 'reason', 'order_file_id'] }, { key: 'scope', label: 'Records covered', columns: 2, fields: ['scope', 'member_id', 'episode_id', 'from_on', 'to_on'] }, { key: 'released', label: 'Release', columns: 2, fields: ['released_on', 'released_by', 'release_reason'] }],
+  sections: [{ key: 'main', label: 'Legal hold', columns: 2, fields: ['matter', 'matter_reference', 'ordered_by', 'placed_on', 'placed_by', 'reason', 'order_file_id'] }, { key: 'scope', label: 'Records covered', columns: 2, fields: ['scope', 'member_id', 'episode_id', 'folder_id', 'from_on', 'to_on'] }, { key: 'released', label: 'Release', columns: 2, fields: ['released_on', 'released_by', 'release_reason'] }],
   listColumns: ['matter', 'scope', 'member_id', 'record_count', 'placed_on', 'placed_by', 'status', 'number'], defaultSort: { field: 'placed_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('compliance.manage') || ctx.can('compliance.legal_hold') ? null : 'false'),
   writePermission: 'compliance.legal_hold', hooks: { ...viaSteps('legal hold', (r) => Boolean(r.released_on)), beforeSave: async (ctx, next, existing) => {
     await viaSteps('legal hold', (r) => Boolean(r.released_on)).beforeSave!(ctx, next, existing); const all = { ...existing, ...next };
     // What a hold covers never shrinks quietly: a new hold is placed, and the old one is released with its reason.
-    if (existing) { for (const k of ['scope', 'member_id', 'episode_id', 'from_on', 'to_on']) if (next[k] !== undefined && String(next[k] ?? '').slice(0, 36) !== String((existing[k] instanceof Date ? (existing[k] as Date).toISOString().slice(0, 10) : existing[k]) ?? '').slice(0, 36) && existing.scope) throw badRequest('You can’t change which records a hold covers. Place a new hold, then release this one.'); return; }
+    if (existing) { for (const k of ['scope', 'member_id', 'episode_id', 'folder_id', 'from_on', 'to_on']) if (next[k] !== undefined && String(next[k] ?? '').slice(0, 36) !== String((existing[k] instanceof Date ? (existing[k] as Date).toISOString().slice(0, 10) : existing[k]) ?? '').slice(0, 36) && existing.scope) throw badRequest('You can’t change which records a hold covers. Place a new hold, then release this one.'); return; }
     if (all.scope === 'episode') {
       if (!all.episode_id) throw fieldError('episode_id', 'Episode is required.');
       const [e] = await ctx.query<{ member_id: string }>(`select member_id from o_episode where agency_id = $1 and id = $2`, [ctx.agencyId, all.episode_id]); if (all.member_id && e?.member_id !== all.member_id) throw fieldError('episode_id', 'This Episode belongs to another member.'); next.member_id = e?.member_id ?? null;
     } else next.episode_id = null;
-    if (all.scope === 'agency') next.member_id = null; else if (!next.member_id) throw fieldError('member_id', 'Member is required.');
+    if (all.scope === 'folder') { if (!all.folder_id) throw fieldError('folder_id', 'Folder is required.'); } else next.folder_id = null;
+    if (all.scope === 'agency' || all.scope === 'folder') next.member_id = null; else if (!next.member_id) throw fieldError('member_id', 'Member is required.');
     if (all.from_on && all.to_on && String(all.from_on) > String(all.to_on)) throw fieldError('to_on', 'Records to must be after Records from.');
   } },
 });

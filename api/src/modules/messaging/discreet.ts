@@ -1,6 +1,7 @@
 // Discreet notifications: a member who asked for them, or who has a safety hold, never gets words that say what a message is about or who writes. A lock screen, a shared phone or a shared
 // mailbox shows "New notification" and a link, a number to call, or a code the person asked for a moment ago. No agency name (unless the agency gave a neutral one), program, kind of appointment,
 // amount, file or staff name leaves. Used by the one sending decision (service.ts, decide) and by the last door (sender.ts), so no part of the product can go around it. Precedent: MyChart notices.
+import { neutralLinks } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { part2ModeSql } from '../security/part2-mode.js';
@@ -28,7 +29,7 @@ export const NO_NAME = 'The member has discreet notifications. Texts to them are
 export function discreetWords(channel: 'sms' | 'email', way: DiscreetWay, input: { text: string; name: string | null; phone: string | null; onSite: boolean; lang: Lang; unsubscribeUrl?: string | null }): DiscreetWords | null {
   const { lang } = input; const es = lang === 'es'; const base = publicBaseUrl(); const title = es ? 'Notificación nueva' : 'New notification'; const name = input.name?.trim() || null;
   const code = way === 'code' ? /\b\d{4,8}\b/.exec(input.text)?.[0] ?? null : null;
-  const link = way === 'link' ? ownLink(input.text, [base]) ?? (input.onSite ? `${base}/my` : null) : way === 'site' && input.onSite ? `${base}/my` : null;
+  const link = way === 'link' ? ownLink(neutralLinks(input.text), [base]) ?? (input.onSite ? `${base}/my` : null) : way === 'site' && input.onSite ? `${base}/my` : null;
   const call = input.phone ? (es ? `Por favor llame al ${input.phone}.` : `Please call ${input.phone}.`) : name ? (es ? 'Por favor llámenos.' : 'Please call us.') : null;
   if (channel === 'sms' && !name && way !== 'code') return null;
   if (way === 'none' || (way === 'code' ? !code : !link && !call)) return null;

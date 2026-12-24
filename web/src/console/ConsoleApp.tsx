@@ -1,7 +1,9 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
+import { FileBar } from '../shell/BulkBar';
+import { StoppedPage } from '../platform/Stopped';
 import { usePlaces } from '../lib/sign-in';
-import { Alert, App, Avatar, Button, Dropdown, Result, Space, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Dropdown, Space, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
@@ -56,7 +58,7 @@ type Item = { path: string; label: string; needs?: string };
 /** Four areas of work, so that a page is found by what it is for: serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
 const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
   { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
-    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
+    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage|entitlements.edit|readiness.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
   ] },
   { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
@@ -81,7 +83,7 @@ export function ConsoleApp() {
   if (me.isLoading) return <Loading />;
   if (me.error || !me.data) return <div className="ss-center-screen"><LoadError error={me.error} /></div>;
   const operator = me.data;
-  const can = (key?: string) => !key || operator.keys.includes(key);
+  const can = (key?: string) => !key || key.split('|').some((k) => operator.keys.includes(k));
   const areas = AREAS.map((a) => ({ ...a, pages: a.pages.filter((p) => can(p.needs)).map((p) => ({ key: p.path, label: p.label, path: p.path })) })).filter((a) => a.pages.length).map((a) => ({ ...a, path: a.pages[0]!.path }));
   const area = areas.find((a) => a.pages.some((p) => pathname.startsWith(p.path))); const page = area?.pages.find((p) => pathname.startsWith(p.path));
   const openSales = async () => {
@@ -102,7 +104,7 @@ export function ConsoleApp() {
   );
   const sales = (operator.company || can('sales.settings')) && <Button icon={<Icon name="shop" />} loading={busy} onClick={() => void openSales()}>{operator.company ? 'Sales workspace' : 'Create sales workspace'}</Button>;
   return (
-    <Frame
+    <Frame going={<FileBar />}
       mainId="pc-main"
       menu={{ label: 'Console', area: area?.key, page: page?.path, areas }}
       brand={{ to: '/console', label: 'Console home', full: <BrandLogo tone="auto" />, mark: <BrandMark />, place: <div><span>Console</span></div> }}
@@ -152,7 +154,7 @@ export function ConsoleApp() {
               <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />
-              <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/console"><Button type="primary">Agencies</Button></Link>} />} />
+              <Route path="*" element={<StoppedPage kind="missing" why="The address may be wrong, or the page has moved." to={{ path: '/console', label: 'Agencies' }} />} />
             </Routes>
           </Suspense>
     </Frame>

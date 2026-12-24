@@ -49,6 +49,7 @@ list('form_signature_status', 'Signature', [c('waiting', 'Waiting for signature'
 list('form_packet_status', 'Packet status', [c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
 list('form_assignment_status', 'Assignment status', [c('open', 'Open', 'gold'), c('done', 'Done', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('form_fill_source', 'Completed by', [c('staff', 'Staff'), c('member', 'Member'), c('staff_assisted', 'Staff with the member')], true);
+list('signature_meaning', 'Meaning of a signature', [c('author', 'Author'), c('reviewer', 'Reviewer'), c('approver', 'Approver')], true);
 list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
 list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Canceled', 'default', true)], true);
@@ -230,7 +231,7 @@ defineObject({
     bool('verified', 'Verified', { readOnly: true }), user('verified_by', 'Verified by', { readOnly: true }), datetime('verified_at', 'Verified date', { readOnly: true }),
     json('writeback', 'Written back', { readOnly: true }), json('unanswered', 'Questions without an answer', { readOnly: true, ownScreen: true }),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }),
-    datetime('signed_at', 'Signed date', { readOnly: true }), user('signed_by', 'Signed by', { readOnly: true }), text('signer_name', 'Signer name', { readOnly: true }), text('signer_credentials', 'Signer credentials', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
+    datetime('signed_at', 'Signed date', { readOnly: true }), user('signed_by', 'Signed by', { readOnly: true }), text('signer_name', 'Signer name', { readOnly: true }), pick('signed_as', 'Signed as', 'signature_meaning', { readOnly: true }), text('signer_credentials', 'Signer credentials', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     pick('review_status', 'Review status', 'review_state', { default: 'not_needed', readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }),
     ref('prior_response_id', 'Prior response', 'form_response', { readOnly: true }), bool('is_reassessment', 'Reassessment', { readOnly: true }), date('next_due', 'Next due date'),
     json('override', 'Score override', { readOnly: true }), json('level_of_care', 'Level of care', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
@@ -347,7 +348,7 @@ defineObject({
     pick('member_signature_method', 'Signature method', 'consent_method', { readOnly: true }), text('member_signature_note', 'Signature note', { readOnly: true }), bool('member_declined_signature', 'Member declined signature', { readOnly: true }), pick('member_decline_reason', 'Reason for no signature', 'signature_decline_reason', { readOnly: true }),
     datetime('summary_shared_at', 'Summary shared date', { readOnly: true }), text('summary_shared_how', 'Summary shared method', { readOnly: true }),
     user('author_id', 'Author', { default: '$me', readOnly: true }), datetime('submitted_at', 'Submitted for approval', { readOnly: true }), user('submitted_by', 'Submitted by', { readOnly: true }), user('reviewer_id', 'Approver'),
-    datetime('approved_at', 'Approval date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), text('approver_name', 'Approver name', { readOnly: true }), text('approver_credentials', 'Approver credentials', { readOnly: true }),
+    datetime('approved_at', 'Approval date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), text('approver_name', 'Approver name', { readOnly: true }), pick('approved_as', 'Approval signed as', 'signature_meaning', { readOnly: true }), text('approver_credentials', 'Approver credentials', { readOnly: true }),
     area('approval_comment', 'Approver comment', { readOnly: true }), area('return_comment', 'Return comments', { readOnly: true }), datetime('returned_at', 'Returned date', { readOnly: true }),
     text('started_from', 'Started from', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), json('returned_snapshot', 'Version returned', { readOnly: true }), text('content_hash', 'Approval hash', { readOnly: true }), date('superseded_on', 'Superseded date', { readOnly: true }),
   ],
@@ -1147,7 +1148,7 @@ defineObject({
     date('session_date', 'Session date', { required: true, default: '$today' }), time('start_time', 'Start time'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), pick('format', 'Format', 'supervision_format', { default: 'individual' }),
     tags('topics', 'Topics'), area('notes', 'Notes'), json('cases_discussed', 'Cases discussed', { }), area('feedback', 'Feedback'),
     json('action_items', 'Action items'), area('training_needs', 'Training needs'), date('next_session_on', 'Next session date'),
-    bool('counts_toward_hours', 'Counts toward supervision hours'), datetime('signed_at', 'Supervisor signed date', { readOnly: true }), text('signer_name', 'Signed by', { readOnly: true }),
+    bool('counts_toward_hours', 'Counts toward supervision hours'), datetime('signed_at', 'Supervisor signed date', { readOnly: true }), text('signer_name', 'Signed by', { readOnly: true }), pick('signed_as', 'Signed as', 'signature_meaning', { readOnly: true }),
     datetime('acknowledged_at', 'Supervisee acknowledgment date', { readOnly: true }), text('acknowledged_name', 'Acknowledged by', { readOnly: true }),
   ],
   sections: [

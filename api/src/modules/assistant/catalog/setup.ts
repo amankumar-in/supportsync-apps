@@ -1,5 +1,5 @@
 // Assistant catalog: agency setup routes (/api/setup).
-import { FILE, actionCard, card, route, takes } from '../catalog.js';
+import { FILE, actionCard, card, route, skip, takes } from '../catalog.js';
 
 route('PATCH /api/setup/agency', 'update_agency_settings', 'Change agency settings', 'final', 'Changes settings of the agency that have no page of their own, such as eligibility. The name, numbers, addresses and logo are changed with save_agency_profile.', { fields: { settings: 'agency settings keys to replace' } });
 route('DELETE /api/setup/invitations/:id', 'cancel_staff_invitation', 'Cancel a staff invitation', 'final', 'Cancels an invitation so the person can no longer join with it. id: the invitation.');
@@ -19,3 +19,4 @@ route('GET /api/setup/users', 'list_users_and_invitations', 'List people with ac
 card('POST /api/setup/invitations', 'invite_user', 'Invite someone to sign in', 'Makes a sign-in for a new staff member and shows the invitation link. email, name and roleId.', { does: 'link', button: 'Invite', note: 'They get the link by email. Give them the code in person or by phone.', show: [{ key: 'token', before: '/invite/', label: 'Invitation link', kind: 'link' }, { key: 'code', label: 'Enrollment code', kind: 'code' }], tell: ['id', 'user_id'] });
 card('POST /api/setup/users/:id/reset-password', 'send_password_reset', 'Reset a staff password', 'Emails a colleague a one-time link to choose a new password and shows the code they need with it. Who they are is checked first. id: their membership id (list_users_and_invitations).', { does: 'link', button: 'Send link and make code', note: 'Give them the code in person or on the video call. It works once, for 72 hours.', asks: [{ key: 'identityCheck', label: 'How you checked who this person is', kind: 'choice', options: [['in_person', 'In person'], ['video_with_colleague', 'Video call with a colleague who knows them']] }], show: [{ key: 'code', label: 'Recovery code', kind: 'code' }] });
 actionCard('export_setup_history', { does: 'file', button: 'Download', save: { name: 'name', text: 'csv' } });
+skip('by_itself', 'GET /api/setup-mark');

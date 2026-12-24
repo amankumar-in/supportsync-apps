@@ -21,11 +21,11 @@ import { Icon } from '../../../ui/Icon';
 import { Notice, Status } from '../../../ui/Page';
 import { toneOf } from '../../../ui/tone';
 
-interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; license_type: string | null; license_standing: string | null; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string }
+interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; license_type: string | null; license_standing: string | null; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string; owner_id: string | null; owner: string | null }
 interface Verify { source: string; expiry_date?: string; license_type?: string; license_standing?: string }
 /** What keeps a license from counting although it is on file. */
 const INCOMPLETE = ['missing_expiry', 'not_verified', 'missing_type', 'missing_standing'];
-interface Dashboard { today: string; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; incomplete: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
+interface Dashboard { today: string; hidden: number; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; incomplete: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
 interface Screening {
   lists: string[]; everyDays: number; today: string; dueCount: number;
   people: Array<{ user_id: string; name: string; title: string | null; npi: string | null; due: boolean; lists: Record<string, { last_checked: string | null; result: string | null; due: boolean; age: number | null }> }>;
@@ -36,7 +36,6 @@ interface Enrollments {
   list: Array<{ id: string; number: string | null; kind: string; user_id: string | null; person: string | null; payer: string | null; status: string; submitted_date: string | null; effective_date: string | null; end_date: string | null; follow_up_date: string | null; provider_number: string | null; active_today: boolean; days_pending: number | null; follow_up_overdue: boolean; renewal: { label: string; status: string } }>;
 }
 
-const LISTS: Record<string, string> = { oig_leie: 'OIG LEIE', sam: 'SAM.gov', medi_cal_suspended: 'Medi-Cal S&I list' };
 const fail = (message: { error: (text: string) => unknown }, e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Something went wrong.');
 
 export function CredentialsPage() {
@@ -86,6 +85,7 @@ function CredentialList({ manage }: { manage: boolean }) {
     { title: 'Expiration date', key: 'exp', defaultSortOrder: 'ascend', sorter: (a, b) => String(a.expiry_date ?? '9999').localeCompare(String(b.expiry_date ?? '9999')), render: (_, c) => (c.expiry_date ? <>{formatDate(c.expiry_date)}{c.days_left != null && c.days_left <= 90 ? <Typography.Text type="secondary"> · {c.days_left < 0 ? `${count(-c.days_left, 'day')} ago` : count(c.days_left, 'day')}</Typography.Text> : null}</> : '') },
     { title: 'Status', key: 'state', render: (_, c) => <CredentialTag state={c.state} /> },
     { title: 'Verification', key: 'ver', responsive: ['md'], render: (_, c) => (c.verification_status === 'verified' ? `Verified ${formatDate(c.verified_on)}` : pick('wf_verification_status', c.verification_status)) },
+    { title: 'Owner', key: 'own', responsive: ['lg'], render: (_, c) => (c.owner_id && c.owner_id !== c.user_id ? c.owner : '') },
     { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warning only' : 'Blocks'}</Status> : '') },
     ...(manage ? [{ title: 'Actions', key: 'act', render: (_: unknown, c: Credential) => (c.verification_status === 'verified' ? <Button size="small" type="link" onClick={() => void verify(false, c)}>Remove verification</Button> : <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>) }] : []),
   ];
@@ -102,6 +102,7 @@ function CredentialList({ manage }: { manage: boolean }) {
         <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>
       </div>
       <DataTable<Credential> opens={{ to: (c) => `/o/staff_credential/${c.id}` }} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} cards={[]} scroll={{ x: 'max-content' }} />
+      {d.hidden > 0 && <Typography.Text type="secondary">{d.hidden === 1 ? '1 health item is not shown. HR keeps it.' : `${d.hidden} health items are not shown. HR keeps them.`}</Typography.Text>}
       {(d.caqh.length > 0 || d.recredential.length > 0) && (
         <section aria-label="CAQH attestation and recredentialing">
           <Typography.Title level={5}>CAQH attestation and recredentialing</Typography.Title>
@@ -133,6 +134,7 @@ function CredentialList({ manage }: { manage: boolean }) {
 }
 
 function ScreeningTab({ manage }: { manage: boolean }) {
+  const pick = usePick();
   const { message } = App.useApp();
   const refresh = useWorkforceRefresh();
   const data = useWorkforce<Screening>('screening');
@@ -161,7 +163,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
           <DataTable opens={{ run: (r) => setReview(r), when: () => manage }} size="small" rowKey="id" pagination={false} dataSource={d.openMatches} cards={[]} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Staff member', key: 'p', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person}</Link> },
-              { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
+              { title: 'List', key: 'l', render: (_, r) => pick('wf_screening_list', r.list) },
               { title: 'Date checked', key: 'c', render: (_, r) => formatDate(r.checked_on) },
               { title: 'Match details', dataIndex: 'match_detail' },
               ...(manage ? [{ title: 'Actions', key: 'a', render: (_: unknown, r: Screening['openMatches'][number]) => <Button size="small" onClick={() => setReview(r)}>Review</Button> }] : []),
@@ -178,13 +180,13 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         columns={[
           { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}?tab=credentials`} className="ss-row-link">{r.name}</Link> },
           { title: 'NPI', dataIndex: 'npi', responsive: ['lg'] },
-          ...d.lists.map((list) => ({ title: LISTS[list] ?? list, key: list, render: (_: unknown, r: Screening['people'][number]) => cell(r.lists[list]) })),
+          ...d.lists.map((list) => ({ title: pick('wf_screening_list', list), key: list, render: (_: unknown, r: Screening['people'][number]) => cell(r.lists[list]) })),
         ]} />
       <Modal open={round} title="Record manual check" okText="Save" confirmLoading={busy} onCancel={() => setRound(false)} destroyOnHidden
         onOk={() => void roundForm.validateFields().then(async (v) => { if (await run(() => api('/api/workforce/screening/round', { json: { userIds: picked, list: v.list, checkedOn: v.checkedOn.format('YYYY-MM-DD'), evidence: v.evidence } }), 'Exclusion check recorded')) { setRound(false); setPicked([]); roundForm.resetFields(); } }).catch(() => null)}>
         <Form form={roundForm} layout="vertical">
           <Typography.Paragraph>{picked.length} staff · Result: No match</Typography.Paragraph>
-          <Form.Item name="list" label="List" rules={[{ required: true }]}><Select options={d.lists.map((l) => ({ value: l, label: LISTS[l] ?? l }))} /></Form.Item>
+          <Form.Item name="list" label="List" rules={[{ required: true }]}><Select options={d.lists.map((l) => ({ value: l, label: pick('wf_screening_list', l) }))} /></Form.Item>
           <Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DatePicker format={DATE_FORMATS} /></Form.Item>
           <Form.Item name="evidence" label="Evidence" rules={[{ required: true, whitespace: true, message: 'Evidence is required.' }]}><Input.TextArea rows={2} maxLength={600} /></Form.Item>
         </Form>
@@ -205,7 +207,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         onOk={() => void reviewForm.validateFields().then(async (v) => { if (await run(() => api(`/api/workforce/screening/${review!.id}/review`, { json: v }), 'Review saved')) { setReview(null); reviewForm.resetFields(); } }).catch(() => null)}>
         {review && (
           <Form form={reviewForm} layout="vertical">
-            <Typography.Paragraph><strong>{review.person}</strong> · {LISTS[review.list] ?? review.list}<br />{review.match_detail}</Typography.Paragraph>
+            <Typography.Paragraph><strong>{review.person}</strong> · {pick('wf_screening_list', review.list)}<br />{review.match_detail}</Typography.Paragraph>
             <Form.Item name="result" label="Result" rules={[{ required: true, message: 'Result is required.' }]}><Select options={[{ value: 'not_a_match', label: 'Not a match' }, { value: 'confirmed_match', label: 'Confirmed match' }]} /></Form.Item>
             <Form.Item name="note" label="Basis for decision" rules={[{ required: true, whitespace: true, message: 'Basis for decision is required.' }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
           </Form>

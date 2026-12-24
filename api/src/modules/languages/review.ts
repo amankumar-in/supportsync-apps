@@ -65,6 +65,7 @@ export async function recordReview(by: { id: string; name: string }, r: { part: 
 export async function approvePart(by: { id: string; name: string }, part: Part): Promise<Review> {
   const [review] = await current(part); if (!review) throw badRequest('Record the review by a qualified person first.');
   if (review.fingerprint !== PRINTS[part]) throw badRequest('Texts changed since the review. Have the changed texts reviewed first.');
+  if (review.reviewer.trim().toLowerCase() === by.name.trim().toLowerCase()) throw badRequest('Somebody other than the reviewer approves the texts.');
   await waiting(part);
   await query(`update wording_review set approved_by = $2, approved_by_name = $3, approved_at = $4 where part = $1 and ended_at is null`, [part, by.id, by.name, now()]); await refreshSpanish(); return review;
 }

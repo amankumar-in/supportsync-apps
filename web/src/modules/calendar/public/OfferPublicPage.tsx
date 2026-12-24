@@ -44,7 +44,7 @@ export function OfferPublicPage() {
             : (
               <>
                 <Typography.Text type="secondary">{o.agency.name}</Typography.Text>
-                <Typography.Title level={3} aria-level={1} className="calp-title">{t.title}</Typography.Title>
+                <h1 className="ss-page-name">{t.title}</h1>
                 <Typography.Paragraph className="calp-when"><CalendarOutlined /> {when}</Typography.Paragraph>
                 <Typography.Text type="secondary">{zoneName(tz, lang)}. {t.firstGets}</Typography.Text>
                 {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}

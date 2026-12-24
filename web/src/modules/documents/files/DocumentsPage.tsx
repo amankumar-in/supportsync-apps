@@ -18,13 +18,16 @@ import { count, useOverview, useRefreshDocuments, type Scope } from './data';
 import { Details } from './Details';
 import { FolderIcon } from './FileIcon';
 import { folderTree } from './MoveDialog';
+import { Suggested } from './Suggested';
 import { RecordFiles } from './RecordFiles';
 import { RequestDialog } from './Share';
 import { Unfiled } from './Unfiled';
 import { UploadProvider } from './uploads';
+import { AskAdmin } from '../../../platform/denied';
 
-type Place = Scope['view'] | 'members' | 'unfiled';
+type Place = Scope['view'] | 'home' | 'members' | 'unfiled';
 const PLACES: Array<{ key: Place; label: string; icon: IconName }> = [
+  { key: 'home', label: 'Home', icon: 'home' },
   { key: 'mine', label: 'My documents', icon: 'person' },
   { key: 'shared', label: 'Shared with me', icon: 'group' },
   { key: 'folder', label: 'Agency documents', icon: 'documents' },
@@ -51,13 +54,13 @@ export function DocumentsPage() {
   const refresh = useRefreshDocuments();
   const narrow = ['phone', 'upright'].includes(useSize());
   const [member, setMember] = useState<string | null>(null);
-  const key = (PLACES.find((v) => v.key === params.get('view'))?.key ?? 'folder') as Place;
+  const key = (PLACES.find((v) => v.key === params.get('view'))?.key ?? (params.get('folder') ? 'folder' : 'home')) as Place;
   const folderId = key === 'folder' ? params.get('folder') : null;
   const place = PLACES.find((v) => v.key === key)!;
   const folders = useMemo(() => overview.data?.folders ?? [], [overview.data]);
   const path = pathTo(folders, folderId);
   const here = path[path.length - 1];
-  const go = (next: Place, folder?: string | null) => setParams(next === 'folder' ? (folder ? { folder } : {}) : { view: next });
+  const go = (next: Place, folder?: string | null) => setParams(next === 'folder' ? (folder ? { folder } : { view: 'folder' }) : { view: next });
   const drop = (name: string) => { const next = new URLSearchParams(params); next.delete(name); setParams(next, { replace: true }); };
   const usage = overview.data?.usage;
   const places = PLACES.filter((v) => (v.key !== 'trash' || can('document.delete') || can('data.restore')) && (v.key !== 'unfiled' || overview.data?.unfiled !== null) && (v.key !== 'members' || can('member.view')));
@@ -66,7 +69,7 @@ export function DocumentsPage() {
     onDrop: (e: React.DragEvent) => { const data = e.dataTransfer.getData(DRAG_TYPE); if (data) { e.preventDefault(); void bulkDocuments({ ids: JSON.parse(data) as string[], action: 'move', folder_id: id }).then(refresh); } },
   });
 
-  if (!can('document.view')) return <Page><Head title="Documents" /><Nothing title="Your role can’t open Documents">An administrator can give you access.</Nothing></Page>;
+  if (!can('document.view')) return <Page><Head title="Documents" /><Nothing title="Your role can’t open Documents"><AskAdmin /></Nothing></Page>;
   return (
     <UploadProvider>
       <Page className="dx-page">
@@ -106,7 +109,7 @@ export function DocumentsPage() {
               </ol>
             )}
             {here?.description && <p className="dx-quiet">{here.description}</p>}
-            {key === 'unfiled' ? <Unfiled /> : key === 'members' ? (
+            {key === 'home' ? <Browser key="home" scope={{ view: 'recent' }} target={{ folderId: null, label: 'Agency documents' }} onOpenFolder={(id) => go('folder', id)} intro={<Suggested />} /> : key === 'unfiled' ? <Unfiled /> : key === 'members' ? (
               <>
                 <div className="dx-member-pick"><LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Search members" /></div>
                 {member ? <RecordFiles key={member} object="member" id={member} label="Member" /> : <Nothing title="Select a member" />}

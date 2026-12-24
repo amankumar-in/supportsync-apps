@@ -1,7 +1,6 @@
 // The page "Agency profile": the facts of the agency, its logo and color, the head of its paper, and what they look like before they are saved.
 // Precedent: Salesforce Setup, "Company Information", with the letterhead of Docusign and the contrast check of theme builders.
 import { z } from 'zod';
-import { agencyRegion, DATE_WAYS, NUMBER_WAYS } from '../../platform/region.js';
 import { now as clock } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, fieldErrors } from '../../lib/errors.js';
@@ -27,14 +26,13 @@ const profile = z.object({
   app_name: text(40, 'Name shown in the staff menu'), logo_url: text(500, 'Address of the uploaded logo'), color: text(7, 'Brand color, such as #2a62d6'), logo_named: z.boolean().optional().describe('Whether the logo already holds the agency’s name, so that the name is not written beside it'), print_logo: z.boolean().optional().describe('Whether the logo stands on letters and copies'), print_line: text(200, 'Letterhead line under the agency name. Leave blank to show address, phone, and fax.'), print_footer: text(300, 'Text at the foot of every page'),
   second_color: text(7, 'Second color, for lines and bands; empty for the brand color'), icon_url: text(500, 'Address of the uploaded browser icon'), sign_in_url: text(500, 'Address of the uploaded picture beside the sign-in form'),
   email_header: text(120, 'Line under the name at the head of every email'),
-  date_format: z.enum(DATE_WAYS).optional().describe('How dates are written for staff who chose no way of their own: month (Dec 22, 2026), numeric (12/22/2026), day (22 Dec 2026) or iso (2026-12-22)'), number_format: z.enum(NUMBER_WAYS).optional().describe('How numbers are written: comma (1,234.56), dot (1.234,56) or space (1 234,56)'), time_format: z.enum(['12h', '24h']).optional().describe('Clock for staff who chose none'),
 }).describe('The parts to change; the rest stays');
 type Profile = z.infer<typeof profile>;
 
 const now = (ctx: Ctx) => { const a = ctx.agency; const b = (a.branding ?? {}) as Branding; const c = contactOf(a); return {
   name: a.name, legal_name: a.legal_name, npi: a.npi, tax_id: a.tax_id, timezone: a.timezone, phone: a.phone, fax: c.fax ?? null, website: c.website ?? null, address: (a.address ?? {}) as Address, mailing: c.mailing ?? null,
   app_name: b.appName || null, logo_url: b.logoUrl || null, logo_named: b.logoNamed === true, color: b.primaryColor ?? DEFAULT_BRAND, print_logo: b.printLogo !== false, print_line: b.printHeader || null, print_footer: b.printFooter || null,
-  second_color: b.secondColor || null, icon_url: b.iconUrl || null, sign_in_url: b.signInUrl || null, email_header: b.emailHeader || null, ...(({ week_start: _week, ...r }) => r)(agencyRegion(a)) }; };
+  second_color: b.secondColor || null, icon_url: b.iconUrl || null, sign_in_url: b.signInUrl || null, email_header: b.emailHeader || null }; };
 
 /** What was entered, checked and in the form in which it is kept. Every problem is named at its own field. A preview leaves out what is wrong and shows the rest; it shows any color. */
 async function read(ctx: Ctx, given: Profile, preview = false): Promise<Profile> {
@@ -62,9 +60,8 @@ const state = (ctx: Ctx, p: Profile) => {
   const has = (k: keyof Profile) => p[k] !== undefined; const b = (ctx.agency.branding ?? {}) as Branding; const c = contactOf(ctx.agency);
   const look = { ...(has('app_name') ? { appName: p.app_name ?? '' } : {}), ...(has('logo_url') ? { logoUrl: p.logo_url ?? '' } : {}), ...(has('color') ? { primaryColor: p.color ?? DEFAULT_BRAND } : {}), ...(has('logo_named') ? { logoNamed: p.logo_named } : {}), ...(has('print_logo') ? { printLogo: p.print_logo } : {}), ...(has('print_line') ? { printHeader: p.print_line ?? '' } : {}), ...(has('print_footer') ? { printFooter: p.print_footer ?? '' } : {}),
     ...(has('second_color') ? { secondColor: p.second_color ?? '' } : {}), ...(has('icon_url') ? { iconUrl: p.icon_url ?? '' } : {}), ...(has('sign_in_url') ? { signInUrl: p.sign_in_url ?? '' } : {}), ...(has('email_header') ? { emailHeader: p.email_header ?? '' } : {}) };
-  const region = Object.fromEntries((['date_format', 'number_format', 'time_format'] as const).filter(has).map((k) => [k, p[k]]));
   const reach = { ...(has('fax') ? { fax: p.fax } : {}), ...(has('website') ? { website: p.website } : {}), ...(has('mailing') ? { mailing: p.mailing } : {}) };
-  return { ...Object.fromEntries((['name', 'legal_name', 'npi', 'tax_id', 'timezone', 'phone', 'address'] as const).filter(has).map((k) => [k, p[k] || null])), ...(Object.keys(look).length ? { branding: { ...b, ...look } } : {}), ...(Object.keys(reach).length || Object.keys(region).length ? { settings: { ...(Object.keys(reach).length ? { contact: { ...c, ...reach } } : {}), ...(Object.keys(region).length ? { region: { ...(ctx.agency.settings.region as object | undefined), ...region } } : {}) } } : {}) } as Record<string, unknown>;
+  return { ...Object.fromEntries((['name', 'legal_name', 'npi', 'tax_id', 'timezone', 'phone', 'address'] as const).filter(has).map((k) => [k, p[k] || null])), ...(Object.keys(look).length ? { branding: { ...b, ...look } } : {}), ...(Object.keys(reach).length ? { settings: { contact: { ...c, ...reach } } } : {}) } as Record<string, unknown>;
 };
 /** The agency as it would be with these values. */
 const asIf = (ctx: Ctx, p: Profile) => { const s = state(ctx, p) as { settings?: Record<string, unknown> }; return { ...ctx.agency, ...s, settings: { ...ctx.agency.settings, ...(s.settings ?? {}) } } as Ctx['agency']; };

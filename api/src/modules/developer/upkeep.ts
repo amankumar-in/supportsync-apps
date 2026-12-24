@@ -7,6 +7,7 @@ import { usDay } from '../../lib/words.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { runJobs } from './jobs.js';
 import { sendDue, tidy } from './webhooks.js';
+import { every } from '../../lib/jobs.js';
 
 registerNotificationEvent({ key: 'api_key.ends', group: 'Administration', label: 'An API key expires in two weeks', defaults: { email: 'instant' } });
 const AHEAD = 14;
@@ -22,6 +23,6 @@ export async function warnOfEnds(): Promise<void> {
 let started = false;
 export function startDeveloperJobs(log: { error: (o: object, m: string) => void }): void {
   if (started) return; started = true;
-  const every = (ms: number, what: string, run: () => Promise<unknown>) => { let busy = false; setInterval(() => { if (busy) return; busy = true; run().catch((e: Error) => log.error({ error: e.message }, `${what} failed`)).finally(() => { busy = false; }); }, ms).unref(); };
-  every(5000, 'Sending webhooks', sendDue); every(5000, 'Load jobs of the API', runJobs); every(3_600_000, 'Upkeep of the API', async () => { await tidy(); await warnOfEnds(); });
+  const repeat = (ms: number, what: string, run: () => Promise<unknown>) => { let busy = false; every(() => { if (busy) return; busy = true; run().catch((e: Error) => log.error({ error: e.message }, `${what} failed`)).finally(() => { busy = false; }); }, ms); };
+  repeat(5000, 'Sending webhooks', sendDue); repeat(5000, 'Load jobs of the API', runJobs); repeat(3_600_000, 'Upkeep of the API', async () => { await tidy(); await warnOfEnds(); });
 }

@@ -7,7 +7,7 @@ import { billingPost, useBillingRefresh } from './data';
 import { SecondPerson } from './SecondPerson';
 import { count, FormDialog, money, required } from './shared';
 
-export interface WriteOffTarget { claimId?: string; serviceLineId?: string; label: string; balance: number | null }
+export interface WriteOffTarget { claimId?: string; serviceLineId?: string; openingId?: string; label: string; balance: number | null }
 interface Values { reason: string; amount?: number | null; notes: string }
 
 function Fields({ balance, one }: { balance: number | null; one: boolean }) {
@@ -26,7 +26,7 @@ export function WriteOffModal({ target, onClose }: { target: WriteOffTarget | nu
   const { message } = App.useApp(); const refresh = useBillingRefresh(); if (!target) return null;
   return (
     <FormDialog<Values> title="Request write-off" ok="Send for approval" about={`Another person approves it. Until then ${target.label}${target.balance ? ` keeps its balance of ${money(target.balance)}` : ' keeps its balance'}.`} onClose={onClose}
-      onSave={async (v) => { const r = await billingPost<{ message: string }>('/write-offs', { ...(target.serviceLineId ? { serviceLineId: target.serviceLineId } : { claimId: target.claimId }), ...(v.amount ? { amount: v.amount } : {}), reason: v.reason, notes: v.notes.trim() }); refresh(); message.success(r.message); }}>
+      onSave={async (v) => { const r = await billingPost<{ message: string }>('/write-offs', { ...(target.openingId ? { openingId: target.openingId } : target.serviceLineId ? { serviceLineId: target.serviceLineId } : { claimId: target.claimId }), ...(v.amount ? { amount: v.amount } : {}), reason: v.reason, notes: v.notes.trim() }); refresh(); message.success(r.message); }}>
       <Fields balance={target.balance} one />
     </FormDialog>
   );

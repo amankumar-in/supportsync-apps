@@ -55,6 +55,11 @@ describe.skipIf(!url)('task access and links', () => {
     expect(task).toMatchObject({ assignee_id: admin.user.id, backup_assignee_id: ana.user.id });
     expect(task.due_date).toBeTruthy();
     expect(String(task.due_date_basis)).toMatch(/^Agency target/);
+    // Without a holiday list only weekends are skipped, and the task says so (SCHD-024).
+    await db.query(`update o_agency_holiday set deleted_at = now() where agency_id = $1`, [admin.agency.id]);
+    await db.query(`update wf_agency_settings set holidays = '[]' where agency_id = $1`, [admin.agency.id]);
+    (await import('../../src/modules/workflow/store.js')).invalidateWorkflowSetup(admin.agency.id);
+    expect(String((await engine.createRecord(admin, 'task', { subject: 'Zztest no list', member_id: m.id })).due_date_basis)).toMatch(/Only weekends were skipped: no holiday list$/);
     await expect(engine.updateRecord(admin, 'task', task.id, { due_date: null })).rejects.toThrow('needs a due date');
     await expect(engine.updateRecord(admin, 'task', task.id, { backup_assignee_id: null })).rejects.toThrow('needs a backup');
     // The backup taking the task over leaves somebody else standing in.

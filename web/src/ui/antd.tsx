@@ -9,10 +9,13 @@
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
 import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
-import { regionNow } from '../lib/format';
+import { waitsForSave } from './required-rule';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
 import { isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+// 8. A dialog or panel in which something was typed and not saved asks before Escape, the cross or a press beside it closes it. A screen that asks by itself is asked once.
+
+import { SAVED } from '../lib/refresh';
 
 export * from 'antd';
 
@@ -79,22 +82,25 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
 }
 /** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left. */
 function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
-  return <Library.Item<Values> {...rest} rules={rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? { ...r, validateTrigger: 'onChange' } : r))} />;
+  return <Library.Item<Values> {...rest} rules={rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? (waitsForSave(r as never) as typeof r) : r))} />;
 }
 const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
 export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;
 
 /** 6. What went wrong stays on the page until the person has closed it: it goes to the line under the top bar (ui/Notices.tsx), each sentence once. What went well passes by itself. */
 function useOneApp(): ReturnType<typeof Whole.useApp> {
-  const app = Whole.useApp(); const { message, notification } = app;
+  const app = Whole.useApp(); const { message, modal, notification } = app;
   return useMemo(() => {
     const error = ((said: unknown, ...rest: unknown[]) => {
       const content = typeof said === 'object' && said !== null && 'content' in said ? (said as { content: ReactNode }).content : (said as ReactNode); if (isValidElement(content) && rest.length) return (message.error as (...a: unknown[]) => unknown)(said, ...rest);
       const key = typeof said === 'object' && said !== null && 'key' in said && (said as { key?: string }).key ? String((said as { key?: string }).key) : `error-${String(typeof content === 'string' ? content : '')}`;
       notification.error({ key, title: content, duration: 0, role: 'alert' }); return Object.assign(() => notification.destroy(key), { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
     }) as unknown as typeof message.error;
-    return { ...app, message: { ...message, error } };
-  }, [app, message, notification]);
+    // Enter never deletes: the button that cannot be taken back is not the one in focus.
+    // The person has just said that it may go, so a screen that asks the same does not ask again.
+    const confirm: typeof modal.confirm = (config) => { if (!letGo) return modal.confirm(config.okButtonProps?.danger && !config.autoFocusButton ? { ...config, autoFocusButton: 'cancel' } : config); void config.onOk?.(); return Object.assign(Promise.resolve(true), { destroy: () => undefined, update: () => undefined }) as unknown as ReturnType<typeof modal.confirm>; };
+    return { ...app, message: { ...message, error }, modal: { ...modal, confirm } };
+  }, [app, message, modal, notification]);
 }
 export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
 
@@ -102,13 +108,6 @@ export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole 
 function OneNumber<T extends string | number = string | number>(props: InputNumberProps<T> & { ref?: Ref<HTMLInputElement> }) {
   const plain = (text: string | undefined) => (text ?? '').replace(/[$,%\s]/g, '') as T;
   if (props.formatter || props.parser) return <Numbers<T> {...(props as object)} />;
-  // Somebody who writes 1.234,56 types a comma before the cents, and the point only parts the thousands (Settings, Language and region).
-  const way = regionNow().number_format;
-  if (way !== 'comma') {
-    const thousands = way === 'dot' ? '.' : ' '; const read = (text: string | undefined) => { const t = (text ?? '').replace(/[$%\s]/g, ''); return (/^-?\d+\.\d{1,2}$/.test(t) ? t : t.replace(/\./g, '').replace(',', '.')) as T; };
-    const show = (v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${props.prefix === '$' ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, thousands) : whole}${part === undefined ? '' : `,${part}`}`; };
-    return <Numbers<T> parser={read as never} formatter={((v: T | undefined, info: { userTyping: boolean; input: string }) => (info.userTyping ? info.input : show(v))) as never} {...(props as object)} />;
-  }
   return <Numbers<T> parser={plain as never} {...(props.prefix === '$' ? { formatter: ((v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`; }) as never } : {})} {...(props as object)} />;
 }
 export const InputNumber = OneNumber as unknown as typeof Numbers;
@@ -141,19 +140,36 @@ function useFocusBack(open: boolean | undefined) {
   const back = useRef(from); useEffect(() => { back.current = from; });
   useEffect(() => () => { const e = back.current; window.setTimeout(() => { if (e instanceof HTMLElement && e.isConnected && (!document.activeElement || document.activeElement === document.body)) e.focus({ preventScroll: true }); }, 0); }, []);
 }
-function OnePanel({ afterOpenChange, ...rest }: DrawerProps): ReactElement {
-  useFocusBack(rest.open);
-  const opened = (open: boolean) => { const at = document.activeElement; if (open && at?.classList.contains('ant-drawer')) { const box = at.querySelector<HTMLElement>('[role=dialog]'); if (box) { box.tabIndex = -1; box.focus({ preventScroll: true }); } } afterOpenChange?.(open); };
-  return <Side {...rest} afterOpenChange={opened} />;
+/** 8. Whether something was typed here since the last save. Fields that only search count for nothing. */
+let letGo = false;
+const TYPED = "form :is(input:not([type='search'], [role='combobox'], [readonly]), textarea, [contenteditable='true']), textarea, [contenteditable='true']";
+function useTyped(open: boolean | undefined) {
+  const typed = useRef(false); const { modal } = Whole.useApp();
+  useEffect(() => { typed.current = false; if (!open) return undefined; const saved = () => { typed.current = false; }; window.addEventListener(SAVED, saved); return () => window.removeEventListener(SAVED, saved); }, [open]);
+  const note = (e: { target: EventTarget; nativeEvent: Event }) => { const at = e.target as HTMLElement; if (e.nativeEvent.isTrusted && at.matches?.(TYPED) && !/^search/i.test(at.getAttribute('placeholder') ?? '')) typed.current = true; };
+  const ask = (close: () => void) => {
+    if (!typed.current) { close(); return; } const spanish = document.documentElement.lang === 'es';
+    void modal.confirm({ title: spanish ? '¿Descartar lo que escribió?' : 'Discard what you typed?', content: spanish ? 'No está guardado.' : 'It is not saved.', okText: spanish ? 'Descartar' : 'Discard', cancelText: spanish ? 'Seguir escribiendo' : 'Keep editing', okButtonProps: { danger: true }, onOk: () => { typed.current = false; letGo = true; try { close(); } finally { letGo = false; } } });
+  };
+  return { note, ask };
 }
-export const Drawer = Object.assign(OnePanel, { _InternalPanelDoNotUseOrYouWillBeFired: Side._InternalPanelDoNotUseOrYouWillBeFired }) as unknown as typeof Side;
-function OneDialog({ afterOpenChange, ...rest }: ModalProps): ReactElement {
-  useFocusBack(rest.open);
+/** These keep what is typed by themselves, or ask in their own way. */
+const OWN_WAY = /ss-asks/;
+function OneModal(props: ModalProps): ReactElement {
+  useFocusBack(props.open); const { note, ask } = useTyped(props.open); const { children, onCancel } = props;
   // Not the cross: whoever presses Enter after opening it would close it again.
-  const opened = (open: boolean) => { const at = document.activeElement; const box = at?.closest<HTMLElement>('[role=dialog]'); if (open && box && at?.classList.contains('ant-modal-close')) { box.tabIndex = -1; box.focus({ preventScroll: true }); } afterOpenChange?.(open); };
-  return <Box {...rest} afterOpenChange={opened} />;
+  const opened = (open: boolean) => { const at = document.activeElement; const box = at?.closest<HTMLElement>('[role=dialog]'); if (open && box && at?.classList.contains('ant-modal-close')) { box.tabIndex = -1; box.focus({ preventScroll: true }); } props.afterOpenChange?.(open); };
+  // The button "Cancel" says what it does; Escape, the cross and a press beside the dialog happen by mistake.
+  const cancel: ModalProps['onCancel'] = onCancel && ((e) => { const button = (e.target as HTMLElement | null)?.closest?.('.ant-modal-footer'); if (button || OWN_WAY.test(props.className ?? '')) onCancel(e); else ask(() => onCancel(e)); });
+  return <Box {...props} afterOpenChange={opened} onCancel={cancel}><div className="ss-contents" onInputCapture={note}>{children}</div></Box>;
 }
-export const Modal = Object.assign(OneDialog, Box) as unknown as typeof Box;
+export const Modal = Object.assign(OneModal, Box) as unknown as typeof Box;
+function OneDrawer(props: DrawerProps): ReactElement {
+  useFocusBack(props.open); const { note, ask } = useTyped(props.open); const { children, onClose } = props;
+  const opened = (open: boolean) => { const at = document.activeElement; if (open && at?.classList.contains('ant-drawer')) { const box = at.querySelector<HTMLElement>('[role=dialog]'); if (box) { box.tabIndex = -1; box.focus({ preventScroll: true }); } } props.afterOpenChange?.(open); };
+  return <Side {...props} afterOpenChange={opened} onClose={onClose && ((e) => (OWN_WAY.test(`${props.className ?? ''} ${props.rootClassName ?? ''}`) ? onClose(e) : ask(() => onClose(e))))}><div className="ss-contents" onInputCapture={note}>{children}</div></Side>;
+}
+export const Drawer = Object.assign(OneDrawer, Side) as unknown as typeof Side;
 
 /** 13. The cross of a message has a name. */
 const OneAlert = ({ closable, onClose, ...rest }: AlertProps & { ref?: Ref<never> }): ReactElement => {

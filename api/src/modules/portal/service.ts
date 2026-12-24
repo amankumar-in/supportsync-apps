@@ -1,8 +1,10 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { count, keepTally, type Door, type Tally } from './visibility.js';
 import { refuseWhileReadOnly } from '../platform-console/read-only.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { typedKey } from '../../lib/typed-key.js';
+import { factOf, onlyFor } from '../../auth/devices.js';
 import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { emancipatedOf } from '../documents/who-signs.js';
@@ -11,6 +13,7 @@ import { programNameSql } from '../../platform/program-name.js';
 import { addEvent } from '../messaging/service.js';
 import { addDays } from '../../lib/agency-date.js';
 import { callFacts } from '../messaging/call-instead.js';
+import { taskLines } from '../../platform/task-lines.js';
 import { noticeRows, withChoices, type NoticeChoices } from '../messaging/notices.js';
 import { teamRole } from './team.js';
 import { memberLink, memberPath } from './links.js';
@@ -237,6 +240,16 @@ export interface View {
   preview: boolean;
   /** The language the screen is set to. */
   lang: 'en' | 'es';
+  /** What the check answered while this request was served, with its reasons; kept when it ends (visibility.ts). */
+  seen?: Tally;
+  /** Set when a connected app asks, so that the answers are kept under that door. */
+  door?: Door;
+}
+const views = new WeakMap<FastifyRequest, View>();
+/** Called as each answer leaves: keeps what was shown and refused, and why. */
+export async function keepSeen(request: FastifyRequest): Promise<void> {
+  const v = views.get(request); if (!v?.seen?.size || v.preview) return;
+  await keepTally(v.agency.id, v.member.id, { key: v.account?.id ?? 'member', name: v.actorName }, v.seen);
 }
 
 export async function grantsForAccount(agencyId: string, accountId: string): Promise<Array<{ grant: GrantRow; contact: ContactRow | null; member: MemberRow | null }>> {
@@ -255,17 +268,29 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
  */
 export async function requireView(request: FastifyRequest): Promise<View> {
   const view = await across('member-website', () => viewOf(request)); await refuseWhileReadOnly(request, view.agency.id);
+  view.seen = views.get(request)?.seen ?? new Map(); views.set(request, view);
   enterAgency(view.agency.id);
   // The member reads their own records, tagged or not. A helper, and staff looking at the page, never do.
   if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS);
   return view;
 }
+/** The same view for an app this person connected: their account, for the one member the connection is about (PORT-242). */
+export async function viewOfConnection(agencyId: string, accountId: string, memberId: string, from: { ip: string; lang?: unknown }): Promise<View> {
+  const accounts = await query<AccountRow & { agency: AgencyRow }>(`select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.agency_id = $1 and pa.id = $2 and pa.status = 'active'`, [agencyId, accountId]);
+  const [user] = accounts.length ? await query<SessionUser>(`select id, name, email from "user" where id = $1`, [accounts[0]!.user_id]) : []; if (!user) throw neutral();
+  const view = await viewFor(user, accounts, { member: memberId, lang: from.lang, ip: from.ip }); if (view.member.id !== memberId) throw neutral();
+  view.door = 'app'; view.seen = new Map(); if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS); return view;
+}
 async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
+  if (onlyFor(await factOf(request.staff!.sessionId))) throw new HttpError(403, 'sso_elsewhere', 'Sign in with your own password or passkey to open the member website.');
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);
-  const account = accounts.find((a) => a.id === wantedAccount) ?? accounts[0];
+  return viewFor(user, accounts, { account: wantedAccount, member: request.headers['x-portal-member'], lang: request.headers['x-language'], ip: request.ip });
+}
+async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency: AgencyRow }>, from: { account?: unknown; member?: unknown; lang?: unknown; ip: string }): Promise<View> {
+  const account = accounts.find((a) => a.id === from.account) ?? accounts[0];
   if (!account) throw new HttpError(403, 'no_portal_account', 'This sign-in is not set up for the member website. Please call your care team.');
   const agency = account.agency;
   if (agency.status === 'suspended' || !agencyHas(agency, 'portal')) throw notAvailable();
@@ -288,11 +313,11 @@ async function viewOf(request: FastifyRequest): Promise<View> {
     people.push({ member_id: member.id, name: displayName(member), self: false, scopes: shownOf(agency, scopes), grant_id: grant.id });
   }
 
-  const wantedMember = request.headers['x-portal-member'];
-  const screen = request.headers['x-language'];
+  const wantedMember = from.member;
+  const screen = from.lang;
   const lang = (screen === 'es' || screen === 'en' ? screen : account.lang) === 'es' && spanishIn('site', agency.id) ? 'es' as const : 'en' as const;
   const places = accounts.map((a) => ({ id: a.id, name: a.agency.name }));
-  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: request.ip, preview: false, people, lang, places };
+  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: from.ip, preview: false, people, lang, places };
   if (isUuid(wantedMember) && wantedMember !== own?.id) {
     const found = usable.get(wantedMember);
     // The same answer whether the grant ended, was taken back, is on hold or never existed.
@@ -376,7 +401,7 @@ export async function describeMe(request: FastifyRequest) {
 
 /** The parts this person may open, less what the agency does not show. */
 /** A part is left out for a member when every program they are in leaves it out (PORT-232). */
-async function forMember(agency: AgencyRow, memberId: string): Promise<AgencyRow> {
+export async function forMember(agency: AgencyRow, memberId: string): Promise<AgencyRow> {
   const by = portalSettings(agency).hidden_by_program ?? {};
   if (!Object.values(by).some((parts) => parts.length)) return agency;
   const programs = await query<{ id: string }>(`select distinct program_id as id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and program_id is not null and stage is distinct from 'closed'`, [agency.id, memberId]);
@@ -385,7 +410,10 @@ async function forMember(agency: AgencyRow, memberId: string): Promise<AgencyRow
   return off.length ? { ...agency, settings: { ...agency.settings, portal: { ...(agency.settings?.portal as object), hidden: [...new Set([...portalSettings(agency).hidden, ...off])] } } } : agency;
 }
 const shownOf = (agency: Pick<AgencyRow, 'settings'>, scopes: readonly Scope[]): Scope[] => { const hidden = portalSettings(agency).hidden; return scopes.filter((s) => !hidden.includes(s)); };
-export const allowed = (view: View, item: Item): Decision => (item.scope && portalSettings(view.agency).hidden.includes(item.scope) ? { allow: false, reason: 'not_shown' } : decide(view.viewer, view.member, item, view.today));
+export function allowed(view: Pick<View, 'agency' | 'viewer' | 'today' | 'seen' | 'door'> & { member: MemberFacts }, item: Item, door: Door = view.door ?? 'website'): Decision {
+  const d: Decision = item.scope && portalSettings(view.agency).hidden.includes(item.scope) ? { allow: false, reason: 'not_shown' } : decide(view.viewer, view.member, item, view.today);
+  return view.seen ? count(view.seen, door, item, d) : d;
+}
 /** For one named thing a person asked for. A refusal is logged with its reason and answered with the neutral message. */
 export async function assertAllowed(view: View, item: Item, what: string): Promise<void> {
   const decision = allowed(view, item);
@@ -409,17 +437,21 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
-export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null, to?: string | null): Promise<string | null> {
+export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null, to?: string | null, again?: string | null): Promise<string | null> {
   // "queue:<id>" puts the task in a team's queue, for whoever of them takes it.
   const queue = to?.startsWith('queue:') ? to.slice(6) : null;
   try {
-    const who = view.self ? 'the member' : `${view.actorName} (helper), for the member. Entered by proxy`;
-    if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
-    const facts = type === 'call' ? `\n\n${await callFacts(view.agency.id, view.member.id)}` : '';
+    const who = view.self ? 'the member' : `${view.actorName} (helper) for the member`;
+    if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) {
+      // Asked again while the task is open: one task, and new words are added to it.
+      if (again?.trim()) { const system = portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id); const task = await getRecord(system, 'task', open.id, { system: true }); const said = again.trim().slice(0, 1000); if (!String(task.description ?? '').includes(said)) await updateRecord(system, 'task', open.id, { description_rich: `${String(task.description_rich ?? '') || taskLines([String(task.description ?? '')])}${taskLines([[`Asked again by ${who}`, said]])}` }, { system: true }); }
+      return open.id;
+    } }
+    const facts = type === 'call' ? await callFacts(view.agency.id, view.member.id) : [];
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: queue ? null : to ?? view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null, ...(queue ? { queue_id: queue } : {}),
-      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member website by ${who}. Member reported - not verified.`, source: 'Member website', ...(key ? { source_key: key } : {}),
+      due_date: view.agency ? todayIn(view.agency.timezone) : null, description_rich: taskLines([detail, ...facts, view.self ? 'Entered by the member on the member website.' : `Entered by ${view.actorName} (helper) for the member on the member website. Not verified.`]), source: 'Member website', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
   } catch (error) { console.error('Member website: could not create the follow-up task', error); return null; }
@@ -474,7 +506,7 @@ export async function flagOverdueTodos(): Promise<number> {
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
-      due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
+      due_date: todayIn(agency.timezone), description: `It was due ${todo.due_on} and has no answer. That is not a no: try to reach them another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
     if (claimed.length) made += 1;
@@ -593,7 +625,7 @@ export async function callMeTodo(view: View, id: string) {
   const todo = await todoFor(view, id);
   if (!todoCanRespond(todo)) throw conflict('This was already sent. Your care team will check it.');
   if (todo.status === 'call_requested') return { ok: true };
-  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'Reason: the member asked for a call instead.', 'call', todoKey(todo.id, 'call'), todo.created_by);
+  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'The member asked for a call instead.', 'call', todoKey(todo.id, 'call'), todo.created_by);
   await query(`update portal_todo set status = 'call_requested', call_requested_at = $3, task_id = coalesce($4, task_id), updated_at = $3 where id = $1 and agency_id = $2`, [todo.id, view.agency.id, now(), taskId]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_call_requested', detail: { id: todo.id } });
   return { ok: true };
@@ -698,7 +730,7 @@ export async function unreadMessages(view: View): Promise<number> {
 export async function callInstead(view: View, threadId?: string | null) {
   await assertCanMessage(view);
   if (threadId && !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
-  const made = await followUp(view, 'Call the member instead of writing', 'Reason: asked on the Messages page for a call.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
+  const made = await followUp(view, 'Call the member instead of writing', 'The member asked for a call on the Messages page.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
   if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de atención.' : 'We could not ask for the call. Please call your care team.');
   if (threadId) await addEvent(view.agency.id, threadId, `${view.self ? 'The member' : view.actorName} asked for a call instead.`, null);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'call_asked', detail: { thread_id: threadId ?? null } });
@@ -853,7 +885,7 @@ export async function stopHelper(view: View, grantId: string) {
 export async function askAboutHelpers(view: View, note: string | null) {
   noPreview(view);
   if (!view.self) throw neutral();
-  await followUp(view, 'Member website: the member wants to talk about who can help them', clip(note, 1000) || 'No note was written.');
+  await followUp(view, 'Member website: the member wants to talk about who can help them', clip(note, 1000) || 'No note was written.', 'follow_up', `helper_talk:${view.member.id}`, null, null, clip(note, 1000));
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'helper_follow_up_requested' });
   return { ok: true };
 }
@@ -943,9 +975,11 @@ export async function faceOf(slug: string | null) {
 /** Before sign-in the pages name nobody unless the agency chooses to (PORT-040), and give the help line the agency set (PORT-237). */
 const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url }) };
 
+/** The free language help an agency offers, on a page before the sign-in: without its name where it keeps that back. */
+function noticeBefore(agency: AgencyRow): string | null { const text = messagingSettings(agency).languageNotice; return text && (portalSettings(agency).name_before_sign_in === true || !text.toLowerCase().includes(agency.name.toLowerCase())) ? text : null; }
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
+  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, language_help: noticeBefore(invite.agency), terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
 }
 
 /** "I would rather talk to someone": one call for staff, whatever happens with the link. */
@@ -953,7 +987,7 @@ export async function inviteCall(token: string, ip: string) {
   const invite = await inviteByToken(token); const member = await loadMember(invite.agency.id, invite.member_id);
   if (!member) throw expiredLink();
   const helper = Boolean(invite.contact_id);
-  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member website' : 'Call the member about the member website', `Reason: ${helper ? 'the helper' : 'the member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
+  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member website' : 'Call the member about the member website', `The ${helper ? 'helper' : 'member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
   return { ok: true, message: 'We will call you.' };
 }
 

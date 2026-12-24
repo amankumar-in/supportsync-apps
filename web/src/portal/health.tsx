@@ -123,6 +123,22 @@ function Scores({ scores }: { scores: HealthScore[] }) {
   );
 }
 
+/** Records another organization sent, each with its source. Not there until such a connection exists (PORT-182). */
+function Outside() {
+  const { t, lang } = usePortal();
+  const q = useQuery({ queryKey: ['portal-outside', acting.get()], queryFn: () => papi<{ connected: boolean; records: Array<{ id: string; title: string; from: string | null; date: string; groups: Array<{ kind: string; label: string; items: Array<{ name: string; detail: string; date: string | null }> }> }> }>('/api/portal/health/outside') });
+  if (!q.data?.connected) return null;
+  return (
+    <Card title={t.outsideTitle}>
+      {q.data.records.length ? <ul className="pt-list">{q.data.records.map((r) => <li key={r.id}><span className="pt-list-main">
+        <strong>{r.from ? t.outsideFrom(r.from) : t.outsideUnknown}</strong><span>{r.title}</span><span className="pt-meta">{longDate(r.date, lang)}</span>
+        {r.groups.map((g) => <details key={g.kind} className="pt-history"><summary>{g.label} ({g.items.length})</summary><ul>{g.items.map((x, i) => <li key={i}><strong>{x.name}</strong>{x.detail && <> · {x.detail}</>}{x.date && <> · {longDate(x.date, lang)}</>}</li>)}</ul></details>)}
+        <Typed />
+      </span></li>)}</ul> : <p className="pt-quiet">{t.outsideNone}</p>}
+    </Card>
+  );
+}
+
 function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean; onDone: () => void }) {
   const { t, lang } = usePortal(); const { message } = App.useApp();
   const [open, setOpen] = useState(false); const [left, setLeft] = useState(''); const [note, setNote] = useState(''); useTyped('refill', note, setNote); const [busy, setBusy] = useState(false);
@@ -174,6 +190,7 @@ export function HealthPage({ refills }: { refills: boolean }) {
       <Card title={t.vaccines}>
         {h.vaccines!.length ? <ul className="pt-list">{h.vaccines!.map((v) => <li key={v.id}><span className="pt-list-main"><strong>{v.vaccine}</strong><span className="pt-meta">{[v.given_on ? longDate(v.given_on, lang) : null, v.next_due ? t.nextDue(longDate(v.next_due, lang)) : null].filter(Boolean).join(' · ')}</span></span></li>)}</ul> : none(t.vaccinesNone)}
       </Card>
+      <Outside />
       <SharingCards />
     </>
   );

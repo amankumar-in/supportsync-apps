@@ -28,8 +28,8 @@ export function newSecureEmail(input: SecureInput, agency: { name: string; phone
   return {
     token, expires,
     outside: es
-      ? { subject: `${who} le envió un correo seguro`, body: `${who} le envió un correo seguro.\n\nAbra su correo seguro: ${link}\n\nNecesitará una contraseña. ${who} se la dará por separado. Si no la tiene, ${call}. Este enlace vence el ${day}.\n\n--\n${who}\nSi recibió esto por error, bórrelo y ${call}.` }
-      : { subject: `${who} sent you a secure email`, body: `${who} sent you a secure email.\n\nOpen your secure email: ${link}\n\nYou’ll need a password. ${who} will give it to you separately. If you don’t have it, ${call}. This link expires on ${day}.\n\n--\n${who}\nIf you got this by mistake, delete it and ${call}.` },
+      ? { subject: `${who} le envió un correo seguro`, body: `${who} le envió un correo seguro. Para proteger su privacidad, se abre en una página segura.\n\nAbrir el correo seguro: ${link}\n\nNecesitará una contraseña. ${who} se la dará por separado. Si no la tiene, ${call}.\n\nEl enlace vence el ${day}.\n\n--\n${who}\nSi recibió este correo por error, bórrelo y ${call}. Gracias.` }
+      : { subject: `${who} sent you a secure email`, body: `${who} sent you a secure email. To protect your privacy, it opens on a secure page.\n\nOpen secure email: ${link}\n\nYou’ll need a password, which ${who} will give you separately. If you don’t have it, please ${call}.\n\nThe link expires on ${day}.\n\n--\n${who}\nIf you received this email by mistake, please delete it and ${call}. Thank you.` },
   };
 }
 

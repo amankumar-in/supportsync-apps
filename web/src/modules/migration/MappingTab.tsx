@@ -9,6 +9,8 @@ import { act } from '../cards/data';
 import { Loadable } from '../clinical/shared';
 import { ColumnTable } from '../imports/ColumnTable';
 import type { ColumnMap } from '../imports/data';
+import { NewField, type NewFor } from '../imports/NewField';
+import { useMeta } from '../../lib/meta';
 import { Section } from './bits';
 import { useMigration, type Detail, type MappingView, type Sheet, type View } from './data';
 import { Facts, Nothing, Status as Tag } from '../../ui/Page';
@@ -29,7 +31,7 @@ export function MappingTab({ view, detail }: { view: View; detail: Detail }) {
           {!wide && draft && <Alert type="info" showIcon className="ss-gap-bottom" title="Field mapping needs a wider screen." />}
           <Row gutter={[24, 0]}>
             <Col xs={24} md={6} xl={5}>{wide ? <Menu mode="inline" selectedKeys={[sheet?.file_name ?? 'staff']} onClick={(e) => setAt(e.key)} items={nav} /> : <Select className="ss-full ss-gap-bottom" aria-label="File" value={sheet?.file_name ?? 'staff'} onChange={setAt} options={[...m.sheets.map((s) => ({ value: s.file_name, label: s.label })), { value: 'staff', label: 'Staff names' }]} />}</Col>
-            <Col xs={24} md={18} xl={19}>{sheet ? <SheetEditor key={sheet.file_name} sheet={sheet} editable={editable} busy={busy !== null} onSave={(columns, special) => void step('set_migration_sheet', { file_name: sheet.file_name, object: sheet.object, columns, special })} /> : <StaffNames id={p.id} lead={lead} />}</Col>
+            <Col xs={24} md={18} xl={19}>{sheet ? <SheetEditor key={sheet.file_name} sheet={sheet} editable={editable} busy={busy !== null} onSave={(columns, special) => step('set_migration_sheet', { file_name: sheet.file_name, object: sheet.object, columns, special })} /> : <StaffNames id={p.id} lead={lead} />}</Col>
           </Row>
           <Modal open={publishing} title={`Publish version ${m.mapping.version}`} okText="Publish" okButtonProps={{ disabled: m.mapping.version > 1 && !reason.trim(), loading: busy !== null }} onCancel={() => setPublishing(false)} onOk={async () => { if (await step('publish_migration_mapping', { reason })) { setPublishing(false); setReason(''); } }} width={440} destroyOnHidden><Form layout="vertical"><Form.Item label="What changed" required={m.mapping.version > 1}><Input.TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Form.Item></Form></Modal>
         </>
@@ -37,14 +39,15 @@ export function MappingTab({ view, detail }: { view: View; detail: Detail }) {
     }}</Loadable>
   );
 }
-function SheetEditor({ sheet: s, editable, busy, onSave }: { sheet: Sheet; editable: boolean; busy: boolean; onSave: (columns: ColumnMap[], special: Record<string, string>) => void }) {
-  const change = (column: string, patch: Partial<ColumnMap>) => onSave(s.columns.map((c) => (c.column === column ? (patch.field !== undefined && patch.field !== c.field ? { column, field: patch.field } : { ...c, ...patch }) : c)), s.special); const usedAs = (h: string) => s.specials.filter((x) => s.special[x.key] === h).map((x) => x.label).join(', ') || undefined;
+function SheetEditor({ sheet: s, editable, busy, onSave }: { sheet: Sheet; editable: boolean; busy: boolean; onSave: (columns: ColumnMap[], special: Record<string, string>) => Promise<unknown> }) {
+  const { can } = useMeta(); const [adding, setAdding] = useState<NewFor | null>(null); const change = (column: string, patch: Partial<ColumnMap>) => onSave(s.columns.map((c) => (c.column === column ? (patch.field !== undefined && patch.field !== c.field ? { column, field: patch.field } : { ...c, ...patch }) : c)), s.special); const usedAs = (h: string) => s.specials.filter((x) => s.special[x.key] === h).map((x) => x.label).join(', ') || undefined;
   return (
     <>
       {s.problems.length > 0 && editable && <Alert type="warning" showIcon className="ss-gap-bottom" title={s.problems.join(' ')} />}
       <Section title={s.name}>
-        {editable ? <Form layout="vertical"><Row gutter={16}>{s.specials.map((x) => <Col key={x.key} xs={24} sm={12} xl={8}><Form.Item label={x.label} required={x.key === 'external_id' || (x.key === 'file' && s.object === 'legacy_record')}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Column" value={s.special[x.key]} onChange={(v) => onSave(s.columns, Object.fromEntries(Object.entries({ ...s.special, [x.key]: v }).filter(([, y]) => y)) as Record<string, string>)} options={s.headers.map((h) => ({ value: h, label: h }))} /></Form.Item></Col>)}</Row></Form> : <Facts items={s.specials.filter((x) => s.special[x.key]).map((x) => [x.label, s.special[x.key]] as [string, string])} />}
-        <ColumnTable reasons rows={s.rows} busy={busy} readOnly={!editable} options={s.options} fields={s.fields.map((f) => ({ value: f.key, label: f.label, type: f.type, required: f.required }))} onChange={change} columns={s.columns.map((c) => { const p = s.profile[c.column]; return { column: c.column, samples: p?.samples ?? [], filled: p?.filled ?? 0, distinct: p?.distinct ?? 0, map: c, words: s.words[c.column] ?? [], ask_date_order: Boolean((p?.dates?.ambiguous || p?.dates?.mixed) && !c.date_order), used: usedAs(c.column) }; })} />
+        {editable ? <Form layout="vertical"><Row gutter={16}>{s.specials.map((x) => <Col key={x.key} xs={24} sm={12} xl={8}><Form.Item label={x.label} required={x.key === 'external_id' || (x.key === 'file' && s.object === 'legacy_record')}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Column" value={s.special[x.key]} onChange={(v) => void onSave(s.columns, Object.fromEntries(Object.entries({ ...s.special, [x.key]: v }).filter(([, y]) => y)) as Record<string, string>)} options={s.headers.map((h) => ({ value: h, label: h }))} /></Form.Item></Col>)}</Row></Form> : <Facts items={s.specials.filter((x) => s.special[x.key]).map((x) => [x.label, s.special[x.key]] as [string, string])} />}
+        {adding && <NewField object={s.object} from={adding} onClose={() => setAdding(null)} onAdded={(key) => onSave(s.columns.map((c) => (c.column === adding.column ? { column: c.column, field: key } : c)), s.special)} />}
+        <ColumnTable reasons onNew={editable && can('setup.customize') && !s.object.startsWith('legacy_') ? setAdding : undefined} rows={s.rows} busy={busy} readOnly={!editable} options={s.options} fields={s.fields.map((f) => ({ value: f.key, label: f.label, type: f.type, required: f.required }))} onChange={(column, patch) => void change(column, patch)} columns={s.columns.map((c) => { const p = s.profile[c.column]; return { column: c.column, samples: p?.samples ?? [], filled: p?.filled ?? 0, distinct: p?.distinct ?? 0, map: c, words: s.words[c.column] ?? [], ask_date_order: Boolean((p?.dates?.ambiguous || p?.dates?.mixed) && !c.date_order), used: usedAs(c.column) }; })} />
       </Section>
       {s.preview.length > 0 && <Section title="First rows"><DataTable<string[]> rowKey={(r) => r.join('|')} size="small" pagination={false} opens={null} dataSource={s.preview} scroll={{ x: 'max-content' }} columns={s.headers.map((h, i) => ({ title: <>{h}<div className="im-sample">{s.fields.find((f) => f.key === s.columns.find((c) => c.column === h)?.field)?.label ?? usedAs(h) ?? 'Not imported'}</div></>, key: h, render: (_: unknown, r: string[]) => <span className="im-cell">{r[i]}</span> }))} /></Section>}
     </>

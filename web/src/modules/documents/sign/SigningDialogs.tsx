@@ -1,6 +1,6 @@
 // The signing settings and sending one template to many people, both opened from the inbox.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Tabs } from 'antd';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
@@ -9,9 +9,15 @@ import { LookupInput } from '../../../platform/FieldInput';
 import { searchBox } from '../../../ui/Choose';
 import { Nothing, Notice } from '../../../ui/Page';
 import { errorText } from '../api';
-import type { SigningSettings } from './types';
+import type { SigningSettings, WordingKey } from './types';
 // The template page opens a drawer from here too, so the styles come with it.
 import '../../../styles/documents-sign.css';
+
+/** What an agency can say in its own words. The placeholder shows what is said without them. */
+const WORDS: Array<{ key: WordingKey; label: string; most: number; long?: boolean }> = [
+  { key: 'ask_subject', label: 'Subject of the request', most: 90 }, { key: 'ask', label: 'Request to sign', most: 160 }, { key: 'welcome', label: 'Greeting on the signing page', most: 400, long: true },
+  { key: 'thanks', label: 'Thank-you after signing', most: 400, long: true }, { key: 'copy_subject', label: 'Subject when the signed copy is ready', most: 90 }, { key: 'copy', label: 'Message when the signed copy is ready', most: 160 },
+];
 
 export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const { message } = App.useApp();
@@ -22,8 +28,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   const save = async () => {
     setBusy(true); setProblem(null);
-    try { await api('/api/esign/settings', { method: 'PUT', json: await form.validateFields() }); await client.invalidateQueries({ queryKey: ['signing-settings'] }); message.success('Settings saved'); onClose(); }
-    catch (e) { if (e instanceof ApiError && e.fields.length) form.setFields(e.fields.map((f) => ({ name: f.path as keyof SigningSettings, errors: [f.message] }))); else if (e instanceof Error) setProblem(e.message); } finally { setBusy(false); }
+    try { await form.validateFields(); await api('/api/esign/settings', { method: 'PUT', json: form.getFieldsValue() }); await client.invalidateQueries({ queryKey: ['signing-settings'] }); message.success('Settings saved'); onClose(); }
+    catch (e) { if (e instanceof ApiError && e.fields.length) form.setFields(e.fields.map((f) => ({ name: f.path.split('.') as never, errors: [f.message] }))); else if (e instanceof Error) setProblem(e.message); } finally { setBusy(false); }
   };
   const days = (label: string, name: keyof SigningSettings, min: number, max: number) => <Form.Item label={label} name={name} rules={[{ required: true, message: `${label} is required.` }]}><InputNumber className="ss-full" min={min} max={max} precision={0} /></Form.Item>;
   return (
@@ -37,8 +43,15 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             {days('Days before the first reminder', 'first_reminder_days', 0, 60)}
             {days('Days between reminders', 'reminder_days', 0, 30)}
           </div>
-          <Form.Item name="require_meaning" valuePropName="checked"><Checkbox>Require staff to state the meaning of their signature</Checkbox></Form.Item>
+          <Form.Item name="require_meaning" valuePropName="checked" extra="Also when they sign notes, assessments, care plans, and prescriptions. They enter their password or signing PIN each time."><Checkbox>Staff say what their signature means: author, reviewer, or approver</Checkbox></Form.Item>
           <Form.Item label="Lawyer approval of the electronic records notice" name="disclosure_approval" extra={data.disclosure_approval ? undefined : 'Until a lawyer approves it, this default wording is only a template.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
+          <Form.Item label="Federal e-signature law covers health consents" name="law_confirmed" extra={data.law_confirmed ? undefined : 'Not confirmed. Enter who confirmed it and when.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
+          <h3 className="sg-words-title">Your wording</h3>
+          <Tabs items={(['en', 'es'] as const).map((l) => ({ key: l, label: l === 'en' ? 'English' : 'Spanish', forceRender: true, children: <>
+            {WORDS.map((w) => <Form.Item key={w.key} label={w.label} name={['wording', l, w.key]}>{w.long ? <Input.TextArea autoSize={{ minRows: 2 }} maxLength={w.most} /> : <Input maxLength={w.most} placeholder={data.standard_wording[l][w.key]} />}</Form.Item>)}
+            {l === 'es' && <Form.Item label="Spanish checked by" name={['wording', 'es_reviewed_by']} extra="Your Spanish is used after a qualified translator has checked it. Changed wording has to be checked again."><Input maxLength={200} placeholder="Name and date" /></Form.Item>}
+          </> }))} />
+          <p className="sg-words-help">{'{agency}'} becomes your agency’s name. The private link and its last day are added to each message.</p>
         </Form>
       )}
     </Drawer>

@@ -45,7 +45,7 @@ export function CheckInPage() {
     <>
       {back}
       <h1 className="pt-hello">{t.checkIn}</h1>
-      <p>{longDate(q.data.start.slice(0, 10), lang)}</p>
+      <p>{longDate(q.data.start, lang, q.data.time_zone)}</p>
       {q.data.done && <Card><p className="pt-ok" role="status"><CheckCircleFilled /> {t.checkDone}</p></Card>}
       {q.data.steps.map((s) => <One key={s.key} id={id} step={s} onDone={() => void client.invalidateQueries({ queryKey: ['portal-checkin', id] })} />)}
       {q.data.bill && <Card><Link to="/my/bills"><Button size="large" block>{t.checkBill}</Button></Link></Card>}

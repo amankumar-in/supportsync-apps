@@ -43,7 +43,7 @@ if (!agency.npi || !agency.tax_id || !agency.address?.street || !agency.phone) {
 
 // 2. The demo administrator signs notes in walk-throughs, so they need a staff type: without one no code can be chosen.
 const typed = await query(`update o_staff_profile p set staff_classification = 'non_clinical' from membership m, role r
-   where m.agency_id = p.agency_id and m.user_id = p.user_id and r.id = m.role_id and p.agency_id = $1 and p.deleted_at is null and r.key = 'agency_admin' and p.staff_classification is null returning p.id`, [agency.id]);
+   where m.agency_id = p.agency_id and m.user_id = p.user_id and r.id = m.role_id and p.agency_id = $1 and p.deleted_at is null and coalesce(r.based_on, r.key) = 'agency_admin' and p.staff_classification is null returning p.id`, [agency.id]);
 if (typed.length) done.push(`staff type "non-clinical" for ${typed.length} administrator(s) with none`);
 
 // 3. Amounts on the demo plan contract, in the way the plan's guide says it pays: one case rate per member per calendar

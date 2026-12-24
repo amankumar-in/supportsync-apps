@@ -144,8 +144,8 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
   if (type === 'short_text' || type === 'long_text') {
     return (
       <div className="clb-grid2">
-        {num('minLength', 'Fewest characters')}{num('maxLength', 'Most characters')}
-        {type === 'short_text' && <Row label="Input mask" htmlFor="clb-v-mask" help="9 is a digit, A a letter, * either"><Select id="clb-v-mask" disabled={disabled} allowClear placeholder="None" value={v.mask} onChange={(value) => put({ mask: value })} options={[{ value: 'phone', label: 'Phone' }, { value: 'zip', label: 'ZIP code' }, { value: 'ssn', label: 'Social Security number' }, { value: 'cin', label: 'Medi-Cal CIN (not confirmed)' }, { value: '99/99/9999', label: 'Date' }]} /></Row>}
+        {num('minLength', 'Minimum length')}{num('maxLength', 'Maximum length')}
+        {type === 'short_text' && <Row label="Input mask" htmlFor="clb-v-mask" help="Use 9 for a digit, A for a letter, * for either"><Select id="clb-v-mask" disabled={disabled} allowClear placeholder="None" value={v.mask} onChange={(value) => put({ mask: value })} options={[{ value: 'phone', label: 'Phone' }, { value: 'zip', label: 'ZIP code' }, { value: 'ssn', label: 'Social Security number' }, { value: 'cin', label: 'Medi-Cal CIN (not confirmed)' }, { value: '99/99/9999', label: 'Date' }]} /></Row>}
         <Row label="Pattern (regex)" htmlFor="clb-v-pattern"><Input id="clb-v-pattern" disabled={disabled} className="clb-mono" value={v.pattern ?? ''} onChange={(e) => put({ pattern: e.target.value })} /></Row>
         <Row label="Pattern error message" htmlFor="clb-v-pm"><Input id="clb-v-pm" disabled={disabled} value={text(v.patternMessage)} onChange={(e) => put({ patternMessage: e.target.value })} /></Row>
         {common}

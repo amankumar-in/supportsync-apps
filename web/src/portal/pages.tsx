@@ -1,9 +1,10 @@
 import { useTyped } from '../lib/typed';
 import type { ReactNode } from 'react';
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
+import { ReferCard } from './refer';
 import type { Strings } from './strings';
 import { CalendarOutlined, CarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, GlobalOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
@@ -78,6 +79,7 @@ function saveToCalendar(a: Appointment, title: string) {
 function VisitCard({ a, main, onDone, joinMinutes }: { a: Appointment; joinMinutes: number; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
+  const queries = useQueryClient();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
   const [note, setNote] = useState(''); useTyped('visit-note', note, setNote);
   const [busy, setBusy] = useState(false);
@@ -98,6 +100,7 @@ function VisitCard({ a, main, onDone, joinMinutes }: { a: Appointment; joinMinut
   return (
     <Card>
       <VisitLines a={a} />
+      {a.place_locked && <Button type="link" className="pt-link" icon={<EnvironmentOutlined />} onClick={() => void papi('/api/portal/appointments/unlock', { json: {} }).then(() => queries.invalidateQueries()).catch((e: unknown) => void message.error(say(e, t)))}>{t.showPlace}</Button>}
       {a.offered && <Tag color="blue" variant="filled">{t.offered}</Tag>}
       {a.waiting_for_approval && <Tag color="gold" variant="filled">{t.waitingApproval}</Tag>}
       {a.response === 'confirmed' && <p className="pt-ok"><CheckCircleFilled /> {t.confirmed}</p>}
@@ -375,7 +378,7 @@ function ContactSwitches({ p, save }: { p: Prefs; save: (patch: Partial<Prefs>) 
   );
 }
 
-type SettingsPart = 'reach' | 'language' | 'helpers' | 'sign-in' | 'records' | 'grievance' | 'leave';
+type SettingsPart = 'reach' | 'language' | 'helpers' | 'sign-in' | 'records' | 'grievance' | 'refer' | 'leave';
 
 export function SettingsPage({ me }: { me: Me }) {
   const { t, lang, setLang } = usePortal();
@@ -388,7 +391,7 @@ export function SettingsPage({ me }: { me: Me }) {
   const p = prefs.data;
   const rows: Array<[string, string, boolean]> = [
     ['/my/profile', t.profile, self], ['/my/settings/reach', t.reachMe, self], ['/my/settings/language', t.readLanguage, true], ['/my/settings/helpers', t.helpers, self],
-    ['/my/settings/sign-in', t.signInPart, true], ['/my/settings/records', t.recordsPart, true], ['/my/settings/grievance', t.grievancePart, true], ['/my/settings/leave', t.leavePart, true],
+    ['/my/settings/sign-in', t.signInPart, true], ['/my/settings/records', t.recordsPart, true], ['/my/settings/grievance', t.grievancePart, true], ['/my/settings/refer', t.referPart, self], ['/my/settings/leave', t.leavePart, true],
   ];
   if (!part) {
     return (
@@ -450,6 +453,7 @@ export function SettingsPage({ me }: { me: Me }) {
         </>
       )}
       {part === 'grievance' && <GrievanceCard helper={!self} />}
+      {part === 'refer' && self && <ReferCard />}
       {part === 'sign-in' && <><PasskeyCard /><SecurityCard /></>}
       {part === 'leave' && (
         <>

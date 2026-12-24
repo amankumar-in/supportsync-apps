@@ -185,7 +185,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
 
     // The disagreement puts this one form on hold: its reason and what clears it are on record, with one task for a named person.
     const held = (await forms.view(intake, id)).holds;
-    expect(held).toEqual([expect.objectContaining({ code: 'conflicting_facts', reason: expect.stringMatching(/Records disagree about: .*Date of Birth/), clearsWhen: expect.stringMatching(/Correct the record/) })]);
+    expect(held).toEqual([expect.objectContaining({ code: 'conflicting_facts', reason: expect.stringMatching(/Records disagree about: .*Date of Birth/), clearsWhen: expect.stringMatching(/Correct the wrong record/) })]);
     await forms.save(intake, id, { text: {} });
     const tasks = await db.query<{ subject: string; source: string; assignee_id: string; description: string }>(`select subject, source, assignee_id, description from o_task where agency_id = $1 and source_key = $2`, [intake.agency.id, `form_hold:${id}:conflicting_facts`]);
     expect(tasks).toHaveLength(1);
@@ -423,7 +423,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(forms.save(intake, id, { text: { Text623: 'Changed while waiting' } })).rejects.toThrow(/with its reviewer/);
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/waiting for its reviewer/);
     await expect(forms.decideReview(intake, id, 'approved')).rejects.toThrow(/cannot review your own work/);
-    await expect(forms.decideReview(supervisor, id, 'returned', ' ')).rejects.toThrow(/Say what needs to change/);
+    await expect(forms.decideReview(supervisor, id, 'returned', ' ')).rejects.toThrow(/Enter what needs to change/);
     // Returned: the author gets a task, changes the form and sends it again; the same review item reopens.
     const supervision = await import('../../src/modules/clinical/supervision.js');
     const [item] = await db.query<{ id: string }>(`select id from o_review_item where agency_id = $1 and object = 'plan_form' and record_id = $2 and status = 'pending'`, [intake.agency.id, id]);
@@ -544,7 +544,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await forms.save(intake, id, { checks: Object.fromEntries([pick('SUD_PART2', false), pick('HOUSING', true), pick('MENTAL_HEALTH', true), pick('IDD', false), pick('HIV', false)]) });
     await expect(forms.finalize(intake, id, sign)).rejects.toThrow(/Mark the member’s answer for every permission.*Missing: 1 of 6/);
     await forms.save(intake, id, { checks: Object.fromEntries([pick('GENETIC', false)]) });
-    await expect(forms.finalize(intake, id, sign)).rejects.toThrow(/choice about text and phone contact/);
+    await expect(forms.finalize(intake, id, sign)).rejects.toThrow(/text and phone contact choice/);
     await forms.save(intake, id, { checks: { [set.choices!.contact!.control]: set.choices!.contact!.yes!, [set.choices!.contactHow!.control]: 'Text only' } });
     await expect(forms.finalize(intake, id, { ...sign, consent: undefined })).rejects.toThrow(/Signer name and date signed are required/);
     v = await forms.finalize(intake, id, sign);
@@ -631,7 +631,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W3333333', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
     const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id; const three = async () => { const v = await forms.view(intake, id); return [v.review?.status ?? null, v.billing?.status ?? null, v.answer?.value ?? null]; };
     expect(await three()).toEqual([null, null, null]); expect((await forms.view(biller, id)).can.billing).toBe(true); expect((await forms.view(readOnly, id)).can.billing).toBe(false);
-    await expect(record(readOnly, { form_id: id, status: 'ready' })).rejects.toThrow(); await expect(record(biller, { form_id: id, status: 'not_ready' })).rejects.toThrow(/what is missing/);
+    await expect(record(readOnly, { form_id: id, status: 'ready' })).rejects.toThrow(); await expect(record(biller, { form_id: id, status: 'not_ready' })).rejects.toThrow(/Missing information is required/);
     expect((await record(biller, { form_id: id, status: 'not_ready', note: 'No visit date' })).billing).toMatchObject({ status: 'not_ready', by: 'Bo Biller', note: 'No visit date' }); expect(await three()).toEqual([null, 'not_ready', null]);
     await db.query(`update o_plan_form set review_status = 'approved' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', null]);
     await db.query(`update o_plan_form set status = 'rejected', answer = 'rejected', answered_on = '2027-01-20' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', 'rejected']);

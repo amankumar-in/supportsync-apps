@@ -87,6 +87,7 @@ export function compareResults(previous: ComparableResult | null, current: Compa
 }
 
 export const statusLabels: Record<string, string> = {
+  queued: 'Waiting for the payer',
   pending: 'Checking…', active: 'Active', inactive: 'Inactive', not_found: 'Member not found', rejected: 'Request rejected', payer_unavailable: 'Payer did not answer',
   error: 'Could not check', unknown: 'Answer unclear', unmatched: 'Answer could not be matched',
 };

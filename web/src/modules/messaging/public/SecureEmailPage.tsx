@@ -12,12 +12,13 @@ import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
 import '../../../styles/messaging.css';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
-import { RichText } from '../rich';
+import { API_URL } from '../../../config';
+import { picturesIn, RichText } from '../rich';
 import { useSpanish } from '../../../lib/spanish';
 
 const W = {
-  en: { title: 'You have a secure email', why: (a: string) => `Type the password ${a} gave you. It was not sent by email.`, help: (p: string) => `No password? Call ${p}.`, password: 'Password', open: 'Open', wrong: 'Incorrect password.', left: (n: number) => (n === 1 ? '1 try left.' : `${n} tries left.`), many: 'Too many wrong passwords. Try again in 15 minutes.', gone: 'This link has expired or was withdrawn', callAt: (a: string, p: string) => `Call ${a} at ${p} and ask for a new one.`, busy: 'Too many tries. Wait a minute, then try again.', again: 'Try again', call: 'Call the office that sent it and ask for a new one.', from: (n: string) => `From ${n}`, ends: (d: string) => `You can read this until ${d}.`, files: 'Files', reply: (p: string) => `To reply, call${p ? ` ${p}` : ' the office'}. Do not reply to the email.` },
-  es: { title: 'Tiene un correo seguro', why: (a: string) => `Escriba la contraseña que le dio ${a}. No se envió por correo.`, help: (p: string) => `¿No tiene la contraseña? Llame al ${p}.`, password: 'Contraseña', open: 'Abrir', wrong: 'Contraseña incorrecta.', left: (n: number) => (n === 1 ? 'Queda 1 intento.' : `Quedan ${n} intentos.`), many: 'Demasiados intentos. Pruebe otra vez en 15 minutos.', gone: 'Este enlace venció o fue retirado', callAt: (a: string, p: string) => `Llame a ${a} al ${p} y pida uno nuevo.`, busy: 'Demasiados intentos. Espere un minuto y pruebe otra vez.', again: 'Probar otra vez', call: 'Llame a la oficina que lo envió y pida uno nuevo.', from: (n: string) => `De ${n}`, ends: (d: string) => `Puede leerlo hasta el ${d}.`, files: 'Archivos', reply: (p: string) => `Para contestar, llame${p ? ` al ${p}` : ' a la oficina'}. No responda al correo.` },
+  en: { title: 'You have a secure email', why: (a: string) => `Type the password ${a} gave you. It was not sent by email.`, help: (p: string) => `No password? Call ${p}.`, password: 'Password', unsaved: 'The file could not be downloaded. Try again.', open: 'Open', wrong: 'Incorrect password.', left: (n: number) => (n === 1 ? '1 try left.' : `${n} tries left.`), many: 'Too many wrong passwords. Try again in 15 minutes.', gone: 'This link has expired or was withdrawn', callAt: (a: string, p: string) => `Call ${a} at ${p} and ask for a new one.`, busy: 'Too many tries. Wait a minute, then try again.', again: 'Try again', call: 'Call the office that sent it and ask for a new one.', from: (n: string) => `From ${n}`, ends: (d: string) => `You can read this until ${d}.`, files: 'Files', reply: (p: string) => `To reply, call${p ? ` ${p}` : ' the office'}. Do not reply to the email.` },
+  es: { title: 'Tiene un correo seguro', why: (a: string) => `Escriba la contraseña que le dio ${a}. No se envió por correo.`, help: (p: string) => `¿No tiene la contraseña? Llame al ${p}.`, password: 'Contraseña', unsaved: 'No se pudo descargar el archivo. Pruebe otra vez.', open: 'Abrir', wrong: 'Contraseña incorrecta.', left: (n: number) => (n === 1 ? 'Queda 1 intento.' : `Quedan ${n} intentos.`), many: 'Demasiados intentos. Pruebe otra vez en 15 minutos.', gone: 'Este enlace venció o fue retirado', callAt: (a: string, p: string) => `Llame a ${a} al ${p} y pida uno nuevo.`, busy: 'Demasiados intentos. Espere un minuto y pruebe otra vez.', again: 'Probar otra vez', call: 'Llame a la oficina que lo envió y pida uno nuevo.', from: (n: string) => `De ${n}`, ends: (d: string) => `Puede leerlo hasta el ${d}.`, files: 'Archivos', reply: (p: string) => `Para contestar, llame${p ? ` al ${p}` : ' a la oficina'}. No responda al correo.` },
 };
 type Lang = keyof typeof W;
 type Who = { agency: string; phone: string | null; branding: { logoUrl: string; logoNamed: boolean } | null };
@@ -30,12 +31,17 @@ export function SecureEmailPage() {
   const q = useQuery({ queryKey: ['secure-email', token], queryFn: () => api<Shown>(base, { json: {} }), retry: false, staleTime: Infinity });
   const opening = useMutation({ mutationFn: (password: string) => api<Shown>(base, { json: { password } }) });
   const failed = opening.error instanceof ApiError ? opening.error.status : null; const password = opening.variables ?? '';
+  const [unsaved, setUnsaved] = useState(false); const load = (id: string) => fetch(`${API_URL}${base}/file`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password, file_id: id }) });
   const save = async (id: string, name: string) => {
-    const r = await fetch(`${base}/file`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password, file_id: id }) });
-    if (!r.ok) return;
+    const r = await load(id).catch(() => null); setUnsaved(!r?.ok);
+    if (!r?.ok) return;
     const url = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
   };
   const p = opening.data ?? q.data;
+  // Pictures in the words are read with the same password as the files, and are not listed a second time.
+  const doc = p && !p.locked ? p.doc : null; const inWords = picturesIn(doc); const loose = p && !p.locked ? p.files.filter((f) => !inWords.includes(f.id)) : []; const pics = inWords.join(' ');
+  const seen = useQuery({ queryKey: ['secure-email-pictures', token, pics], enabled: pics !== '', staleTime: Infinity, retry: false, queryFn: async () => Object.fromEntries(await Promise.all(pics.split(' ').map(async (id) => { const r = await load(id); return [id, r.ok ? URL.createObjectURL(await r.blob()) : ''] as const; }))) });
+  const pictures: Record<string, string> = seen.data ?? {};
   // A link that has ended still says who to call, when it was one we made.
   const ended = (q.error instanceof ApiError ? q.error.details : opening.error instanceof ApiError ? opening.error.details : {}) as { agency?: string; phone?: string | null };
   const left = opening.error instanceof ApiError ? Number(opening.error.details.left ?? 10) : 10;
@@ -57,8 +63,8 @@ export function SecureEmailPage() {
         ) : (
           <article className="calb-checkin calb-intro se-read">
             <h1>{p.subject || t.title}</h1><p>{t.from(p.from)}</p>
-            {p.doc ? <RichText doc={p.doc} /> : <p className="ss-longtext">{p.body}</p>}
-            {p.files.length > 0 && <><h2>{t.files}</h2><ul className="se-files">{p.files.map((f) => <li key={f.id}><Button block size="large" className="se-file" icon={<FileOutlined />} onClick={() => void save(f.id, f.name)}><span className="se-file-name">{f.name}</span><span className="se-file-fact">{[kind(f.mime, f.name), fileSize(f.size)].filter(Boolean).join(' · ')}</span></Button></li>)}</ul></>}
+            {p.doc ? <RichText doc={p.doc} picture={(id) => pictures[id]} /> : <p className="ss-longtext">{p.body}</p>}
+            {loose.length > 0 && <><h2>{t.files}</h2>{unsaved && <p role="alert">{t.unsaved}</p>}<ul className="se-files">{loose.map((f) => <li key={f.id}><Button block size="large" className="se-file" icon={<FileOutlined />} onClick={() => void save(f.id, f.name)}><span className="se-file-name">{f.name}</span><span className="se-file-fact">{[kind(f.mime, f.name), fileSize(f.size)].filter(Boolean).join(' · ')}</span></Button></li>)}</ul></>}
             <p>{t.ends(new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { dateStyle: 'long', timeZone: p.zone }).format(new Date(p.ends)))}</p>
             <p>{tappable(t.reply(p.phone ?? ''), p.phone)}</p>
           </article>

@@ -8,6 +8,7 @@ import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
+import { useOrigin } from '../../../platform/origin';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Page, Status } from '../../../ui/Page';
@@ -25,6 +26,7 @@ interface Template { id: string; name: string; standard: boolean; form?: FormRow
 const LICENSE_WORDS: Record<string, string> = { public_domain: 'Public domain', free_with_attribution: 'Free to use with credit', permission_needed: 'Permission needed', government_form: 'Government form', agency_owned: 'Our own form', not_recorded: 'License not recorded' };
 
 export function FormLibraryPage() {
+  const origin = useOrigin<FormRow>('forms', (r) => r.name);
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
   const { can, option } = useMeta(); const phone = useSize() === 'phone';
@@ -95,6 +97,7 @@ export function FormLibraryPage() {
               ...(phone ? [] : [{ title: 'Category', key: 'cat', className: 'ss-keep', render: (_: unknown, f: FormRow) => categoryLabel(f.category) }]),
               { title: 'Status', key: 'status', render: (_, f) => (f.wording_pending ? <Status tone="warn">Wording not loaded</Status> : f.license_confirm_needed && !f.license_confirmed_at ? <Status tone="warn">License not confirmed</Status> : <Status tone={f.status === 'published' ? 'good' : 'none'}>{f.status === 'published' ? `Version ${f.published_version}` : f.status === 'retired' ? 'Retired' : 'Draft'}</Status>) },
               ...(phone ? [] : [{ title: 'License', key: 'license', render: (_: unknown, f: FormRow) => LICENSE_WORDS[String(f.license_status)] ?? 'Not recorded' }, { title: 'Source', key: 'source', render: (_: unknown, f: FormRow) => [f.source_name, f.source_edition].filter(Boolean).join(', ') }, { title: 'Languages', key: 'lang', render: (_: unknown, f: FormRow) => languagesOf(f) }, { title: 'Published', key: 'pub', className: 'ss-keep', render: (_: unknown, f: FormRow) => formatDate(f.published_at) }]),
+              ...(phone ? [] : origin),
               { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[
                 ...(f.status !== 'draft' && can('form_response.view') ? [{ key: 'responses', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }] : []),
                 ...(build && f.license_status !== 'not_recorded' ? [{ key: 'copy', label: 'Clone', onClick: () => { setImporting(false); setCopyFrom(f); setNewOpen(true); } }] : []),
