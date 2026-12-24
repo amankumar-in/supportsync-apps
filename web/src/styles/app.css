@@ -738,7 +738,7 @@ td .pg-nothing p { margin-inline: auto; }
 /* Roles, what a person can do, and copying access */
 .rl-gap { margin-top: 24px; }
 .rl-note { margin: 0 0 12px; color: var(--ant-color-text-secondary); }
-.rl-level { width: min(260px, 100%); }
+.rl-level { width: min(var(--ss-side), 100%); }
 .rl-checks { display: grid; gap: 10px; }
 .rl-why { margin: 0; padding-left: 18px; }
 .rl-why li + li { margin-top: 6px; }
