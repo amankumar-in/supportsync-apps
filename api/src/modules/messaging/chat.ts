@@ -32,14 +32,13 @@ export interface ChatMessage { id: string; channel_id: string; parent_id: string
 
 const activeUsers = async (agencyId: string, ids: string[]) => (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [agencyId, ids])).map((r) => r.user_id);
 
-/** The first channel, `general`, holds everybody on staff, as a team's General channel does: it is made once, and each person is in it from their first visit. */
+/** The first channel, `general`, holds everybody on staff, as a team's General channel does. It is made once (the index refuses a second one),
+ *  and whoever joins the agency is added the next time anybody opens chat. */
 async function ensureGeneral(ctx: Ctx): Promise<void> {
   const at = now();
-  if (!(await query(`select 1 from chat_channel where agency_id = $1 and kind = 'channel' limit 1`, [ctx.agency.id])).length) {
-    await query(`insert into chat_channel (agency_id, kind, name, topic, is_private, created_by, created_at) values ($1,'channel','general','Announcements and questions for everyone',false,$2,$3)`, [ctx.agency.id, ctx.user.id, at]);
-  }
-  await query(`insert into chat_member (channel_id, agency_id, user_id, joined_at, last_read_at) select c.id, c.agency_id, $2, $3, $3 from chat_channel c
-    where c.agency_id = $1 and c.kind = 'channel' and c.name = 'general' and c.is_private = false and c.archived_at is null on conflict do nothing`, [ctx.agency.id, ctx.user.id, at]);
+  await query(`insert into chat_channel (agency_id, kind, name, topic, is_private, created_by, created_at) values ($1,'channel','general','Announcements and questions for everyone',false,$2,$3) on conflict do nothing`, [ctx.agency.id, ctx.user.id, at]);
+  await query(`insert into chat_member (channel_id, agency_id, user_id, joined_at, last_read_at) select c.id, c.agency_id, ms.user_id, $2::timestamptz, $2::timestamptz from chat_channel c join membership ms on ms.agency_id = c.agency_id and ms.status = 'active'
+    where c.agency_id = $1 and c.kind = 'channel' and c.name = 'general' and c.is_private = false and c.archived_at is null on conflict do nothing`, [ctx.agency.id, at]);
 }
 
 const isGeneral = (c: Pick<ChatChannel, 'kind' | 'name' | 'is_private'>) => c.kind === 'channel' && c.name === 'general' && !c.is_private;
@@ -233,6 +232,8 @@ export async function editMessage(ctx: Ctx, id: string, patch: { body?: string; 
 
 export async function markChannelRead(ctx: Ctx, channelId: string): Promise<void> {
   await query(`update chat_member set last_read_at = $3 where channel_id = $1 and user_id = $2 and agency_id = $4`, [channelId, ctx.user.id, now(), ctx.agency.id]);
+  // What was read in the conversation is read in the bell too.
+  await query(`update notification set read_at = $3 where agency_id = $1 and user_id = $2 and kind = 'chat' and read_at is null and link like $4`, [ctx.agency.id, ctx.user.id, now(), `/chat?c=${channelId}&%`]);
 }
 
 export async function searchChat(ctx: Ctx, q: string) {

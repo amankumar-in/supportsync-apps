@@ -156,6 +156,10 @@ registerDdl(
   `create index if not exists chat_message_search_idx on chat_message using gin (to_tsvector('simple', body))`,
   // What a message said before each edit, kept with the record (a deleted message keeps its words in `body`).
   `alter table chat_message add column if not exists history jsonb not null default '[]'`,
+  // One #general per agency. Two first visits at once could make two; the later one keeps its messages under another name.
+  `update chat_channel c set name = 'general-2' where c.kind = 'channel' and c.name = 'general' and not c.is_private and c.archived_at is null
+     and exists (select 1 from chat_channel o where o.agency_id = c.agency_id and o.kind = 'channel' and o.name = 'general' and not o.is_private and o.archived_at is null and (o.created_at, o.id) < (c.created_at, c.id))`,
+  `create unique index if not exists chat_channel_general_idx on chat_channel (agency_id) where kind = 'channel' and name = 'general' and not is_private and archived_at is null`,
 
   // ----- Notification centre (extends the platform's notification table) -----
   `alter table notification add column if not exists event text`,
