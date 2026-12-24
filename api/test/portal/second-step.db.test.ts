@@ -64,9 +64,9 @@ describe.skipIf(!url)('a second step after the password', () => {
     expect(await places(staff.cookies.join('; '))).toEqual({ places: ['staff'] });
     expect(await places(member.cookies.join('; '))).toEqual({ places: ['member'] });
     expect((await places('')).places).toBeUndefined();
-    // A member's session ends with the browser, whichever page they sign in on; a staff session is kept as before.
+    // Every sign-in ends with the browser, for members and for staff (PLAT-108).
     const session = (r: typeof member) => r.raw.find((c) => c.includes('session_token='))!;
-    expect(session(member)).not.toMatch(/max-age/i); expect(session(staff)).toMatch(/max-age/i);
+    expect(session(member)).not.toMatch(/max-age/i); expect(session(staff)).not.toMatch(/max-age|expires/i);
     // Neither side reaches the other's records.
     expect((await app.inject({ method: 'POST', url: '/api/o/member/query', payload: {}, headers: { cookie: member.cookies.join('; '), 'x-agency-id': agencyId } })).statusCode).toBe(403);
     expect((await app.inject({ url: '/api/portal/me', headers: { cookie: staff.cookies.join('; ') } })).statusCode).toBe(403);

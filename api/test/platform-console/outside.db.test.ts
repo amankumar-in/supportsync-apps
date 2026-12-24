@@ -54,7 +54,7 @@ describe.skipIf(!url)('a connected service', () => {
       const { patchPlatformInfo, NO_AGREEMENTS } = await import('../../src/modules/platform-console/tenant-info.js');
       await patchPlatformInfo(agency.real, { agreements: { ...NO_AGREEMENTS, textVendorSignedOn: '2026-01-02', textRegisteredOn: '2026-01-02', textReviewedOn: '2026-01-02', emailVendorSignedOn: '2026-01-02' } });
       // Nor before the service itself is approved in the register (PLAT-192).
-      const service = channel === 'sms' ? 'texting' : 'email'; const provider = channel === 'sms' ? 'twilio' : 'resend'; await db.query(`delete from pc_processor where service = $1`, [service]); const unlisted = await send(await queue(agency.real, channel, 'message')); expect([unlisted.status, mine()]).toEqual(['blocked', 0]); expect(unlisted.error).toContain('not in the register'); await (await import('../approve-service.js')).approveService(service, provider);
+      const service = channel === 'sms' ? 'texting' : 'email'; const provider = channel === 'sms' ? 'twilio' : 'zeptomail'; await db.query(`delete from pc_processor where service = $1`, [service]); const unlisted = await send(await queue(agency.real, channel, 'message')); expect([unlisted.status, mine()]).toEqual(['blocked', 0]); expect(unlisted.error).toContain('not in the register'); await (await import('../approve-service.js')).approveService(service, provider);
       expect((await send(await queue(agency.real, channel, 'message'))).simulated).not.toBe(true); expect(mine()).toBe(1);
     } finally { env.NODE_ENV = was; await (await import('../../src/modules/platform-console/tenant-info.js')).patchPlatformInfo(agency.real, { agreements: undefined as never }); }
   });
