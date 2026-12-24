@@ -133,9 +133,17 @@ export async function addReferralStatus(ctx: Ctx, id: string, input: { status: s
   if (problems.length) throw badRequest(problems.join(' '));
   return { referral: await loopEntry(ctx, referral, { status: input.status, on, reason: input.closureReason ?? null, note: input.note ?? null }), warnings, closureReasonLabel: input.status === 'loop_closed' ? loopClosureReasons[String(input.closureReason)]! : null };
 }
+/** The day on which the receiver took the referral on: the first entry that says so, or the first one that cannot come without it. Reports measure the time to acceptance with it. */
+const TAKEN_ON = new Set(['accepted', 'outreach_initiated', 'service_scheduled', 'service_provided']);
+const acceptance = (r: RecordRow, status: string, on: string, received = false) => (!r.accepted_on && (TAKEN_ON.has(status) || received) ? { accepted_on: on } : {});
+/** Referrals from before the field: the day is read from their status history. */
+export async function fillAcceptanceDates(): Promise<void> {
+  await query(`update o_referral_out r set accepted_on = h.on_day from (select o.id, min((e->>'on')::date) as on_day from o_referral_out o cross join lateral jsonb_array_elements(case when jsonb_typeof(o.status_history) = 'array' then o.status_history else '[]'::jsonb end) e
+    where o.accepted_on is null and (e->>'status' = any($1::text[]) or (e->>'status' = 'loop_closed' and e->>'closure_reason' = '1') or e->>'outcome' = 'connected') group by o.id) h where h.id = r.id`, [[...TAKEN_ON]]);
+}
 async function loopEntry(ctx: Ctx, referral: RecordRow, e: { status: string; on: string; reason: string | null; note: string | null; byPlan?: boolean }): Promise<RecordRow> {
   const entry: OwnEntry = { status: e.status, on: e.on, by: ctx.user.id, by_name: ctx.user.name, closure_reason: e.reason, note: e.note, recorded_at: now().toISOString(), ...(e.byPlan ? { source: 'plan' as const } : {}) }; const closed = e.status === 'loop_closed';
-  const saved = await sysUpdate(ctx, 'referral_out', referral.id, { status_history: [...((referral.status_history ?? []) as OwnEntry[]), entry], loop_status: e.status, last_status_on: e.on, stale_since: null,
+  const saved = await sysUpdate(ctx, 'referral_out', referral.id, { status_history: [...((referral.status_history ?? []) as OwnEntry[]), entry], loop_status: e.status, last_status_on: e.on, stale_since: null, ...acceptance(referral, e.status, e.on, closed && e.reason === '1'),
     ...(closed ? { closure_reason: e.reason, closed_on: e.on, follow_up_date: null, ...(e.reason === '1' && !referral.first_service_on ? { first_service_on: e.on } : {}) } : {}) });
   if (closed) await closeTask(ctx, `referral_out:${referral.id}:follow_up`); return saved;
 }
@@ -159,7 +167,7 @@ export async function ownStatus(ctx: Ctx, referral: RecordRow, input: { status: 
   const outcome = input.outcome ?? (option.closed && option.outcome === 'won' ? 'connected' : null); if (option.required?.includes('outcome') && !outcome) throw fieldError('outcome', 'Reason is required.');
   const entry: OwnEntry = { status: option.value, on, by: input.source === 'staff' ? ctx.user.id : 'receiver', by_name: input.byName, source: input.source, outcome, note: [input.reason, input.note].filter((x) => x?.trim()).join('. ') || null, recorded_at: now().toISOString() };
   const saved = await sysUpdate(ctx, 'referral_out', referral.id, {
-    status: option.value, status_history: [...history, entry], last_status_on: on, stale_since: null, ...(input.reason?.trim() ? { decline_reason: input.reason.trim() } : {}),
+    status: option.value, status_history: [...history, entry], last_status_on: on, stale_since: null, ...acceptance(referral, option.value, on, outcome === 'connected'), ...(input.reason?.trim() ? { decline_reason: input.reason.trim() } : {}),
     ...(option.closed ? { closed_on: on, follow_up_date: null, outcome, outcome_date: on, outcome_source: input.source, outcome_by: input.byName, outcome_notes: [referral.outcome_notes, input.note].filter(Boolean).join('\n') || null, ...(outcome === 'connected' && !referral.first_service_on ? { first_service_on: on } : {}) } : {}),
   });
   if (option.closed) for (const step of ['follow_up', 'answer', 'closed_to_partner']) await closeTask(ctx, `referral_out:${referral.id}:${step}`);

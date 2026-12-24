@@ -15,7 +15,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 15;
+export const LIBRARY_VERSION = 16;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -237,7 +237,7 @@ const ALL_REPORTS: LibraryReport[] = [
 ];
 ALL_REPORTS.find((r) => r.key === 'members_served_by_county_outside')!.audience = 'outside';
 // Community relations and leadership work with these without opening the referrals: they get the agency's totals.
-for (const key of ['referrals_by_source', 'referrals_by_organization']) ALL_REPORTS.find((r) => r.key === key)!.audience = 'totals';
+for (const key of ['referrals_by_source', 'referrals_by_program', 'referrals_by_organization']) ALL_REPORTS.find((r) => r.key === key)!.audience = 'totals';
 // Reports of how things stand today: the period of a dashboard would leave out records that still count.
 for (const key of ['caseload_by_manager_stage', 'ecm_populations_mix', 'members_by_age_band', 'members_by_county', 'members_by_gender', 'members_by_housing', 'members_by_language', 'members_by_race', 'members_served_by_county_outside', 'members_by_diagnosis', 'members_by_medication', 'member_credits', 'plan_forms_waiting']) {
   const { definition } = ALL_REPORTS.find((r) => r.key === key)!; definition.dashboardFields = { ...definition.dashboardFields, date: 'none' };
@@ -329,6 +329,14 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Follow-ups due this week', 'organization', [f('next_follow_up', 'relative', 'this_week')], noDate),
     tasks(), lib('lead_funnel'), lib('leads_by_source'), lib('pipeline_by_stage'), lib('partner_leaderboard'), lib('source_roi_by_campaign'),
   ], 'this_quarter'),
+  // Referral partners and closed loops, for a supervisor (EXCH-204, 205). Precedent: the referral dashboards of the large community referral networks: sent, accepted, days to acceptance, resolved.
+  dashboard('referral_results', 'Referral dashboard', 'Referrals received and sent, acceptance, results and open loops.', [], [
+    metric('Referrals received', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),
+    metric('Referrals sent', 'referral_out', [f('sent_on', 'is_not_empty')], { dashboardFields: { date: 'sent_on' } }, true),
+    metric('Referrals to review', 'referral', [RECEIVED, f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
+    metric('Referrals sent, no answer yet', 'referral_out', [f('sent_on', 'is_not_empty'), f('accepted_on', 'is_empty'), f('closed_on', 'is_empty')], noDate),
+    lib('referrals_by_program'), lib('referrals_by_organization'), lib('referrals_sent_by_need'), lib('referrals_sent_by_organization'), lib('referral_loops_open', 'Open loops, referrals received'), lib('sent_loops_open', 'Open loops, referrals sent'), lib('referral_loop_results', 'Closed loops, referrals received'), lib('sent_loops_closed', 'Closed loops, referrals sent'),
+  ], 'last_90_days'),
   dashboard('home_general', 'Agency overview', 'A general starting point for anyone.', [], [
     metric('My open tasks', 'task', myOpenTasks, noDate),
     metric('My overdue tasks', 'task', [...myOpenTasks, f('due_date', 'relative', 'past')], noDate),

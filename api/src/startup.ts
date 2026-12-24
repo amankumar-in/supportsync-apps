@@ -14,7 +14,7 @@ import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
 import { ensureStarterConsentForms, renameMemberWebsite } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
 import { ensureRetention } from './modules/compliance/keeping.js';
-import { moveReferralPaths } from './modules/clinical/referrals.js';
+import { fillAcceptanceDates, moveReferralPaths } from './modules/clinical/referrals.js';
 import { adoptAgreements } from './modules/partners/agreements.js';
 import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
@@ -85,6 +85,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'portal_requests', failed: 'Records requests from the member website could not be moved', run: adoptPortalRequests },
   { key: 'retention_schedule', failed: 'The retention schedule could not be made', run: () => ensureRetention() },
   { key: 'referral_paths', failed: 'Older outgoing referrals could not be given their status', run: moveReferralPaths },
+  { key: 'referral_acceptance', failed: 'Older outgoing referrals could not be given their acceptance date', run: fillAcceptanceDates },
   { key: 'partner_agreements', failed: 'Agreements of organizations could not be made records', run: adoptAgreements },
   { key: 'need_categories', failed: 'Starter need categories could not be made', run: () => ensureNeeds() },
   // The diagnosis codes that ship with the product, once per edition.
