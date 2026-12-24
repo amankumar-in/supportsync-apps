@@ -100,7 +100,7 @@ async function chosenWords(ctx: Ctx, asked: DashboardFilters | null | undefined)
 /** True when the file holds rows or groups about single members: it is marked as protected health information. */
 const namesMembers = (result: ReportResult, def: ReportDefinition, objects: Map<string, ResolvedObject>): boolean => Boolean(objects.get(def.object)?.base.phi) && (Boolean(result.details?.rows.length) || [...result.rowGroups, ...result.colGroups].some((x) => /(^|\.)member_id$/.test(x.field)));
 
-export async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, asked: DashboardFilters | null = null, extraNotes: string[] = []): Promise<ExportMeta> {
+async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, asked: DashboardFilters | null = null, extraNotes: string[] = []): Promise<ExportMeta> {
   const filters: string[] = []; let phi = false;
   if (def && def.object !== 'pack') {
     const [objects, picklists, people] = await Promise.all([loadObjects(ctx), reportPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);

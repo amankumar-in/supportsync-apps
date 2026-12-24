@@ -25,7 +25,7 @@ registerDdl(
 /** Every route that puts a staff member's signature on a record. */
 export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve', '/api/workforce/supervision/hours/decide', '/api/workforce/supervision/hours/:id/correct']);
 /** Downloads that name the people behind a sensitive matter. The password is asked for here whatever the agency chose for signatures. */
-export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row', '/api/compliance/reports/grievance-log', '/api/compliance/member-releases/:id/file']);
+export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row', '/api/compliance/reports/grievance-log']);
 /** Steps of a compliance item that need the password every time, whatever the agency chose for signatures. */
 export const GUARDED_STEPS = new Set(['legal_hold:release', 'retention_rule:approve', 'retention_rule:change', 'retention_rule:term', 'retention_rule:remove_term']);
 /** Risky steps that ask who is there when nobody proved it in the last 15 minutes: taking many records out, access and security settings, restricted records and
