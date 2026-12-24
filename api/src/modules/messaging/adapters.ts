@@ -7,7 +7,7 @@ import { splitQuoted } from './rich-text.js';
 
 export interface OutboundMessage {
   id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; /** The same words with the agency's logo and color. */ html?: string | null; from?: string | null;
-  /** Email only. */ moreTo?: string[]; cc?: string[]; bcc?: string[]; replyTo?: string | null; /** The sender's name; the address stays the connected one. */ fromName?: string | null;
+  /** Email only. */ moreTo?: string[]; cc?: string[]; bcc?: string[]; replyTo?: string | null; /** The sender's name; the address stays the connected one, or `fromAddress`. */ fromName?: string | null; /** The agency's own address, proven (own-domain.ts). */ fromAddress?: string | null;
   /** `content` is text, or the bytes of a file. */
   attachments?: Array<{ filename: string; content_type?: string; content: string | Buffer }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
 }
@@ -85,7 +85,7 @@ export const zeptoAdapter: DeliveryAdapter = {
   async send(message, fetchImpl = fetch) {
     if (!zeptoConfigured()) return failure('Email is not connected yet.', false);
     const files = (message.attachments ?? []).map((a) => ({ name: a.filename, mime_type: a.content_type || 'application/octet-stream', content: (typeof a.content === 'string' ? Buffer.from(a.content, 'utf8') : a.content).toString('base64') }));
-    const sender = person(message.from || namedSender(message.fromName, env.MAIL_FROM!));
+    const sender = person(message.from || namedSender(message.fromName, message.fromAddress ?? env.MAIL_FROM!));
     const body = JSON.stringify({
       from: sender, to: [message.to, ...(message.moreTo ?? [])].map(inbox), subject: message.subject || '(no subject)', textbody: message.body, ...(message.html ? { htmlbody: message.html } : {}),
       ...(message.cc?.length ? { cc: message.cc.map(inbox) } : {}), ...(message.bcc?.length ? { bcc: message.bcc.map(inbox) } : {}), ...(message.replyTo ? { reply_to: [person(message.replyTo)] } : {}),

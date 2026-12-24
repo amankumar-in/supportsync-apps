@@ -15,6 +15,9 @@ import { isSalesWorkspace, reachesOutside, vendorProblem } from '../platform-con
 import { startDueWording } from './template-tools.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
+import { ownSender } from './own-domain.js';
+import { neutralLinks } from '../portal/links.js';
+import type { AgencyRow } from '../../lib/context.js';
 import { vendorMissing } from '../platform-console/tenant-info.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
 import { askedFor, discreetWords, NO_NAME } from './discreet.js';
@@ -72,6 +75,8 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
 
 export interface Delivered { agencyId: string; channel: 'sms' | 'email'; address: string; memberId: string | null; userId: string | null; kind: string | null; messageId: string | null; broadcast: boolean; simulated: boolean; outboxId: string }
 const deliveredListeners: Array<(event: Delivered) => Promise<void>> = [];
+/** The agency's own address for this email. A discreet one, one about SupportSync itself and a setup email keep the SupportSync address. */
+export const fromAddressOf = async (agency: AgencyRow | null | undefined, email: { discreet: boolean; kind: string | null; product: boolean }): Promise<string | null> => (!agency || email.discreet || email.product || email.kind === 'onboarding' ? null : ownSender(agency));
 /** Other parts of the product hear about each message that really went out (for example to count it as a contact attempt). */
 export const onDelivered = (listener: (event: Delivered) => Promise<void>) => { deliveredListeners.push(listener); };
 /** For tests: the registered listeners. */
@@ -148,7 +153,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const asked = await askedFor(row.agency_id, row.member_id, channel, address); const answer = row.kind === 'optout_confirmation' || row.kind === 'help_reply'; const agency = asked.discreet || asked.unsafeToText ? await loadAgency(row.agency_id) : null;
     if (channel === 'sms' && asked.unsafeToText && !answer) return finish(row, 'blocked', { error: 'The number belongs to a member who is marked “Unsafe to text”. No text is sent, whatever it says.' });
     if (asked.discreet && agency) {
-      const settings = messagingSettings(agency); const name = settings.discreetName?.trim(); discreet = true; html = null;
+      const settings = messagingSettings(agency); const name = settings.discreetName?.trim(); discreet = true; html = null; body = neutralLinks(body);
       if (answer) body = body.replace(`${settings.displayName}: `, name ? `${name}: ` : '');
       else {
         const words = discreetWords(channel, row.kind === 'booking_code' ? 'code' : 'link', { text: body, name: settings.discreetName, phone: settings.helpPhone, onSite: asked.memberId ? await readsMessages(row.agency_id, { object: 'member', id: asked.memberId }) : false, lang: langOf(asked.lang), unsubscribeUrl: channel === 'email' ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}` : null });
@@ -197,7 +202,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   }
   // Written after the page with the logo is made from the same words: there the line stands under the name.
   if (channel === 'email' && !row.html && !discreet && row.kind !== 'onboarding' && row.meta.product !== true) { const agency = await loadAgency(row.agency_id); if (agency) body = withHeader(agency, body); }
-  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null, fromAddress: await fromAddressOf(await loadAgency(row.agency_id), { discreet, kind: row.kind, product: row.meta.product === true }) }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);

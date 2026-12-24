@@ -1,5 +1,6 @@
 // The same email with the agency's logo and color. The words are the plain text's own: nothing is added to them but the address and phone under the agency's name.
 // Mail programs know only old HTML: tables and styles on each element. The plain text always goes along, with every address written out.
+import { ownAddresses } from '../../lib/own-addresses.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { type Branding, checkColor, DEFAULT_BRAND, headLine, secondOf, uploaded } from '../setup/brand.js';
@@ -38,7 +39,7 @@ export const withHeader = (agency: Pick<AgencyRow, 'name' | 'phone' | 'branding'
 export function emailHtml(agency: Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 'settings'>, body: string, base: string, /** An email about SupportSync itself, such as a staff sign-in: its own logo and name. */ product = false): string {
   // An agency may send under a neutral name, so that an email gives nothing away on a shared screen. Then neither its logo nor its address may.
   const own = !product && messagingSettings(agency).displayName === agency.name; const b = (agency.branding ?? {}) as Branding; const color = own && /^#[0-9a-f]{6}$/i.test(b.primaryColor ?? '') ? checkColor(b.primaryColor!).nearest : DEFAULT_BRAND;
-  const at = body.lastIndexOf('\n\n--\n'); const [words, foot] = at < 0 ? [body, ''] : [body.slice(0, at), body.slice(at + 5)]; const ours = [base, publicBaseUrl()].filter(Boolean); const mine = (url: string) => ours.some((o) => url.startsWith(`${o}/`));
+  const at = body.lastIndexOf('\n\n--\n'); const [words, foot] = at < 0 ? [body, ''] : [body.slice(0, at), body.slice(at + 5)]; const ours = [base, publicBaseUrl(), ...ownAddresses.all().map((a) => `https://${a.host}`)].filter(Boolean); const mine = (url: string) => ours.some((o) => url.startsWith(`${o}/`));
   const spanish = SPANISH.test(words);
   const p = (text: string) => (text.trim() ? `<p style="margin:0 0 16px">${text.trim().split('\n').map((l) => linked(l, color)).join('<br>')}</p>` : '');
   /** An address of our own pages is a button. Any other stands in its sentence by its name. */

@@ -61,7 +61,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   });
   it('sends the same key once, waits for quiet hours, and gives up when it would come too late', async () => {
     const m = await person(); const a = await ask(m.id, { key: 'plan-1' }); expect(await ask(m.id, { key: 'plan-1' })).toMatchObject({ sent: true, again: true, messageId: (a as any).messageId }); const late = await person(); clock.setClockOffset(new Date('2026-12-24T06:00:00Z').getTime() - Date.now()); const held = await ask(late.id); expect(held).toMatchObject({ sent: true, waits: expect.stringMatching(/quiet hours/) }); expect((held as any).at.toISOString()).toBe('2026-12-24T17:00:00.000Z');
-    expect(await why((await person()).id, { notAfter: new Date('2026-12-24T10:00:00Z') })).toMatch(/after the time it is for/); expect(await ask((await person()).id, { notBefore: new Date('2026-12-24T18:00:00Z') })).toMatchObject({ sent: true, waits: null, at: new Date('2026-12-24T18:00:00Z') });
+    expect(await why((await person()).id, { notAfter: new Date('2026-12-24T10:00:00Z') })).toMatch(/before the time it refers to/); expect(await ask((await person()).id, { notBefore: new Date('2026-12-24T18:00:00Z') })).toMatchObject({ sent: true, waits: null, at: new Date('2026-12-24T18:00:00Z') });
   });
   it('uses an approved template with fields of the caller, and refuses one that is not approved, retired or missing a value', async () => {
     const m = await person(); const t = await make('message_template', { name: 'ZZTEST Notice', channel: 'sms', purpose: 'operational', body: 'Your visit is on {{visit.day}}.', approved: true, active: true, language: 'english' }); const by = { words: undefined, templateId: t.id, use: 'workflow_notice' as const };

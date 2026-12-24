@@ -10,6 +10,9 @@ import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
+import { limitTries } from '../lib/tries.js';
+import '../modules/messaging/domain-actions.js';
+import { noteReached } from '../modules/messaging/own-domain.js';
 import '../modules/messaging/member-files.js';
 import '../modules/messaging/mailboxes.js';
 import '../modules/messaging/outside-summary.js';
@@ -103,6 +106,8 @@ export async function messagingRoutes(app: FastifyInstance) {
     return messageFigures(ctx, days);
   });
 
+  // The start page of an agency's own address asks whose it is, and the check in Admin opens it to see that the address leads here.
+  app.get('/api/public/own-address', async (request, reply) => { limitTries(request, 'own-address', 60); reply.header('cache-control', 'no-store'); return noteReached((request.headers.host ?? '').toLowerCase().replace(/:443$/, '')); });
   app.get('/api/messaging/counts', async (request) => {
     const ctx = await requireMember(request);
     await chat.markPresent(ctx);

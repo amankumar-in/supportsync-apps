@@ -1,5 +1,6 @@
 // What the console controls for one agency or for all: single modules, a change of package before it is made, off switches, flags, the
 // payers that stand for a health plan, and the owner's go-ahead for real sending.
+import { agencyDomains, prepareDomain, present } from '../messaging/own-domain.js';
 import { gatesOf } from './gates.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -47,10 +48,16 @@ export async function controlRoutes(app: FastifyInstance) {
   app.delete<P>('/api/console/flags/:key', async (request) => { await archiveFlag(await flags(request), request.params.key!); return { ok: true }; });
 
   // ---- sending ----
-  app.get<P>('/api/console/agencies/:id/sending', async (request) => { await forAgency(request); const a = await loadAgency(request.params.id!); const info = platformInfo(a); const payers = await query<{ id: string; name: string; type: string | null }>(`select id, name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [a.id]); return { goAhead: info.goAhead, gates: await gatesOf(a), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), payers: await Promise.all(payers.map(async (p) => ({ ...p, plan: await planOfPayer(a, p.id), chosen: p.id in info.payerPlans }))) }; });
+  app.get<P>('/api/console/agencies/:id/sending', async (request) => { await forAgency(request); const a = await loadAgency(request.params.id!); const info = platformInfo(a); const payers = await query<{ id: string; name: string; type: string | null }>(`select id, name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [a.id]); return { goAhead: info.goAhead, gates: await gatesOf(a), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), payers: await Promise.all(payers.map(async (p) => ({ ...p, plan: await planOfPayer(a, p.id), chosen: p.id in info.payerPlans }))), domains: (await agencyDomains(a.id)).map((d) => ({ id: d.id, records: d.records, ready_by: d.ready_by, ready_at: d.ready_at, ...present(d, a) })) }; });
   app.put<P>('/api/console/agencies/:id/sending/payers/:payer', async (request) => {
     const o = await sure(request, 'production.switch'); const a = await loadAgency(request.params.id!); const { plan } = z.object({ plan: z.string().max(20).nullable() }).parse(request.body); if (plan && plan !== 'other' && !PLANS.some((p) => p.id === plan)) throw badRequest('Choose a health plan from the list.'); const [p] = await query<{ name: string }>(`select name from o_payer where agency_id = $1 and id = $2 and deleted_at is null`, [a.id, z.uuid().parse(request.params.payer)]); if (!p) throw notFound('Payer'); const info = platformInfo(a);
     await patchPlatformInfo(a.id, { payerPlans: { ...info.payerPlans, [request.params.payer!]: plan ?? '' } }); await consoleAudit(o, { action: 'sending.payer', area: 'readiness', agencyId: a.id, target: request.params.payer, summary: `${a.name}: ${p.name} ${plan ? `stands for ${plan === 'other' ? 'a payer outside the health plan list' : PLANS.find((x) => x.id === plan)!.name}` : 'is not set up for electronic sending'}.`, before: info.payerPlans[request.params.payer!] ?? null, after: plan }); return { ok: true };
+  });
+  // The records of an agency's own domain, as the email provider or the web server gives them (messaging/own-domain.ts).
+  app.put<P>('/api/console/agencies/:id/sending/domains/:domain', async (request) => {
+    const o = await sure(request, 'production.switch'); const a = await loadAgency(request.params.id!); const text = z.string().max(1000).nullish();
+    const b = z.object({ dkimHost: text, dkimValue: text, bounceHost: text, bounceTarget: text, spfInclude: text, webTarget: text, ready: z.boolean() }).parse(request.body); const { before, after } = await prepareDomain(a.id, z.uuid().parse(request.params.domain), b, o.user.name);
+    await consoleAudit(o, { action: 'sending.domain', area: 'readiness', agencyId: a.id, target: before.id, summary: `${a.name}: ${after.domain} ${after.ready_at ? 'is set up' : 'is not set up yet'}.`, before: { ...before.records, ready: Boolean(before.ready_at) }, after: { ...after.records, ready: Boolean(after.ready_at) } }); return { ok: true };
   });
   app.put<P>('/api/console/agencies/:id/sending/go-ahead', async (request) => {
     const o = await sure(request, 'production.switch'); const a = await loadAgency(request.params.id!); const b = z.object({ on: z.boolean(), reference: z.string().trim().max(200).nullish(), reason: z.string().trim().max(500).nullish() }).parse(request.body); if (b.on && !b.reference) throw badRequest('The reference of the owner’s written go-ahead is required.'); if (!b.on && !b.reason) throw badRequest('Reason is required.'); const info = platformInfo(a); if (b.on && (info.kind !== 'production' || !info.baaReference)) throw badRequest('Real sending needs a production agency with a business associate agreement on file.');
