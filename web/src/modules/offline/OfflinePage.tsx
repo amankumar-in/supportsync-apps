@@ -1,16 +1,19 @@
 // Work without a connection: the visits kept on this device, what waits to be sent and what somebody must decide. The same page stands inside the app and, when a phone opens the app where there is no signal, alone:
 // then a password for this device opens it, and nothing on it may ask the server or the agency's setup. Precedents: Epic Rover, Salesforce Field Service, the offline page of Notion.
-import { App, Alert, Button, Form, Input, Select } from 'antd';
+import { App, Alert, Button, Form, Input, Select, Space } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { markActivity, lastActivity, watchActivity } from '../../lib/activity';
 import { useOnline } from '../../lib/connection';
 import { formatDateTime, setDisplayTimeZone } from '../../lib/format';
-import { dropVisit, enterWithPassword, lockStore, people, send, setAlone, takeBack, useOffline, type OfflineState, type Waiting } from '../../lib/offline';
+import { allowHere, choosePassword, dropVisit, enterWithPassword, lockStore, people, send, setAlone, takeBack, useOffline, type OfflineState, type Waiting } from '../../lib/offline';
 import { BrandLogo } from '../../shell/Brand';
+import { Ask } from '../programs/Ask';
+import { deviceName, NewPassword } from './KeepVisit';
 import { BarSlot } from '../../ui/Frame';
 import { Head, Notice, Page, Section, Status } from '../../ui/Page';
 import { KIND, isOf, keptOf } from './data';
+import { NewPerson } from './NewPerson';
 import { VisitView, whenOf, type Doing } from './VisitView';
 import '../../styles/offline.css';
 
@@ -57,6 +60,9 @@ function Unlock() {
 /** `more` and `decisions` come from the app around it; alone there is neither. */
 export function OfflinePage({ alone, more, decisions }: { alone?: boolean; more?: React.ReactNode; decisions?: React.ReactNode }) {
   const state = useOffline(); const online = useOnline(); const [at] = useSearchParams(); const navigate = useNavigate(); const { modal, message } = App.useApp();
+  const [adding, setAdding] = useState<'lead' | 'contact' | null>(null); const [setting, setSetting] = useState(false);
+  // Keeping a visit sets a device up too; somebody who only meets partners and leads does it here.
+  const ready = state.store === 'open' && state.password;
   const visit = state.visits.find((v) => v.id === at.get('visit')); const doing = at.get('do') as Doing | null; const here = window.location.pathname;
   const go = (v: string | null, d?: Doing | null) => { const q = new URLSearchParams({ ...(v ? { visit: v } : {}), ...(d ? { do: d } : {}) }).toString(); void navigate(q ? `${here}?${q}` : here); window.scrollTo(0, 0); };
   const remove = (id: string) => { const k = keptOf(state.visits.find((v) => v.id === id)!); const waits = state.waiting.some((w) => isOf(w, k)); modal.confirm({ title: 'Remove this visit from the device?', content: waits ? 'What you wrote stays and is sent.' : 'You need a connection to make it available again.', okText: 'Remove', onOk: async () => { await dropVisit(id); go(null); void message.success('Visit removed from this device'); } }); };
@@ -70,6 +76,12 @@ export function OfflinePage({ alone, more, decisions }: { alone?: boolean; more?
         {state.visits.length ? <ul className="of-rows">{state.visits.toSorted((a, b) => keptOf(a).start_at.localeCompare(keptOf(b).start_at)).map((v) => { const k = keptOf(v); return <li key={v.id}><button type="button" onClick={() => go(v.id)}><b>{k.check_online ? 'Visit' : k.member.name}</b><span>{whenOf(k)}</span><small>{k.check_online ?? `Kept until ${formatDateTime(v.expiresAt)}`}</small></button></li>; })}</ul>
           : <p className="of-none">No visits{!alone && state.mayKeep && <>. Open an appointment in the <Link to="/calendar">calendar</Link> and choose Make available offline.</>}</p>}
       </Section>
+      {!alone && online && state.mayKeep && !ready && <Section title="Someone you meet" extra={<Button size="small" onClick={() => setSetting(true)}>Set up this device</Button>}><p className="of-none">Write a lead or a contact where there is no connection.</p></Section>}
+      {setting && <Ask title="Set up this device" ok="Set up" done="This device keeps your work offline" onClose={() => setSetting(false)} initial={{ name: deviceName() }}
+        run={async (v) => { if (state.store === 'open') await choosePassword(String(v.password)); else await allowHere(String(v.name ?? deviceName()), String(v.password)); }}>
+        {state.store === 'off' && <Form.Item name="name" label="Name of this device" rules={[{ required: true, whitespace: true, message: 'Name of this device is required.' }]}><Input maxLength={120} /></Form.Item>}<NewPassword /></Ask>}
+      {state.store === 'open' && state.mayKeep && (alone || ready) && <Section title="Someone you meet" extra={<Space><Button size="small" onClick={() => setAdding('contact')}>New contact</Button><Button size="small" onClick={() => setAdding('lead')}>New lead</Button></Space>}><p className="of-none">Saved on this device, and sent when you are connected.</p></Section>}
+      {adding && <NewPerson kind={adding} onClose={() => setAdding(null)} />}
       {state.waiting.length > 0 && <Waits state={state} online={online && !alone} open={go} />}
     </Page>
   );

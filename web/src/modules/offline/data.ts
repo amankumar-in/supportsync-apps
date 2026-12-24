@@ -12,7 +12,7 @@ export interface Kept {
   forms: Array<{ id: string; name: string; definition: FormDefinition; facts: Record<string, unknown> }>; may: { outreach: boolean; note: boolean; form: boolean; photo: boolean }; options: Record<'note_type' | 'outreach_method' | 'outreach_outcome' | 'place_of_service' | 'safety_flag', Choice[]>;
 }
 export const keptOf = (v: Visit) => v.content as unknown as Kept;
-export const KIND: Record<Kind, string> = { outreach: 'Outreach attempt', note: 'Note', form: 'Form', photo: 'Photo' };
+export const KIND: Record<Kind, string> = { outreach: 'Outreach attempt', note: 'Note', form: 'Form', photo: 'Photo', lead: 'Lead', contact: 'Contact', activity: 'Activity' };
 export const labelIn = (list: Choice[] | undefined, value: unknown) => list?.find((o) => o.value === value)?.label ?? null;
 /** Whether an entry belongs to this visit. One for the same member that was made from another place is listed only under what waits. */
 export const isOf = (w: Waiting, k: Kept) => w.data.event_id === k.event_id && (w.data.occurrence ?? null) === k.occurrence;
