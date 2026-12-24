@@ -331,7 +331,7 @@ export function detectConflicts(input: ConflictInput): ConflictWarning[] {
       if (!other.staff_ids.includes(staff)) continue;
       if (other.kind === 'out_of_office') { if (direct) out.push({ code: 'time_off', message: `${name(staff)} is out of the office at this time.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id }); }
       else if (direct) out.push({ code: 'staff_double_booked', message: `${name(staff)} already has "${other.title}" at this time.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id });
-      else out.push({ code: 'buffer', message: `${name(staff)} has "${other.title}" right next to this time, inside the buffer set for the appointment type.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id });
+      else out.push({ code: 'buffer', message: `${name(staff)}: “${other.title}” is within the buffer time set for this appointment type.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id });
     }
     if (!direct) continue;
     for (const resource of c.resource_ids) {

@@ -212,7 +212,7 @@ export async function disconnect(ctx: Ctx, id: string, removeWritten: boolean): 
   for (const extra of connection.read_calendars ?? []) await clearCalendar(connection, adapter, extra.id, false);
   await adapter.revoke?.(JSON.parse(decryptSecret(connection.tokens_enc)) as Tokens).catch(() => undefined);
   await query(`delete from calendar_connection where id = $1`, [id]);
-  await log(ctx, connection, 'disconnected', `Disconnected ${connection.account_email ?? 'an account'}${removeWritten ? '. Entries written outside were removed' : ''}${left ? `, except ${left}` : ''}`);
+  await log(ctx, connection, 'disconnected', `Disconnected ${connection.account_email ?? 'an account'}${removeWritten ? '. Events created in the outside calendar were removed' : ''}${left ? `, except ${left}` : ''}`);
   return { left_outside: left };
 }
 
@@ -405,7 +405,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         }
         result.pulled++;
       } catch (error) {
-        console.error('Calendar sync: could not take in an outside event', adapter.provider, (error as Error).message);
+        console.error('Calendar sync: couldn’t import an outside event', adapter.provider, (error as Error).message);
         result.skipped++;
       }
     }
@@ -475,7 +475,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         }
         result.pushed++;
       } catch (error) {
-        console.error('Calendar sync: could not send an entry out', adapter.provider, (error as Error).message);
+        console.error('Calendar sync: couldn’t export an event', adapter.provider, (error as Error).message);
         result.skipped++;
       }
     }

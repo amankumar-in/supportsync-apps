@@ -45,7 +45,7 @@ defineAction({
   }),
   run: async (ctx, i) => {
     const e = await getRecord(ctx, 'calendar_event', i.event_id);
-    if (e.safety_started_at && !e.safety_ended_at) throw badRequest('A check-in already runs for this visit.');
+    if (e.safety_started_at && !e.safety_ended_at) throw badRequest('A safety check-in is already active for this visit.');
     const supervisor = await supervisorOfStaff(ctx.agency.id, ctx.user.id);
     if (!supervisor && !i.backup_id) throw badRequest('Name who should be alerted. You have no supervisor on your staff profile.');
     if (i.backup_id === ctx.user.id) throw badRequest('Name someone other than yourself.');
@@ -64,8 +64,8 @@ defineAction({
   input: z.object({ event_id: eventId }),
   run: async (ctx: Ctx, i) => {
     const e = await getRecord(ctx, 'calendar_event', i.event_id);
-    if (!e.safety_started_at || e.safety_ended_at) throw badRequest('No check-in runs for this visit.');
-    if (e.safety_user_id !== ctx.user.id) throw forbidden('Only the person who started the check-in checks out.');
+    if (!e.safety_started_at || e.safety_ended_at) throw badRequest('This visit has no active safety check-in.');
+    if (e.safety_user_id !== ctx.user.id) throw forbidden('Only the person who started the check-in can check out.');
     await updateRecord(ctx, 'calendar_event', e.id, { safety_ended_at: now().toISOString() }, { system: true, reason: 'Checked out safely' });
     return { ended: true };
   },

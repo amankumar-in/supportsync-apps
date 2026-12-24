@@ -104,7 +104,7 @@ defineAction({
     if (!row) throw notFound('Appointment');
     const step = stepTo(wanted.base);
     if (row.status !== wanted.base || (row.rrule && occurrence)) {
-      if (!step) throw fieldError('status', 'This status cannot be set by hand.');
+      if (!step) throw fieldError('status', 'This status can’t be set manually.');
       return changeStatus(ctx, id, row.status === 'requested' && wanted.base === 'scheduled' ? 'approve' : step, { occurrence, version: i.version, agency_status: wanted.key });
     }
     return changeStatus(ctx, id, 'agency_status', { occurrence, version: i.version, agency_status: wanted.key });
