@@ -1,7 +1,7 @@
 // The plan's own forms for a referral, a member or a case: which apply, which exist and where each stands. One list, whether a form is completed on the screen or by hand. Shown on the
 // referral page, the member's case and the page that workflow steps open.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Modal, Skeleton, Tooltip, Upload } from 'antd';
+import { Alert, App, Button, Dropdown, Modal, Select, Skeleton, Tooltip, Upload } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -21,9 +21,13 @@ interface Row { key: string; title: string; about: string; to: string | null; st
 export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subject: Subject; kinds?: string[]; title?: string }) {
   const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const q = useQuery({ queryKey: ['plan-form-options', subject.memberId ?? null, subject.referralId ?? null, subject.episodeId ?? null], queryFn: () => getOptions(subject) });
   const [busy, setBusy] = useState<string | null>(null); const [need, setNeed] = useState<FormOption | null>(null); const [problem, setProblem] = useState<string | null>(null);
+  const [stage, setStage] = useState('all');
   if (q.isLoading) return <Section title={title || 'Forms'}><Skeleton active paragraph={{ rows: 3 }} title={false} /></Section>;
   if (!q.data) return <Section title={title || 'Forms'}><Nothing title="Plan forms did not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Section>;
-  const d = q.data; const fits = (kind: string) => !kinds || kinds.includes(kind);
+  const d = q.data;
+  // On a case the forms of one stage can be shown alone.
+  const stages = subject.episodeId && !kinds ? [...new Set([...d.forms, ...(d.hand?.forms ?? [])].map((f) => f.kind))] : [];
+  const fits = (kind: string) => (!kinds || kinds.includes(kind)) && (stage === 'all' || !stages.includes(stage) || kind === stage);
   const start = async (form: FormOption) => {
     setBusy(form.id); try { navigate(`/plan-forms/${(await startForm(subject, form.id)).id}`); }
     // The publisher does not serve this blank to software: a person adds it once.
@@ -35,7 +39,7 @@ export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subjec
   const shown = mine.filter((f) => { const k = family(f); if (f.versions.length) return true; if (begun.has(k) || first.has(k)) return false; first.add(k); return true; });
   const screen = shown.map((form): Row & { other: boolean } => {
     const now = form.versions.find((x) => !['superseded', 'cancelled'].includes(x.status)) ?? null; const s = now ? STATUS[now.status] ?? null : null;
-    return { key: form.id, title: form.title, about: [KIND[form.kind] ?? form.kind, form.language.replace('; ', ' and '), form.number, form.statewide && form.plan].filter(Boolean).join(' · '), to: now ? `/plan-forms/${now.id}` : null, status: s, when: now ? dated(now) : null, form, langs: now ? undefined : mine.filter((f) => family(f) === family(form) && !f.refusal), need: form.requirement ? NEED[form.requirement] : null, why: form.refusal, other: Boolean(form.refusal) && !form.versions.length };
+    return { key: form.id, title: form.title, about: [KIND[form.kind] ?? form.kind, form.language.replace('; ', ' and '), form.number, `edition ${form.hash}`, form.statewide && form.plan].filter(Boolean).join(' · '), to: now ? `/plan-forms/${now.id}` : null, status: s, when: now ? dated(now) : null, form, langs: now ? undefined : mine.filter((f) => family(f) === family(form) && !f.refusal), need: form.requirement ? NEED[form.requirement] : null, why: form.refusal, other: Boolean(form.refusal) && !form.versions.length };
   });
   // Worked by hand: the newest version speaks for a form.
   const hand = (d.hand?.forms ?? []).filter((f) => fits(f.kind) && f.status !== 'superseded').map((f): Row => ({ key: f.id, title: f.title, about: `${KIND[f.kind] ?? f.kind} · By hand`, to: `/plan-forms/${f.id}`, status: handStatus(f), when: dated(f, f.answer ? null : f.answerBy) })); const blanks = (d.hand?.blanks ?? []).filter((b) => fits(b.kind));
@@ -44,6 +48,7 @@ export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subjec
   return (
     <Section title={title || (d.plan ?? 'Forms')} extra={add || undefined}>
       <Notice of={[!d.identity.ok && !none && { tone: 'warn', title: 'Identity is not verified, so forms are not filled from the records', why: d.identity.why, action: d.identity.fix && !(subject.referralId && d.identity.fix.path.startsWith(`/referrals/${subject.referralId}`)) && <Link to={d.identity.fix.path}><Button size="small">{d.identity.fix.label}</Button></Link> }]} />
+      {stages.length > 1 && <Select className="ss-gap-bottom" popupMatchSelectWidth={false} aria-label="Stage" value={stage} onChange={setStage} options={[{ value: 'all', label: 'All stages' }, ...stages.map((k) => ({ value: k, label: KIND[k] ?? k }))]} />}
       {none ? <Nothing title={d.payer ? `No form of ${d.payer.name} is on file` : 'No payer on this case'} action={d.payer && can('payer.edit') ? <Link to={`/o/payer/${d.payer.id}?tab=methods`}><Button>Add the plan’s blank form</Button></Link> : undefined}>{d.payer ? 'That does not mean that the plan asks for none.' : null}</Nothing>
         : <DataTable<Row> rowKey="key" size="middle" pagination={false} dataSource={rows} locale={{ emptyText: 'No form applies yet' }} opens={{ to: (r) => r.to }} cards={['Status']} columns={[
           { title: 'Form', render: (_, r) => <><strong>{r.title}</strong><div><small>{r.about}</small></div></> }, { title: 'Needed', render: (_, r) => r.need && <Tooltip title={r.form?.requirementSource}><span>{r.need}</span></Tooltip> }, { title: 'Status', render: (_, r) => (r.status ? <><Status tone={r.status.tone}>{r.status.label}</Status>{r.when && <div><small>{r.when}</small></div>}</> : r.form?.edition === 'changed' ? <Status tone="warn">New edition, not ready</Status> : <Status tone="none">Not started</Status>) },
