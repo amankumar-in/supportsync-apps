@@ -107,7 +107,7 @@ const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { cons
 }); };
 
 /** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
-const STAYS = /status|stage|name|member$|amount|balance|charge$|paid|payment|total/i;
+const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total/i;
 /** Put away last: what is due, by when, and figures. */
 const LATE = /approv|date of birth|due|deadline/i;
 /** 0 stays, 1 goes last, 2 goes first. */

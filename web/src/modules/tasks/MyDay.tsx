@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Skeleton } from 'antd';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
-import { formatClock, formatDate, formatTime, zoned } from '../../lib/format';
+import { formatClock, formatDate, formatNumber, formatTime, zoned } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
 import { Status, type Tone } from '../../ui/Page';
 import { openVisitFor } from '../visits/api';
@@ -65,7 +65,7 @@ export function MyDayAgenda({ only, max }: { only: 'appointments' | 'tasks'; /**
       <ul className="dy-list">
         {lines.slice(0, max).map((x) => (x.kind === 'task' ? <TaskLine key={x.id} t={x} /> : <AppointmentLine key={x.id} a={x} />))}
       </ul>
-      {lines.length > max ? <Link to={only === 'tasks' ? '/tasks' : `/calendar/day/${q.data.date}`} className="dy-more">View all {lines.length}</Link> : null}
+      {lines.length > max ? <Link to={only === 'tasks' ? '/tasks' : `/calendar/day/${q.data.date}`} className="dy-more">View all {formatNumber(only === 'tasks' ? Math.max(lines.length, q.data.counts.tasks_due + q.data.counts.tasks_overdue) : lines.length)}</Link> : null}
     </>
   );
 }

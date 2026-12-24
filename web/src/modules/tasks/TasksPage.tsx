@@ -11,7 +11,7 @@ import { TaskSummaryButton } from './Summary';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { agencyToday } from '../../lib/format';
+import { agencyToday, formatNumber } from '../../lib/format';
 import { listEvery, listRecords, useRecord } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Page } from '../../ui/Page';
@@ -93,7 +93,7 @@ export function TasksPage() {
             {view === 'my' && <Segmented value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="View"
               options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }, { value: 'timeline', icon: <BarChartOutlined />, label: 'Timeline', className: 'tk-cal-option' }]} />}
             {view === 'my' && dueNow.length > 0 && <TaskSummaryButton purpose="first" />}
-            {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({dueNow.length})</Button>}
+            {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({formatNumber(Math.max(dueNow.length, due.data?.total ?? 0))})</Button>}
             {can('feature.print') && !['workload', 'deleted'].includes(view) && <Button icon={<PrinterOutlined />} aria-label="Print" onClick={() => window.print()} />}
             {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
           </>
