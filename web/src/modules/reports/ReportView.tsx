@@ -12,6 +12,7 @@ import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
 import { PERIODS, useReportRun, useSavedReport, type DashboardFilters, type ReleaseRow, type SavedReport } from './api';
+import { ShareMembers } from '../compliance/MemberReleases';
 import { DashboardFilterBar } from './FilterBar';
 import { HowCounted, NoRows } from './HowCounted';
 import { PackActions, PackBody } from './PackPage';
@@ -68,7 +69,7 @@ function ReportPage({ id }: { id: string }) {
   const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const shelf = useShelf(() => navigate(saved.data?.view_of ? `/reports/${saved.data.view_of}` : '/reports'));
   const saved = useSavedReport(id, true); const report = saved.data; const isPack = report?.kind === 'pack';
   const [picked, setFilters] = useState<DashboardFilters | null>(null); const filters = picked ?? report?.preset ?? {}; const [paging, setPaging] = useState({ page: 1, pageSize: 50 }); const [drill, setDrill] = useState<DrillTarget | null>(null); const [period, setPeriod] = useState<string>();
-  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | 'how' | 'release' | 'view' | null>(null); const [savingShare, setSavingShare] = useState(false);
+  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | 'how' | 'release' | 'members' | 'view' | null>(null); const [savingShare, setSavingShare] = useState(false);
   const run = useReportRun({ id: report && !isPack ? report.id : undefined }, { dashboard: filters, page: paging.page, pageSize: paging.pageSize }, { enabled: Boolean(report) && !isPack });
   usePrintRecord('report', report?.id);
   const back = { to: '/reports', label: 'Reports' };
@@ -92,6 +93,7 @@ function ReportPage({ id }: { id: string }) {
         <MoreActions items={shelf.items(item, [
           ...(report.canChange ? [{ key: 'share', label: 'Name and sharing', onClick: () => setPanel(report.preset ? 'view' : 'share') }] : []),
           ...(report.preset ? [] : [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }]),
+          ...(result?.details && !outside && !report.totalsOnly && can('data.export') ? [{ key: 'members', label: 'Share with member records', onClick: () => setPanel('members') }] : []),
         ])}>
           {report.canChange && !isPack && !report.preset && <Button icon={<Icon name="edit" />} onClick={() => navigate(`/reports/${report.id}/edit`)}>Edit</Button>}
           {schedule && <Button icon={<Icon name="clock" />} onClick={() => setPanel('schedule')}>Schedule</Button>}
@@ -139,6 +141,7 @@ function ReportPage({ id }: { id: string }) {
       <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
       {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.full_name} />}
       {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}
+      {panel === 'members' && <ShareMembers report={{ id: report.id, dated: Boolean(report.dashboardFields.date) }} filters={filters} onClose={() => setPanel(null)} />}
       <DrillDrawer source={{ id: report.id, dashboard: filters }} target={drill} onClose={() => setDrill(null)} />
     </Page>
   );
