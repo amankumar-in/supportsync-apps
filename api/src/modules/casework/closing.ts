@@ -7,7 +7,7 @@
 // cancels the member's to-dos and leaves the record read-only. Nothing here tells a plan anything or prefills a reason.
 import { notTakingPart } from './engagement.js';
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { count, usDay } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -16,7 +16,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeReview, closeTask, openReview, todayOf } from '../clinical/common.js';
+import { closeReview, closeTask, openReview, supervisorOf, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { ENDED_FACTS, codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
@@ -161,6 +161,37 @@ export async function contradictions(ctx: Ctx, episode: RecordRow, code: string 
 
 /** What still stands between this closing and the next step, in plain words. */
 export type Part = 'reasons' | 'discussion' | 'handoff' | 'work' | 'checklist' | 'approval' | 'request' | 'response';
+const nameOf = async (userId: string | null): Promise<string | null> => (userId ? (await query<{ name: string }>(`select name from "user" where id = $1`, [userId]))[0]?.name ?? null : null);
+/** Visits of this member that still stand on the calendar after the last day of services: whoever ends services and whoever approves it sees them. */
+async function visitsAfter(ctx: Ctx, episode: RecordRow, endDate: string | null): Promise<Array<{ id: string; title: string; start_at: Date; repeats: boolean }>> {
+  if (!endDate) return [];
+  return query(`select c.id, coalesce(nullif(c.title, ''), 'Visit') as title, c.start_at, c.rrule is not null as repeats from o_calendar_event c
+    where c.agency_id = $1 and c.deleted_at is null and c.member_id = $2 and (c.episode_id = $3 or c.episode_id is null) and coalesce(c.status, '') not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'cancelled')
+      and (agency_day(c.agency_id, c.start_at) > $4::date or (c.rrule is not null and (c.series_until is null or c.series_until > $4::date))) order by c.start_at limit 20`, [ctx.agency.id, episode.member_id, episode.id, endDate]);
+}
+
+/** What the second person reads before approving a closure: the decision as it stands, in the words of the closing page. A closing is no record type, so the review queue asks here. */
+export async function reviewFacts(ctx: Ctx, closingId: string): Promise<Array<{ field: string; label: string; from: null; to: string | null }>> {
+  const [row] = await query<ClosingRow>(`select ${COLUMNS} from case_closing where agency_id = $1 and id = $2`, [ctx.agency.id, closingId]); if (!row) return [];
+  const episode = await getRecord(ctx, 'episode', row.episode_id, { system: true }); const hidden = hiddenFrom(ctx, row); const work = await openWork(ctx, episode); const form = await formState(ctx, row, episode);
+  const against = await contradictions(ctx, episode, row.dhcs_reason); const steps = await programSteps(ctx, episode); const n = notice(row.end_date, form.sentOn, todayOf(ctx), await noticeDays(ctx, episode));
+  const missing = gaps(row, work, form, n, against, steps).forApproval; const visits = await visitsAfter(ctx, episode, row.end_date); const zone = ctx.agency.timezone;
+  const day = (d: string | null) => (d ? usDay(d) : null); const reason = reasonByCode(row.dhcs_reason);
+  const lines: Array<[string, string | null]> = [
+    ['Case', String(episode.number)], ['Why the review started', row.started_from], ['Decision', row.decision === 'discontinue' ? 'End services' : row.decision === 'continue' ? 'Continue services' : null], ['Reason for the decision', row.decision_reason],
+    ['Reason services end', reason ? reason.label : null], ['Details', hidden ? 'Restricted' : row.dhcs_detail], ['Does not fit the record', against.join(' ') || null],
+    ['Discussed with the member', row.discussed === true ? `Yes${row.discussed_on ? `, ${day(row.discussed_on)}` : ''}` : row.discussed === false ? 'No' : null], ['Discussion', hidden ? null : row.discussion_note], ['Why there was no discussion', row.no_discussion_reason],
+    ['Last day of services', day(row.end_date)], ['Notice to the plan', row.end_date && n.short ? `Fewer than ${count(n.days, 'day')} before the end` : null], ['Why the notice is short', row.short_notice_reason],
+    ['Service that takes over', row.receiving_service], ['Level of care', row.level_of_care], ['Handoff', hidden ? null : row.handoff_note],
+    ['Open tasks', work.tasks.length ? work.tasks.map((t) => `${t.subject}${row.task_outcomes[t.id] ? ` (${row.task_outcomes[t.id]!.action === 'reassign' ? 'reassigned' : row.task_outcomes[t.id]!.action === 'cancel' ? 'canceled' : 'done'})` : ' (no outcome yet)'}`).join('; ') : 'None'],
+    ['Open outgoing referrals', work.referrals.length ? work.referrals.map((r) => `${r.number}${row.referral_outcomes[r.id] ? '' : ' (no outcome yet)'}`).join('; ') : 'None'],
+    ['Visits after the last day', visits.length ? visits.map((v) => `${v.title}, ${usDay(dayIn(zone, v.start_at))}${v.repeats ? ' (repeats)' : ''}`).join('; ') : row.end_date ? 'None' : null],
+    ['Plan’s discontinuation request', form.required ? (form.form ? `${form.form.number ?? 'Form'}: ${String(form.form.status).replace(/_/g, ' ')}` : 'Not started') : null],
+    ['Still missing', missing.length ? missing.join('; ') : null],
+  ];
+  return lines.filter(([, to]) => to !== null && String(to).trim() !== '').map(([label, to]) => ({ field: label.toLowerCase().replace(/[^a-z]+/g, '_'), label, from: null, to }));
+}
+
 function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form: Awaited<ReturnType<typeof formState>>, n: ReturnType<typeof notice>, against: string[], steps: string[] = []) {
   const todo: Array<{ part: Part; text: string; before: 'approval' | 'close' }> = []; const first = (part: Part, text: string) => todo.push({ part, text, before: 'approval' }); const then = (part: Part, text: string) => todo.push({ part, text, before: 'close' });
   if (!row.dhcs_reason) first('reasons', 'choose the reason services end');
@@ -188,7 +219,7 @@ export async function closingView(ctx: Ctx, episodeId: string) {
   const history = await query<{ id: string; status: string; decision: string | null; decision_reason: string | null; decided_by_name: string | null; decided_at: Date | null }>(
     `select id, status, decision, decision_reason, decided_by_name, decided_at from case_closing where agency_id = $1 and episode_id = $2 order by created_at desc offset 1`, [ctx.agency.id, episodeId]);
   const today = todayOf(ctx);
-  const work = await openWork(ctx, episode);
+  const work = { ...(await openWork(ctx, episode)), visits: await visitsAfter(ctx, episode, row && OPEN.includes(row.status) ? row.end_date : null) };
   const form = await formState(ctx, row ?? null, episode);
   const n = notice(row?.end_date ?? null, form.sentOn, today, await noticeDays(ctx, episode)); const steps = await programSteps(ctx, episode);
   const goals = await query<{ id: string; goal: string; status: string; progress_pct: number | null }>(
@@ -211,6 +242,8 @@ export async function closingView(ctx: Ctx, episodeId: string) {
     // Attempts and the last contact are part of this decision only when the member could not be reached.
     outreach: reasonByCode(row?.dhcs_reason)?.means === 'unreachable' ? outreach ?? null : null, work, form: formOut, notice: { ...n, fact: ENDED_FACTS[reasonByCode(row?.dhcs_reason)?.means ?? 'other'] ?? null },
     gaps: active ? gaps(active, work, form, n, against, steps) : { forApproval: [], forClose: [], todo: [] },
+    // Who has it, or who would get it: the person who sends reads a name, never "your supervisor" when nobody is one.
+    approval: { reviewer: row?.review_status === 'pending' ? (await query<{ name: string | null }>(`select u.name from o_review_item i left join "user" u on u.id = i.reviewer_id where i.agency_id = $1 and i.object = 'case_closing' and i.record_id = $2 and i.deleted_at is null order by i.created_at desc limit 1`, [ctx.agency.id, row.id]))[0]?.name ?? null : null, wouldGoTo: await nameOf(await supervisorOf(ctx, ctx.user.id, episodeId)) },
     can: { edit: ctx.can('episode.edit'), review: ctx.can('notes.cosign') }, today,
   };
 }

@@ -93,6 +93,7 @@ export function ClosingPage() {
             </Block>
             <Block part="work" title="Open work">
               {d.work.tasks.length + d.work.referrals.length === 0 && none('No open tasks or outgoing referrals.')}
+              {(d.work.visits ?? []).length > 0 && <><p className="pr-sub">{d.closing?.end_date ? `Visits after ${formatDate(d.closing.end_date)}, the last day of services. Cancel them on the calendar, or keep the ones that are still meant.` : 'Visits still on the calendar'}</p><ul className="pr-past">{d.work.visits!.map((v) => <li key={v.id}><Link to={`/calendar?event=${v.id}`}>{v.title}</Link>, {formatDateTime(v.start_at)}{v.repeats ? ' (repeats)' : ''}</li>)}</ul></>}
               <ul className="pr-past">
                 {d.work.tasks.map((t) => <li key={t.id} className="pr-acts"><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>{!locked && <span><Button size="small" loading={busy === t.id} onClick={() => void run(t.id, () => at(`tasks/${t.id}`, { action: 'done' }), 'Task done')}>Done</Button><MoreActions label={`Actions for ${t.subject}`} items={[{ key: 'r', label: 'Reassign task', onClick: () => setOpen({ task: t, action: 'reassign' }) }, { key: 'c', label: 'Cancel task', danger: true, onClick: () => setOpen({ task: t, action: 'cancel' }) }]} /></span>}<small>{t.assignee ?? 'Unassigned'}{t.due_date ? `, due ${formatDate(t.due_date)}` : ''}</small></li>)}
                 {d.work.referrals.map((r) => { const done = steps.referral_outcomes[r.id]; return <li key={r.id} className="pr-acts"><Link to={`/referrals-out/${r.id}`}>{r.number} {option('referral_out_service', r.service ?? '')?.label ?? ''}</Link>{!locked && !done && <span><Button size="small" onClick={() => setOpen({ referral: r, action: 'close' })}>Close referral</Button><MoreActions label={`Actions for ${r.number}`} items={[{ key: 'h', label: 'Hand over', onClick: () => setOpen({ referral: r, action: 'hand_over' }) }]} /></span>}<small>{done ? `Handed over: ${done.reason}` : r.organization ?? 'Outgoing referral'}</small></li>; })}
@@ -102,7 +103,7 @@ export function ClosingPage() {
             <Block part="approval" title="Approval">
               {steps.review_status === 'approved' ? <Facts items={[['Approved by', steps.reviewed_by_name], ['Date', formatDateTime(steps.reviewed_at)], steps.review_comment && ['Comment', steps.review_comment]]} />
                 : steps.review_status === 'returned' && steps.status === 'in_progress' ? <Facts items={[['Status', <Status key="s" tone="warn">Returned</Status>], ['By', steps.reviewed_by_name], ['Requested changes', steps.review_comment]]} />
-                : none(steps.review_status === 'pending' ? 'Waiting for the reviewer.' : 'A second person approves the closure.')}
+                : none(steps.review_status === 'pending' ? (d.approval?.reviewer ? `Waiting for ${d.approval.reviewer}.` : 'Waiting for a reviewer to take it.') : 'A second person approves the closure.')}
             </Block>
             {d.form.notNeeded && <Section title={`Discontinuation request to ${d.form.plan ?? 'the plan'}`}>{none(`Not needed. ${d.form.notNeeded}`)}</Section>}
             {d.form.required && (

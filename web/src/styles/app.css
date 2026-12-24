@@ -641,6 +641,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack .ss-card-title { display: block; margin-bottom: 2px; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-text); }
 /* The card already carries the member's name as its title. */
 .ss-stack .ss-card-repeat { display: none; }
+.ss-list .ss-stack tbody > tr > td[data-empty] { display: none; }
 .ss-stack .ss-has-card-title .ss-row-link { font-weight: 500; font-size: var(--ss-text-small); }
 /* A row of a record list shows the name and the first facts; the full record is one tap away. */
 .ss-list .ss-stack tbody > tr > td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] ~ td[data-place='value'] { display: none; }

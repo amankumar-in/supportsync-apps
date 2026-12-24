@@ -10,7 +10,7 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { recordPath } from '../../../platform/FieldValue';
 import { Icon } from '../../../ui/Icon';
-import { Count, Facts, Head, MoreActions, Nothing, Page, Section } from '../../../ui/Page';
+import { Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section } from '../../../ui/Page';
 import type { ApprovalRequest } from '../types';
 import { currentStep, DecideButtons, RequestStatus, RequestSteps, useApprovalActions, waitingOn, type ApprovalActions } from './common';
 
@@ -72,6 +72,8 @@ export function ApprovalsInbox() {
   return (
     <Page>
       <Head title="Approvals" actions={admin && <MoreActions items={[{ key: 'setup', label: 'Set up approvals', onClick: () => void navigate('/setup/approvals') }]} />} />
+      {/* Notes, care plans and closures are approved in Supervision, where their content shows: say so here, or "For me 0" reads as nothing to approve. */}
+      <Notice of={[waiting('reviews') > 0 && { tone: 'info', title: `For your review in Supervision: ${waiting('reviews')}`, action: <Button size="small" onClick={() => void navigate('/supervision')}>Open Supervision</Button> }]} />
       <Tabs className="ss-view-tabs" destroyOnHidden activeKey={tab} onChange={(key) => set({ tab: key, list: null })} items={[
         { key: 'to_me', label: <>For me{toMe.data ? <Count n={toMe.data.length} /> : null}</>, children: <Requests tab="to_me" query={toMe} open={open} actions={actions} /> },
         { key: 'mine', label: 'Asked by me', children: <Requests tab="mine" query={mine} open={open} actions={actions} /> },

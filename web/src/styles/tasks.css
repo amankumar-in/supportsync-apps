@@ -211,13 +211,15 @@
 .tk-cal-more.ant-btn { align-self: start; padding: 0; font-size: var(--ss-text-small); }
 @media (max-width: 767px) {
   /* A phone row is the box, the task and its date; a queue's own buttons go on a second line. */
-  .tk-row.tk-row-my, .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "sel chk main due more" "sel chk acts acts acts"; }
+  .tk-row.tk-row-my, .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "sel chk main more" "sel chk due due" "sel chk acts acts"; row-gap: 0; }
+  /* The date stands under the task in full: beside it, a phone cut it off. */
+  .tk-row-my .tk-due.ant-picker { grid-area: due; justify-self: start; width: 9em; padding-inline: 0; }
+  .tk-row-my .tk-due .ant-picker-suffix { display: none; }
   .tk-row-my .tk-check, .tk-row-my .tk-check-gap { grid-area: chk; }
   .tk-row-my .tk-name { grid-area: main; }
   .tk-row-my .tk-row-edit.ant-btn { display: none; }
   .tk-row-my > .ant-btn:last-child { grid-area: more; }
   .tk-row-my .tk-acts { grid-area: acts; }
-  .tk-row-my .tk-due { justify-self: end; }
   .tk-row-my .tk-priority-cell { display: none; }
   .tk-priority-inline { display: inline; }
   .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

@@ -22,6 +22,7 @@ import type { RecordRow } from '../../../lib/types';
 import { FieldValue } from '../../../platform/FieldValue';
 import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
+import { Calls } from '../../../ui/Calls';
 import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
 import { TimeChart } from '../../../ui/TimeChart';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
@@ -317,9 +318,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const notices: Array<Situation | null | false | undefined | ''> = [
     proposedSituation(written.size),
     ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
-    evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span>}</> },
+    evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span>}</> },
     ...grave.map((a): Situation => (a.flag === 'suicide_risk'
-      ? { tone: 'bad', title: a.message, why: <>{follow(a)}<span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'Your agency has not recorded one. 988 Suicide and Crisis Lifeline: call or text 988, at any hour. In immediate danger: call 911.'}</span></>,
+      ? { tone: 'bad', title: a.message, why: <>{follow(a)}<span className="rs-protocol"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span></>,
         action: openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}><Button type="primary" danger>Open the follow-up task</Button></Link> : !view.crisisProtocol && can('setup.customize') ? <Link to="/setup/screening"><Button>Add the crisis protocol</Button></Link> : undefined }
       : { tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
@@ -338,7 +339,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <div className={`rs-bar${needed.length && showErrors ? ' is-bad' : ''}`} role="status">
       {locked ? <><Icon name="lock" /><span>{locked}</span></> : <>
         <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
-        {crisis && <Popover open={crisisShown} onOpenChange={setCrisisShown} trigger="click" placement="bottomLeft" title={crisis} content={<div className="rs-crisis"><p><b>Crisis protocol: </b>{protocol}</p>{openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link> : null}</div>}><Button size="small" danger type="primary">Safety: crisis protocol</Button></Popover>}
+        {crisis && <Popover open={crisisShown} onOpenChange={setCrisisShown} trigger="click" placement="bottomLeft" title={crisis} content={<div className="rs-crisis"><p><b>Crisis protocol: </b><Calls>{protocol}</Calls></p>{openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link> : null}</div>}><Button size="small" danger type="primary">Safety: crisis protocol</Button></Popover>}
         {correcting && <b>Correcting answers</b>}
         {drafting && needed.length > 0 && <b>{missing === needed.length ? `${needed.length} required ${needed.length === 1 ? 'answer is' : 'answers are'} missing` : `${answers_(needed.length)} to correct or add`}</b>}
         <span className="rs-count">{done} of {total} answered</span>

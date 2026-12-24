@@ -81,7 +81,7 @@ export function MemberSafety({ v, onPage = false }: Pick<Tools, 'v'> & { /** The
   const m = v.member; const place = v.checks.location ? `${v.checks.location.description}, ${v.checks.location.state}` : null;
   return (
     <div className="vv-stack">
-      <div className="vv-emergency"><b>Emergency: call 911</b><span>{place ? `The member is at ${place}.` : 'Member location is not confirmed.'}</span><span>Mental health crisis: call or text 988</span></div>
+      <div className="vv-emergency"><b>Emergency: call <a href="tel:911">911</a></b><span>{place ? `The member is at ${place}.` : 'Member location is not confirmed.'}</span><span>Mental health crisis: call or text <a href="tel:988">988</a></span></div>
       {m?.safetyHold && !onPage && <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <a href={`/o/member/${m.id}?group=record`} target="_blank" rel="noreferrer">Safety instructions</a> }]} />}
       {!m ? <p className="vv-quiet">No member on this appointment</p> : <><Facts items={[['Language', <MemberLanguage key="l" v={v} />], ['Number to call', <CallNumber key="c" v={v} />], ...(m.emergencyContacts.length ? m.emergencyContacts.map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]) : [['Emergency contact', 'None on file'] as [string, string]])]} /></>}
     </div>

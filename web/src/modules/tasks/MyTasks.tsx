@@ -1,5 +1,5 @@
 // My tasks, after Asana's My Tasks (docs/requirements/tasks-rebuild-precedents.md): only my tasks, in sections I can
-// arrange (Recently assigned, Today, Upcoming, Later and my own), shown as a list, a board or a month calendar.
+// arrange (Recently assigned, Do today, Do next week, Do later and my own), shown as a list, a board or a month calendar.
 // Dates move tasks up on their own (the server decides where each task sits); I can drag a task anywhere, or use its
 // menu to move it without dragging.
 import { agencyToday } from '../../lib/format';
@@ -151,7 +151,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     actions.refresh();
   };
   const deleteSection = (s: Section) => modal.confirm({
-    title: `Delete “${s.name}”?`, content: 'Its tasks move to Today, Upcoming or Later by due date.', okText: 'Delete section', okButtonProps: { danger: true },
+    title: `Delete “${s.name}”?`, content: 'Its tasks move to Do today, Do next week or Do later by due date.', okText: 'Delete section', okButtonProps: { danger: true },
     onOk: async () => { await api(`/api/tasks/my/sections/${s.id}`, { method: 'DELETE' }); actions.refresh(); },
   });
   const addSection = () => {

@@ -4,7 +4,7 @@ import { quoted } from '../../../lib/quote';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Grid, Modal, Segmented, Select, Skeleton, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
@@ -160,11 +160,11 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
           <p>{label('review_item_type', item.type)}{item.member_id && <>, <MemberLink id={item.member_id} name={memberName(item)} /></>}. Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}. Reviewer: {item.reviewer_name ?? 'nobody yet'}{item.due_date ? `. Due ${formatDate(item.due_date)}` : ''}.</p></div>
         <div className="sv-do">
           <MoreActions items={[{ key: 'open', label: 'Open record', onClick: () => void navigate(open) }, ...(pending && canDecide ? [{ key: 'swap', label: 'Reassign', disabled: busy, onClick: onReassign }] : [])]} />
-          {pending && canDecide && !own && <><Button disabled={busy} onClick={onReturn}>Return</Button><Button type="primary" loading={busy} disabled={left > 0} onClick={onApprove}>{item.type === 'cosign' ? 'Co-sign' : 'Approve'}</Button></>}
+          {pending && canDecide && !own && <><Button disabled={busy} onClick={onReturn}>Return</Button><Button type="primary" loading={busy} disabled={left > 0 || !review.data} onClick={onApprove}>{item.type === 'cosign' ? 'Co-sign' : 'Approve'}</Button></>}
         </div>
       </header>
       <Notice of={[
-        review.error && { tone: 'bad', title: 'The checklist and the changes could not be loaded', action: <Button size="small" onClick={() => void review.refetch()}>Try again</Button> },
+        review.error && { tone: 'bad', title: 'The checklist and the changes could not be loaded', why: pending && canDecide && !own ? 'It can be approved once they show.' : undefined, action: <Button size="small" onClick={() => void review.refetch()}>Try again</Button> },
         pending && canDecide && own && { tone: 'info', title: 'You sent this. Somebody else decides.' },
         pending && canDecide && !own && left > 0 && { tone: 'info', title: `Tick the checklist before you ${item.type === 'cosign' ? 'co-sign' : 'approve'}` },
         !pending && item.comment && { tone: 'info', title: `Comment of the reviewer: ${item.comment}` },
@@ -176,7 +176,7 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
       {checks.length > 0 && <Section title="Checklist">
         <ul className="sv-checks">{checks.map((c, i) => <li key={i}>{c.ask ? <Checkbox checked={c.done} disabled={!pending || !canDecide || own} onChange={(e) => void tick(i, e.target.checked)}>{c.label}</Checkbox> : c.label}{c.ask && c.done && c.by && <small>{c.by}, {formatDateTime(c.at)}</small>}</li>)}</ul>
       </Section>}
-      <Section title={item.object === 'note' ? 'Note' : item.object === 'care_plan' ? 'Care plan' : item.object === 'form_response' ? 'Form' : 'Record'}>
+      <Section title={item.object === 'note' ? 'Note' : item.object === 'care_plan' ? 'Care plan' : item.object === 'form_response' ? 'Form' : item.object === 'case_closing' ? 'Closure' : 'Record'}>
         {item.object === 'note' ? <NotePreview id={item.record_id} /> : item.object === 'care_plan' ? <PlanPreview id={item.record_id} /> : item.object === 'form_response' ? <ResponsePreview id={item.record_id} />
           : review.isLoading ? <Skeleton active /> : <><Facts items={(review.data?.facts ?? []).map((f) => [f.label, <span key="v" className="sv-pre">{f.to}</span>])} /><Link to={open}>Open record</Link></>}
       </Section>
@@ -198,7 +198,7 @@ export function ReviewQueue() {
   const [scope, setScope] = useState<Scope>(supervisor ? 'mine' : 'sent');
   const [type, setType] = useState<string | undefined>();
   const [status, setStatus] = useState('pending');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [asked] = useSearchParams(); const [selectedId, setSelectedId] = useState<string | null>(asked.get('item'));
   const [busy, setBusy] = useState(false);
   const [reassign, setReassign] = useState<{ item: ReviewItem; reviewerId: string | null } | null>(null);
   const dialogOpen = useRef(false);

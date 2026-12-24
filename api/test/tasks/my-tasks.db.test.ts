@@ -52,7 +52,7 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
 
   it('has the four built-in sections; a new assignment lands in Recently assigned', async () => {
     const board = await my.myBoard(ana, { show: 'incomplete' });
-    expect(board.sections.map((s) => s.name)).toEqual(['Recently assigned', 'Today', 'Upcoming', 'Later']);
+    expect(board.sections.map((s) => s.name)).toEqual(['Recently assigned', 'Do today', 'Do next week', 'Do later']);
     const task = await engine.createRecord(admin, 'task', { subject: 'Zztest call the member', assignee_id: ana.user.id, due_date: '2027-03-20' });
     expect(await sectionOf(ana, task.id)).toBe('Recently assigned');
     // Only my own tasks: Ben sees nothing of Ana's.
@@ -64,27 +64,27 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
     const later = board.sections.find((s) => s.builtin === 'later')!;
     const task = await engine.createRecord(ana, 'task', { subject: 'Zztest due on the 12th', assignee_id: ana.user.id, due_date: '2027-03-12' });
     await my.placeTask(ana, { taskId: task.id, sectionId: later.id });
-    expect(await sectionOf(ana, task.id)).toBe('Later');
+    expect(await sectionOf(ana, task.id)).toBe('Do later');
     // Placed by a person inside the window: it stays where it was put.
     const soon = await engine.createRecord(ana, 'task', { subject: 'Zztest due Friday', assignee_id: ana.user.id, due_date: '2027-03-05' });
     await my.placeTask(ana, { taskId: soon.id, sectionId: later.id });
-    expect(await sectionOf(ana, soon.id)).toBe('Later');
+    expect(await sectionOf(ana, soon.id)).toBe('Do later');
     const undated = await engine.createRecord(ana, 'task', { subject: 'Zztest someday', assignee_id: ana.user.id });
     await my.placeTask(ana, { taskId: undated.id, sectionId: later.id });
     const mine = await my.addSection(ana, 'Waiting on the county');
     const parked = await engine.createRecord(ana, 'task', { subject: 'Zztest parked', assignee_id: ana.user.id, due_date: '2027-03-07' });
     await my.placeTask(ana, { taskId: parked.id, sectionId: mine.id });
     setNow('2027-03-06T17:00:00Z'); // six days before the 12th
-    expect(await sectionOf(ana, task.id)).toBe('Upcoming');
-    expect(await sectionOf(ana, soon.id)).toBe('Today'); // overdue now: its day came after it was placed
-    expect(await sectionOf(ana, undated.id)).toBe('Later');
+    expect(await sectionOf(ana, task.id)).toBe('Do next week');
+    expect(await sectionOf(ana, soon.id)).toBe('Do today'); // overdue now: its day came after it was placed
+    expect(await sectionOf(ana, undated.id)).toBe('Do later');
     expect(await sectionOf(ana, parked.id)).toBe('Waiting on the county');
     setNow('2027-03-11T17:00:00Z');
-    expect(await sectionOf(ana, task.id)).toBe('Today');
+    expect(await sectionOf(ana, task.id)).toBe('Do today');
     await expect(my.placeTask(ben, { taskId: task.id, sectionId: mine.id })).rejects.toThrow();
     await expect(my.deleteSection(ana, later.id)).rejects.toThrow(/always there/);
     await my.deleteSection(ana, mine.id);
-    expect(await sectionOf(ana, parked.id)).toBe('Today');
+    expect(await sectionOf(ana, parked.id)).toBe('Do today');
     setNow('2027-03-01T17:00:00Z');
   });
 
@@ -114,7 +114,7 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
     const later = board.sections.find((x) => x.builtin === 'later')!;
     const late = await engine.createRecord(ana, 'task', { subject: 'Zztest overdue', assignee_id: ana.user.id, due_date: '2027-02-20' });
     await my.placeTask(ana, { taskId: late.id, sectionId: later.id });
-    expect(await sectionOf(ana, late.id)).toBe('Today');
+    expect(await sectionOf(ana, late.id)).toBe('Do today');
   });
 
   it('To Do setup: an agency status sets its fixed status; a category can require a member', async () => {

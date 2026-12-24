@@ -385,7 +385,7 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
   const added = listFilters.get(filter.field);
   if (added && !object.fieldMap.has(filter.field)) {
     if (!added.objects.includes(object.key)) throw badRequest(`${object.plural} cannot be filtered this way.`);
-    const ids = [filter.value].flat().filter(added.values ? (v) => added.values!.includes(String(v)) : isUuid); if (!ids.length) return added.values ? 'false' : 'true';
+    const ids = [filter.value].flat().map((v) => (v === 'me' ? ctx.user.id : v)).filter(added.values ? (v) => added.values!.includes(String(v)) : isUuid); if (!ids.length) return added.values ? 'false' : 'true';
     const found = added.sql(`${sql.p(ids)}::${added.values ? 'text' : 'uuid'}[]`, `${sql.p(ctx.agency.id)}::uuid`, object.key); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
   }
   const field = fieldFor(object, filter.field);
