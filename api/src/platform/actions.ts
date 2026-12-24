@@ -1,6 +1,7 @@
 // One server action per user task, described so a person's screen and the AI both call the same thing. An action names
 // what it does, the whole shape of its input, who may run it, and how far its effect goes. The rules live here and in the
 // modules it calls, never only on a screen. Precedent: Salesforce invocable actions, which flows, buttons and Agentforce share.
+import { assertTraineeAction } from './trainee-limits.js';
 import { z } from 'zod';
 import { assertCan, mayStill, type Ctx } from '../lib/context.js';
 import { notFound } from '../lib/errors.js';
@@ -33,6 +34,7 @@ export function defineAction<S extends z.ZodObject>(def: ActionDef<S>): ActionDe
 export async function runAction(ctx: Ctx, name: string, raw: unknown): Promise<unknown> {
   const action = actions.get(name);
   if (!action) throw notFound('Action');
+  assertTraineeAction(ctx, name);
   for (const permission of action.permission) if (!(action.duty && mayStill(ctx, permission))) assertCan(ctx, permission);
   return action.run(ctx, action.input.parse(raw ?? {}));
 }

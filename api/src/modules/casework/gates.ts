@@ -82,7 +82,7 @@ export async function confirmPopulations(ctx: HookContext, next: Record<string, 
   const before = Array.isArray(existing?.populations_confirmed) ? (existing.populations_confirmed as string[]) : [];
   if ([...ticked].sort().join() === [...before].sort().join()) return;
   if (ctx.userId === SYSTEM_USER_ID) throw badRequest('A qualified reviewer confirms the populations of focus.');
-  const [who] = await ctx.query<{ key: string }>(`select r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
+  const [who] = await ctx.query<{ key: string }>(`select coalesce(r.based_on, r.key) as key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
   if (who?.key === 'trainee') throw badRequest('A trainee cannot confirm populations of focus. Ask the lead care manager, a clinician, or a supervisor.');
   if (ticked.length && !String(next.populations_evidence ?? existing?.populations_evidence ?? '').trim()) throw badRequest('Enter the evidence for the populations of focus.');
   next.populations_confirmed_by = ticked.length ? ctx.userId : null;

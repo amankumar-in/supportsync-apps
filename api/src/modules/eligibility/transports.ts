@@ -43,6 +43,8 @@ export interface TransportRequest {
   senderId: string;
   receiverId: string;
   endpoint?: string | null;
+  /** Which form of the CORE envelope the payer takes. */
+  coreForm?: 'soap' | 'mime';
   /** Names which environment variables hold this payer's sign-in, e.g. CENCAL reads ELIGIBILITY_CAQH_CENCAL_USERNAME. */
   credentialKey?: string | null;
   /** Our own record ID for the member; never a name, CIN or other identifier. */
@@ -184,6 +186,25 @@ export function buildCoreEnvelope(input: CoreEnvelopeInput): string {
   ].join('');
 }
 
+/** The same fields as a multipart form, the other envelope of the CORE rule (section 4.2.1, field names as in 4.4). */
+export function buildCoreForm(input: CoreEnvelopeInput, boundary: string): string {
+  const fields: Array<[string, string]> = [['PayloadType', input.payloadType ?? 'X12_270_Request_005010X279A1'], ['ProcessingMode', 'RealTime'], ['PayloadID', input.payloadId], ['TimeStamp', input.at.toISOString().replace(/\.\d{3}Z$/, 'Z')],
+    ['UserName', input.username], ['Password', input.password], ['SenderID', input.senderId], ['ReceiverID', input.receiverId], ['CORERuleVersion', '2.2.0'], ['Payload', input.x12]];
+  return `${fields.map(([name, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${name === 'Payload' ? value : value.replace(/[\r\n]+/g, ' ')}\r\n`).join('')}--${boundary}--\r\n`;
+}
+
+/** Reads a multipart reply: each part by the name it gives itself. */
+export function readCoreForm(body: string): CoreReply {
+  const boundary = /^\s*--([^\r\n]+)/.exec(body)?.[1];
+  const parts = new Map<string, string>();
+  if (boundary) for (const part of body.split(`--${boundary}`)) {
+    const at = part.search(/\r?\n\r?\n/); if (at < 0) continue;
+    const name = /name="?([A-Za-z]+)"?/.exec(part.slice(0, at))?.[1]; if (name) parts.set(name, part.slice(at).replace(/^\r?\n\r?\n/, '').replace(/\r?\n$/, '').trim());
+  }
+  const get = (n: string) => parts.get(n) ?? '';
+  return { payloadType: get('PayloadType'), payloadId: get('PayloadID'), errorCode: get('ErrorCode'), errorMessage: get('ErrorMessage'), payload: get('Payload'), fault: '' };
+}
+
 export interface CoreReply { payloadType: string; payloadId: string; errorCode: string; errorMessage: string; payload: string; fault: string }
 
 /** Pulls the fields out of a CORE response whatever namespace prefixes the payer uses. */
@@ -231,10 +252,14 @@ export function caqhCoreTransport(deps: TransportDeps = {}): EligibilityTranspor
       const url = caqhEndpoint(env, request.endpoint, request.credentialKey);
       const credentials = caqhCredentials(env, request.credentialKey);
       if (!credentials) throw new TransportError('not_set_up', 'The sign-in for this payer is not set on the server.', false);
-      const envelope = buildCoreEnvelope({ x12: request.x12, payloadId: request.payloadId, at: request.at, senderId: request.senderId, receiverId: request.receiverId, ...credentials });
-      const { status, text } = await post(deps.fetch ?? fetch, url, { method: 'POST', headers: { 'Content-Type': 'application/soap+xml; charset=UTF-8; action="RealTimeTransaction"', Accept: 'application/soap+xml, text/xml' }, body: envelope }, request.timeoutMs);
+      const fields = { x12: request.x12, payloadId: request.payloadId, at: request.at, senderId: request.senderId, receiverId: request.receiverId, ...credentials };
+      const mime = request.coreForm === 'mime';
+      const boundary = `core-${request.payloadId.replace(/[^A-Za-z0-9]/g, '')}`;
+      const { status, text } = await post(deps.fetch ?? fetch, url, mime
+        ? { method: 'POST', headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}`, Accept: 'multipart/form-data' }, body: buildCoreForm(fields, boundary) }
+        : { method: 'POST', headers: { 'Content-Type': 'application/soap+xml; charset=UTF-8; action="RealTimeTransaction"', Accept: 'application/soap+xml, text/xml' }, body: buildCoreEnvelope(fields) }, request.timeoutMs);
 
-      const reply = readCoreEnvelope(text);
+      const reply = mime ? readCoreForm(text) : readCoreEnvelope(text);
       if (reply.payload && /^(ISA|ST|TA1)/.test(reply.payload)) return { x12: reply.payload, transport: 'caqh_core', httpStatus: status, reference: reply.payloadId || undefined };
       if (status === 401 || status === 403 || /Unauthori[sz]ed|UsernamePasswordInvalid|FailedAuthentication/i.test(`${reply.errorCode} ${reply.fault}`)) throw new TransportError('sign_in', undefined, false, status);
       if (/Receiver(?:Not)?Unavailable|ReceiverNotAvailable|Timeout/i.test(reply.errorCode) || status === 503 || status === 504) throw new TransportError('payer_unavailable', undefined, true, status);

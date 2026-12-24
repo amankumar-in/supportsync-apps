@@ -40,7 +40,7 @@ export interface Meta {
   /** Every record of this agency is made up. */ fictional?: boolean;
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
-  role: { id: string; key: string; name: string; record_access: string };
+  role: { id: string; key: string; based_on?: string | null; name: string; record_access: string; /** Supervised: never prints, downloads or exports. */ trainee?: boolean };
   /** Why member records are closed to this person (clearance to work with members). */ notCleared?: string | null;
   permissions: string[];
   objects: ObjectDef[];

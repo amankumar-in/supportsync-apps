@@ -142,16 +142,16 @@ function Calendar() {
   // ----- Data -----
   const canSchedule = boot!.permissions.calendar_event.create;
   const visibleIds = useMemo(() => [...visible], [visible]);
-  const showTasks = filters.show_tasks !== false;
+  const showTasks = filters.show_tasks !== false; const showExpirations = filters.show_expirations === true;
   const showHolidays = filters.show_holidays !== false;
   const baseParams: Omit<EventsParams, 'from' | 'to'> = useMemo(() => ({
     calendar_ids: mode === 'days' || mode === 'calendars' ? visibleIds : undefined,
     staff_ids: mode === 'staff' ? staffColumns : undefined,
     resource_ids: mode === 'rooms' ? roomColumns : undefined,
     site_ids: settings.site_filter.length ? settings.site_filter : undefined,
-    include: [...(showHolidays ? ['holidays'] : []), ...(showTasks && mode === 'days' ? ['tasks'] : []), ...(view !== 'month' && view !== 'year' && view !== 'schedule' ? ['working_hours'] : []), ...(filters.reminders?.length ? ['reminders'] : [])],
+    include: [...(showHolidays ? ['holidays'] : []), ...(showTasks && mode === 'days' ? ['tasks'] : []), ...(showExpirations && mode === 'days' ? ['expirations'] : []), ...(view !== 'month' && view !== 'year' && view !== 'schedule' ? ['working_hours'] : []), ...(filters.reminders?.length ? ['reminders'] : [])],
     hide_declined: settings.show_declined === false,
-  }), [mode, visibleIds, staffColumns, roomColumns, settings.site_filter, showHolidays, showTasks, view, settings.show_declined, filters.reminders]);
+  }), [mode, visibleIds, staffColumns, roomColumns, settings.site_filter, showHolidays, showTasks, showExpirations, view, settings.show_declined, filters.reminders]);
   const calendarsView = mode === 'days' || mode === 'calendars';
   const hoursPeople = useMemo(() => (mode === 'staff' ? staffColumns : mode === 'calendars' ? [...new Set(sideBySide.filter((c) => c.type === 'personal' && c.staff_id).map((c) => c.staff_id!))] : [boot!.me.id]), [mode, staffColumns, sideBySide, boot]);
   const eventsParams: EventsParams | null = view === 'schedule' || (calendarsView && visibleIds.length === 0) ? null : {
@@ -187,7 +187,7 @@ function Calendar() {
   // Someone with no working hours on file has no slots to offer, only an empty day.
   const hoursOf = mode === 'staff' ? events.data?.working_hours : hours.data?.working_hours;
   const openSlots = useMemo(() => (open.data?.staff ?? []).filter((x) => hoursOf?.[x.staff_id]).flatMap((x) => x.slots.map((slot) => ({ staff_id: x.staff_id, ...slot }))), [open.data, hoursOf]);
-  const tasks = useMemo(() => (showTasks ? events.data?.tasks ?? [] : []), [events.data, showTasks]);
+  const tasks = useMemo(() => (showTasks || showExpirations ? events.data?.tasks ?? [] : []), [events.data, showTasks, showExpirations]);
   const holidays = useMemo(() => (showHolidays ? events.data?.holidays ?? [] : []), [events.data, showHolidays]);
 
   const look: LookContext = useMemo(() => ({
@@ -241,6 +241,7 @@ function Calendar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const openEvent = useCallback((event: CalEvent) => {
     setQuick(null);
+    if (typeof event.link === 'string') { navigate(event.link); return; }
     if (event.kind === 'task' && event.task_id) { navigate(`/o/task/${event.task_id}`); return; }
     host.showEvent(event);
   }, [host, navigate]);
@@ -464,7 +465,7 @@ function Calendar() {
             { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
             { key: 'day-sheet', icon: <ScheduleOutlined />, label: 'Day sheet' },
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
-            { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
+            ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
             { key: 'trash', icon: <DeleteOutlined />, label: 'Trash' },
             { type: 'divider' as const },
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },

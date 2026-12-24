@@ -5,6 +5,7 @@
 //   invited      added, has not accepted the invitation yet: a staff record, no way in
 //   active       may sign in
 //   deactivated  may not sign in; records and history stay
+import { settleDuties } from './duties.js';
 import { waysOf } from '../../auth/devices.js';
 import { passwordProblem } from '../../auth/passwords.js';
 import { fieldError } from '../../platform/actions.js';
@@ -98,8 +99,7 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
     await query(`delete from membership where agency_id = $1 and user_id = $2 and status = 'invited'`, [ctx.agency.id, user.id]);
     throw error;
   }
-  // What the programs ask for (courses, screenings) is assigned at once.
-  if (programs.length) await (await import('./service.js')).syncAssignments(ctx, user.id);
+  await settleDuties(ctx, user.id);
   const invitation = await newInvitation(ctx, email, name, role.id);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: user.id, recordLabel: name, summary: `Added ${name}${external ? ' (external)' : ''} as ${role.name} and created an invitation`, ip: ctx.ip });
   return { ...invitation, user_id: user.id };

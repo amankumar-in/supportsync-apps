@@ -15,6 +15,7 @@ import { limitsOf } from '../../platform/staff-roles.js';
 import { staffNotice } from '../portal/recovery.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { assertMayGrantRole } from './access.js';
+import { settleDuties } from './duties.js';
 import { afterLeaving, heirOf } from './handover.js';
 
 // What somebody was told about an end date, so that nobody hears it twice.
@@ -26,12 +27,15 @@ const adminsOf = async (agencyId: string, not: string) => (await query<{ user_id
 
 /** Ends the access of one person. The caller has checked that this may happen. */
 export async function endAccess(agencyId: string, userId: string, by: { id: string; name: string; ip?: string | null } | null): Promise<void> {
+  const { handToTakeover, tickSteps } = await import('./offboarding.js'); const { systemCtx } = await import('../workflow/store.js');
   const [who] = await query<{ email: string }>(`update membership m set status = 'deactivated', updated_at = $3 from "user" u where u.id = m.user_id and m.agency_id = $1 and m.user_id = $2 returning u.email`, [agencyId, userId, now()]); if (!who) return;
   await queryAs('sign-in', `delete from session where user_id = $1`, [userId]);
   await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [agencyId, who.email, now()]);
   // Somebody who works at another agency too keeps their authenticator there.
   const [elsewhere] = await queryAs('sign-in', `select 1 from membership where user_id = $1 and agency_id <> $2 and status = 'active' limit 1`, [userId, agencyId]);
   if (!elsewhere) await (await import('../../auth/sessions.js')).resetTwoStep(userId);
+  await query(`update o_staff_profile set status = 'former', end_date = coalesce(end_date, agency_day($1, $3)), updated_at = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId, now()]);
+  const ctx = await systemCtx(agencyId); await handToTakeover(ctx, userId); await tickSteps(ctx, userId);
   await afterLeaving(agencyId, userId, by?.id ?? null); await leaveQueues(agencyId, userId, by?.id ?? null);
   await (await import('../scheduling/interop.js')).revokeCalendarAccessOf(agencyId, userId, { id: by?.id ?? null, name: by?.name ?? 'SupportSync', ip: by?.ip ?? null });
 }
@@ -66,7 +70,7 @@ defineAction({
     const m = await personOf(ctx, i.user_id); const today = agencyToday(ctx); if (m.role_id === i.role_id) throw fieldError('role_id', 'This is already the main role.'); if (i.ends_on && i.ends_on < (i.starts_on ?? today)) throw fieldError('ends_on', 'End date cannot be earlier than the start date.'); if (i.ends_on && i.ends_on < today) throw fieldError('ends_on', 'End date: choose today or a later day.');
     const role = await assertMayGrantRole(ctx, i.role_id); if (limitsOf(m) || limitsOf(role)) throw badRequest('A trainee or an auditor holds one role only.');
     await query(`insert into staff_role (agency_id, user_id, role_id, starts_on, ends_on, added_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (agency_id, user_id, role_id) do update set starts_on = excluded.starts_on, ends_on = excluded.ends_on, added_by = excluded.added_by`, [ctx.agency.id, i.user_id, i.role_id, i.starts_on ?? null, i.ends_on ?? null, ctx.user.id, now()]);
-    await log(ctx, i.user_id, m.name, `Added role ${role.name}`, { role: { from: null, to: role.name }, ...(i.starts_on ? { starts_on: { from: null, to: i.starts_on } } : {}), ...(i.ends_on ? { ends_on: { from: null, to: i.ends_on } } : {}) }); return { ok: true };
+    await log(ctx, i.user_id, m.name, `Added role ${role.name}`, { role: { from: null, to: role.name }, ...(i.starts_on ? { starts_on: { from: null, to: i.starts_on } } : {}), ...(i.ends_on ? { ends_on: { from: null, to: i.ends_on } } : {}) }); await settleDuties(ctx, i.user_id); return { ok: true };
   },
 });
 defineAction({
@@ -74,7 +78,7 @@ defineAction({
   run: async (ctx, i) => {
     const m = await personOf(ctx, i.user_id); const [had] = await query<{ name: string }>(`select r.name from staff_role s join role r on r.id = s.role_id where s.agency_id = $1 and s.user_id = $2 and s.role_id = $3`, [ctx.agency.id, i.user_id, i.role_id]); if (!had) throw notFound('Role');
     if (m.status === 'active' && !(await adminsOf(ctx.agency.id, i.user_id)).length && !(await query(`select 1 from role where id = $1 and permissions @> array['setup.users', 'setup.roles']`, [m.role_id])).length) throw badRequest('This is the only person who can manage users and roles. Give that access to someone else first.');
-    await query(`delete from staff_role where agency_id = $1 and user_id = $2 and role_id = $3`, [ctx.agency.id, i.user_id, i.role_id]); await log(ctx, i.user_id, m.name, `Removed role ${had.name}`, { role: { from: had.name, to: null } }); return { ok: true };
+    await query(`delete from staff_role where agency_id = $1 and user_id = $2 and role_id = $3`, [ctx.agency.id, i.user_id, i.role_id]); await log(ctx, i.user_id, m.name, `Removed role ${had.name}`, { role: { from: had.name, to: null } }); await settleDuties(ctx, i.user_id); return { ok: true };
   },
 });
 defineAction({
@@ -92,7 +96,7 @@ const SOON = 7;
 export async function endDatedAccess(agencyId: string, today: string): Promise<{ ended: number; told: number }> {
   let ended = 0; let told = 0; const tellAdmins = async (not: string, title: string, link: string) => { await notifyUsers(agencyId, await adminsOf(agencyId, not), { kind: 'info', title, link }); };
   const people = await query<{ user_id: string; name: string; email: string; ends: string }>(`select m.user_id, u.name, u.email, x.ends::text as ends from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null
-      cross join lateral (select least(m.access_ends_on, case when coalesce(r.based_on, r.key) = 'trainee' then p.end_date end) as ends) x where m.agency_id = $1 and m.status = 'active' and x.ends <= $2::date`, [agencyId, addDays(today, SOON)]);
+      cross join lateral (select least(m.access_ends_on, p.end_date) as ends) x where m.agency_id = $1 and m.status = 'active' and x.ends <= $2::date`, [agencyId, addDays(today, SOON)]);
   for (const p of people) {
     const link = `/workforce/staff/${p.user_id}?tab=access`;
     if (p.ends < today) {

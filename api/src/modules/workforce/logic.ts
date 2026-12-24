@@ -165,10 +165,10 @@ export function requirementStatus(req: Partial<RequirementLike>): 'confirmed' | 
 export const neededFirst = (req: Partial<RequirementLike>) => requirementStatus(req) === 'confirmed' && req.gate_blocking === true;
 
 export const cellKey = (payerId: string, programId: string) => `${payerId}|${programId}`;
-export interface PersonScope { roleKey: string; programIds: string[]; /** Health plans the person works with, and plan and program together (training-scope.ts). */ payerIds?: string[]; cells?: string[] }
+export interface PersonScope { roleKey: string; /** Every role held today, with the standard role behind a copy. */ roles?: string[]; programIds: string[]; /** Health plans the person works with, and plan and program together (training-scope.ts). */ payerIds?: string[]; cells?: string[] }
 export function requirementApplies(req: Pick<RequirementLike, 'roles' | 'program_id' | 'payer_id' | 'active'>, person: PersonScope): boolean {
   if (req.active === false) return false;
-  if (req.roles?.length && !req.roles.includes(person.roleKey)) return false;
+  if (req.roles?.length && !(person.roles?.length ? person.roles : [person.roleKey]).some((r) => req.roles!.includes(r))) return false;
   if (req.payer_id && req.program_id) return (person.cells ?? []).includes(cellKey(req.payer_id, req.program_id));
   if (req.payer_id) return (person.payerIds ?? []).includes(req.payer_id);
   if (req.program_id && !person.programIds.includes(req.program_id)) return false;

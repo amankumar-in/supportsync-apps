@@ -227,12 +227,14 @@ describe.skipIf(!url)('members outside the caseload', () => {
     expect(silent.filter((x) => !x.split(' ')[0]!.includes(':') && !x.startsWith('/api/o/document/*'))).toEqual([]);
     expect(never).toEqual([]);
     const told: string[] = []; const broken: string[] = []; const asked = new Set<string>(); let answered = 0; const known = Object.keys(ids);
-    const ask = async (who: string, method: string, path: string, name: string, body?: unknown) => { const k = `${who} ${method} ${path}${JSON.stringify(body)}`; if (asked.has(k)) return; asked.add(k); const r = await call(who, method, path, body); if (r.s < 300) answered += 1; if (r.s >= 500) broken.push(`${name}: ${r.b?.message ?? r.s}`); if (r.text.includes(MARK)) told.push(`${who}: ${name}`); };
+    // LISTS_PART=2/3 asks the second third of the addresses, so that three runs beside each other cover all of them.
+    const [part, parts] = (process.env.LISTS_PART ?? '1/1').split('/').map(Number) as [number, number]; const mine = (name: string) => [...(name.startsWith('/') ? name.split(/[ ?]/)[0]! : name)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % parts === part - 1;
+    const ask = async (who: string, method: string, path: string, name: string, body?: unknown) => { if (!mine(name)) return; const k = `${who} ${method} ${path}${JSON.stringify(body)}`; if (asked.has(k)) return; asked.add(k); const r = await call(who, method, path, body); if (r.s < 300) answered += 1; if (r.s >= 500) broken.push(`${name}: ${r.b?.message ?? r.s}`); if (r.text.includes(MARK)) told.push(`${who}: ${name}`); };
     const inParallel = async (jobs: Array<() => Promise<void>>) => { let i = 0; await Promise.all(Array.from({ length: 12 }, async () => { while (i < jobs.length) await jobs[i++]!(); })); };
     // An address with an ID is tried with the ID of every record by the administrator alone. Where even they hear "not found", it is another kind of record, and nobody else needs to ask.
     const fits = new Map<string, string[]>(); const first: Array<() => Promise<void>> = []; const tryIt = (route: string, id: string, ask: () => Promise<{ s: number }>) => first.push(async () => { if ((await ask()).s !== 404) { const l = fits.get(route) ?? []; if (!l.includes(id)) l.push(id); fits.set(route, l); } });
-    for (const [method, route] of routes) if (method === 'GET' && !elsewhere.test(route) && !route.includes(':object') && route.includes(':') && !/members?\/:|:memberId/.test(route)) for (const id of new Set(known.map((o) => ids[o]!))) for (const extra of new Set(['', wayOf.get(route) ?? ''])) tryIt(route, id, () => call('admin', 'GET', at(route, id) + extra));
-    const askable = questions.filter((q) => !q.route.includes(':id') || /members\/:id/.test(q.route)); const single = questions.filter((q) => !askable.includes(q)); for (const q of single) first.push(async () => { if ((await call('admin', 'POST', q.path, q.body)).s !== 404) askable.push(q); });
+    for (const [method, route] of routes) if (method === 'GET' && !elsewhere.test(route) && !route.includes(':object') && route.includes(':') && !/members?\/:|:memberId/.test(route) && mine(route)) for (const id of new Set(known.map((o) => ids[o]!))) for (const extra of new Set(['', wayOf.get(route) ?? ''])) tryIt(route, id, () => call('admin', 'GET', at(route, id) + extra));
+    const askable = questions.filter((q) => !q.route.includes(':id') || /members\/:id/.test(q.route)); const single = questions.filter((q) => !askable.includes(q)); for (const q of single.filter((x) => mine(x.route))) first.push(async () => { if ((await call('admin', 'POST', q.path, q.body)).s !== 404) askable.push(q); });
     await inParallel(first);
     // Nell has no cases at all, Ana has another member, and the auditor was approved for a program in which this member has no case.
     const other = (await engine.createRecord(sys, 'program', { name: 'ZZTEST other program', type: 'ecm' }, { system: true, skipHooks: true })).id;
@@ -250,7 +252,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
         for (const body of [{}, input]) jobs.push(() => ask(who, 'POST', `/api/actions/${a.name}`, `action ${a.name}`, body)); }
       await inParallel(jobs);
     }
-    if (!SECOND) { expect(answered).toBeGreaterThan(1000); expect({ told: [...new Set(told)].sort(), broken: [...new Set(broken)].sort() }).toEqual({ told: [], broken: [] }); return; }
+    if (!SECOND) { expect(answered).toBeGreaterThan(1000 / parts); expect({ told: [...new Set(told)].sort(), broken: [...new Set(broken)].sort() }).toEqual({ told: [], broken: [] }); return; }
 
     // A second member has a case in a program with a sensitive tag, and one record of every type that hangs on it. The administrator opens every member and has not opened these: no answer that tells who the
     // member is names the program, by name or ID, and no answer at all holds a word of a record that is closed with the case.
@@ -262,7 +264,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     // The consents made here are about the whole member (the first kind of the list): they stay readable without the case. Those of a case are in sensitive-tags.db.test.ts.
     const closed = await oneOfEach(sys, seal, admin, (object) => (object !== 'consent' && getObject(object)?.fields.some((f) => f.key === 'sensitive_tags') && (getObject(object)!.fields.some((f) => f.ref === 'episode' || f.ref === 'program')) ? SHUT : 'ZZTEST')); expect(closed.failed).toEqual([]);
     // In a file each line is an answer of its own: a task of setting up the program names it and nobody.
-    const named = new Set<string>(); const spoken = new Set<string>(); const hear = async (method: string, path: string, name: string, body?: unknown) => { const r = await call('admin', method, path, body); if (r.s >= 300) return;
+    const named = new Set<string>(); const spoken = new Set<string>(); const hear = async (method: string, path: string, name: string, body?: unknown) => { if (!mine(name)) return; const r = await call('admin', method, path, body); if (r.s >= 300) return;
       // The programs a new referral can go to: a restricted case is not counted there, so the program stands in the list for every member and tells nothing.
       const text = name === '/api/members/:id/contact' ? JSON.stringify({ ...r.b, startable: [] }) : r.text;
       for (const part of name.endsWith('/export') ? text.split('\n') : [text]) if ((part.includes(SAFE) || part.includes(safe)) && (part.includes(WHO) || part.includes(second))) named.add(name); if (r.text.includes(SHUT)) spoken.add(name); };
