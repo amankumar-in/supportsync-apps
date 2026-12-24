@@ -164,6 +164,8 @@ list('remit_status', 'Remittance status', [c('new', 'New', 'blue'), c('posting',
 list('remit_source', 'Remittance source', [c('835', 'Electronic remittance (835)'), c('manual', 'Entered by hand'), c('import', 'Imported file'), c('roster', 'Payment roster')], true);
 list('work_item_type', 'Work item type', [c('rejection', 'Rejection'), c('denial', 'Denial'), c('underpayment', 'Underpayment'), c('dispute', 'Dispute'), c('appeal', 'Appeal'), c('overpayment', 'Overpayment'), c('no_response', 'No response from payer')]);
 list('work_item_status', 'Work item status', [c('open', 'Open', 'blue'), c('working', 'Being worked', 'gold'), c('resubmitted', 'Corrected and resent', 'cyan'), c('appealed', 'Appealed', 'orange'), c('resolved', 'Resolved', 'green', true), c('written_off', 'Written off', 'default', true)]);
+list('eligibility_window', 'An eligibility check covers', [c('service_date', 'The dates the payer answered for'), c('same_day', 'The day it was asked about'), c('same_month', 'The whole month')], true);
+list('enrollment_state', 'Enrollment', ['Requested', 'Approved', 'Rejected']);
 list('denial_root_cause', 'Root cause', ['Eligibility', 'Authorization', 'Coding', 'Duplicate', 'Timely filing', 'Missing information', 'Provider enrollment', 'Coordination of benefits', 'Medical necessity', 'Payer error', 'Other']);
 list('payment_batch_status', 'Batch status', [c('open', 'Open', 'gold'), c('posted', 'Posted', 'green')], true);
 list('payment_batch_from', 'From', [c('payer', 'Payer'), c('member', 'Member')], true);
