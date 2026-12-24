@@ -36,7 +36,7 @@ function Catalog({ onClose }: { onClose: () => void }) {
     <Drawer open size={640} title="Starter programs" onClose={onClose}>
       {q.isLoading ? <Skeleton active /> : q.error || !q.data ? <Nothing title="The programs could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : (
         <DataTable<Starter> rowKey="type" dataSource={q.data.programs} pagination={false} opens={{ run: setChosen }} cards={['has']} columns={[
-          { title: 'Program', key: 'name', render: (_, r) => <><b>{r.name}</b>{r.research === 'not_researched' && <> <Status>Statewide rules not yet researched</Status></>}<small className="pr-sub">{r.about}</small></> },
+          { title: 'Program', key: 'name', render: (_, r) => <><b>{r.name}</b>{r.research === 'not_researched' && <> <Status tone="none">Statewide rules not yet researched</Status></>}<small className="pr-sub">{r.about}</small></> },
           { title: 'At your agency', key: 'has', width: 130, render: (_, r) => (r.has ? 'Added' : null) },
         ]} />
       )}

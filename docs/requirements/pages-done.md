@@ -106,8 +106,8 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Month close `/billing/month-close` (Checklist, Totals, Unbilled services; accept, close, export, accounts, reopen; the packet) | 2026-12-24 | Every tab and dialog on web, tabs, menu and export on phone, tablet in light and dark; October accepted and closed, reopening by the same person refused, packet read | Reopening by a second person only by test |
 | Approvals `/approvals` (For me, Asked by me, Finished, Scheduling, Reports), the request panel, reassigning, the notice on a record; Approval processes `/setup/approvals` | 2026-12-24 | Every list, panel and dialog on web and phone in light, lists and panels in dark and on tablet | |
 | Pregnancy and transition pages `/clinical/pregnancies/:id`, `/clinical/hospital-follow-ups/:id` (supports, notice to plan, decision on the case); services of a program; Accept referral | 2026-12-24 | Pages and dialogs on web and phone in light, main ones in dark and on tablet; words read twice by a second reader | |
-| Program overlaps `/billing/overlaps` | 2026-12-24 | Looked at on web, tablet and phone, light and dark | the empty month only; an overlap and its two reviews by test |
-| Health plans and go-live `/admin/readiness` | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
+| Program overlaps `/billing/program-overlaps` | 2026-12-24 | Looked at on web, tablet and phone, light and dark | the empty month only; an overlap and its two reviews by test |
+| Health plans and go-live `/readiness` | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
 | Starter programs (panel on `/o/program`); a program’s tabs Rules, Case statuses, Services, Letterhead | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
 | Automation rules `/setup/automation` (Rules, Run history, Messages, Starter rules), New rule, a rule | 2026-12-24 | Looked at on web, tablet and phone, light and dark | a rule walked to its test result on web |
 | Workflows `/setup/workflows`, a workflow | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
