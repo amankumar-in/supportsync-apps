@@ -1,5 +1,6 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
+import { secondStepLacks, twoStepRule } from '../two-step.js';
 import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
 import { runEndings } from '../endings.js';
@@ -22,7 +23,7 @@ import { PLANS, PROGRAMS } from '../registry.js';
 import { companyAgency, ensureCompanyWorkspace, joinCompany } from '../sales/company.js';
 import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
-import { changeTenant, listTenants, provisionAgency, resendInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
+import { changeTenant, listTenants, provisionAgency, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
 import { closeRequest, listRequests, openRequest } from './requests.js';
 
 type P = { Params: Record<string, string> };
@@ -37,9 +38,10 @@ export async function tenantRoutes(app: FastifyInstance) {
   const acting = (o: Operator): Actor & { operator: Operator } => ({ name: o.user.name, side: 'supportsync', operator: o });
 
   app.get('/api/console/me', async (request) => {
-    const o = await requireOperator(request);
+    const o = await requireOperator(request, undefined, { beforeTwoStep: true });
+    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off };
     const company = await companyAgency();
-    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, company: company ? { id: company.id, slug: company.slug } : null };
+    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, company: company ? { id: company.id, slug: company.slug } : null };
   });
   app.get('/api/console/options', async (request) => {
     const o = await requireOperator(request);
@@ -69,6 +71,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   });
   app.post<P>('/api/console/agencies/:id/reset', async (request) => { await resetDemo(request.params.id!, z.object({ name: z.string() }).parse(request.body).name, await forAgency(request, 'tenants.manage')); return { ok: true }; });
   app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')));
+  app.delete<P>('/api/console/agencies/:id/invitations/:user', async (request) => { await revokeInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')); return { ok: true }; });
   app.post<P>('/api/console/agencies/:id/package', async (request) => { const o = await forAgency(request, 'entitlements.edit'); await requireConfirmed(request, o); await assignPackage(request.params.id!, z.object({ packageKey: z.string(), from: day.nullish(), to: day.nullish(), orderRef: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body), o); return { ok: true }; });
 
   // ---- packages ----

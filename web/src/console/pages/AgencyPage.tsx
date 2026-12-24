@@ -1,5 +1,6 @@
 // One agency: its record, onboarding, questionnaire, health plans, legal drafts, package and history.
-import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography } from 'antd';
+import { fetchBytes, saveBytes } from '../../modules/documents/api';
+import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, setDisplayTimeZone } from '../../lib/format';
@@ -32,7 +33,7 @@ interface Detail {
   info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
-  counts: { staff: number; members: number; claims: number };
+  counts: { staff: number; members: number; claims: number; message_templates: number; document_templates: number };
 }
 
 export function AgencyPage() {
@@ -105,7 +106,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             ]} />
           </Section>
         </Col>
-        <Col xs={24} lg={10}><Section title="Use"><Descriptions size="small" column={1} items={[{ key: 's', label: 'Active staff', children: d.counts.staff }, { key: 'm', label: 'Members', children: d.counts.members }, { key: 'c', label: 'Claims', children: d.counts.claims }]} /></Section></Col>
+        <Col xs={24} lg={10}><Section title="Use"><Descriptions size="small" column={1} items={[{ key: 's', label: 'Active staff', children: d.counts.staff }, { key: 'mt', label: 'Message templates', children: d.counts.message_templates }, { key: 'dt', label: 'Document and letter templates', children: d.counts.document_templates }, { key: 'm', label: 'Members', children: d.counts.members }, { key: 'c', label: 'Claims', children: d.counts.claims }]} /></Section></Col>
         <Col span={24}>
           <Section title="Agreements" extra={manage && <Button size="small" onClick={() => open('agreements')}>Edit agreements</Button>}>
             <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
@@ -123,7 +124,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
               { title: 'Name', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag tone={a.status === 'active' ? 'good' : 'info'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
               { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
-              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string | null }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r); }}>Resend invitation</Button> : null) }] : []),
+              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Space><Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string | null }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r); }}>Resend invitation</Button>{a.invitation_expires ? <Popconfirm title={`Revoke the invitation for ${a.name}?`} description="The link stops working." okText="Revoke" onConfirm={async () => { await save(`${path}/invitations/${a.user_id}`, 'DELETE', undefined, 'Invitation revoked'); }}><Button size="small" danger>Revoke</Button></Popconfirm> : null}</Space> : null) }] : []),
             ]} />
           </Section>
         </Col>
@@ -238,6 +239,17 @@ function Questions({ id, manage }: { id: string; manage: boolean }) {
               : <Space><Typography.Text>No questionnaire link</Typography.Text>{manage && <Button size="small" loading={busy} onClick={() => void save(`/api/console/agencies/${id}/questionnaire-link`, 'POST', {}, 'Link created')}>Create link</Button>}</Space>}
           </Card>
           <Blockers view={view} />
+          <div className="ss-gap-bottom"><Button size="small" onClick={() => void fetchBytes(`/api/console/agencies/${id}/scorecard.csv`).then((f) => saveBytes(f.data, f.type, f.name || 'scorecard.csv'))}>Export scorecard</Button></div>
+          <Section title="Settings from the answers">
+            {/* Each setting with the question, the answer, the person and the date behind it (CONS-231). */}
+            <DataTable cards={['Setting', 'Answer']} rowKey="key" pagination={false} opens={null} dataSource={view.compliance} columns={[
+              { title: 'Setting', render: (_, c) => <><strong>{c.label}</strong><br /><Typography.Text type="secondary">{c.note}</Typography.Text></> },
+              { title: 'State', render: (_, c) => (c.on ? <Tag tone="info">On</Tag> : <Tag tone="none">Off</Tag>) },
+              { title: 'Question', render: (_, c) => `${c.questionId}: ${view.questions.find((q) => q.id === c.questionId)?.text ?? ''}` },
+              { title: 'Answer', render: (_, c) => (c.answer === null || c.answer === undefined || c.answer === '' ? 'Not answered' : String(c.answer)) },
+              { title: 'Answered by', render: (_, c) => { const a = view.answers[c.questionId]; return a ? `${a.byName}, ${formatDateTime(a.at)}` : ''; } },
+            ]} />
+          </Section>
           <Questionnaire view={view} readOnly={!manage} onAnswer={(q, value) => put(q, { value })} onPlans={(plans) => put('plans', { plans })} onHistory={setAsked} />
           <Modal open={Boolean(asked)} title={asked?.text} footer={null} onCancel={() => setAsked(null)}>
             {history.data?.history.map((h, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{h.byName ?? h.by_name}, {formatDateTime(h.at)}</Typography.Text><div className="ob-comment-body">{typeof h.value === 'string' || typeof h.value === 'number' ? String(h.value) : h.value === null ? 'Cleared' : JSON.stringify(h.value, null, 1)}</div></div>)}

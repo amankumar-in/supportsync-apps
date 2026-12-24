@@ -177,6 +177,8 @@ export interface LineFacts {
   workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null } | null;
   /** Set when the claim would carry a member’s CIN that does not have the usual form. */
   cinProblem?: string | null;
+  /** A visit by video or phone for a payer, other than Medi-Cal ECM, with no rule on file for how it is coded (TELE-067). */
+  noTelehealthRule?: boolean;
   /** Present only for a Medicare Part B charge. */
   medicare?: import('./medicare.js').MedicareFacts | null;
   /** Present only for a monthly CHI or PIN charge. */
@@ -206,6 +208,13 @@ export const codeProgramOf = (type: string | null | undefined): string | null =>
 const CLEARED_ELSEWHERE = ['sensitive_disclosure'];
 
 /** Holds that mean the payer's setup is not finished: the charge waits as “Setup incomplete”, beside the reason that names what is missing (BILL-035). */
+/** For any payer but Medi-Cal ECM, how a video or phone visit is coded comes from something on file: the payer's own telehealth rule, or a contract rate or code that is a telehealth one.
+ *  Medicare asks its own dated table, and a person may code the charge by hand (TELE-067). */
+export function telehealthRuleMissing(c: { telehealth: boolean; payerType: string | null; medicare: boolean; ecm: boolean; byHand: boolean; method: string; ruleKinds: string[]; telehealthRate: boolean }): boolean {
+  if (!c.telehealth || c.payerType === null || c.medicare || c.byHand || c.telehealthRate || (c.payerType.startsWith('medi_cal') && c.ecm)) return false;
+  return !c.ruleKinds.includes(['phone', 'text', 'email'].includes(c.method) ? 'telehealth_audio' : 'telehealth_video');
+}
+
 export const SETUP_FINDINGS: readonly string[] = ['no_contract', 'rate_not_set', 'unit_rule_missing', 'terms_not_confirmed', 'no_npi_rule', 'billing_provider_not_in_effect', 'medicare_agency_enrollment', 'incident_to_rule_missing', 'telehealth_rule_missing'];
 
 export function checkLine(f: LineFacts): LineCheckResult {
@@ -247,6 +256,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
     if (cs.variation === 'unconfirmed') add('plan_variation_unconfirmed', 'hold', 'plan_variation_unconfirmed', `${L.service_code} ${L.modifiers.join(' ')} is not a combination in the DHCS table. It can be billed only as one plan’s own variation, with that plan’s written confirmation on file. Record the plan and where its confirmation is kept under Service codes.`.replace('  ', ' '), 'Agency administrator');
     if (cs.variation === 'other_payer') add('plan_variation_other_payer', 'refuse', 'other', `${L.service_code} ${L.modifiers.join(' ')} is a variation confirmed for a different plan. Use the DHCS table’s code for this plan.`.replace('  ', ' '), 'Billing specialist');
   }
+  if (f.noTelehealthRule) add('telehealth_rule_missing', 'hold', 'payer_rule_missing', `This payer has no telehealth coding rule in force on ${L.service_date}. Add the place of service and modifiers from the payer’s current instructions under Billing setup.`, 'Billing specialist');
   if (f.cinProblem) add('cin_format', 'hold', 'other', `${f.cinProblem} Check it against the member’s card and correct it on the member.`, 'Intake coordinator');
   const mc = f.medicare ?? null;
   if (mc) {

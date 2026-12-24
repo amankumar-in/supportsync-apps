@@ -14,8 +14,9 @@ import { AppearanceContext } from '../lib/appearance';
 import { fromNow, initials } from '../lib/format';
 import { useRecent } from '../lib/recent';
 import { isCompany, useMeta } from '../lib/meta';
+import { LockedPage } from './Locked';
 import '../modules';
-import { moduleRoutes } from '../modules/registry';
+import { moduleRoutes, areaOf } from '../modules/registry';
 import { ClockButton } from '../modules/time/ClockButton';
 import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
 import { useChat } from '../modules/assistant/useChat';
@@ -132,6 +133,16 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
+  // Ctrl or Cmd with the full stop opens the assistant and puts the cursor in its question box, from any screen (TELE-183).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '.' || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault(); showAssistant(true);
+      let tries = 0; const find = () => { const box = document.querySelector<HTMLTextAreaElement>('[aria-label="Message to the assistant"]'); if (box) box.focus(); else if (++tries < 40) setTimeout(find, 100); }; find();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // Q opens a new task from any screen (Asana's quick add). A record on screen is linked to it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -256,9 +267,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
-            {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
+            {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
               <Route index element={<HomePage />} />
-              {moduleRoutes().map((route) => <Route key={route.path} path={route.path} element={<route.element />} />)}
+              {moduleRoutes().map((route) => { const area = areaOf(`/${route.path.replace(/^\//, '').replace(/\/\*$/, '')}`); return <Route key={route.path} path={route.path} element={area && !can(area) ? <LockedPage module={area.slice('module.'.length)} /> : <route.element />} />; })}
               <Route path="o/:object" element={<ObjectRoute />} />
               <Route path="o/:object/:id" element={<RecordPage />} />
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />} />

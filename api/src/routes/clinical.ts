@@ -22,6 +22,7 @@ import { DEFAULT_RANGES, VITALS } from '../modules/clinical/vital-ranges.js';
 import '../modules/clinical/psychotherapy.js';
 import '../modules/members/groups.js';
 import '../modules/quality/actions.js';
+import '../modules/platform-console/locked.js';
 import { requirePen } from '../modules/clinical/pen.js';
 import { installImmunizations, startImmunizationJobs } from '../modules/immunizations/registry.js';
 import '../modules/consents/actions.js';

@@ -94,7 +94,7 @@ export interface AgencySchedulingSettings {
 type Crud = { view: boolean; create: boolean; edit: boolean; delete: boolean };
 export interface Bootstrap {
   me: { id: string; name: string; calendar_id: string; is_scheduler: boolean; can_override_conflicts: boolean; can_manage_others?: boolean };
-  time_zone: string; settings: CalSettings; agency_settings: AgencySchedulingSettings;
+  time_zone: string; settings: CalSettings; agency_settings: AgencySchedulingSettings; /** Video visits: how long before the start "Join" is offered. */ join_minutes?: number;
   calendars: CalendarInfo[]; appointment_types: AppointmentType[]; resources: Resource[]; staff: StaffInfo[]; sites: Array<{ id: string; name: string }>;
   permissions: Record<'calendar_event' | 'calendar' | 'appointment_type' | 'schedule_resource' | 'staff_availability' | 'agency_holiday' | 'waitlist_entry' | 'booking_page' | 'recall', Crud>;
   status_actions: string[]; status_from?: Record<string, string[]>; sync_providers: Array<{ provider: string; name: string; available: boolean }>;

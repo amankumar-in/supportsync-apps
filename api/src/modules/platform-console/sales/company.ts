@@ -54,6 +54,7 @@ const FIELDS: Array<[key: string, label: string, type: string, config: Record<st
   ['c_go_live_wanted', 'Go-live date wanted', 'date', {}, 'Discovery'],
   ['c_go_live_signers', 'Go-live signers', 'text', {}, 'Discovery'], ['c_first_contact_on', 'First contact', 'date', {}, 'Dates'], ['c_demo_booked_on', 'Demo booked', 'date', {}, 'Dates'], ['c_demo_held_on', 'Demo held', 'date', {}, 'Dates'], ['c_signed_on', 'Signed', 'date', {}, 'Dates'],
   ['c_term_start', 'Term start', 'date', {}, 'Order'], ['c_term_end', 'Term end', 'date', {}, 'Order'],
+  ['c_seats', 'Seats ordered', 'number', {}, 'Order'], ['c_storage_gb', 'Storage ordered (GB)', 'number', {}, 'Order'], ['c_addons', 'Add-ons ordered', 'text', {}, 'Order'],
 ];
 
 export async function companyAgency(): Promise<AgencyRecord | null> {

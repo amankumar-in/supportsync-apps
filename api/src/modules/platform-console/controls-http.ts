@@ -1,5 +1,6 @@
 // What the console controls for one agency or for all: single modules, a change of package before it is made, off switches, flags, the
 // payers that stand for a health plan, and the owner's go-ahead for real sending.
+import { gatesOf } from './gates.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -39,7 +40,7 @@ export async function controlRoutes(app: FastifyInstance) {
   app.delete<P>('/api/console/flags/:key', async (request) => { await archiveFlag(await flags(request), request.params.key!); return { ok: true }; });
 
   // ---- sending ----
-  app.get<P>('/api/console/agencies/:id/sending', async (request) => { await forAgency(request); const a = await loadAgency(request.params.id!); const info = platformInfo(a); const payers = await query<{ id: string; name: string; type: string | null }>(`select id, name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [a.id]); return { goAhead: info.goAhead, plans: PLANS.map((p) => ({ value: p.id, label: p.name })), payers: await Promise.all(payers.map(async (p) => ({ ...p, plan: await planOfPayer(a, p.id), chosen: p.id in info.payerPlans }))) }; });
+  app.get<P>('/api/console/agencies/:id/sending', async (request) => { await forAgency(request); const a = await loadAgency(request.params.id!); const info = platformInfo(a); const payers = await query<{ id: string; name: string; type: string | null }>(`select id, name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [a.id]); return { goAhead: info.goAhead, gates: await gatesOf(a), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), payers: await Promise.all(payers.map(async (p) => ({ ...p, plan: await planOfPayer(a, p.id), chosen: p.id in info.payerPlans }))) }; });
   app.put<P>('/api/console/agencies/:id/sending/payers/:payer', async (request) => {
     const o = await sure(request, 'production.switch'); const a = await loadAgency(request.params.id!); const { plan } = z.object({ plan: z.string().max(20).nullable() }).parse(request.body); if (plan && plan !== 'other' && !PLANS.some((p) => p.id === plan)) throw badRequest('Choose a health plan from the list.'); const [p] = await query<{ name: string }>(`select name from o_payer where agency_id = $1 and id = $2 and deleted_at is null`, [a.id, z.uuid().parse(request.params.payer)]); if (!p) throw notFound('Payer'); const info = platformInfo(a);
     await patchPlatformInfo(a.id, { payerPlans: { ...info.payerPlans, [request.params.payer!]: plan ?? '' } }); await consoleAudit(o, { action: 'sending.payer', area: 'readiness', agencyId: a.id, target: request.params.payer, summary: `${a.name}: ${p.name} ${plan ? `stands for ${plan === 'other' ? 'a payer outside the health plan list' : PLANS.find((x) => x.id === plan)!.name}` : 'is not set up for electronic sending'}.`, before: info.payerPlans[request.params.payer!] ?? null, after: plan }); return { ok: true };

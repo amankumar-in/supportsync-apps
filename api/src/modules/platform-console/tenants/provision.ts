@@ -16,7 +16,7 @@ import { publicBaseUrl } from '../../scheduling/access.js';
 import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
 import { queueOutbox } from '../../scheduling/tables.js';
 import { systemCtx } from '../../workflow/store.js';
-import { addStaffMember, renewInvitation } from '../../workforce/access.js';
+import { addStaffMember, renewInvitation, cancelInvitation } from '../../workforce/access.js';
 import { consoleAudit, type Operator } from '../access.js';
 import { projectView, startProject } from '../onboarding/projects.js';
 import { operatorCtx } from '../packs/sections.js';
@@ -27,6 +27,7 @@ import { loadAgency, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreeme
 import { addDemoStaff, loadDemoRecords, loadDemoVisits } from './demo-data.js';
 import { assignPackage } from './packages.js';
 import { closeRequest, getRequest } from './requests.js';
+import { setLimit } from '../usage.js';
 
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
 const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
@@ -107,6 +108,11 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });
     if (refused.length) throw badRequest(refused.join(' '));
     let inviteUrl: string | null = null; let inviteCode: string | null = null;
+    // The seat and storage limits of the signed order (CONS-018). Limits are soft: they are shown and told, and stop nothing.
+    for (const [meter, key] of [['seats', 'c_seats'], ['storage', 'c_storage_gb']] as const) {
+      const max = Number(request?.custom?.[key] ?? 0);
+      if (max > 0) await setLimit(operator, id, { meter, max, order_ref: input.orderReference?.trim() || 'Order request' });
+    }
     if (input.admin) {
       const invitation = await addStaffMember(await adminCtx(id, operator), { name: input.admin.name, email: input.admin.email, roleId: made.roles.agency_admin! });
       inviteUrl = `${publicBaseUrl()}/invite/${invitation.token}`;
@@ -220,6 +226,11 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   await consoleAudit(operator, { action: 'tenant.change', area: 'tenants', agencyId, summary: `${agency.name}: ${said.join(', ')}.`, reason, agencySummary: `SupportSync changed this agency: ${said.join(', ')}.` });
 }
 
+export async function revokeInvitation(agencyId: string, userId: string, operator: Operator): Promise<void> {
+  await cancelInvitation(await adminCtx(agencyId, operator), { userId });
+  await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: 'An invitation was revoked.' });
+}
+
 export async function resendInvitation(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string | null }> {
   await loadAgency(agencyId);
   const ctx = await adminCtx(agencyId, operator);
@@ -261,13 +272,15 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
 }
 
 export async function listTenants() {
-  const rows = await query<{ id: string; name: string; slug: string; status: string; settings: Record<string, unknown>; created_at: Date; staff: number; members: number; last_seen: Date | null; cells: number; live: number }>(
+  const rows = await query<{ id: string; name: string; slug: string; status: string; settings: Record<string, unknown>; created_at: Date; staff: number; members: number; last_seen: Date | null; cells: number; live: number; seats: number; seat_limit: number | null; bytes: string; alerts: number }>(
     `select a.id, a.name, a.slug, a.status, a.settings, a.created_at,
+       (select count(*)::int from pc_seat s where s.agency_id = a.id and s.released_at is null) as seats, (select max::int from pc_limit l where l.agency_id = a.id and l.meter = 'seats' and l.dim = '') as seat_limit,
+       (select coalesce(sum(size), 0) from doc_blob d where d.agency_id = a.id) as bytes, (select count(*)::int from pc_alert x where x.agency_id = a.id and x.state <> 'closed') as alerts,
        (select count(*)::int from membership m where m.agency_id = a.id and m.status = 'active') as staff, (select count(*)::int from o_member m where m.agency_id = a.id and m.deleted_at is null) as members,
        (select max(l.at) from audit_log l where l.agency_id = a.id and l.user_id is not null) as last_seen,
        (select count(*)::int from pc_cell c where c.agency_id = a.id) as cells, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as live
       from agency a order by lower(a.name)`);
-  return rows.map(({ settings, ...a }) => { const info = platformInfo({ settings }); return { ...a, kind: info.kind, copy_of: info.copyOf ? rows.find((x) => x.id === info.copyOf)?.name ?? null : null, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
+  return rows.map(({ settings, bytes, ...a }) => { const info = platformInfo({ settings }); return { ...a, bytes: Number(bytes), kind: info.kind, copy_of: info.copyOf ? rows.find((x) => x.id === info.copyOf)?.name ?? null : null, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
 }
 
 export async function tenantDetail(agencyId: string) {
@@ -275,7 +288,7 @@ export async function tenantDetail(agencyId: string) {
   const info = platformInfo(agency);
   const admins = await query(`select m.user_id, u.name, u.email, m.status, r.name as role, coalesce(u.two_factor_enabled, false) as two_factor, (select max(expires_at) from invitation i where i.agency_id = m.agency_id and i.email = u.email and i.accepted_at is null and i.revoked_at is null) as invitation_expires
     from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
-  const [counts] = await query<{ staff: number; members: number; claims: number }>(`select (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
+  const [counts] = await query<{ staff: number; members: number; claims: number; message_templates: number; document_templates: number }>(`select (select count(*)::int from o_message_template where agency_id = $1 and deleted_at is null) as message_templates, (select count(*)::int from o_document_template where agency_id = $1 and deleted_at is null) as document_templates, (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
   const { settings, ...rest } = agency;
   return { agency: rest, info, entitlements: settings.entitlements ?? null, admins, counts };
 }

@@ -77,6 +77,7 @@ export const CHILDREN: Record<string, { parent: string; by: string }> = {
   ob_task: { parent: 'ob_project', by: 'project_id' },
   ob_note: { parent: 'ob_project', by: 'project_id' },
   ob_reminder: { parent: 'ob_task', by: 'task_id' },
+  pc_golive_assign: { parent: 'pc_cell', by: 'cell_id' },
   pc_golive_chain: { parent: 'pc_cell', by: 'cell_id' },
   pc_golive_check: { parent: 'pc_cell', by: 'cell_id' },
   portal_upload_part: { parent: 'portal_upload', by: 'upload_id' },

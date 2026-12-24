@@ -67,7 +67,7 @@ export function closedInCompany(key: string): boolean { const def = getObject(ke
 export const holdsMember = (key: string): boolean => key === 'member' || key === 'referral' || Boolean(getObject(key)?.fields.some((f) => f.key === 'member_id' && f.required));
 /** What stays possible whatever is off: seeing sensitive records with the right to, consent and records requests, holds, the audit trail and the agency's own export. */
 const FLOOR = (p: string) => moduleOfPermission(p) === 'safety' || /^(phi|safety|privacy|compliance|audit)\./.test(p) || p === 'data.export';
-const off = (m: string, why: Holding): Why => { const name = catalogEntry(m)?.name ?? 'This feature'; return why === 'closing' ? { code: 'read_only', message: `${name} ended for your agency. Open work can be finished; nothing new can be started.` } : why === 'read_only' ? { code: 'read_only', message: `${name} ended for your agency. Its records can be read and exported, not changed.` } : { code: 'not_in_package', message: `${name} is not part of your agency’s package. Your agency administrator can ask SupportSync about it.` }; };
+const off = (m: string, why: Holding): Why => { const name = catalogEntry(m)?.name ?? 'This feature'; return why === 'closing' ? { code: 'read_only', message: `${name} ended for your agency. Open work can be finished; nothing new can be started. Your agency administrator can ask SupportSync about it.` } : why === 'read_only' ? { code: 'read_only', message: `${name} ended for your agency. Its records can be read and exported, not changed. Your agency administrator can ask SupportSync about it.` } : { code: 'not_in_package', message: `${name} is not part of your agency’s package. Your agency administrator can ask SupportSync about it.` }; };
 
 /** Addresses of whole areas, for the routes that ask for no permission of a module. The first match decides. */
 const ROUTES: Array<[RegExp, string]> = ([
@@ -90,8 +90,8 @@ export function heldPermissions(agency: AgencyLike, permissions: Iterable<string
     if (isCompanyAgency(agency) && closedInCompany(p.slice(0, p.indexOf('.')))) { take(p, { code: 'not_in_package', message: 'The sales workspace holds no member information.' }); continue; }
     const m = moduleOfPermission(p); if (FLOOR(p)) continue;
     if (readOnly && !READS.test(p)) { take(p, { code: 'switched_off', message: readOnly }); continue; }
-    if (agency.status === 'read_only' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is read-only.${reason ? ` ${reason}` : ''}` }); continue; }
-    if (agency.status === 'suspended' && m !== 'core' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is suspended.${reason ? ` ${reason}` : ''}` }); continue; }
+    if (agency.status === 'read_only' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is read-only.${reason ? ` ${reason}` : ''} Your agency administrator can ask SupportSync about it.` }); continue; }
+    if (agency.status === 'suspended' && m !== 'core' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is suspended.${reason ? ` ${reason}` : ''} Your agency administrator can ask SupportSync about it.` }); continue; }
     if (!packed) continue; let h = seen.get(m); if (!h) { h = holding(agency, m); seen.set(m, h); } if (h === 'held' || (h === 'read_only' && READS.test(p)) || (h === 'closing' && (!p.endsWith('.create') || CLOSING[m]!.includes(p.slice(0, -7))))) continue; take(p, off(m, h));
   }
   return { permissions: all, withheld };
