@@ -63,6 +63,7 @@ registerModule({
     { path: 'duplicates', element: lazy(() => import('./DuplicatesPage').then((m) => ({ default: m.DuplicatesPage }))) },
     { path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) },
     { path: 'crm/lead-forms/:id', element: lazy(() => import('./LeadFormPage').then((m) => ({ default: m.LeadFormPage }))) },
+    { path: 'crm/activities', element: lazy(() => import('./ActivitiesPage').then((m) => ({ default: m.ActivitiesPage }))) },
     { path: 'crm/forecast', element: lazy(() => import('./ForecastPage').then((m) => ({ default: m.ForecastPage }))) },
     { path: 'admin/crm/pipelines', element: lazy(() => import('./PipelinesPage').then((m) => ({ default: m.PipelinesPage }))) },
     { path: 'admin/crm/scoring', element: lazy(() => import('./ScoringPage').then((m) => ({ default: m.ScoringPage }))) },

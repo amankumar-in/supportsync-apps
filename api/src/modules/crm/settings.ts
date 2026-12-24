@@ -7,8 +7,8 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import type { Ctx } from '../../lib/context.js';
 
 export interface ResponseRule { source?: string | null; priority?: string | null; hours: number }
-export interface CrmSettings { lead_response_hours: number; response_rules: ResponseRule[]; agreement_reminder_days: number; closed_lead_months: number | null; /** Messages to this address become leads. */ intake_email: string | null; /** SupportSync's own sales: days before an agency's term ends that its renewal is opened. Null opens it with the agency. */ renewal_days?: number | null }
-export const DEFAULTS: CrmSettings = { lead_response_hours: 24, response_rules: [], agreement_reminder_days: 60, closed_lead_months: null, intake_email: null };
+export interface CrmSettings { lead_response_hours: number; response_rules: ResponseRule[]; agreement_reminder_days: number; closed_lead_months: number | null; /** Messages to this address become leads. */ intake_email: string | null; /** SupportSync's own sales: days before an agency's term ends that its renewal is opened. Null opens it with the agency. */ renewal_days?: number | null; /** A referrer may be sent a link that shows where their referral stands. */ referrer_updates?: boolean }
+export const DEFAULTS: CrmSettings = { lead_response_hours: 24, response_rules: [], agreement_reminder_days: 60, closed_lead_months: null, intake_email: null, referrer_updates: false };
 
 export function crmSettings(settings: Record<string, unknown> | null | undefined): CrmSettings {
   const own = (settings?.crm ?? {}) as Partial<CrmSettings>;
@@ -37,6 +37,7 @@ const input = z.object({
   agreement_reminder_days: z.number().int().min(1).max(365).describe('Days before a BAA or MOU ends that the renewal task is made.'),
   closed_lead_months: z.number().int().min(1).max(240).nullable().describe('Months after closing that the personal details of a lead that did not become a member are removed. Empty keeps them.'),
   renewal_days: z.number().int().min(1).max(365).nullable().optional().describe('SupportSync sales workspace only: days before an agency’s term ends that its renewal opportunity is opened. Empty opens it when the agency is made.'),
+  referrer_updates: z.boolean().optional().describe('Let staff send the person who referred a secure link that shows where the referral stands.'),
   intake_email: z.email('Enter a valid email address.').max(120).nullable().optional().describe('Email address whose messages become leads. It is on the same domain as the inbound email of the agency. Empty turns it off.'),
 });
 defineAction({ name: 'get_crm_settings', title: 'Get CRM settings', effect: 'read', permission: ['lead.view'], description: 'Response times for leads, agreement reminders and how long closed leads are kept.', input: z.object({}), run: async (ctx) => crmSettings(ctx.agency.settings) });

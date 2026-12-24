@@ -1,6 +1,6 @@
 // Admin › CRM settings: how fast leads are answered, when partner agreements are renewed, how long closed leads are kept, and who gets the leads.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
+import { Checkbox, App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -20,7 +20,7 @@ const LOCKED_RULES: Array<[rule: string, source: string]> = [
 ];
 
 interface Rule { source?: string | null; priority?: string | null; hours: number | null }
-interface Settings { lead_response_hours: number; response_rules: Rule[]; agreement_reminder_days: number; closed_lead_months: number | null; renewal_days?: number | null; intake_email: string | null }
+interface Settings { lead_response_hours: number; response_rules: Rule[]; agreement_reminder_days: number; closed_lead_months: number | null; renewal_days?: number | null; referrer_updates?: boolean; intake_email: string | null }
 interface Share { user_id: string; name: string; given: number; open: number }
 
 export function CrmSettingsPage() {
@@ -80,6 +80,7 @@ function SettingsForm({ start }: { start: Settings }) {
           <Form.Item label="Renewal task before a BAA or MOU ends" htmlFor="days"><InputNumber id="days" min={1} max={365} value={s.agreement_reminder_days} suffix="days" onChange={(v) => set({ agreement_reminder_days: v ?? 60 })} /></Form.Item>
         </Section>
         <Section title="Closed leads">
+          <Form.Item><Checkbox checked={Boolean(s.referrer_updates)} onChange={(e) => set({ referrer_updates: e.target.checked })}>Staff can send referrers the status of their referral</Checkbox></Form.Item>
           <Form.Item label="Personal details of people who did not become members"><Choose label="Personal details" value={s.closed_lead_months === null ? 'keep' : 'remove'} onChange={(v) => set({ closed_lead_months: v === 'keep' ? null : 24 })} options={[{ value: 'keep', label: 'Keep' }, { value: 'remove', label: 'Remove after a time' }]} /></Form.Item>
           {s.closed_lead_months !== null && <Form.Item label="Remove after" htmlFor="months"><InputNumber id="months" min={1} max={240} value={s.closed_lead_months} suffix="months" onChange={(v) => set({ closed_lead_months: v ?? 24 })} /></Form.Item>}
         </Section>

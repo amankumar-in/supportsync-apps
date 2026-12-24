@@ -33,6 +33,7 @@ import { buildIcs } from '../modules/scheduling/ics.js';
 import { toIcsEvent } from '../modules/scheduling/notify.js';
 import { assertCanImport, eventIcs, feedIcs, feedUrl, importIcs, refreshSubscription, resetFeedToken } from '../modules/scheduling/interop.js';
 import { startSchedulingJobs } from '../modules/scheduling/jobs.js';
+import { referrerStatusPage } from '../modules/intake/referrer-status.js';
 import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents, memberAppointments, missingNotes, nextAvailable, parseRange, pendingRequests, searchEvents, trash } from '../modules/scheduling/queries.js';
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
@@ -777,6 +778,8 @@ export async function calendarRoutes(app: FastifyInstance) {
     limit(request, 'appt-write', 12, 10 * 60_000);
     return giveFeedback(request.params.token, z.object({ rating: z.number().int().min(1).max(5), comment: z.string().max(1000).nullable(), language: z.enum(['en', 'es']) }).parse(request.body));
   });
+  // Where a referral stands, for the person who referred, from the link in the email.
+  app.get<{ Params: { token: string } }>('/api/public/referral-status/:token', async (request) => { limit(request, 'appt-read', 60, 60_000); return referrerStatusPage(request.params.token); });
   // An outside guest's answer, from the link in the invitation.
   app.get<{ Params: { id: string; key: string } }>('/api/public/rsvp/:id/:key', async (request) => { limit(request, 'appt-read', 60, 60_000); return guestInvitation(request.params.id, request.params.key); });
   app.post<{ Params: { id: string; key: string } }>('/api/public/rsvp/:id/:key', async (request) => {
