@@ -783,3 +783,6 @@ main:focus { outline: none; }
 }
 /* On a phone a small table that keeps its columns still fits: long words break and fields take the width that is left. */
 @media (max-width: 600px) { .ant-table-wrapper:not(.ss-stack) .ant-table-cell { overflow-wrap: anywhere; } .ant-table-wrapper:not(.ss-stack) .ant-table-cell :is(.ant-select, .ant-input-number, .ant-picker) { min-width: 0; max-width: 100%; } .ant-table-wrapper:not(.ss-stack) .ant-checkbox-label { white-space: normal; overflow-wrap: anywhere; } }
+/* Shown on a phone only. */
+.ss-only-narrow { display: none; }
+@media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }

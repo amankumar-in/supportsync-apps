@@ -96,7 +96,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const change = async (entry: Entry, json: object) => { try { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json }); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note saved' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   const failedTo = (e: unknown) => void message.error(e instanceof Error ? e.message : 'Could not save.');
-  const remove = (entry: Entry) => modal.confirm({ title: entry.subject ? `Delete “${entry.subject}”?` : 'Delete this entry?', content: 'Its words, replies and reactions leave this record for everybody.', okText: 'Delete entry', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
+  const remove = (entry: Entry) => modal.confirm({ title: entry.meta?.mail ? 'Don’t log this email?' : entry.subject ? `Delete “${entry.subject}”?` : 'Delete this entry?', content: entry.meta?.mail ? 'It leaves every record it was logged on, and is never logged again.' : 'Its words, replies and reactions leave this record for everybody.', okText: entry.meta?.mail ? 'Remove email' : 'Delete entry', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
   const icon = (t: string, kind?: unknown): IconName => (t === 'related' ? RELATED_ICON[String(kind)] ?? 'file' : t === 'stage_change' ? 'swap' : TYPES.find((x) => x.value === t)?.icon ?? 'note');
   // The copies the software files of finished records are one line, at the day of the newest, so that they never push out what people did.
   const got = useMemo(() => data?.entries ?? [], [data]); const kinds = [...new Set(got.map(kindOf))]; const writers = [...new Set(got.map((e) => e.user_name).filter((n): n is string => Boolean(n)))].sort((a, b) => a.localeCompare(b));
@@ -208,7 +208,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
                       { key: 'pin', label: entry.pinned ? 'Unpin' : 'Pin to top', onClick: () => void change(entry, { pinned: !entry.pinned }) },
                       { key: 'resolve', label: entry.resolved_at ? 'Reopen' : 'Resolve', onClick: () => void resolveNote(entry.id, !entry.resolved_at).then(() => refresh(), failedTo) },
                       ...(mine && entry.body && !held ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(entry) }] : []),
-                      ...(mine ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(entry) }] : []),
+                      ...(mine ? [{ type: 'divider' as const }, { key: 'delete', label: entry.meta?.mail ? 'Don’t log this email' : 'Delete', danger: true, onClick: () => remove(entry) }] : []),
                     ] }}><Button type="text" size="small" aria-label="More about this entry" icon={<Icon name="more" />} /></Dropdown>
                   </span>
                 )}

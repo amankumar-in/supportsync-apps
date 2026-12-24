@@ -1,6 +1,7 @@
 // Calendar preferences, laid out like Google Calendar's settings. They live in each person's Settings
 // (Settings › Calendar, Language and region, Connected accounts); the agency's scheduling rules live in
 // Admin › Scheduling rules. Every change saves as it is made.
+import { MailLogging } from '../messaging/MailLogging';
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
@@ -45,7 +46,7 @@ export function RegionPreferences() {
 
 /** Settings › Connected accounts. */
 export function ConnectedAccounts() {
-  return <SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider>;
+  return <><SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider><MailLogging /></>;
 }
 
 /** Admin › Scheduling rules. */

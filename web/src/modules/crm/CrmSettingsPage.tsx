@@ -9,6 +9,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
+import { MailLoggingRules } from '../messaging/MailLogging';
 import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
 
@@ -77,6 +78,7 @@ function SettingsForm({ start }: { start: Settings }) {
         <Section title="Leads by email">
           <Form.Item label="Intake email address" htmlFor="intake"><Input id="intake" className="crm-short" type="email" maxLength={120} placeholder="None" value={s.intake_email ?? ''} onChange={(e) => set({ intake_email: e.target.value.trim() || null })} /></Form.Item>
         </Section>
+        <MailLoggingRules />
         <Section title="Partner agreements">
           <Form.Item label="Create a renewal task this long before a BAA or MOU ends" htmlFor="days"><InputNumber id="days" min={1} max={365} value={s.agreement_reminder_days} suffix="days" onChange={(v) => set({ agreement_reminder_days: v ?? 60 })} /></Form.Item>
         </Section>

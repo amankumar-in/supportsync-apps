@@ -738,6 +738,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
     let outside = [
       { id: 'g-dentist', etag: '"1"', status: 'confirmed' as const, title: 'Dentist', start: { dateTime: '2027-03-26T13:00:00-07:00', timeZone: LA }, end: { dateTime: '2027-03-26T14:00:00-07:00', timeZone: LA } },
       { id: 'g-trip', etag: '"1"', status: 'confirmed' as const, title: 'Trip', start: { date: '2027-03-27' }, end: { date: '2027-03-29' } },
+      // The visit itself, which Ben was also invited to in the other calendar: it carries the calendar ID that the product gave it (SCHD-102).
+      { id: 'g-invite', etag: '"1"', status: 'confirmed' as const, title: 'Zztest invite', uid: `${visit.event!.id}@supportsync`, start: { dateTime: at(26, 9), timeZone: LA }, end: { dateTime: at(26, 10), timeZone: LA } },
     ];
     const fakeAdapter = {
       provider: 'google' as const, configured: () => true, authUrl: () => '', exchangeCode: async () => { throw new Error('unused'); }, refresh: async (t: any) => t, listCalendars: async () => [],
@@ -749,7 +751,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const first = await sync.syncConnection(connection, fakeAdapter);
     // Nothing but "Appointment" or "Busy", the time and a link back that needs a sign-in leaves the product by default:
     // no member, program or service name, and no meeting title either.
-    expect(first).toMatchObject({ pulled: 2, pushed: 2 });
+    expect(first).toMatchObject({ pulled: 2, pushed: 2, skipped: 1 });
     expect(sent.map((x) => x.body.title).sort()).toEqual(['Appointment', 'Busy']);
     const appointmentOut = sent.find((x) => x.body.title.startsWith('Appointment'))!;
     expect(appointmentOut.body).toMatchObject({ private: true, start: { dateTime: at(26, 9), timeZone: LA } });

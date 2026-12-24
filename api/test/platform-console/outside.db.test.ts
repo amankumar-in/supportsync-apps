@@ -14,6 +14,7 @@ describe('the doors to the outside', () => {
     'modules/assistant/provider.ts': 'the AI provider: no person or plan is reached; fictional records only without an agreement', 'modules/visits/speech.ts': 'our own speech server', 'modules/planforms/library/watch.ts': 'looks whether a plan’s public form changed, sends nothing about anybody', 'modules/planforms/blanks.ts': 'fetches a plan’s public blank form, sends nothing',
     'modules/documents/clamav.ts': 'the virus check on our own server',
     'modules/scheduling/sync/google.ts': 'a staff member’s own calendar, connected by themselves', 'modules/scheduling/sync/microsoft.ts': 'as above', 'modules/scheduling/sync/caldav.ts': 'as above', 'modules/scheduling/sync/adapter.ts': 'as above',
+    'modules/messaging/mail-providers.ts': 'a staff member’s own mailbox, connected by themselves, only read',
   };
   it('are all known, and each asks right before it opens', () => {
     const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|new Client\(|https?\.request\(|createTransport\(|new WebSocket\(|createConnection\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
