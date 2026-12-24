@@ -118,5 +118,5 @@ jobs:
         run: |
           mkdir image && docker create --name look checked-${{ matrix.part }} && docker cp look:/app image/${{ matrix.part }} && docker rm look # under the folder's own name, so that .gitleaks.toml knows the tests
           rm -rf image/${{ matrix.part }}/node_modules
-          bash scripts/say-why.sh ./.tools/gitleaks dir image -v --no-banner --redact
+          bash scripts/say-why.sh ./.tools/gitleaks dir image -c .gitleaks.toml -v --no-banner --redact
           docker history --no-trunc --format '{{ '{{' }}.CreatedBy{{ '}}' }}' checked-${{ matrix.part }} | ./.tools/gitleaks stdin --no-banner --redact
