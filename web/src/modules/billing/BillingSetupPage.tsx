@@ -17,6 +17,7 @@ import { ContractPage, SetupContracts } from './SetupContracts';
 import { SetupFeeSchedule } from './SetupFeeSchedule';
 import { SetupMedicare } from './SetupMedicare';
 import { SetupMemberBilling } from './SetupMemberBilling';
+import { SetupPlaces } from './SetupPlaces';
 import { SetupProviders } from './SetupProviders';
 import { SetupReferenceDrawer } from './SetupReference';
 import { RoutePage, SetupRoutes } from './SetupRoutes';
@@ -29,6 +30,7 @@ const settings = (can: Can) => can('claim.view') || can('setup.agency'); const c
 const GROUPS: Array<{ title: string; areas: Area[] }> = [
   { title: 'Who bills and who pays', areas: [
     { key: 'providers', label: 'Billing providers', what: 'Legal name, NPI, tax ID and addresses on claims', page: () => <SetupProviders />, may: (can) => can('billing_provider.view') },
+    { key: 'places', label: 'Sites, payers and staff', what: 'Which payers and staff each site can use', page: () => <SetupPlaces />, may: (can) => can('setup.agency') || contracts(can) || can('claim.view') },
     { key: 'contracts', label: 'Payer contracts and rates', what: 'Rates, units, deadlines and how claims are built', page: () => <SetupContracts />, one: (id) => <ContractPage key={id} id={id} />, may: contracts },
     { key: 'rules', label: 'Payer rules', what: 'How each payer wants services reported', page: () => <SetupRules />, may: (can) => can('payer_coding_rule.view') },
     { key: 'fees', label: 'Fee schedule', what: 'The agency’s own charge for each code', page: () => <SetupFeeSchedule />, may: (can) => can('fee_schedule_item.view') },

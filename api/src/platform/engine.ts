@@ -1166,6 +1166,11 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     } else if (!existing) columns.owner_id = personId(ctx);
 
     await sameMember(object, columns, custom, existing, issues, q);
+    // A site that is out of use stays on what already names it and is chosen for nothing new (CUST-013).
+    if (!options.system && !options.incomplete) for (const f of object.fields.filter((x) => x.ref === 'site' || x.listOf === 'site')) {
+      const set = f.custom ? custom[f.key] : columns[f.key]; const had = currentValue(f); const fresh = (Array.isArray(set) ? set : set ? [set] : []).filter((v) => isUuid(v) && v !== had && !(Array.isArray(had) && had.includes(v)));
+      if (fresh.length && (await q(`select 1 from o_site where agency_id = $1 and id = any($2::uuid[]) and status = 'inactive'`, [ctx.agency.id, fresh])).length) issues.push({ path: f.key, message: `${f.label}: this site is inactive. Choose another one.` });
+    }
     if (!options.incomplete) {
       const lists = new Map(await Promise.all(object.fields.filter((f) => f.dependsOn && f.picklist).map(async (f) => [f.key, await picklistOptions(ctx.agency.id, f.picklist!)] as const)));
       issues.push(...settingProblems(object.fields, {

@@ -11,6 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Service } from './Service';

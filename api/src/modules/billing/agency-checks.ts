@@ -17,6 +17,7 @@ import {
   ageOn, groupHoldFindings, HOLD_SCOPES, HOMELESS, homelessFinding, memberFitFindings, RULE_OWNERS, ruleFindings, type ExtraFinding, type GroupHold, type HoldScope,
 } from './check-extras.js';
 import { publishedRules, ruleFactsOf } from './charge-rules.js';
+import { placeCheck } from './place-map.js';
 import { get, isoDate, logBilling, n, rows, today, update, type Row } from './store.js';
 
 registerDdl(
@@ -62,7 +63,7 @@ export async function agencyFindings(ctx: Ctx, line: Row, o: { note: Row | null;
     restricted: hidden.restricted, tags: hidden.tags,
     findings: [
       ...groupHoldFindings(holds, { payer: line.payer_id ?? null, program: line.program_id ?? null, staff: line.rendering_user_id ?? null, member: line.member_id ?? null, code: line.service_code ?? line.revenue_code ?? null }, day),
-      ...hidden.findings, ...ruleFindings(rules.filter((r) => r.applies.includes('charge')), ruleFactsOf(line, day, member?.date_of_birth), date),
+      ...await placeCheck(ctx, line, member, o.payerName), ...hidden.findings, ...ruleFindings(rules.filter((r) => r.applies.includes('charge')), ruleFactsOf(line, day, member?.date_of_birth), date),
       ...homelessFinding(HOMELESS.includes(String(member?.housing_status ?? '')) || member?.no_fixed_address === true, o.diagnoses), ...memberFitFindings(o.diagnoses, (member?.sex_at_birth as string) ?? null, ageOn(isoDate(member?.date_of_birth), date)),
     ],
   };

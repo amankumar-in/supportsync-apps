@@ -262,7 +262,7 @@ export async function superbill(ctx: Ctx, memberId: string, input: { from: strin
   const a = (ctx.agency.address ?? {}) as Record<string, string>;
   return {
     agency: { name: (bp?.legal_name as string) ?? ctx.agency.name, npi: (bp?.npi as string) ?? (ctx.agency.npi as string) ?? null, tax_id: (bp?.tax_id as string) ?? (ctx.agency.tax_id as string) ?? null, phone: (ctx.agency.phone as string) ?? null, address: a.street ? [a.street, [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].join(', ') : null },
-    member: { name: `${member.first_name} ${member.last_name}`, date_of_birth: isoDate(member.date_of_birth), number: member.number },
+    member: { id: String(member.id), name: `${member.first_name} ${member.last_name}`, date_of_birth: isoDate(member.date_of_birth), number: member.number },
     from: input.from, to: input.to, made_on: today(ctx), services,
     total_charges: round2(services.reduce((s, x) => s + x.charge, 0)), total_paid: round2(services.reduce((s, x) => s + x.paid, 0)),
     left_out: lines.length - usable.length,

@@ -109,7 +109,7 @@ export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: 
 /** A letter a named person wrote or approved, filed with the item and never on the member's chart. */
 export async function fileLetter(ctx: Ctx, object: string, r: RecordRow, title: string, body: string): Promise<string> {
   if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
-  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number ?? '') });
+  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: r.member_id as string | null }), footer: String(r.number ?? '') });
   const doc = await createDocumentFromBuffer(ctx, pdf, { name: `${title} ${String(r.number ?? '')} ${agencyToday(ctx)}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object, recordId: r.id }], text: body });
   return doc.id;
 }

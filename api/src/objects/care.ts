@@ -72,18 +72,24 @@ defineObject({
 });
 
 defineObject({
-  key: 'site', label: 'Site', plural: 'Sites', group: 'setup', icon: 'environment',
+  key: 'site', label: 'Site', plural: 'Sites', group: 'setup', icon: 'environment', outOfUse: { field: 'status', values: ['inactive'] },
   description: 'Offices and service locations',
   nameField: 'name',
   fields: [
     text('name', 'Site name', { required: true, searchable: true }), phone('phone', 'Phone'), phone('fax', 'Fax'), ...address(),
     pick('county', 'County', 'county_ca'), pick('place_of_service', 'Default place of service', 'place_of_service'),
-    text('npi', 'Site NPI', { format: 'npi' }), text('bill_type', 'Type of bill', { maxLength: 4, help: 'Four digits, for institutional claims.' }), pick('status', 'Status', 'active_status', { default: 'active' }),
+    text('npi', 'Site NPI', { format: 'npi' }), text('bill_type', 'Type of bill', { maxLength: 4, help: 'Four digits, for institutional claims.' }), pick('status', 'Status', 'active_status', { default: 'active', help: 'An inactive site stays on earlier records and cannot be chosen for new ones.' }), bool('is_primary', 'Main site', { default: false, help: 'One site is the main one.' }),
     text('hours', 'Hours'), num('rooms', 'Rooms'), num('member_capacity', 'Member capacity', { min: 0, help: 'Members with an active case at this site, in all programs. Enrolling more shows a warning.' }), pick('card_capture', 'Card capture', 'card_capture', { help: 'What Scan card opens first at this site.' }),
   ],
-  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'bill_type', 'hours', 'rooms', 'member_capacity', 'card_capture'] }],
-  listColumns: ['name', 'city', 'county', 'phone', 'status'],
+  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'is_primary', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'bill_type', 'hours', 'rooms', 'member_capacity', 'card_capture'] }],
+  listColumns: ['name', 'city', 'county', 'phone', 'is_primary', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
+  hooks: { beforeSave: async (ctx, next, existing) => {
+    const [main] = await ctx.query<{ id: string }>(`select id from o_site where agency_id = $1 and is_primary and deleted_at is null and id is distinct from $2 limit 1`, [ctx.agencyId, existing?.id ?? null]);
+    const active = (next.status ?? existing?.status ?? 'active') !== 'inactive'; if (!existing && !main && active && next.is_primary === undefined) next.is_primary = true;
+    const is = next.is_primary ?? existing?.is_primary ?? false; if (!is) return; if (!active) throw fieldError('status', 'This is the main site. Make another site the main one first.');
+    if (main) await ctx.query(`update o_site set is_primary = false where agency_id = $1 and is_primary and id is distinct from $2`, [ctx.agencyId, existing?.id ?? null]);
+  } },
 });
 
 defineObject({

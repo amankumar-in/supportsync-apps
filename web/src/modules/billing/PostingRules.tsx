@@ -16,7 +16,7 @@ import { ReasonInput } from './RemitManual';
 import { SecondPerson } from './SecondPerson';
 import { count, errorText, FormDialog, LoadError, NoAccess, paths, ReasonModal, required, type ReasonRequest } from './shared';
 
-type Action = 'contractual' | 'case_rate' | 'member' | 'denial';
+type Action = 'contractual' | 'case_rate' | 'member' | 'denial' | 'ignore';
 interface Rule { id: string; payer_id: string | null; payer: string | null; reason: string; meaning: string | null; action: Action; note: string; status: 'proposed' | 'approved' | 'returned' | 'ended'; asked_by: string; asked_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null; mine: boolean }
 interface Rules { rules: Rule[]; can_ask: boolean; can_approve: boolean; alone: boolean }
 const ACTIONS: Array<{ value: Action; label: string; note: string }> = [{ value: 'contractual', label: 'Contractual adjustment', note: 'Taken off the charge.' }, { value: 'case_rate', label: 'Paid under the case rate', note: 'Taken off, because another charge carries the payment.' }, { value: 'member', label: 'Member or next payer owes it', note: 'Stays on the balance.' }, { value: 'denial', label: 'Denial', note: 'Goes to Denials and follow-up.' }, { value: 'ignore', label: 'Ignore', note: 'Nothing is posted for it. The amount stays on the balance.' }]; const words = (a: Action) => ACTIONS.find((x) => x.value === a)!.label;

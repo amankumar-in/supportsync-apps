@@ -12,6 +12,7 @@ import { BRAND_CHOICES, buildTheme } from '../../theme';
 import { Icon } from '../../ui/Icon';
 import { Columns, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { PdfPages } from '../documents/PdfPages';
+import { PaperAddresses } from './PlaceLetterhead';
 
 interface Place { street?: string; unit?: string; city?: string; state?: string; zip?: string }
 interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null }
@@ -86,6 +87,7 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="print_line" label="Line under the name"><Input maxLength={200} placeholder={data.print_line || 'Address, phone and fax'} /></Form.Item>
           <Form.Item name="print_footer" label="Footer"><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} showCount /></Form.Item>
         </Section>
+        <PaperAddresses />
         <Section title="Web pages">
           <Address name="Staff sign-in" url={data.sign_in} /><Address name="Member website" url={data.member_site} />
         </Section>
