@@ -185,6 +185,9 @@ defineObject({
   defaultSort: { field: 'due_date', dir: 'asc' },
 });
 
+// The agency's own cost codes; SupportSync ships none. A retired code is not offered again and stays on old entries (WORK-190).
+list('wf_cost_code', 'Cost code', []);
+
 // ----- Credentials -----
 list('wf_clearance_item', 'Clearance item', [c('background', 'Background check'), c('fingerprint', 'Fingerprint clearance'), c('tb', 'TB test'), c('license', 'Professional license'), c('oig', 'OIG exclusion check'), c('sam', 'SAM exclusion check'), c('medi_cal', 'Medi-Cal suspended list check'), c('hipaa', 'HIPAA training'), c('confidentiality', 'Confidentiality agreement'), c('encryption', 'Encrypted computer')], true);
 // Letting somebody work before an item is in (clearance.ts): a named approver, a reason and an end date. Kept, never edited.
