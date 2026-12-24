@@ -423,6 +423,8 @@ export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id
       const cover = setting.out_of_office.coverUserId ?? null;
       if (cover && cover !== assigneeId && !isAway((await userSetting(agencyId, cover)).out_of_office, at)) { awayNote = `${awayName ?? 'The assignee'} is away, so this went to their cover person.`; assigneeId = cover; }
       else { awayNote = `${awayName ?? 'The assignee'} is away, so this went back to the team inbox.`; assigneeId = null; queueId = setting.out_of_office.coverQueueId ?? queueId; }
+      // What the person wrote for colleagues goes with the line that says they are away (COMM-055).
+      if (awayNote && setting.out_of_office.note) awayNote = `${awayNote} Their note: ${setting.out_of_office.note}`;
     }
   }
   if (!assigneeId && queueId && to.assigneeId === undefined) assigneeId = await pickFromQueue(agencyId, queueId, thread.member_id ?? null);

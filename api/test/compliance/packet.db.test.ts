@@ -50,7 +50,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     const file = await keepFile(f.agencyId, { name: 'ZZTEST sheet.csv', mime: 'text/csv', data: Buffer.from('a,b'), object: 'conversation', recordId: thread.id, uploadedBy: f.officer.user.id });
     await f.db.query(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, body, status, attachments, created_at) values ($1,$2,'out','secure','staff',$3,'ZZTEST Officer','Here it is.','sent',$4,now())`, [f.agencyId, thread.id, f.officer.user.id, JSON.stringify([file])]);
     const r = await ask(m); await gathered(r.id); const built = await packet.buildPacket(f.officer, await f.get('records_request', r.id), 'Zztest Packet');
-    expect(built.extension).toBe('zip'); expect(built.data.includes(Buffer.from('ZZTEST sheet.csv'))).toBe(true);
+    expect(built.extension).toBe('zip'); expect(Buffer.from(built.data).includes('ZZTEST sheet.csv')).toBe(true);
   });
 
   it('gives a representative only what the contact on file allows, and never the confidential address', async () => {

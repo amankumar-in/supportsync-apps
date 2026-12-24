@@ -195,8 +195,8 @@ export async function addGrievances(ctx: Ctx, r: RecordRow, ids: string[], reaso
   return chosen.map((g) => g.number);
 }
 /** What a conversation holds for a packet: the messages that were sent or received, with their files. Staff notes to each other stay out. */
-const packetMessages = (agencyId: string, threadId: string) => query<{ at: Date; author_name: string | null; direction: string; body: string; attachments: Array<{ id: string; name: string }> | null }>(
-  `select created_at as at, author_name, direction, body, attachments from msg_message where agency_id = $1 and thread_id = $2 and deleted_at is null and direction <> 'internal' and status <> 'blocked' order by created_at`, [agencyId, threadId]);
+const packetMessages = (agencyId: string, threadId: string) => query<{ at: Date; author_name: string | null; on_behalf_of: string | null; direction: string; body: string; attachments: Array<{ id: string; name: string }> | null }>(
+  `select created_at as at, author_name, on_behalf_of, direction, body, attachments from msg_message where agency_id = $1 and thread_id = $2 and deleted_at is null and direction <> 'internal' and status <> 'blocked' order by created_at`, [agencyId, threadId]);
 
 async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, member: RecordRow, episodes: string[]): Promise<string> {
   const source = SOURCES.find((s) => s.object === item.object); const { from, to, own } = windowOf(request);
@@ -242,7 +242,7 @@ async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, 
   for (const a of (Array.isArray(r.amendments) ? r.amendments : []) as Array<{ at: string; by_name: string; reason: string; text: string }>) lines.push('## Amendment', `${moment(ctx, a.at)} · ${a.by_name} · ${a.reason}`, plain(a.text));
   if (item.object === 'conversation') {
     const messages = await packetMessages(ctx.agency.id, item.record_id);
-    lines.push('## Messages', ...messages.map((m) => `**${moment(ctx, m.at)} · ${m.author_name ?? (m.direction === 'in' ? 'Member' : ctx.agency.name)}**\n${plain(m.body)}${m.attachments?.length ? `\nFiles, sent along as they are: ${m.attachments.map((a) => plain(a.name)).join(', ')}` : ''}`));
+    lines.push('## Messages', ...messages.map((m) => `**${moment(ctx, m.at)} · ${m.author_name ?? (m.direction === 'in' ? 'Member' : ctx.agency.name)}${m.on_behalf_of ? ` for ${plain(m.on_behalf_of)}` : ''}**\n${plain(m.body)}${m.attachments?.length ? `\nFiles, sent along as they are: ${m.attachments.map((a) => plain(a.name)).join(', ')}` : ''}`));
   }
   return lines.join('\n');
 }
