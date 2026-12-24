@@ -286,7 +286,7 @@ export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps &
     await cPost<PlanView>(`/care-plans/${planId}/member-signature`, values.declined ? { declined: true, reason: values.reason, note: values.note?.trim() || null } : { signerName: values.signerName.trim(), relationship: values.relationship ?? null, method: values.method, note: values.note?.trim() || null });
   }, 'Recorded');
   return (
-    <Modal open={open} onCancel={onClose} title="Record signature" okText={declined ? 'Save reason' : 'Record signature'} confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
+    <Modal open={open} onCancel={onClose} title="Record paper or spoken signature" okText={declined ? 'Save reason' : 'Record signature'} confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ declined: false }}>
         <Form.Item name="declined" valuePropName="checked"><Checkbox>The member does not sign</Checkbox></Form.Item>
         {declined && <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><PicklistInput picklist="signature_decline_reason" /></Form.Item>}
@@ -294,7 +294,7 @@ export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps &
           <>
             <Form.Item name="signerName" label="Signer name" rules={[{ required: true, whitespace: true, message: 'Signer name is required.' }]}><Input autoComplete="off" /></Form.Item>
             <Form.Item name="relationship" label="Relationship to member"><PicklistInput picklist="relationship" /></Form.Item>
-            <Form.Item name="method" label="Signature method" rules={[{ required: true, message: 'Signature method is required.' }]}><PicklistInput picklist="consent_method" /></Form.Item>
+            <Form.Item name="method" label="Signature method" rules={[{ required: true, message: 'Signature method is required.' }]}><Choose options={[{ value: 'written', label: 'On paper' }, { value: 'verbal', label: 'Spoken' }]} /></Form.Item>
           </>
         )}
         <Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>

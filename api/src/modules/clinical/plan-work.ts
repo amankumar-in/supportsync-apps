@@ -66,7 +66,12 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
     // A new authorization period asks for the plan again. A person starts the version; nothing is copied by itself.
     if (object === 'authorization' && record.type === 'reauthorization' && record.episode_id && record.status === 'approved' && (changes.status || type === 'created')) {
       const [plan] = await query<Row>(`select id, number, author_id from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'active' limit 1`, [ctx.agency.id, record.episode_id]);
-      if (plan) await createTask(ctx, { subject: 'Update the care plan for the new authorization period', description: `Go over care plan ${String(plan.number)} with the member and start a new version.`, assignee_id: (await careManagerOf(ctx, String(record.episode_id))) ?? (plan.author_id as string | null), member_id: String(record.member_id), episode_id: String(record.episode_id), type: 'review', source: 'Care plan', source_key: `care_plan_reauth:${record.id}` });
+      if (plan) {
+        // The date and its source as the plan published them; without a published time the task has no date, and says so.
+        const { clockSources, renewedPlanDue } = await import('../casework/due-dates.js'); const episode = await getRecord(ctx, 'episode', String(record.episode_id), { system: true });
+        const due = await renewedPlanDue(ctx, episode, toDay(record.decision_on)); const source = (await clockSources(ctx.agency.id, episode)).care_plan_due;
+        await createTask(ctx, { subject: 'Update the care plan for the new authorization period', description: [`Go over care plan ${String(plan.number)} with the member and start a new version.`, source?.text && `${source.label === 'PLAN' ? `Health plan document${source.checked ? '' : ', not confirmed for this agency'}` : 'Source'}: ${source.text}`, !due && 'No due date: the health plan published none, or the decision date is missing.'].filter(Boolean).join('\n'), due_date: due, assignee_id: (await careManagerOf(ctx, String(record.episode_id))) ?? (plan.author_id as string | null), member_id: String(record.member_id), episode_id: String(record.episode_id), type: 'review', source: 'Care plan', source_key: `care_plan_reauth:${record.id}` });
+      }
     }
   }
 });

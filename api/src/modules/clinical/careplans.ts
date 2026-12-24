@@ -297,7 +297,8 @@ export async function recordMemberSignature(ctx: Ctx, planId: string, input: { s
     await sysUpdate(ctx, 'care_plan', planId, { member_declined_signature: true, member_decline_reason: input.reason ?? 'declined', member_signature_note: input.note ?? null });
   } else {
     if (!input.signerName?.trim()) throw badRequest('Enter the name of the person who signed.');
-    if (!['written', 'electronic', 'verbal'].includes(String(input.method))) throw badRequest('Choose how it was signed.');
+    // An electronic signature is given by the signer on their own page (record-signature.ts), never typed for them here.
+    if (!['written', 'verbal'].includes(String(input.method))) throw badRequest('Choose how it was signed. For an electronic signature, use Ask for signature.');
     await sysUpdate(ctx, 'care_plan', planId, { member_signed_at: now().toISOString(), member_signer_name: input.signerName.trim(), member_signer_relationship: input.relationship ?? null, member_signature_method: input.method, member_signature_note: input.note ?? null, member_declined_signature: false, member_decline_reason: null });
   }
   return getCarePlan(ctx, planId);

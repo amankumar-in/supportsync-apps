@@ -31,7 +31,7 @@ export async function sendOutsideSummary(ctx: Ctx, i: SummaryInput) {
   const body = part2 && consentId ? `${i.message}\n\n${await part2Statement(ctx, memberId, consentId)}` : i.message;
 
   await setVerified(ctx, { object: 'care_team_member', id: person.id, channel: 'email', verified: true, how: 'Confirmed by staff when sending a secure summary' });
-  const thread = await createThread(ctx, { subject: i.subject, person: { object: 'care_team_member', id: person.id }, memberId, linked: { object: 'care_team_member', id: person.id } });
+  const thread = await createThread(ctx, { shareChecked: true, subject: i.subject, person: { object: 'care_team_member', id: person.id }, memberId, linked: { object: 'care_team_member', id: person.id } });
   const sent = await sendMessage(ctx, thread.id, { channel: 'email', subject: i.subject, body, secure: { days: i.days, password: i.password } });
   if (sent.outcome === 'blocked') return { sent: false, threadId: thread.id, reasons: sent.reasons };
   await logDisclosure(ctx, { ...entry, part2Notice: part2 });

@@ -15,6 +15,8 @@ import '../modules/members/relationships.js';
 import '../modules/casework/assignment.js';
 import '../modules/clinical/text-phrases.js';
 import '../modules/clinical/note-actions.js';
+import '../modules/clinical/record-signature.js';
+import '../modules/clinical/care-team-contact.js';
 import { SECTIONS } from '../modules/clinical/health-record.js';
 import { DEFAULT_RANGES, VITALS } from '../modules/clinical/vital-ranges.js';
 import '../modules/clinical/psychotherapy.js';
@@ -227,7 +229,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); const body = decision.parse(request.body); const planId = id.parse(request.params).id;
     return body.decision === 'approved' ? careplans.approveCarePlan(ctx, planId, body.comment) : careplans.returnCarePlan(ctx, planId, body.comment ?? '');
   });
-  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/member-signature', async (request) => careplans.recordMemberSignature(await requireMember(request), id.parse(request.params).id, z.object({ signerName: z.string().max(200).optional(), relationship: z.string().max(60).nullish(), method: z.enum(['written', 'electronic', 'verbal']).optional(), declined: z.boolean().optional(), reason: z.string().max(60).nullish(), note: z.string().max(500).nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/member-signature', async (request) => careplans.recordMemberSignature(await requireMember(request), id.parse(request.params).id, z.object({ signerName: z.string().max(200).optional(), relationship: z.string().max(60).nullish(), method: z.enum(['written', 'verbal']).optional(), declined: z.boolean().optional(), reason: z.string().max(60).nullish(), note: z.string().max(500).nullish() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/summary-shared', async (request) => careplans.recordSummaryShared(await requireMember(request), id.parse(request.params).id, z.object({ how: z.string().min(2).max(200) }).parse(request.body).how));
   app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/reviewed', async (request) => careplans.markReviewed(await requireMember(request), id.parse(request.params).id, z.object({ note: z.string().max(500).nullish() }).parse(request.body ?? {}).note));
   app.get<{ Params: { id: string }; Querystring: { with?: string } }>('/api/clinical/care-plans/:id/compare', async (request) => careplans.compareCarePlans(await requireMember(request), id.parse(request.params).id, request.query.with ? z.uuid().parse(request.query.with) : undefined));
