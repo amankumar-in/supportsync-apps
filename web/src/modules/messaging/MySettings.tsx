@@ -13,6 +13,7 @@ import { EmailEditor } from './EmailEditor';
 import { docOf } from './rich';
 import { errorText, useBootstrap, useRefreshMessaging } from './data';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import '../../styles/messaging.css';
 
 interface Mine { signature: string | null; signatureDoc: JSONContent | null; replySignatureDoc: JSONContent | null; signatures: Array<{ name: string; doc: JSONContent }>; undoSeconds: number; outOfOffice: { autoReply?: string | null; from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
 
