@@ -35,11 +35,11 @@ export function Due({ step }: { step: Dated }) {
 
 const EVENTS: Record<string, string> = {
   workflow_started: 'Workflow started', step_available: 'Ready', step_started: 'Started', step_completed: 'Completed', step_skipped: 'Skipped', step_reopened: 'Reopened', step_reassigned: 'Given to someone else',
-  step_blocked: 'Blocked', step_escalated: 'Supervisor told', deadline_moved: 'Deadline moved by the holiday calendar', due_date_changed: 'Due date changed', phase_started: 'Phase started', phase_completed: 'Phase completed', phase_requested: 'Start of a phase asked for',
+  step_blocked: 'Blocked', step_escalated: 'Supervisor told', deadline_moved: 'Deadline moved by the holiday calendar', due_date_changed: 'Due date changed', phase_started: 'Phase started', phase_completed: 'Phase completed', phase_requested: 'Phase start requested',
   version_changed: 'Moved to a newer version', awaiting_outcome: 'Waiting for an answer', awaiting_evidence: 'Waiting for proof', actions_run: 'Automatic actions ran', task_failed: 'The task could not be updated',
   task_reopened: 'Task reopened', task_cancelled: 'Task canceled', stopped_runaway: 'Stopped: the same steps kept repeating', workflow_completed: 'Workflow completed', workflow_cancelled: 'Workflow stopped', instance_completed: 'Workflow completed', instance_cancelled: 'Workflow stopped',
 };
-const VIA: Record<string, string> = { task: 'From the task', record: 'From the record', auto: 'By itself', override: 'By a supervisor, without the record', timer: 'Its date arrived', approval: 'From the approval' };
+const VIA: Record<string, string> = { task: 'From the task', record: 'From the record', auto: 'Automatically', override: 'By a supervisor, without the record', timer: 'Its date arrived', approval: 'From the approval' };
 
 /** The details of a history entry in plain words. */
 function linesOf(event: WorkflowEvent, person: (id: unknown) => string): string[] {

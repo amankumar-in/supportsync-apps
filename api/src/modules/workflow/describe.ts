@@ -108,10 +108,10 @@ const plain = (text: string) => text.replace(/\{\{[^}]+\}\}/g, '…');
 const actionsWords = async (t: Told, actions: Action[] | undefined) => (await Promise.all((actions ?? []).map((a) => actionWords(t, a)))).join('. ');
 
 async function finishedWhen(t: Told, step: StepDef): Promise<string> {
-  const c = step.completion; const by = c.allowManual && c.mode !== 'manual' ? ', or a person ticks it off' : '';
+  const c = step.completion; const by = c.allowManual && c.mode !== 'manual' ? ', or someone checks it off' : '';
   switch (c.mode) {
-    case 'manual': return 'A person ticks it off';
-    case 'auto': return 'By itself, at once';
+    case 'manual': return 'Someone checks it off';
+    case 'auto': return 'Automatically, right away';
     case 'timer': return 'The date arrives';
     case 'form_signed': return `“${(await signableForms(t.agencyId)).find((f) => f.key === c.form)?.name ?? 'A form that no longer exists'}” is signed${by}`;
     case 'field_value': return `${(await conditionWords(t.agencyId, t.object, c.field, relatedOf(t.body))) || 'A field that is not chosen'}${by}`;

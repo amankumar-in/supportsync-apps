@@ -93,12 +93,12 @@ export async function sendWorkflowMessage(a: MessageAction, env: ActionEnv): Pro
   const episodeId = env.object === 'episode' ? about.id : textOf(env.record.episode_id);
   if ('person' in target) {
     // The day of something, such as a visit, goes by text only to a member who agreed to details by text.
-    if (a.channel === 'sms' && target.person.object === 'member' && datesIn(versions.map((t) => t.body), env.object).length && !(await detailsAllowed({ ...env.ctx.agency }, target.person.id))) return await refuse('This text tells a date, and the member has not agreed to details by text.', false, target.person);
+    if (a.channel === 'sms' && target.person.object === 'member' && datesIn(versions.map((t) => t.body), env.object).length && !(await detailsAllowed({ ...env.ctx.agency }, target.person.id))) return await refuse('This text includes a date, and the member hasn’t agreed to details by text.', false, target.person);
     const r = await sendToPerson({ agencyId, userId: by, to: { person: target.person }, channel: a.channel, use: 'workflow_notice', templateId: template.id, data, about, episodeId, ask: env.dryRun === true });
     if (!r.sent) return await refuse(r.reasons.join(' '), r.checks.length > 0, target.person);
     return { status: 'done', detail: `${env.dryRun ? `Would send ${kind}` : `${a.channel === 'email' ? 'Email' : 'Text'} queued`} with the template “${template.name}”.${r.waits ? ` ${r.waits}` : ''}`, data: { sent: true, message_id: r.messageId, template_id: template.id } };
   }
-  const agency = await loadAgency(agencyId); if (!agency) return await refuse('The agency could not be read.');
+  const agency = await loadAgency(agencyId); if (!agency) return await refuse('The agency couldn’t be loaded.');
   const made = await renderFor(agency, all, template.id, null, null, data); if (made.template.active === false) return await refuse(`The template “${template.name}” is retired.`);
   if (made.template.approved !== true) return await refuse(`The template “${template.name}” is not approved yet.`); if (made.missing.length) return await refuse(missingText(made.missing));
   const details = detectDetails(`${made.subject ?? ''}\n${made.body}`); if (details.length) return await refuse(`It looks like it includes ${details.join(' and ')}, and nobody on file has this address.`);

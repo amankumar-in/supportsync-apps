@@ -304,7 +304,7 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
                 { key: 'then', label: <span className="au-section-title"><Tag color="green" variant="filled">Then</Tag> Actions {draft.body.actions.length ? <Tag>{draft.body.actions.length}</Tag> : null}</span>, children: (
                   <>
                     <ActionsEditor object={draft.object} value={draft.body.actions} onChange={(actions) => patchBody({ actions })} context="rule" check={tried} />
-                    <Typography.Paragraph type="secondary" className="au-hint ss-gap-top">Rules never sign forms, tick attestations, verify member answers, clear holds, or release claims. Those need a person.</Typography.Paragraph>
+                    <Typography.Paragraph type="secondary" className="au-hint ss-gap-top">Rules never sign forms, check attestations, verify member answers, clear holds or release claims. A staff member does that.</Typography.Paragraph>
                   </>
                 ) },
                 { key: 'test', label: <span className="au-section-title"><ExperimentOutlined /> Test</span>, children: <TestPanel object={draft.object} def={def} body={body} problem={problem} /> },

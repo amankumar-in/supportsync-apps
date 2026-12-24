@@ -60,7 +60,7 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
   const steps = (rows: StepView[], phase: boolean, empty: string) => <DataTable<StepView> opens={{ run: (s) => setOpenStep(s.id) }} rowKey="id" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['Status', 'Date', 'Responsible']} locale={{ emptyText: <Nothing title={empty} /> }} columns={[
     { title: 'Step', key: 'title', width: '34%', render: (_, s) => <><b>{s.title}</b>{phase && s.phaseTitle && <div className="wfb-quiet">{s.phaseTitle}</div>}</> },
     { title: 'Responsible', key: 'who', width: '18%', render: (_, s) => s.owner?.name ?? s.roleLabel ?? <span className="wfb-quiet">{s.laneType === 'agency' ? 'Nobody' : s.laneName}</span> },
-    { title: 'Status', key: 'status', width: 120, render: (_, s) => (s.informational ? <span className="wfb-quiet">Only shown</span> : <><StepState status={s.status} />{s.outcome && ` ${s.outcome}`}</>) },
+    { title: 'Status', key: 'status', width: 120, render: (_, s) => (s.informational ? <span className="wfb-quiet">Informational only</span> : <><StepState status={s.status} />{s.outcome && ` ${s.outcome}`}</>) },
     { title: 'Date', key: 'due', render: (_, s) => (isOpen(s) || s.dueDate ? <Due step={s} /> : <span className="wfb-quiet">{s.completedAt ? formatDate(s.completedAt) : 'None'}</span>) },
     { title: '', key: 'actions', align: 'end', className: 'ss-cell-actions', render: (_, s) => <StepRowActions step={s} menu={menuOf(s)} canEdit={canEdit} onOpen={() => setOpenStep(s.id)} /> },
   ]} />;
@@ -80,7 +80,7 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
           ...(canEdit && timeline.canOverride ? [{ key: 'stop', label: 'Stop workflow', danger: true, onClick: () => setStopping(true) }] : []),
         ]} />
       </header>
-      {active && <Section title="To do" count={todo.length} extra={others && <Checkbox checked={mine} onChange={(e) => setMine(e.target.checked)}>Only mine</Checkbox>}>{steps(todo, true, 'Nothing to do now')}</Section>}
+      {active && <Section title="To do" count={todo.length} extra={others && <Checkbox checked={mine} onChange={(e) => setMine(e.target.checked)}>My steps</Checkbox>}>{steps(todo, true, 'Nothing to do now')}</Section>}
       <Section title="Phases" extra={<div className="wf-find">
         <Input allowClear prefix={<Icon name="search" />} placeholder="Search steps" aria-label="Search steps" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select<StepStatus> allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={(Object.keys(STATUS) as StepStatus[]).map((value) => ({ value, label: STATUS[value].label }))} />
@@ -96,8 +96,8 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
             { title: 'Deadline', key: 'name', width: '42%', render: (_, c) => <><b>{c.name}</b>{c.text && c.text !== c.name && <div className="wfb-quiet">{c.text}</div>}</> },
             { title: 'Length', key: 'amount', render: (_, c) => amount(c) },
             { title: 'Counted from', key: 'from', render: (_, c) => c.from ?? '' },
-            { title: 'Rests on', key: 'rests', render: (_, c) => c.sourceWords ?? '' },
-            { title: 'Kept by', key: 'party', render: (_, c) => KEPT_BY[c.party ?? 'agency'] ?? 'Somebody else' },
+            { title: 'Based on', key: 'rests', render: (_, c) => c.sourceWords ?? '' },
+            { title: 'Responsible party', key: 'party', render: (_, c) => KEPT_BY[c.party ?? 'agency'] ?? 'Somebody else' },
             { title: 'Date', key: 'date', render: (_, c) => (!c.confirmed || c.display === 'not_confirmed' ? <Status tone="warn">Not confirmed</Status> : c.date ? <>{c.at ? formatDateTime(c.at) : formatDate(c.date)} <span className="wfb-quiet">{c.state === 'met' || c.state === 'stopped' ? '' : c.at ? hoursLeft(c.at) : timeLeft(c.date)}</span> <ClockStanding clock={c} /></> : <span className="wfb-quiet">Not started</span>) },
           ]} />
         </Fold>}
@@ -107,7 +107,7 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
       <StepDrawer key={openStep ?? 'none'} stepId={openStep} onClose={() => setOpenStep(null)} actions={actions} canEdit={canEdit} />
       {stopping && <Ask title="Stop workflow" ok="Stop workflow" done="Workflow stopped" danger onClose={() => setStopping(false)} run={(v) => api(`/api/workflow/instances/${inst.id}/cancel`, { json: { reason: v.reason.trim() } })}>
         <p className="wfb-say">Open steps close and their tasks are canceled. Finished work stays on the record.</p>
-        <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }, { min: 3, message: 'Say the reason in a few words.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
+        <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }, { min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
       </Ask>}
     </div>
   );

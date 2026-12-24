@@ -100,7 +100,7 @@ function defer(work: () => Promise<unknown>): void {
 
 export async function withInstance<T>(instanceId: string, actor: Actor, fn: (run: Run) => Promise<T>): Promise<T> {
   const outer = als.getStore();
-  if (outer?.active.has(instanceId)) throw new Error('This workflow is already being worked on in the same chain of changes.');
+  if (outer?.active.has(instanceId)) throw new Error('This workflow is already processing this change.');
   const previous = queues.get(instanceId) ?? Promise.resolve();
   const work = previous.catch(() => undefined).then(() => {
     const flag = { pending: false };
@@ -401,7 +401,7 @@ export class Run {
       else if (row.iteration < from.iteration) iteration = from.iteration;
       else return;
     }
-    if (++this.activations > 600) { await this.log('stopped_runaway', stepKey, { message: 'Too many steps opened in one go; stopped to avoid a loop.' }); return; }
+    if (++this.activations > 600) { await this.log('stopped_runaway', stepKey, { message: 'Too many steps opened at once, so the workflow stopped.' }); return; }
     Object.assign(row, { iteration, outcome: null, completed_at: null, completed_by: null, completed_via: null, skip_reason: null, blocked_reason: null, evidence: null, note: null, task_id: null, due_date: null, due_at: null, reminders_sent: [], escalated_at: null, started_at: null, owner_note: null } satisfies Partial<StepRow>);
     row.deadline = from.key ? ({ from: from.key } as StoredDeadline) : null;
     await this.activatePhase(phase);
@@ -445,7 +445,7 @@ export class Run {
     const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255);
     const lines = [quiet ? named : null, def.description];
     if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
-    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
+    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? 'Counted business days excluding weekends only. No holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
     if (row.owner_note) lines.push(row.owner_note);
@@ -473,7 +473,7 @@ export class Run {
     try {
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
       if (['done', 'cancelled'].includes(String(task.status))) return;
-      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The workflow step it stood for was canceled or skipped' }, { system: true });
+      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The related workflow step was canceled or skipped' }, { system: true });
       else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true });
       // The software itself finished the step: the task closes with no person named as having done it.
       else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true });
@@ -869,7 +869,7 @@ export class Run {
   async completeByPerson(ctx: Ctx, stepKey: string, input: { outcome?: string; evidence?: Record<string, unknown>; note?: string; override?: boolean; reason?: string }): Promise<void> {
     const { row, def } = this.step(stepKey);
     if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
-    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine and is not ticked off.');
+    if (def.routine || def.informational) throw badRequest('This step is ongoing and can’t be checked off.');
     const override = Boolean(input.override);
     if (override && !(await this.canOverride(ctx))) throw forbidden('Only a supervisor can override a workflow step.');
     if (override && !input.reason?.trim()) throw badRequest('Give a reason for the override.');
@@ -878,14 +878,14 @@ export class Run {
     if (row.status === 'blocked' && !override) throw badRequest(row.blocked_reason ?? 'This step is blocked.');
     if (!canTick(def) && !override) {
       const how = typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : '';
-      throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step completes by itself when the record shows it.${how} A supervisor can override with a reason.`);
+      throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step completes automatically when it’s on record.${how} A supervisor can override it with a reason.`);
     }
     // An answer the records can check must agree with them: "Approved? Yes" needs the approved authorization on file.
     if ((def.kind === 'decision' || def.exclusive) && input.outcome && !override) {
       const branch = def.next.find((b) => b.kind !== 'reference' && b.label === input.outcome);
       if (branch?.when?.conditions.length) {
         const { scope, options } = await this.context();
-        if (!evaluate(branch.when, scope, options)) throw badRequest(`The records do not show “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it first, and this step answers itself.`);
+        if (!evaluate(branch.when, scope, options)) throw badRequest(`No record shows “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it, and this step completes automatically.`);
       }
     }
     const blank = (e: { type: string }, value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length) || (e.type !== 'yes_no' && value === false);
@@ -922,7 +922,7 @@ export class Run {
     const { row, def } = this.step(stepKey);
     if (!(await this.canOverride(ctx))) throw forbidden('Only a supervisor can skip a workflow step.');
     if (!reason.trim()) throw badRequest('Give a reason for skipping this step.');
-    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine and cannot be skipped.');
+    if (def.routine || def.informational) throw badRequest('Ongoing steps can’t be skipped.');
     if (row.status === 'done' || row.status === 'skipped') throw badRequest('This step is already finished.');
     if (row.status === 'not_started') {
       // Skipping a step that has not been reached yet just marks it; nothing downstream is opened.
@@ -940,7 +940,7 @@ export class Run {
     if (!reason.trim()) throw badRequest('Give a reason for reopening this step.');
     if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
     if (isOpen(row)) throw badRequest('This step is already open.');
-    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine.');
+    if (def.routine || def.informational) throw badRequest('This step is ongoing.');
     await this.log('step_reopened', stepKey, { reason, title: def.title, was: row.status }, actorOf(ctx));
     await this.activate(stepKey, { key: null, iteration: row.iteration, edge: 'loop_back' });
   }
@@ -991,7 +991,7 @@ export class Run {
       this.phaseState(phase.key).status = 'active'; delete this.phaseState(phase.key).completedAt;
       await this.saveInstance();
       Object.assign(row, { outcome: null, completed_at: null, completed_by: null, completed_via: null, evidence: null, note: null, task_id: null, reminders_sent: [], escalated_at: null } satisfies Partial<StepRow>);
-      await this.log('step_reopened', def.key, { title: def.title, reason: 'The records do not show what this version of the workflow asks for' });
+      await this.log('step_reopened', def.key, { title: def.title, reason: 'The records don’t meet this workflow version’s requirements' });
       await this.open(row, def, null);
       opened.push(def.key);
     }
@@ -1220,11 +1220,11 @@ const waitingFor = (def: StepDef, openLabel?: string | null, manual = false): st
   if (c.note) return `${c.note.replace(/\.$/, '')}${manual && c.mode !== 'manual' ? '. It can also be answered here' : ''}${openLabel ? ` (“${openLabel}”)` : ''}.`;
   if (c.mode === 'record_event' && c.event) {
     const noun = getObject(c.event.object)?.label.toLowerCase() ?? 'record';
-    return `Completes by itself when ${c.event.on === 'created' ? article(noun) : 'the'} ${noun} is ${c.event.on === 'created' ? 'added' : 'saved'}${openLabel ? ` (“${openLabel}”)` : ''}.`;
+    return `Completes automatically when ${c.event.on === 'created' ? article(noun) : 'the'} ${noun} is ${c.event.on === 'created' ? 'added' : 'saved'}${openLabel ? ` (“${openLabel}”)` : ''}.`;
   }
-  if (c.mode === 'field_value') return manual ? `Answer it here${openLabel ? `, or record it from “${openLabel}”` : ''}. It completes by itself when the record shows it.` : `Completes by itself once it is recorded${openLabel ? ` (“${openLabel}”)` : ''}.`;
-  if (c.mode === 'form_signed') return 'Completes by itself when the form is signed.';
-  if (c.mode === 'timer') return 'Completes by itself when its date arrives.';
+  if (c.mode === 'field_value') return manual ? `Answer here${openLabel ? `, or record it from “${openLabel}”` : ''}, or it completes automatically when it’s on record.` : `Completes automatically once recorded${openLabel ? ` (“${openLabel}”)` : ''}.`;
+  if (c.mode === 'form_signed') return 'Completes automatically when the form is signed.';
+  if (c.mode === 'timer') return 'Completes automatically on its date.';
   if (c.mode === 'auto') return null;
   return null;
 };

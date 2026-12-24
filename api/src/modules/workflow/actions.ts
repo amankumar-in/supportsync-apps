@@ -45,8 +45,8 @@ export interface ActionsOutcome { results: ActionResult[]; waiting?: { resumeAt:
 /** A rule never signs, verifies, releases a claim or anything to a plan, or moves a date that law or a plan sets (TASK-092). A person does those. */
 export async function lockedForRules(agencyId: string, object: string, id: string, values: Record<string, unknown>): Promise<string | null> {
   const keys = Object.keys(values);
-  if (keys.some((k) => /^(signed|cosigned|co_signed|attested|verified)(_|$)|_(signed|attested|verified)_(at|by|on)$/.test(k))) return 'A rule cannot sign, attest or mark something as verified. A person does that.';
-  if (['claim', 'remittance'].includes(object) && keys.includes('status')) return 'A rule cannot release or send a claim. A person does that.';
+  if (keys.some((k) => /^(signed|cosigned|co_signed|attested|verified)(_|$)|_(signed|attested|verified)_(at|by|on)$/.test(k))) return 'Rules can’t sign, attest or verify. A staff member does that.';
+  if (['claim', 'remittance'].includes(object) && keys.includes('status')) return 'Rules can’t release or send claims. A staff member does that.';
   if (object === 'task' && keys.includes('due_date')) {
     const [step] = await query<{ label: string | null; confirmed: boolean | null }>(`select deadline->>'label' as label, (deadline->>'confirmed')::boolean as confirmed from wf_step where agency_id = $1 and task_id = $2`, [agencyId, id]);
     if (step?.confirmed && (step.label === 'LAW' || step.label === 'PLAN')) return 'A rule cannot change a date that law or a health plan sets.';
@@ -110,13 +110,13 @@ export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<
     case 'record_owner': return { userId: stringOrNull(env.record.owner_id) };
     case 'record_field': return { userId: stringOrNull(readPath(env.scope, rule.field)) };
     case 'triggering_user': return { userId: env.triggeringUserId ?? null };
-    case 'responsibility': return env.resolveResponsibility ? env.resolveResponsibility(rule.role) : { userId: null, note: 'A responsibility names a person only inside a workflow. Choose the person or group here.' };
+    case 'responsibility': return env.resolveResponsibility ? env.resolveResponsibility(rule.role) : { userId: null, note: 'You can use a responsibility only inside a workflow. Choose a person or group.' };
     case 'supervisor_of': {
       const inner = await resolveAssignee(rule.of, env, rotationKey);
       const supervisor = inner.userId ? await supervisorOf(agencyId, inner.userId) : null;
       if (supervisor) return { userId: supervisor };
       if (rule.fallback) return resolveAssignee(rule.fallback, env, rotationKey);
-      return { userId: null, note: inner.userId ? 'That person has no supervisor on their profile.' : 'There is no person to find the supervisor of.' };
+      return { userId: null, note: inner.userId ? 'That person has no supervisor on their profile.' : 'There’s no person whose supervisor can be found.' };
     }
     case 'round_robin':
     case 'least_loaded': {
@@ -241,7 +241,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         values = renderValues(action.values, scope, options);
         // A merge field with nothing behind it (an unconfirmed deadline, a missing date) leaves the field alone rather than blanking it.
         for (const [key, value] of Object.entries(action.values)) if (typeof value === 'string' && /^\{\{.*\}\}$/.test(value) && (values[key] === null || values[key] === '')) delete values[key];
-        if (!Object.keys(values).length) return { ...base, status: 'skipped', detail: 'There was nothing to fill in.' };
+        if (!Object.keys(values).length) return { ...base, status: 'skipped', detail: 'No fields needed to be filled.' };
       }
       const locked = await lockedForRules(agencyId, targetObject, targetId, values);
       if (locked) return { ...base, status: 'failed', detail: locked, error: 'locked_field' };
@@ -274,7 +274,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'notify': {
       const who = await resolveAssignee(action.to, actionEnv, rotationKey);
       const title = render(action.title, scope, options);
-      if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'There was nobody to tell.' };
+      if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'There was nobody to notify.' };
       if (dryRun) return done(`Would notify one person: "${title}".`, { user_id: who.userId });
       const sent = await notify(agencyId, who.userId, { title, body: action.body ? render(action.body, scope, options) : null, link: `/o/${object}/${String(record.id)}`, kind: 'automation' });
       return sent ? done(`Notified one person: "${title}".`, { user_id: who.userId }) : { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };
@@ -294,7 +294,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     }
     case 'start_workflow': {
       const name = await workflowName(agencyId, action.definitionKey);
-      if (!name) return { ...base, status: 'failed', detail: 'The workflow this starts no longer exists. Choose it again.', error: 'unknown_workflow' };
+      if (!name) return { ...base, status: 'failed', detail: 'The workflow this step starts no longer exists. Choose it again.', error: 'unknown_workflow' };
       if (dryRun) return done(`Would start the workflow “${name}”.`);
       const { startByKey } = await import('./runtime.js');
       const started = await startByKey(agencyId, action.definitionKey, object, String(record.id), { actorId: ctx.user.id, actorName: ctx.user.name });

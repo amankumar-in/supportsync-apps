@@ -286,8 +286,8 @@ export const MAX_CHAIN_DEPTH = 5;
  * A rule never runs twice on the same record in one chain, and a chain never goes deeper than MAX_CHAIN_DEPTH.
  */
 export function loopCheck(chain: ChainLink[], ruleId: string, recordId: string, maxDepth = MAX_CHAIN_DEPTH): { allowed: boolean; reason?: string } {
-  if (chain.some((link) => link.ruleId === ruleId && link.recordId === recordId)) return { allowed: false, reason: 'This rule already ran on this record in the same chain of changes, so it was not run again.' };
-  if (chain.length >= maxDepth) return { allowed: false, reason: `Rules set each other off ${maxDepth} levels deep, so the chain was stopped.` };
+  if (chain.some((link) => link.ruleId === ruleId && link.recordId === recordId)) return { allowed: false, reason: 'This rule already ran on this record for this change, so it didn’t run again.' };
+  if (chain.length >= maxDepth) return { allowed: false, reason: `Rules triggered each other ${maxDepth} levels deep, so they were stopped.` };
   return { allowed: true };
 }
 

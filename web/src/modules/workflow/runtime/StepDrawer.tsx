@@ -17,7 +17,7 @@ import { canFinish, FinishFields, finishStep, useStepMenu, type StepActionsApi }
 interface SourceDoc { url?: string; title?: string; publisher?: string }
 interface StepDetail { step: StepView & { description?: string | null; guidance?: unknown; source?: StepSource | null }; events: WorkflowEvent[]; sources?: Record<string, SourceDoc | null>; files?: Record<string, string>; canOverride: boolean }
 
-const HELP = [['personDoes', 'What you do'], ['platformDoes', 'What SupportSync does'], ['inputs', 'What you need'], ['outputs', 'What comes out'], ['timing', 'When']] as const;
+const HELP = [['personDoes', 'What you do'], ['platformDoes', 'What SupportSync does'], ['inputs', 'What you need'], ['outputs', 'Output'], ['timing', 'When']] as const;
 /** The help of a step: free words of the agency, or the lists of a template. */
 function helpOf(guidance: unknown): Array<[string | null, string[]]> {
   if (typeof guidance === 'string') return guidance.trim() ? [[null, [guidance]]] : [];
@@ -62,10 +62,10 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
           !ended && ['Due', <Due key="d" step={step} />],
           !ended && Boolean(step.deadline?.text) && ['Deadline rule', step.deadline!.text],
           !ended && Boolean(step.deadline?.sourceWords) && ['Deadline rests on', `${step.deadline!.sourceWords}${step.deadline!.edition ? `, ${step.deadline!.edition}` : ''}`],
-          !ended && !step.deadline && !step.dueDate && !step.routine && !step.informational && ['Deadline', 'Not yet researched'],
+          !ended && !step.deadline && !step.dueDate && !step.routine && !step.informational && ['Deadline', 'Not confirmed'],
           !ended && Boolean(step.target?.basis) && !step.dueDate && ['Why this date', step.target!.basis],
           !ended && Boolean(step.deadline?.overridden) && ['Date', 'Changed by a supervisor. The deadline itself is unchanged.'],
-          !ended && Boolean(step.deadline?.weekendsOnly) && ['Holidays', 'Not skipped, because the agency has no holiday list yet.'],
+          !ended && Boolean(step.deadline?.weekendsOnly) && ['Holidays', 'Holidays aren’t skipped, because the agency has no holiday list yet.'],
           isOpen(step) && Boolean(step.waitingFor) && ['Finished when', step.waitingFor],
           Boolean(recordLink) && ['Case', <Link key="r" to={recordLink!.to}>{recordLink!.label}</Link>],
           Boolean(step.outcome) && ['Answer', step.outcome],
@@ -81,7 +81,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
         {problem && <Alert type="error" showIcon title={problem} />}
         <div className="pg-folds">
           {help.length > 0 && <Fold title="Help" summary={help[0]![1][0]}>{help.map(([label, lines], i) => <div key={i} className="wf-help">{label && <b>{label}</b>}{lines.length > 1 ? <ul>{lines.map((l, k) => <li key={k}>{l}</li>)}</ul> : <p>{lines[0]}</p>}</div>)}</Fold>}
-          {step.next.some((n) => n.title) && <Fold title="What follows" summary={step.next.filter((n) => n.title).map((n) => (n.label ? `${n.label}: ${n.title}` : n.title)).join(', ')}><ul className="wfb-links">{step.next.filter((n) => n.title).map((n, i) => <li key={i}>{n.label && <b>{n.label}: </b>}{n.title}{n.kind === 'loop_back' && ' (goes back)'}</li>)}</ul></Fold>}
+          {step.next.some((n) => n.title) && <Fold title="Next" summary={step.next.filter((n) => n.title).map((n) => (n.label ? `${n.label}: ${n.title}` : n.title)).join(', ')}><ul className="wfb-links">{step.next.filter((n) => n.title).map((n, i) => <li key={i}>{n.label && <b>{n.label}: </b>}{n.title}{n.kind === 'loop_back' && ' (goes back)'}</li>)}</ul></Fold>}
           <Fold title="Source" summary={<>{sourceWords(step.labels)}{!step.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</>}>
             {!step.confirmed && <p className="wfb-say">Nobody has confirmed this against the health plan’s own documents. It guides the work and is never counted as late.</p>}
             <ul className="wfb-links">

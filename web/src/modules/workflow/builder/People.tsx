@@ -46,7 +46,7 @@ export function useWayWords() {
       case 'supervisor_of': return `The supervisor of “${other}”`;
       case 'team_lead_of': return `The team lead of “${other}”`;
       case 'responsibility': return `The same person as “${other}”`;
-      default: return 'A way from an older version that has to be chosen again';
+      default: return 'Outdated option: select again';
     }
   };
 }
@@ -64,7 +64,7 @@ function WayFields({ value, onChange, self, check }: { value: Resolver; onChange
       {value.type === 'team' && <Select aria-label="Team" placeholder="Team" status={status} notFoundContent="No teams. Add one under Admin, Users and roles." value={text(value.teamId) || undefined} onChange={(teamId: string) => onChange({ ...value, teamId })} options={teams} showSearch={searchBox(teams.length)} />}
       {value.type === 'users' && <UserInput multiple disabled={readOnly} placeholder="People" value={(value.userIds as string[]) ?? []} onChange={(ids) => onChange({ ...value, userIds: (ids as string[] | null) ?? [] })} />}
       {isOther(value.type) && <Select aria-label="Responsibility" placeholder="Responsibility" status={status} value={text(value.role) || undefined} onChange={(role: string) => onChange({ ...value, role })} options={others} showSearch={searchBox(others.length)} />}
-      {isPool(value.type) && !(value.type === 'users' && ((value.userIds as string[] | undefined)?.length ?? 0) < 2) && <Choose<Pick> label="Who of them" value={(value.pick as Pick | undefined) ?? 'least_loaded'} onChange={(pick) => onChange({ ...value, pick })} options={PICKS} />}
+      {isPool(value.type) && !(value.type === 'users' && ((value.userIds as string[] | undefined)?.length ?? 0) < 2) && <Choose<Pick> label="Which person" value={(value.pick as Pick | undefined) ?? 'least_loaded'} onChange={(pick) => onChange({ ...value, pick })} options={PICKS} />}
       {status && <span className="au-cond-wrong">{wayProblem(value)}</span>}
     </div>
   );
@@ -74,7 +74,7 @@ function ResponsibilityPanel({ item, onClose, onRemove }: { item: Responsibility
   const editor = useEditor(); const { body, readOnly } = editor; const { message, modal } = App.useApp(); const creating = !item.key; const words = useWayWords();
   const [draft, setDraft] = useState<Responsibility>(item); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false); const [check, setCheck] = useState(false);
   const set = (patch: Partial<Responsibility>) => { setDraft({ ...draft, ...patch }); setDirty(true); }; const nameless = check && !draft.label.trim();
-  const close = () => (dirty && !readOnly ? modal.confirm({ title: 'Discard changes?', content: 'What you changed in this responsibility is lost.', okText: 'Discard changes', cancelText: 'Keep editing', onOk: onClose }) : onClose());
+  const close = () => (dirty && !readOnly ? modal.confirm({ title: 'Discard changes?', content: 'Your changes to this responsibility will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', onOk: onClose }) : onClose());
   const save = async () => {
     setCheck(true); const wrong = !draft.label.trim() ? 'Name is required.' : draft.resolve.map(wayProblem).find(Boolean); if (wrong) { message.error(wrong); return; }
     const next: Responsibility = { ...draft, label: draft.label.trim(), key: creating ? makeKey(draft.label, body.responsibilities.map((r) => r.key), 'r') : draft.key };
@@ -88,11 +88,11 @@ function ResponsibilityPanel({ item, onClose, onRemove }: { item: Responsibility
       <Form layout="vertical" component="div" disabled={readOnly}>
         <Form.Item label="Name" required htmlFor="wfb-role-name" validateStatus={nameless ? 'error' : undefined} help={nameless ? 'Name is required.' : undefined}><Input id="wfb-role-name" maxLength={120} autoFocus={creating} value={draft.label} onChange={(e) => set({ label: e.target.value })} /></Form.Item>
         <Form.Item label="Description" htmlFor="wfb-role-about"><Input.TextArea id="wfb-role-about" autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} value={draft.description ?? ''} onChange={(e) => set({ description: e.target.value })} /></Form.Item>
-        <Form.Item label="Who it is" extra={draft.resolve.length > 1 ? 'The first line that finds a person counts.' : undefined}>
+        <Form.Item label="Person" extra={draft.resolve.length > 1 ? 'The first rule that finds a person is used.' : undefined}>
           {readOnly ? <ol className="wfb-ways">{draft.resolve.map((r, i) => <li key={i}>{words(r)}</li>)}</ol>
-            : <Lines<Resolver> name="line" numbered items={draft.resolve} onChange={(resolve) => set({ resolve })} addLabel={draft.resolve.length ? 'Add who comes next' : 'Add person'} empty="Nobody. Steps get no owner." most={10} add={() => ({ type: 'field', path: '' })} render={(r, update) => <WayFields value={r} onChange={update} self={draft.key} check={check} />} />}
+            : <Lines<Resolver> name="line" numbered items={draft.resolve} onChange={(resolve) => set({ resolve })} addLabel={draft.resolve.length ? 'Add fallback' : 'Add person'} empty="None. Steps are unassigned." most={10} add={() => ({ type: 'field', path: '' })} render={(r, update) => <WayFields value={r} onChange={update} self={draft.key} check={check} />} />}
         </Form.Item>
-        <Form.Item className="wfb-tick"><Checkbox checked={Boolean(draft.needsSetup)} onChange={(e) => set({ needsSetup: e.target.checked })}>Not settled yet, so staff see that somebody else fills in</Checkbox></Form.Item>
+        <Form.Item className="wfb-tick"><Checkbox checked={Boolean(draft.needsSetup)} onChange={(e) => set({ needsSetup: e.target.checked })}>Not set up yet. Staff see that someone else fills in.</Checkbox></Form.Item>
       </Form>
     </Drawer>
   );
@@ -109,7 +109,7 @@ function LaneDialog({ lane, onClose }: { lane: Lane; onClose: () => void }) {
     <Modal open width={480} title={creating ? 'Add lane' : readOnly ? 'Lane' : 'Edit lane'} okText={creating ? 'Add lane' : 'Save lane'} onOk={() => void save()} confirmLoading={busy} onCancel={onClose} footer={readOnly ? <Button onClick={onClose}>Close</Button> : undefined}>
       <Form form={form} layout="vertical" disabled={readOnly} initialValues={{ name: lane.name, type: lane.type, description: lane.description ?? '' }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus={creating} /></Form.Item>
-        <Form.Item name="type" label="Who works in it" rules={[{ required: true, message: 'Who works in it is required.' }]}><Select options={(Object.keys(LANE_TYPE_WORDS) as Lane['type'][]).map((t) => ({ value: t, label: LANE_TYPE_WORDS[t] }))} /></Form.Item>
+        <Form.Item name="type" label="People in this role" rules={[{ required: true, message: 'People in this role are required.' }]}><Select options={(Object.keys(LANE_TYPE_WORDS) as Lane['type'][]).map((t) => ({ value: t, label: LANE_TYPE_WORDS[t] }))} /></Form.Item>
         <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>
       </Form>
     </Modal>
@@ -126,7 +126,7 @@ export function People() {
   };
   const inLane = (key: string) => body.steps.filter((s) => s.lane === key).length;
   const removeLane = (item: Lane) => {
-    const n = inLane(item.key); if (n || body.lanes.length === 1) { modal.info({ title: n ? 'This lane has steps' : 'This is the only lane', content: n ? `Move its ${count(n, 'step')} to another lane first.` : 'A workflow needs one lane at least.' }); return; }
+    const n = inLane(item.key); if (n || body.lanes.length === 1) { modal.info({ title: n ? 'This lane has steps' : 'This is the only lane', content: n ? `Move its ${count(n, 'step')} to another lane first.` : 'A workflow needs at least one lane.' }); return; }
     modal.confirm({ title: `Delete “${item.name}”?`, content: 'It is removed from the draft only.', okText: 'Delete lane', okButtonProps: { danger: true }, onOk: async () => { if (await editor.removePart('lanes', item.key)) message.success('Lane deleted'); } });
   };
   const moveLane = (index: number, by: number) => { const next = [...body.lanes]; const [one] = next.splice(index, 1); next.splice(index + by, 0, one!); void editor.saveBody({ ...body, lanes: next }); };
@@ -135,16 +135,16 @@ export function People() {
       <Section title="Responsibilities" count={body.responsibilities.length} extra={!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setRole({ key: '', label: '', resolve: [] })}>Add responsibility</Button>}>
         <DataTable<Responsibility> opens={{ run: setRole }} rowKey="key" dataSource={body.responsibilities} pagination={false} cards={['who', 'state']} locale={{ emptyText: <Nothing title="No responsibilities" /> }} columns={[
           { title: 'Responsibility', key: 'name', width: '26%', render: (_, r) => <b>{r.label}</b> },
-          { title: 'Who it is', key: 'who', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="wfb-quiet">Nobody</span>) },
+          { title: 'Person', key: 'who', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="wfb-quiet">Nobody</span>) },
           { title: 'Used in', key: 'used', width: 110, render: (_, r) => (used.get(r.key)?.length ? count(used.get(r.key)!.length, 'step') : <span className="wfb-quiet">No step</span>) },
-          { title: 'Status', key: 'state', width: 130, render: (_, r) => (!r.resolve.length ? <Status tone="bad">No person</Status> : r.needsSetup ? <Status tone="warn">Not settled</Status> : <Status tone="good">Set up</Status>) },
+          { title: 'Status', key: 'state', width: 130, render: (_, r) => (!r.resolve.length ? <Status tone="bad">No person</Status> : r.needsSetup ? <Status tone="warn">Not set up</Status> : <Status tone="good">Set up</Status>) },
         ]} />
       </Section>
       <Section title="Lanes" count={body.lanes.length} extra={!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setLane({ key: '', name: '', type: 'agency' })}>Add lane</Button>}>
         <DataTable<Lane> opens={{ run: setLane }} rowKey="key" dataSource={body.lanes} pagination={false} cards={['type']} columns={[
           { title: 'Lane', key: 'name', width: '26%', render: (_, l) => <b>{l.name}</b> },
           { title: 'Description', key: 'about', render: (_, l) => l.description ?? <span className="wfb-quiet">None</span> },
-          { title: 'Who works in it', key: 'type', width: 160, render: (_, l) => LANE_TYPE_WORDS[l.type] },
+          { title: 'People in this role', key: 'type', width: 160, render: (_, l) => LANE_TYPE_WORDS[l.type] },
           { title: 'Used in', key: 'used', width: 110, render: (_, l) => (inLane(l.key) ? count(inLane(l.key), 'step') : <span className="wfb-quiet">No step</span>) },
           ...(readOnly ? [] : [{ key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_: unknown, l: Lane, i: number) => <Dropdown trigger={['click']} menu={{ items: [
             { key: 'up', label: 'Move up', disabled: i === 0, onClick: () => moveLane(i, -1) }, { key: 'down', label: 'Move down', disabled: i === body.lanes.length - 1, onClick: () => moveLane(i, 1) }, { type: 'divider' }, { key: 'delete', label: 'Delete', danger: true, onClick: () => removeLane(l) },

@@ -89,8 +89,8 @@ export function ruleWords(rule: Length, say: Say): string {
 export function completionWords(step: StepDef, { body: _body, options, words, subject }: Say): string {
   const c = step.completion;
   switch (c.mode) {
-    case 'manual': return 'A person marks it as done';
-    case 'auto': return 'Passes by itself';
+    case 'manual': return 'Marked done by staff';
+    case 'auto': return 'Completes automatically';
     case 'record_event': { const e = c.event; if (!e?.object) return 'A record that is not chosen'; const when = words.conditions(e.object, e.conditions); return `${words.typeName(e.object)} ${e.on === 'created' ? 'added' : e.on === 'updated' ? 'changed' : 'added or changed'}${when ? `, if ${when}` : ''}`; }
     case 'field_value': return words.conditions(subject, c.field) || 'A field that is not chosen';
     case 'form_signed': return `“${options?.forms.find((f) => f.key === c.form)?.name ?? 'A form that is not chosen'}” is signed`;
@@ -120,7 +120,7 @@ export function softChecks(body: WorkflowBody): Check[] {
     }
   }
   for (const role of body.responsibilities) {
-    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no rule for who it is.` });
+    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no rule for finding the person.` });
     else if (role.needsSetup) out.push({ tab: 'people', message: `“${role.label}” still needs to be set up.` });
   }
   const used = new Set(body.steps.map((s) => s.role).filter(Boolean));

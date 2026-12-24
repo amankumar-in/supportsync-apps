@@ -43,7 +43,7 @@ function NewDialog({ of: { mode, source, file }, onClose }: { of: NewWorkflow; o
       <Form.Item name="subjectObject" label="Record type" rules={[{ required: true, message: 'Record type is required.' }]}><Select placeholder="Record type" showSearch={{ optionFilterProp: 'label' }} options={objects} disabled={mode === 'copy'} /></Form.Item>
       <Scope />
       <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>
-      <Form.Item name="autoStart" valuePropName="checked" className="wfb-tick"><Checkbox>Start by itself for each new record, once it is in use</Checkbox></Form.Item>
+      <Form.Item name="autoStart" valuePropName="checked" className="wfb-tick"><Checkbox>Start automatically for each new record, once it is in use</Checkbox></Form.Item>
       {mode === 'copy' && <Form.Item name="keepConfirmed" valuePropName="checked" className="wfb-tick" extra="For the same health plan only. Another plan’s deadlines are confirmed one by one."><Checkbox>Keep deadlines confirmed</Checkbox></Form.Item>}
     </Ask>
   );
@@ -59,7 +59,7 @@ function InstallDialog({ template, onClose }: { template: TemplateSummary; onClo
         if (r.started?.started) message.info(`Started for ${count(r.started.started, 'record')} on file`); navigate(`/setup/workflows/${r.definition.id}`);
       }}>
       <NameField /><Scope />
-      <Form.Item name="autoStart" valuePropName="checked" className="wfb-tick"><Checkbox>Start by itself for each new {type}</Checkbox></Form.Item>
+      <Form.Item name="autoStart" valuePropName="checked" className="wfb-tick"><Checkbox>Start automatically for each new {type}</Checkbox></Form.Item>
       <Form.Item name="publish" valuePropName="checked" className="wfb-tick"><Checkbox>Use it at once</Checkbox></Form.Item>
       <Form.Item noStyle dependencies={['publish']}>{({ getFieldValue }) => getFieldValue('publish') && <Form.Item name="startExisting" valuePropName="checked" className="wfb-tick"><Checkbox>Start it for {lower(words.typeName(template.subject))} records on file too</Checkbox></Form.Item>}</Form.Item>
     </Ask>
@@ -83,7 +83,7 @@ function Library() {
       ]} />
       {open && <Drawer open size={640} title={open.name} onClose={() => setOpen(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setOpen(null)}>Close</Button><Button type="primary" onClick={() => { setInstall(open); setOpen(null); }}>{open.installed.length ? 'Install again' : 'Install workflow'}</Button></div>}>
         <p className="wfb-say">{open.description}</p>
-        <Facts items={[['Record type', words.typeName(open.subject)], ['Health plan', open.payerName ?? 'Any'], ['Content', open.status === 'full' ? 'Complete' : 'Outline: its steps are named, details are for the agency to add'], ['Size', `${count(open.phases, 'phase')}, ${count(open.steps, 'step')}, ${count(open.clocks, 'deadline')}`], ['Edition', open.version], doubts(open) && ['Not confirmed with the health plan', `${doubts(open)}. They remind, but are never due dates.`]]} />
+        <Facts items={[['Record type', words.typeName(open.subject)], ['Health plan', open.payerName ?? 'Any'], ['Content', open.status === 'full' ? 'Complete' : 'Outline only: steps are named, and your agency adds the details'], ['Size', `${count(open.phases, 'phase')}, ${count(open.steps, 'step')}, ${count(open.clocks, 'deadline')}`], ['Edition', open.version], doubts(open) && ['Not confirmed with the health plan', `${doubts(open)}. They send reminders but never set due dates.`]]} />
         {open.installed.length > 0 && <Section title="Installed as" className="wfb-gap"><ul className="wfb-links">{open.installed.map((i) => <li key={i.definitionId}><button type="button" className="wf-link-button" onClick={() => navigate(`/setup/workflows/${i.definitionId}`)}>{i.name}</button>{!i.publishedVersion && ' (draft)'}</li>)}</ul></Section>}
       </Drawer>}
       {install && <InstallDialog template={install} onClose={() => setInstall(null)} />}
@@ -108,7 +108,7 @@ function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType
         { title: 'Health plan', key: 'plan', render: (_, r) => r.payer_name ?? 'All' },
         { title: 'Status', key: 'status', render: (_, r) => (r.status === 'archived' ? <Status tone="none">Archived</Status> : <>{r.published_version ? <Status tone="good">In use</Status> : null}{r.draft_version ? <>{r.published_version ? ' ' : ''}<Status tone="info">Draft</Status></> : null}{!r.published_version && !r.draft_version ? <Status tone="none">Empty</Status> : null}</>) },
         { title: 'Active cases', key: 'running', align: 'right', render: (_, r) => r.running },
-        { title: 'Starts by itself', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts by itself`} onChange={(on) => patch.mutate({ row: r, json: { autoStart: on }, done: on ? 'Starts by itself for new records' : 'No longer starts by itself' })} /> },
+        { title: 'Starts automatically', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts automatically`} onChange={(on) => patch.mutate({ row: r, json: { autoStart: on }, done: on ? 'Starts automatically for new records' : 'No longer starts automatically' })} /> },
         { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => <Dropdown trigger={['click']} menu={{ items: [
           { key: 'copy', label: 'Copy', onClick: () => onNew({ mode: 'copy', source: r }) }, { key: 'export', label: 'Export', onClick: () => void save(r) }, { type: 'divider' },
           r.status === 'archived' ? { key: 'restore', label: 'Restore', onClick: () => patch.mutate({ row: r, json: { status: 'active' }, done: 'Workflow restored' }) } : { key: 'archive', label: 'Archive', onClick: () => archive(r) },

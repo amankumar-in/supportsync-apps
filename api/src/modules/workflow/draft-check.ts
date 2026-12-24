@@ -79,7 +79,7 @@ async function walkCase(ctx: Ctx, definition: DefinitionRow, version: VersionRow
   await insertStepRows(inst!, version.body.steps);
   return withInstance(inst!.id, systemActor, async (run) => {
     const steps: TestedStep[] = []; const turns = new Map<string, number>(); const phase = new Map(version.body.phases.map((p) => [p.key, p.title])); const role = new Map(version.body.responsibilities.map((r) => [r.key, r.label])); let lastLog = 0;
-    const began = await run.begin({ atStep: start }); if (!began.started) return { name, steps, end: `Does not start: ${began.reason ?? 'no starting point fits.'}` };
+    const began = await run.begin({ atStep: start }); if (!began.started) return { name, steps, end: `Does not start: ${began.reason ?? 'no starting point matches.'}` };
     const note = async (row: StepRow, def: StepDef, waited: string | null, outcome: string | null) => {
       seen.add(def.key); const names = await userNames([row.owner_id]); const events = await query<{ id: number; detail: { results?: ActionResult[] } }>(`select id, detail from wf_event where instance_id = $1 and step_key = $2 and type = 'actions_run' and id > $3 order by id`, [inst!.id, def.key, lastLog]);
       const results = events.flatMap((e) => e.detail.results ?? []); lastLog = Math.max(lastLog, ...events.map((e) => Number(e.id)));
@@ -89,7 +89,7 @@ async function walkCase(ctx: Ctx, definition: DefinitionRow, version: VersionRow
     // Steps that the engine finished by itself on the way in are part of the case too.
     const told = new Set<string>();
     for (let turn = 0; run.inst.status === 'active'; turn += 1) {
-      if (turn > MOST_STEPS) { problems.add(`${name} goes round without an end. Look at the steps that lead back: ${steps.slice(-3).map((s) => `“${s.title}”`).join(', ')}.`); return { name, steps, end: 'Stopped: it goes round without an end' }; }
+      if (turn > MOST_STEPS) { problems.add(`${name} loops without ending. Check the steps that lead back: ${steps.slice(-3).map((s) => `“${s.title}”`).join(', ')}.`); return { name, steps, end: 'Stopped: endless loop' }; }
       for (const row of run.rows.values()) { const def = run.def.steps.get(row.step_key)!; if (row.status === 'done' && row.available_at && !told.has(`${row.step_key}:${row.iteration}`)) { told.add(`${row.step_key}:${row.iteration}`); await note(row, def, null, row.outcome); for (const b of def.next) if (!row.outcome || b.label === row.outcome) walked.add(edge(def.key, b)); } }
       const row = [...run.rows.values()].find((r) => ['available', 'in_progress', 'blocked'].includes(r.status) && !r.routine); if (!row) break;
       const def = run.def.steps.get(row.step_key)!; const follow = await wayOn(run, row, def, walked, turns); const waited = row.status === 'blocked' ? 'Waits until its condition is met' : null;
@@ -100,7 +100,7 @@ async function walkCase(ctx: Ctx, definition: DefinitionRow, version: VersionRow
     }
     for (const row of run.rows.values()) if (row.routine && row.available_at) seen.add(row.step_key);
     const standing = version.body.phases.some((p) => p.mode === 'ongoing' && run.phaseState(p.key).status === 'active');
-    return { name, steps, end: run.inst.status === 'completed' ? 'The workflow ends' : standing ? 'The case goes on with its standing work' : 'No step is left' };
+    return { name, steps, end: run.inst.status === 'completed' ? 'The workflow ends' : standing ? 'The case continues with its ongoing tasks' : 'No step is left' };
   });
 }
 
@@ -129,10 +129,10 @@ async function runTest(agencyId: string, definition: DefinitionRow, version: Ver
     });
   } catch (error) { problems.add(`The test stopped: ${error instanceof Error ? error.message : 'something went wrong.'}`); }
   const missed = work.filter((s) => !seen.has(s.key)); const nobody = new Set(cases.flatMap((c) => c.steps).filter((s) => s.responsible && s.nobody).map((s) => s.responsible!));
-  if (cases.length && cases.every((c) => !c.steps.length)) problems.add('No made-up case could start. Check the starting points.');
+  if (cases.length && cases.every((c) => !c.steps.length)) problems.add('No sample case could start. Check the starting points.');
   if (alone.length) notes.push(`Nothing leads to ${alone.map((t) => `“${t}”`).join(', ')}. ${alone.length === 1 ? 'This path was' : 'These paths were'} tested on ${alone.length === 1 ? 'its' : 'their'} own, but no case gets there by itself.`);
   if (missed.length) notes.push(`No path leads to ${count(missed.length, 'step')}: ${missed.slice(0, 5).map((s) => `“${s.title}”`).join(', ')}${missed.length > 5 ? ' and others' : ''}.`);
-  for (const who of nobody) notes.push(`Nobody could be found for ${who}. Their steps would wait without a person.`);
+  for (const who of nobody) notes.push(`No one could be found for ${who}. Their steps would be unassigned.`);
   const open = new Set(cases.flatMap((c) => c.steps).filter((s) => s.due && !s.dueConfirmed).map((s) => s.key)); if (open.size) notes.push(`${count(open.size, 'step')} ${open.size === 1 ? 'has a length that is' : 'have lengths that are'} not confirmed. They show a reminder and no deadline.`);
   return { cases, problems: [...problems], notes, steps: work.length, reached: work.length - missed.length };
 }
@@ -158,7 +158,7 @@ const lastAsked = async (agencyId: string, draft: VersionRow) => (await query<Ap
 async function mustBeReady(definition: DefinitionRow, draft: VersionRow, hash: string): Promise<void> {
   const problems = await problemsOf(definition, draft.body); if (problems.length) throw badRequest(`Fix these first: ${problems.slice(0, 5).join(' ')}`);
   const test = await lastTest(definition.agency_id, draft);
-  if (!test || test.body_hash !== hash) throw badRequest(test ? 'The draft changed after its last test. Test it again.' : 'Test the draft on made-up cases first.');
+  if (!test || test.body_hash !== hash) throw badRequest(test ? 'The draft changed after its last test. Test it again.' : 'Test the draft on sample cases first.');
   if (!test.passed) throw badRequest(`The test found something to fix: ${test.result.problems.slice(0, 3).join(' ')}`);
 }
 
@@ -197,13 +197,13 @@ export async function testDraft(ctx: Ctx, definitionId: string): Promise<DraftCh
 export async function publishAlone(ctx: Ctx, definitionId: string, notes?: string | null) {
   const { definition, draft, hash } = await draftOf(ctx, definitionId);
   await mustBeReady(definition, draft, hash);
-  if ((await othersWhoMay(ctx)).length) throw forbidden('Another person approves a workflow before it is used. Choose who approves it.');
+  if ((await othersWhoMay(ctx)).length) throw forbidden('Someone else must approve a workflow before it’s used. Choose an approver.');
   return publishDraft(ctx.agency.id, definition.id, actorOf(ctx), `${notes?.trim() ? `${notes.trim()} ` : ''}(Nobody else in the agency could approve it.)`);
 }
 
 export async function askApproval(ctx: Ctx, definitionId: string, approverId: string, note: string | null): Promise<DraftCheck> {
   const { definition, draft, hash } = await draftOf(ctx, definitionId);
-  if (approverId === ctx.user.id) throw fieldError('approver_id', 'Choose another person. Nobody approves their own workflow.');
+  if (approverId === ctx.user.id) throw fieldError('approver_id', 'You can’t approve your own workflow. Choose another person.');
   const approver = (await othersWhoMay(ctx)).find((p) => p.id === approverId); if (!approver) throw fieldError('approver_id', 'This person may not approve workflows.');
   await mustBeReady(definition, draft, hash);
   const open = await lastAsked(ctx.agency.id, draft); if (open?.status === 'waiting') { if (open.body_hash === hash && open.approver_id === approverId) throw conflict(`${open.approver_name} was already asked.`); await endAsking(ctx, open, 'withdrawn', null); }
@@ -222,12 +222,12 @@ async function endAsking(ctx: Ctx, row: ApprovalRow, status: ApprovalRow['status
 
 export async function decideDraft(ctx: Ctx, definitionId: string, approve: boolean, comment: string | null): Promise<DraftCheck & { published: { version: number; runningOnOlder: number } | null }> {
   const { definition, draft, hash } = await draftOf(ctx, definitionId); const asked = await lastAsked(ctx.agency.id, draft);
-  if (!asked || asked.status !== 'waiting') throw badRequest('Nobody is asked to approve this draft now.');
+  if (!asked || asked.status !== 'waiting') throw badRequest('No one is currently asked to approve this draft.');
   if (asked.approver_id !== ctx.user.id) throw forbidden(`${asked.approver_name} was asked to approve this workflow.`);
-  if (asked.asked_by === ctx.user.id) throw forbidden('Nobody approves their own workflow.');
+  if (asked.asked_by === ctx.user.id) throw forbidden('You can’t approve your own workflow.');
   if (!approve && !comment) throw fieldError('comment', 'What has to change is required.');
   if (approve) {
-    if (asked.body_hash !== hash) throw conflict('The draft changed after you were asked. Its author tests it again and asks you again.');
+    if (asked.body_hash !== hash) throw conflict('The draft changed after you were asked. The author must test it and ask again.');
     await mustBeReady(definition, draft, hash);
   }
   await endAsking(ctx, asked, approve ? 'approved' : 'returned', comment);
@@ -253,6 +253,6 @@ defineAction({ name: 'show_workflow_draft_check', title: 'Show the review of a w
 defineAction({ name: 'test_workflow_draft', title: 'Test a workflow draft', description: 'Runs the draft on made-up cases along every path and keeps the result. No real case, task or message is touched.', effect: 'draft', permission: ['setup.customize'], input: z.object(which), run: (ctx, i) => testDraft(ctx, i.definition_id) });
 defineAction({ name: 'ask_workflow_approval', title: 'Ask for approval of a workflow', description: 'Asks one named person to approve the tested draft. Their approval puts it in use for new cases.', effect: 'change', permission: ['setup.customize'],
   input: z.object({ ...which, approver_id: z.string().min(1, 'Approver is required.').describe('The person who approves'), note: z.string().trim().max(1000).nullish().describe('What changed and why') }), run: (ctx, i) => askApproval(ctx, i.definition_id, i.approver_id, i.note || null) });
-defineAction({ name: 'withdraw_workflow_approval', title: 'Take back the request for approval', description: 'Takes back the open request, so that the draft can be changed.', effect: 'change', permission: ['setup.customize'], input: z.object(which), run: async (ctx, i) => { await withdrawFor(ctx, i.definition_id); return checkOf(ctx, i.definition_id); } });
+defineAction({ name: 'withdraw_workflow_approval', title: 'Withdraw the approval request', description: 'Takes back the open request, so that the draft can be changed.', effect: 'change', permission: ['setup.customize'], input: z.object(which), run: async (ctx, i) => { await withdrawFor(ctx, i.definition_id); return checkOf(ctx, i.definition_id); } });
 defineAction({ name: 'decide_workflow_draft', title: 'Approve a workflow or send it back', description: 'The person who was asked approves the draft, which puts it in use for new cases, or sends it back with what has to change.', effect: 'final', permission: ['setup.customize'],
   input: z.object({ ...which, approve: z.boolean().describe('Yes approves it, no sends it back'), comment: z.string().trim().max(1000).nullish().describe('What has to change, required when it is sent back') }), run: (ctx, i) => decideDraft(ctx, i.definition_id, i.approve, i.comment || null) });
