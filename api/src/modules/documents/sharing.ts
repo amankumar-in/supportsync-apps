@@ -2,12 +2,12 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 // Sharing files and folders, as Google Drive and Box do it: people, roles and teams with a level; rights that flow down
 // folders and can be limited; access requests; ownership; links for outside people; and sends outside the agency, which
 // for a member's document are also a disclosure.
-import { keepRefusal, PART2_NOTICE, part2Page } from '../compliance/disclosures.js';
+import { keepRefusal, part2Notice, part2Page } from '../compliance/disclosures.js';
 import { amendmentPdf, amendmentsOf } from '../compliance/amendment-text.js';
 import { joinPdfs } from './sign-pages.js';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -15,17 +15,20 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
-import { createRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import { taggedProblem } from '../platform-console/processors.js';
 import { getObject } from '../../platform/registry.js';
-import { canDiscloseMany, logDisclosure } from '../clinical/consents.js';
+import { canDiscloseMany, logDisclosure, namesItsTags } from '../clinical/consents.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
-import { assertLevel, fileLevel, folderAccess, LEVELS, type Level, type WhoType } from './access.js';
-import { allFolders, assertRecordAccess, getDocument, linkDocument, logAccess, updateDocument, type DocumentRow } from './files.js';
+import { assertLevel, atLeast, fileLevel, withinFolder, folderAccess, FOLDER_LEVELS, LEVELS, LEVEL_WORDS, type Level, type WhoType } from './access.js';
+import { allFolders, assertRecordAccess, assertTakesAway, getDocument, linkDocument, logAccess, updateDocument, type DocumentRow } from './files.js';
 import { internal } from './internal.js';
-import { librarySettings } from './library-settings.js';
+import { count } from '../../lib/words.js';
+import { publicBaseUrl } from '../scheduling/access.js';
+import { queueOutbox } from '../scheduling/tables.js';
+import { librarySettings, mayInvite } from './library-settings.js';
 import { readBlob } from './storage.js';
 
 export interface Target { type: 'file' | 'folder'; id: string }
@@ -57,18 +60,40 @@ const WHO_SQL: Record<Exclude<WhoType, 'agency'>, string> = {
   team: `select 1 from team where agency_id = $1 and id::text = $2`,
 };
 
-export async function setGrant(ctx: Ctx, target: Target, who: { type: WhoType; id: string }, level: Level | null): Promise<void> {
+export async function setGrant(ctx: Ctx, target: Target, who: { type: WhoType; id: string }, level: Level | null, quiet = false): Promise<void> {
   const item = await assertMayShare(ctx, target);
   if (who.type !== 'agency' && !(await query(WHO_SQL[who.type], [ctx.agency.id, who.id])).length) throw fieldError('who_id', 'Choose a person, role, or team in this agency.');
+  if (level && FOLDER_LEVELS.includes(level) && target.type === 'file') throw fieldError('level', 'Uploader access is for folders. Choose another level for a document.');
+  if (level === 'uploader' && !item.limited) throw fieldError('level', 'Everyone can already see this folder. Limit it to the people listed first, then add an uploader.');
   const whoId = who.type === 'agency' ? ctx.agency.id : who.id;
   if (level === null) await query(`delete from doc_grant where agency_id = $1 and target_type = $2 and target_id = $3 and who_type = $4 and who_id = $5`, [ctx.agency.id, target.type, target.id, who.type, whoId]);
   else await query(
     `insert into doc_grant (agency_id, target_type, target_id, who_type, who_id, level, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)
      on conflict (target_type, target_id, who_type, who_id) do update set level = excluded.level, created_by = excluded.created_by, created_at = excluded.created_at`,
     [ctx.agency.id, target.type, target.id, who.type, whoId, level, ctx.user.id, now()]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'document_share', object: target.type === 'file' ? 'document' : 'document_folder', recordId: target.id, recordLabel: item.name, summary: level ? `Shared as ${level}` : 'Removed access', ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'document_share', object: target.type === 'file' ? 'document' : 'document_folder', recordId: target.id, recordLabel: item.name, summary: level ? `Shared as ${LEVEL_WORDS[level]}` : 'Removed access', ip: ctx.ip, userAgent: ctx.userAgent });
   // The notice names no file and no member: the link opens it for the person it was shared with.
-  if (level && who.type === 'user' && who.id !== ctx.user.id) await notifyUsers(ctx.agency.id, [who.id], { kind: 'action', title: `${ctx.user.name} shared a ${target.type === 'file' ? 'document' : 'folder'} with you`, link: target.type === 'file' ? `/documents?doc=${target.id}` : `/documents?folder=${target.id}` });
+  if (level && !quiet && who.type === 'user' && who.id !== ctx.user.id) await notifyUsers(ctx.agency.id, [who.id], { kind: 'action', title: `${ctx.user.name} shared a ${target.type === 'file' ? 'document' : 'folder'} with you`, link: target.type === 'file' ? `/documents?doc=${target.id}` : `/documents?folder=${target.id}` });
+}
+
+/** The folder access one person has by name, given to another. */
+export async function copyFolderAccess(ctx: Ctx, from: string, to: string, folderId: string | null): Promise<{ folders: string[] }> {
+  if (!ctx.can('setup.customize')) throw forbidden('Only an administrator can copy folder access.');
+  if (from === to) throw fieldError('to_user_id', 'Choose two different people.');
+  if (!(await query(WHO_SQL.user, [ctx.agency.id, to])).length) throw fieldError('to_user_id', 'Choose an active staff member.');
+  const folders = await allFolders(ctx.agency.id);
+  const inside = folderId ? withinFolder(folders, folderId) : null;
+  const done: string[] = [];
+  for (const f of folders) {
+    if (inside && !inside.has(f.id)) continue;
+    const has = (id: string) => (f.grants ?? []).find((g) => g.who_type === 'user' && g.who_id === id)?.level ?? null;
+    const give = has(from); const holds = has(to);
+    if (!give || (holds && atLeast(holds, give))) continue;
+    await setGrant(ctx, { type: 'folder', id: f.id }, { type: 'user', id: to }, give, true);
+    done.push(f.name);
+  }
+  if (done.length) await notifyUsers(ctx.agency.id, [to], { kind: 'action', title: `${ctx.user.name} shared ${count(done.length, 'folder')} with you`, link: '/documents?view=folder' });
+  return { folders: done };
 }
 
 export async function limitFolder(ctx: Ctx, folderId: string, restricted: boolean): Promise<void> {
@@ -110,7 +135,7 @@ export async function accessList(ctx: Ctx, target: Target) {
     `select g.who_type, g.who_id, g.level, ${names} as name, f.id as folder_id, f.name as folder from doc_grant g join o_document_folder f on f.id = g.target_id where g.agency_id = $1 and g.target_type = 'folder' and g.target_id = any($2::uuid[])`, [ctx.agency.id, chain]) : [];
   const [owner] = item.ownerId ? await query<{ name: string }>(`select name from "user" where id = $1`, [item.ownerId]) : [];
   const mayShare = ctx.can(target.type === 'file' ? 'document.edit' : 'document_folder.edit') && (item.level === 'manager' || (!item.limited && item.level === 'editor'));
-  const links = mayShare ? await query(`select id, kind, title, expires_at, no_download, watermark, password_hash is not null as has_password, opens, uploads, created_at from doc_public_link where agency_id = $1 and target_type = $2 and target_id = $3 and revoked_at is null and expires_at > $4 order by created_at desc`, [ctx.agency.id, target.type, target.id, now()]) : [];
+  const links = mayShare ? await query(`select l.id, l.audience, (select coalesce(json_agg(json_build_object('email', g.email, 'opens', g.opens, 'last_opened_at', g.last_opened_at) order by g.email), '[]') from doc_link_guest g where g.link_id = l.id) as guests, kind, title, expires_at, no_download, watermark, password_hash is not null as has_password, opens, uploads, created_at from doc_public_link l where l.agency_id = $1 and target_type = $2 and target_id = $3 and revoked_at is null and expires_at > $4 order by created_at desc`, [ctx.agency.id, target.type, target.id, now()]) : [];
   const requests = mayShare ? await query(`select q.id, q.user_id, u.name, q.note, q.created_at from doc_access_request q join "user" u on u.id = q.user_id where q.agency_id = $1 and q.target_type = $2 and q.target_id = $3 and q.status = 'pending' order by q.created_at`, [ctx.agency.id, target.type, target.id]) : [];
   return { name: item.name, level: item.level, may_share: mayShare, owner: item.ownerId ? { id: item.ownerId, name: owner?.name ?? 'Unknown' } : null, restricted: target.type === 'folder' ? Boolean(byId.get(target.id)?.restricted) : Boolean(limitedBy), about_member: Boolean(item.memberId), direct, inherited, links, requests };
 }
@@ -164,17 +189,22 @@ export const tokenHash = (token: string) => createHash('sha256').update(token).d
 export const hashPassword = (password: string) => { const salt = randomBytes(16); return `${salt.toString('hex')}:${scryptSync(password, salt, 32).toString('hex')}`; };
 export const passwordMatches = (password: string, stored: string) => { const [salt, hash] = stored.split(':'); return timingSafeEqual(scryptSync(password, Buffer.from(salt!, 'hex'), 32), Buffer.from(hash!, 'hex')); };
 
-export interface LinkInput { kind: 'view' | 'request'; target: { type: 'file' | 'folder' | 'member'; id: string }; title?: string | null; days: number; password?: string | null; noDownload?: boolean; watermark?: boolean }
+export interface LinkInput { kind: 'view' | 'request'; target: { type: 'file' | 'folder' | 'member'; id: string }; title?: string | null; days: number; password?: string | null; noDownload?: boolean; watermark?: boolean; /** The people it is for. Left out, anyone who has the link opens it. */ emails?: string[]; /** The to-do of the member that the file answers. */ todoId?: string | null }
 
 export async function createPublicLink(ctx: Ctx, input: LinkInput): Promise<{ id: string; path: string }> {
   const settings = librarySettings(ctx.agency);
   let memberId: string | null = null;
   if (input.kind === 'view') {
-    if (!settings.public_links) throw badRequest('Public links are turned off. An administrator can turn them on in Admin > Documents.');
-    if (input.target.type !== 'file') throw badRequest('A public link can share only one document.');
+    if (input.emails && !settings.guest_links) throw badRequest('Links for invited people are turned off. An administrator can turn them on in Admin > Documents.');
+    if (!input.emails && settings.share_domains.length) throw badRequest('Your agency shares only with people at certain domains. Invite them by email.');
+    if (!input.emails && !settings.public_links) throw badRequest('Public links are turned off. An administrator can turn them on in Admin > Documents.');
+    if (input.emails && !input.emails.length) throw fieldError('emails', 'Email is required.');
+    const out = input.emails?.find((e) => !mayInvite(settings, e));
+    if (out) throw fieldError('emails', `${out} is not at a domain your agency shares with.`);
+    if (input.target.type !== 'file') throw badRequest('A link can share only one document.');
     const item = await assertMayShare(ctx, { type: 'file', id: input.target.id });
     const linked = await query(`select 1 from doc_link where document_id = $1 and object = any($2::text[]) limit 1`, [input.target.id, ['member', 'episode', 'referral', 'authorization', 'claim']]);
-    if (item.memberId || linked.length || item.doc!.sensitive) throw forbidden('Member and sensitive documents can’t be shared by public link. Share with staff, or send it to a named recipient with a purpose.');
+    if (item.memberId || linked.length || item.doc!.sensitive) throw forbidden('Member and sensitive documents can’t be shared by link. Share with staff, or send it to a named recipient with a purpose.');
   } else {
     if (!settings.upload_links) throw badRequest('Upload links are turned off. An administrator turns them on in Admin, Documents.');
     if (input.target.type === 'member') { if (!ctx.can('document.create')) throw forbidden(); await assertRecordAccess(ctx, 'member', input.target.id); memberId = input.target.id; }
@@ -184,11 +214,18 @@ export async function createPublicLink(ctx: Ctx, input: LinkInput): Promise<{ id
   }
   const token = randomBytes(24).toString('base64url');
   const [row] = await query<{ id: string }>(
-    `insert into doc_public_link (agency_id, kind, target_type, target_id, token_hash, title, member_id, password_hash, expires_at, no_download, watermark, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
-    [ctx.agency.id, input.kind, input.target.type, input.target.id, tokenHash(token), input.title?.trim() || null, memberId, input.password ? hashPassword(input.password) : null, new Date(now().getTime() + input.days * 86400_000), Boolean(input.noDownload), Boolean(input.watermark), ctx.user.id, now()]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'document_share', object: input.target.type === 'file' ? 'document' : input.target.type === 'folder' ? 'document_folder' : 'member', recordId: input.target.id, summary: input.kind === 'view' ? 'Created a public link' : 'Made an upload link', ip: ctx.ip, userAgent: ctx.userAgent });
+    `insert into doc_public_link (agency_id, kind, target_type, target_id, token_hash, title, member_id, password_hash, expires_at, no_download, watermark, created_by, created_at, audience, todo_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
+    [ctx.agency.id, input.kind, input.target.type, input.target.id, tokenHash(token), input.title?.trim() || null, memberId, input.password ? hashPassword(input.password) : null, new Date(now().getTime() + input.days * 86400_000), Boolean(input.noDownload), Boolean(input.watermark), ctx.user.id, now(), input.emails ? 'invited' : 'anyone', input.todoId ?? null]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'document_share', object: input.target.type === 'file' ? 'document' : input.target.type === 'folder' ? 'document_folder' : 'member', recordId: input.target.id, summary: input.kind === 'view' ? (input.emails ? 'Invited people by email' : 'Created a public link') : 'Made an upload link', ip: ctx.ip, userAgent: ctx.userAgent });
+  const path = `/${input.kind === 'view' ? 'shared' : 'upload'}/${token}`;
+  for (const email of new Set((input.emails ?? []).map((e) => e.trim().toLowerCase()))) {
+    await query(`insert into doc_link_guest (agency_id, link_id, email) values ($1,$2,$3) on conflict do nothing`, [ctx.agency.id, row!.id, email]);
+    // The email says nothing about the document: a title can tell too much, and a wrong address reads it.
+    await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, subject: `${ctx.agency.name} shared a document with you`, kind: 'document_invite', userId: ctx.user.id, at: now(),
+      body: `${ctx.user.name} at ${ctx.agency.name} shared a document with you.\n\nOpen it here: ${publicBaseUrl()}${path}\n\nWe will email you a code to confirm that this address is yours. The link works for ${count(input.days, 'day')}.` });
+  }
   // The token is shown once; only its hash is kept.
-  return { id: row!.id, path: `/${input.kind === 'view' ? 'shared' : 'upload'}/${token}` };
+  return { id: row!.id, path };
 }
 
 export async function revokePublicLink(ctx: Ctx, id: string): Promise<void> {
@@ -203,6 +240,8 @@ export async function revokePublicLink(ctx: Ctx, id: string): Promise<void> {
 
 export interface SendInput {
   documentId: string; recipient: string; detail?: string | null; route: string; purpose?: string | null; categories?: DisclosureCategory[]; requiredByLaw?: string | null; retryReason?: string | null; note?: string | null;
+  /** Pages that went out, with the cover page. */
+  pages?: number | null;
   /** When it left, if not now. */
   sentAt?: Date;
   /** The federal notice and the scope of the consent went with substance use treatment records (42 CFR 2.32). */
@@ -235,6 +274,7 @@ defineAction({
 export async function sendOutside(ctx: Ctx, input: SendInput) {
   if (!ctx.can('document_send.create')) throw forbidden('You don’t have permission to record sent documents.');
   const doc = await getDocument(ctx, input.documentId);
+  await assertTakesAway(ctx, doc);
   await readBlob(ctx.agency.id, doc.sha256);
   // The proof is a file this person may open, and never the document itself.
   const proof = input.proofDocumentId ? await getDocument(ctx, input.proofDocumentId) : null; if (proof?.id === doc.id) throw fieldError('proof_document_id', 'Choose the confirmation, not the document that was sent.');
@@ -246,14 +286,14 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
     const { disclosure } = await logDisclosure(ctx, {
-      memberId: about, recipientName: input.recipient, purpose: input.purpose, categories: input.categories, requiredByLaw: input.requiredByLaw,
+      tags: doc.sensitive_tags as string[] | null, memberId: about, recipientName: input.recipient, purpose: input.purpose, categories: input.categories, requiredByLaw: input.requiredByLaw,
       description: `Document ${doc.number}, version ${doc.version}`, route: SHARE_ROUTE[input.route] ?? 'other', documentRef: doc.number, files: [{ document_id: doc.id, name: doc.name, sha256: doc.sha256 }], part2Notice: input.part2Notice, happened: input.happened, place: input.route === 'fax' ? 'Fax' : 'Document', at: input.sentAt,
     });
     disclosureId = disclosure.id; if (disclosure.legal_basis === 'none') withoutBasis = String(disclosure.number);
-    if (disclosure.part2_notice === true) notice = PART2_NOTICE;
+    if (disclosure.part2_notice === true) notice = await part2Notice(ctx.agency.id);
   }
   const send = await createRecord(ctx, 'document_send', internal({
-    document_id: doc.id, disclosure_id: disclosureId, ack_reference: reference, proof_document_id: proof?.id ?? null, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, retry_reason: input.retryReason ?? null, ...(input.sentAt ? { sent_at: input.sentAt.toISOString() } : {}),
+    document_id: doc.id, disclosure_id: disclosureId, ack_reference: reference, proof_document_id: proof?.id ?? null, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, pages: input.pages ?? null, retry_reason: input.retryReason ?? null, ...(input.sentAt ? { sent_at: input.sentAt.toISOString() } : {}),
     note: [input.note?.trim(), notice ? `Sent with the notice: ${notice}` : null].filter(Boolean).join('\n') || null,
     // The disclosure field is set only here, so the save runs as the system's own; the permission was checked above.
   }), { system: true });
@@ -278,6 +318,7 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   const fax = faxAdapter();
   if (!fax.connected) throw new HttpError(409, 'fax_not_connected', 'Fax is not connected.');
   const doc = await getDocument(ctx, input.documentId);
+  await assertTakesAway(ctx, doc);
   if (doc.mime !== 'application/pdf') throw badRequest('Only PDF documents can be faxed.');
   const far = await taggedProblem(ctx.agency, 'fax', fax.name, (doc.sensitive_tags as string[] | null) ?? []); if (far) throw conflict(`Nothing was faxed. ${far}`);
   // Every check of the send runs before the pages leave, so a refused disclosure faxes nothing.
@@ -285,16 +326,23 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   if (about) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
-    const check = await canDiscloseMany(ctx, { memberId: about, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
+    namesItsTags(input.categories, doc.sensitive_tags as string[] | null);
+    const check = await canDiscloseMany(ctx, { tags: doc.sensitive_tags as string[] | null, memberId: about, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
     if (!check.allowed && !input.requiredByLaw?.trim()) await keepRefusal(ctx, { memberId: about, recipientName: input.recipient, categories: check.decisions.filter((d) => !d.allowed).map((d) => d.category), purpose: input.purpose, reason: check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' '), place: 'Fax' });
     if (!check.allowed && !input.requiredByLaw?.trim()) throw forbidden(`This cannot be shared. ${check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' ')}`);
     const consent = check.decisions.find((d) => d.category === 'sud_part2')?.consent_id; if (consent && !input.requiredByLaw?.trim()) { const notice = await part2Page(ctx, about, consent); pages = Buffer.from((await joinPdfs([{ bytes: notice, id: 'notice', name: 'Notice' }, { bytes: pages, id: doc.id, name: doc.name }])).bytes); part2 = true; }
   }
   if (about) for (const a of await amendmentsOf(ctx, about, [{ object: 'document', id: doc.id }])) pages = Buffer.from((await joinPdfs([{ bytes: pages, id: doc.id, name: doc.name }, { bytes: await amendmentPdf(ctx, a), id: a.number, name: `Correction ${a.number}` }])).bytes);
   // The notice goes as the first page and a correction of the record as the last, so that nobody has to remember them.
-  pages = Buffer.from((await joinPdfs([{ bytes: await faxCover(ctx, input.recipient, number), id: 'cover', name: 'Cover page' }, { bytes: pages, id: doc.id, name: doc.name }])).bytes);
-  const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: pages });
-  return sendOutside(ctx, { ...input, part2Notice: part2, route: 'fax', detail: number, note: [input.note, `Fax reference ${reference}`].filter(Boolean).join('\n') });
+  const sheet = await joinPdfs([{ bytes: await faxCover(ctx, input.recipient, number), id: 'cover', name: 'Cover page' }, { bytes: pages, id: doc.id, name: doc.name }]); pages = Buffer.from(sheet.bytes);
+  const count = (await PDFDocument.load(sheet.bytes, { updateMetadata: false })).getPageCount();
+  // Logged first, in one piece with the call to the service: what cannot be logged is not faxed, and a fax that fails leaves no entry.
+  return atOnce(async () => {
+    const sent = await sendOutside(ctx, { ...input, part2Notice: part2, route: 'fax', detail: number, pages: count });
+    const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: pages });
+    const row = await getRecord(ctx, 'document_send', sent.send_id); await updateRecord(ctx, 'document_send', row.id, internal({ note: [row.note, `Fax reference ${reference}`].filter(Boolean).join('\n') }), { system: true });
+    return sent;
+  });
 }
 
 /** Only what routes the pages, and the notice (COMM-231): no member, no diagnosis, no kind of service. */
@@ -336,7 +384,7 @@ defineAction({
 });
 defineAction({
   name: 'share_document_item', title: 'Share a document or folder', effect: 'final', permission: ['document.view'], description: 'Gives a person, role, team, or the whole agency a level on a document or folder, or removes it (no level).',
-  input: z.object({ ...targetInput, who_type: z.enum(['user', 'role', 'team', 'agency']).describe('Who.'), who_id: z.string().max(80).default('').describe('User, role, or team ID. Empty for the agency.'), level: level.nullable().describe('viewer, commenter, editor, or manager. Null removes access.') }),
+  input: z.object({ ...targetInput, who_type: z.enum(['user', 'role', 'team', 'agency']).describe('Who.'), who_id: z.string().max(80).default('').describe('User, role, or team ID. Empty for the agency.'), level: level.nullable().describe('previewer (looks, no download), viewer, commenter, editor, or manager; for a folder also uploader (adds files, sees none) and viewer_uploader. Null removes access.') }),
   run: async (ctx, i) => { await setGrant(ctx, toTarget(i), { type: i.who_type, id: i.who_id }, i.level); return accessList(ctx, toTarget(i)); },
 });
 defineAction({
@@ -367,6 +415,28 @@ defineAction({
   name: 'create_document_link', title: 'Make a link for anyone', effect: 'final', permission: ['document.edit'], description: 'A link anyone can open for a document that is about no member. Off unless the agency allows it.',
   input: z.object({ document_id: z.string().uuid().describe('The document.'), days: z.number().int().min(1).max(365).describe('Days until the link ends.'), password: z.string().min(8, 'Password needs at least 8 characters.').max(100).optional().describe('Password to open it.'), no_download: z.boolean().optional().describe('Hide download and print.'), watermark: z.boolean().optional().describe('Stamp each page.') }),
   run: (ctx, i) => createPublicLink(ctx, { kind: 'view', target: { type: 'file', id: i.document_id }, days: i.days, password: i.password, noDownload: i.no_download, watermark: i.watermark }),
+});
+defineAction({
+  name: 'invite_to_document', title: 'Share a document with people outside', effect: 'final', permission: ['document.edit'], description: 'Emails named people outside the agency a link to a document that is about no member. Each confirms the address with a code. Off unless the agency allows it.',
+  input: z.object({ document_id: z.string().uuid().describe('The document.'), emails: z.array(z.string().trim().toLowerCase().email('Type a complete email address.')).min(1, 'Email is required.').max(25).describe('Their email addresses.'), days: z.number().int().min(1).max(365).describe('Days until the link ends.'), no_download: z.boolean().optional().describe('Hide download and print.'), watermark: z.boolean().optional().describe('Stamp each page with their address.') }),
+  run: (ctx, i) => createPublicLink(ctx, { kind: 'view', target: { type: 'file', id: i.document_id }, days: i.days, emails: i.emails, noDownload: i.no_download, watermark: i.watermark }),
+});
+defineAction({
+  name: 'share_documents', title: 'Share several documents', effect: 'final', permission: ['document.view'], description: 'Gives one person, role, team, or the whole agency the same access to several documents. Says which ones could not be shared.',
+  input: z.object({ document_ids: z.array(z.string().uuid()).min(1).max(200).describe('The documents.'), who_type: z.enum(['user', 'role', 'team', 'agency']).describe('Who.'), who_id: z.string().max(80).default('').describe('User, role, or team ID. Empty for the agency.'), level: level.describe('previewer, viewer, commenter, editor, or manager.') }),
+  run: async (ctx, i) => {
+    const results: Array<{ id: string; ok: boolean; message?: string }> = [];
+    for (const id of i.document_ids) results.push(await setGrant(ctx, { type: 'file', id }, { type: i.who_type, id: i.who_id }, i.level, true).then(() => ({ id, ok: true }), (error: unknown) => { if (!(error instanceof HttpError)) throw error; return { id, ok: false, message: error.message }; }));
+    const shared = results.filter((r) => r.ok).length;
+    // One notice for all of them, not one for each.
+    if (shared && i.who_type === 'user' && i.who_id !== ctx.user.id) await notifyUsers(ctx.agency.id, [i.who_id], { kind: 'action', title: `${ctx.user.name} shared ${count(shared, 'document')} with you`, link: '/documents?view=shared' });
+    return { results };
+  },
+});
+defineAction({
+  name: 'copy_folder_access', title: 'Copy folder access to another person', effect: 'final', permission: ['setup.customize'], description: 'Gives one staff member the same folder access that another has by name. What they already have is never lowered. Access through a role or team is not copied.',
+  input: z.object({ from_user_id: z.string().min(1, 'Person is required.').describe('Whose access is copied.'), to_user_id: z.string().min(1, 'Person is required.').describe('Who receives it.'), folder_id: z.string().uuid().optional().describe('Only this folder and what is under it.') }),
+  run: async (ctx, i) => copyFolderAccess(ctx, i.from_user_id, i.to_user_id, i.folder_id ?? null),
 });
 defineAction({
   name: 'create_upload_link', title: 'Make an upload link', effect: 'final', permission: ['document.create'], description: 'A link an outside person uploads through, into a folder or to a member, without seeing anything.',

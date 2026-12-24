@@ -1,0 +1,52 @@
+// The words of a change, apart from the audit trail. An entry of the trail says who changed which field when; the long texts themselves (a note, a goal, an
+// answer) are kept here once, sealed with the agency's key, and the entry holds only a pointer to the text before and the text after. The history of a record
+// reads them for whoever may open the record; whoever reads the trail sees that the text changed. The pointer is made from the text, so the chain over the
+// trail (audit-chain.ts) proves the text as well. Precedent: Salesforce field history, which names a long text field as changed and keeps no value in the trail.
+import { createHmac } from 'node:crypto';
+import { query } from '../db/client.js';
+import { openFile, sealFile, sealingKey } from '../db/tags.js';
+import { now } from '../lib/clock.js';
+import { registerDdl } from './ddl.js';
+import { AGENCY_WIDE } from './agency-wide.js';
+import { getObject } from './registry.js';
+
+registerDdl(`create table if not exists audit_words (agency_id uuid not null references agency(id) on delete cascade, id text not null, object text not null, record_id text not null, body text not null, created_at timestamptz not null, primary key (agency_id, id))`,
+  `create index if not exists audit_words_record_idx on audit_words (agency_id, record_id)`);
+
+type Changes = Record<string, { from: unknown; to: unknown }>;
+const TOKEN = /^\{\{words:([0-9a-f]{64})\}\}$/;
+export const isKept = (v: unknown): boolean => typeof v === 'string' && TOKEN.test(v);
+const LONG = 100;
+const sealing = (agencyId: string) => sealingKey(agencyId) || agencyId;
+const seal = (agencyId: string, id: string, text: string) => (sealingKey(agencyId) ? sealFile(agencyId, `words:${id}`, Buffer.from(text)) : Buffer.from(text)).toString('base64');
+const open = (agencyId: string, id: string, body: string): unknown => JSON.parse(openFile(agencyId, `words:${id}`, Buffer.from(body, 'base64')).toString('utf8'));
+
+/** Puts the texts of a change aside and returns the change with pointers in their place. The agency's own setup stays readable in the trail: it holds nobody's words. */
+export async function keepWords(entry: { agencyId?: string | null; object?: string | null; recordId?: string | null; changes?: Changes | null }, q: typeof query): Promise<Changes | null> {
+  const { agencyId, object, recordId, changes } = entry; const def = object ? getObject(object) : undefined;
+  if (!changes || !agencyId || !recordId || !def || AGENCY_WIDE.has(def.key)) return changes ?? null;
+  const texts = new Map<string, string>();
+  const aside = (key: string, v: unknown): unknown => {
+    if (v === null || v === undefined || v === '' || v === '(hidden)' || (Array.isArray(v) && !v.length)) return v; const f = def.fields.find((x) => x.key === key);
+    const words = f && !f.listOf && ['textarea', 'richtext', 'json'].includes(f.type) ? true : typeof v === 'string' ? v.length > LONG : !f && typeof v === 'object' && JSON.stringify(v).length > LONG;
+    if (!words) return v; const text = JSON.stringify(v); const id = createHmac('sha256', sealing(agencyId)).update(`${def.key}:${recordId}:${text}`).digest('hex'); texts.set(id, text); return `{{words:${id}}}`;
+  };
+  const out = Object.fromEntries(Object.entries(changes).map(([k, c]) => [k, c && typeof c === 'object' && ('from' in c || 'to' in c) ? { ...c, from: aside(k, c.from), to: aside(k, c.to) } : c]));
+  if (texts.size) await q(`insert into audit_words (agency_id, id, object, record_id, body, created_at) select $1, x.id, $2, $3, x.body, $4 from jsonb_to_recordset($5::jsonb) as x(id text, body text) on conflict (agency_id, id) do nothing`,
+    [agencyId, def.key, recordId, now(), JSON.stringify([...texts].map(([id, text]) => ({ id, body: seal(agencyId, id, text) })))]);
+  return out;
+}
+
+/** The changes with their texts again, for whoever was already allowed to open the records they are about. Never for the audit trail itself. */
+export async function withWords<T extends { changes?: unknown }>(agencyId: string, lines: T[]): Promise<T[]> {
+  const sides = lines.flatMap((l) => (l.changes && typeof l.changes === 'object' ? Object.values(l.changes as Changes) : [])).flatMap((c) => (c && typeof c === 'object' ? [c.from, c.to] : []));
+  const ids = [...new Set(sides.filter(isKept).map((v) => TOKEN.exec(v as string)![1]!))]; if (!ids.length) return lines;
+  const kept = new Map((await query<{ id: string; body: string }>(`select id, body from audit_words where agency_id = $1 and id = any($2::text[])`, [agencyId, ids])).map((r) => [r.id, open(agencyId, r.id, r.body)]));
+  const back = (v: unknown) => (isKept(v) ? kept.get(TOKEN.exec(v as string)![1]!) ?? 'Deleted' : v);
+  return lines.map((l) => (l.changes && typeof l.changes === 'object' ? { ...l, changes: Object.fromEntries(Object.entries(l.changes as Changes).map(([k, c]) => [k, c && typeof c === 'object' && ('from' in c || 'to' in c) ? { ...c, from: back(c.from), to: back(c.to) } : c])) } : l));
+}
+/** The texts of changes for the agency's own copy of its data. A restricted record's stand in the part for restricted records. */
+export async function allWords(agencyId: string, restricted: boolean): Promise<Array<{ id: string; object: string; record_id: string; text: string; created_at: Date }>> {
+  const rows = await query<{ id: string; object: string; record_id: string; body: string; created_at: Date }>(`select w.* from audit_words w where w.agency_id = $1 and exists (select 1 from audit_log l where l.agency_id = w.agency_id and l.record_id = w.record_id and l.object = w.object and l.restricted) = $2 order by w.created_at`, [agencyId, restricted]);
+  return rows.map(({ body, ...r }) => { const v = open(agencyId, r.id, body); return { ...r, text: typeof v === 'string' ? v : JSON.stringify(v) }; });
+}

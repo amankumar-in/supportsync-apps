@@ -47,6 +47,6 @@ export async function takeIntakeMail(agencyId: string, mail: IntakeMail): Promis
 
 /** The same checks as an upload by hand: kind of file, size, virus check. */
 async function keep(ctx: Ctx, leadId: string, file: MailFile): Promise<string | null> {
-  const { checkFileType, discard, keepBlob, receive } = await import('../documents/storage.js'); const { createDocument } = await import('../documents/files.js'); const got = await receive(Readable.from([file.content]));
-  try { const { mime } = checkFileType(file.filename, got.head); const kept = await keepBlob(ctx.agency.id, got, mime); await createDocument(ctx, { name: file.filename, sha256: kept.sha256, size: kept.size, mime, links: [{ object: 'lead', recordId: leadId }], source: 'email' }); return null; } catch (error) { if (error instanceof HttpError) return error.message; throw error; } finally { await discard(got); }
+  const { acceptedType, discard, keepBlob, receive } = await import('../documents/storage.js'); const { createDocument } = await import('../documents/files.js'); const got = await receive(Readable.from([file.content]));
+  try { const { mime } = await acceptedType(ctx.agency.id, file.filename, got.head); const kept = await keepBlob(ctx.agency.id, got, mime, file.filename); await createDocument(ctx, { name: file.filename, sha256: kept.sha256, size: kept.size, mime, links: [{ object: 'lead', recordId: leadId }], source: 'email' }); return null; } catch (error) { if (error instanceof HttpError) return error.message; throw error; } finally { await discard(got); }
 }

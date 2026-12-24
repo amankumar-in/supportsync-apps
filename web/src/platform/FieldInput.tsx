@@ -71,7 +71,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? chosen.get(value) ?? '…' });
   return (
     <Select
-      id={id}
+      id={id} aria-label={id ? undefined : placeholder ?? getObject(object)?.label}
       disabled={disabled}
       showSearch={{ filterOption: false, onSearch: setSearch }}
       allowClear
@@ -87,7 +87,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers }: InputProps<string | string[]> & { /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers, 'aria-label': name }: InputProps<string | string[]> & { 'aria-label'?: string; /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
@@ -95,6 +95,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
   return (
     <Select
       id={id}
+      aria-label={name}
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
       showSearch={searchBox(people.length)}

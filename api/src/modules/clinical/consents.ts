@@ -6,6 +6,8 @@ import { expectedConsents, housingNeedsPermission, medicationConsents, offerShar
 import { verbalAccepted } from '../consents/verbal.js';
 import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
+import { SENSITIVE_TAGS, type SensitiveTag } from '../../platform/sensitive.js';
+import { TAG_KIND } from '../health-exchange/sensitivity.js';
 import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan, personId } from '../../lib/context.js';
@@ -135,7 +137,18 @@ export async function endConsent(ctx: Ctx, id: string, input: { endedOn: string;
   return { consent: saved };
 }
 
-export interface DiscloseRequest { memberId: string; category: DisclosureCategory; recipientName?: string | null; recipientOrganizationId?: string | null; purpose?: string; on?: string; outOfState?: boolean; /** Only this consent counts, for a request that rests on one signed release. */ consentId?: string | null }
+export interface DiscloseRequest { memberId: string; category: DisclosureCategory; recipientName?: string | null; recipientOrganizationId?: string | null; purpose?: string; on?: string; outOfState?: boolean; /** Only this consent counts, for a request that rests on one signed release. */ consentId?: string | null; /** The sensitive tags of the record that would leave. */ tags?: readonly string[] | null }
+/** Kinds of information that a record with the tag Sensitive service can hold. Staff name the kind; "general" is no answer. */
+const SERVICE_KINDS: DisclosureCategory[] = ['reproductive_health', 'gender_affirming_care', 'mental_health', 'hiv', 'sud_part2', 'sud_other', 'minor_consent_service', 'genetic'];
+/** What a record is tagged as is part of what is shared, so nobody leaves it out by not choosing it. */
+export function namesItsTags(categories: readonly DisclosureCategory[], tags: readonly string[] | null | undefined): void {
+  const missing = (tags ?? []).filter((t) => (TAG_KIND[t] ? !categories.includes(TAG_KIND[t]!) : t === 'sensitive_service' && !categories.some((c) => SERVICE_KINDS.includes(c))));
+  if (missing.length) throw fieldError('categories', `This record is marked ${missing.map((t) => SENSITIVE_TAGS[t as SensitiveTag]).join(' and ')}. Choose that kind of information too.`);
+}
+/** California says who is certain to be inside it; everybody else counts as outside. */
+async function knownInCalifornia(ctx: Ctx, organizationId: string | null | undefined, said: boolean | undefined): Promise<boolean> {
+  if (said || !organizationId) return false; const [o] = await query<{ state: string | null }>(`select state from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, organizationId]); return /^(ca|california)$/i.test(o?.state?.trim() ?? '');
+}
 /**
  * The check made before sharing: may this kind of this member's information go to this recipient today?
  * Returns yes or no with the reason in plain words. It reads the consent ledger; it changes nothing.
@@ -154,6 +167,10 @@ export async function canDisclose(ctx: Ctx, request: DiscloseRequest): Promise<S
   // One that closed with a case counts as well. Where it changes the answer nobody shares on it unread: somebody who can open it decides.
   const closed = request.consentId ? [] : await closedConsents(ctx, request.memberId, seen);
   if (closed.length) { const whole = mayShare([...known, ...closed.map((r) => facts(r, born))], about); if (whole.allowed !== decision.allowed || (!whole.allowed && whole.reason !== decision.reason)) decision = { allowed: false, reason: CLOSED_DECIDES, basis: 'none', consent_id: null, next: 'privacy_review' }; }
+  // A record tagged as an abortion or a sensitive service goes outside California, or to somebody whose state is not on file, only with the member's release for that recipient (PLAT-154).
+  if (decision.allowed && decision.basis !== 'release_of_information' && request.tags?.some((t) => ['abortion', 'sensitive_service'].includes(t)) && !(await knownInCalifornia(ctx, request.recipientOrganizationId, request.outOfState))) {
+    decision = { allowed: false, reason: 'This record can’t be sent outside California, or to a recipient whose state is not on file, without the member’s signed release for this recipient.', basis: 'none', consent_id: null, next: 'privacy_review' };
+  }
   // Why a parent’s yes does not count is read only by staff who may see restricted records.
   if (decision.reason === SUD_HOLD_WORDS.only_member && !ctx.can('phi.sensitive')) decision = { ...decision, reason: 'No signed permission on file covers this kind of information.' };
   return { ...decision, category: request.category, on };
@@ -173,11 +190,12 @@ export async function canDiscloseMany(ctx: Ctx, request: Omit<DiscloseRequest, '
 export async function logDisclosure(ctx: Ctx, input: {
   memberId: string; episodeId?: string | null; recipientName: string; recipientOrganizationId?: string | null; careTeamMemberId?: string | null; outOfState?: boolean;
   purpose: string; purposeDetail?: string | null; categories: DisclosureCategory[]; description: string; route?: string | null; routeId?: string | null; documentRef?: string | null; referralOutId?: string | null;
-  requiredByLaw?: string | null; recipientState?: string | null; files?: DisclosureFile[]; /** The notice of 42 CFR 2.32 went with substance use treatment records. */ part2Notice?: boolean; /** Where it was tried, for the list of refused tries. */ place?: string; at?: Date | null; /** The information already left: it is recorded as it was, also without a legal basis. Only a log entry by hand may say this. */ happened?: boolean;
+  requiredByLaw?: string | null; recipientState?: string | null; files?: DisclosureFile[]; /** The notice of 42 CFR 2.32 went with substance use treatment records. */ part2Notice?: boolean; /** Where it was tried, for the list of refused tries. */ place?: string; at?: Date | null; /** The information already left: it is recorded as it was, also without a legal basis. Only a log entry by hand may say this. */ happened?: boolean; /** The sensitive tags of the record that leaves. */ tags?: readonly string[] | null;
 }): Promise<{ disclosure: RecordRow; decisions: ShareDecision[] }> {
   assertCan(ctx, 'disclosure.create');
   if (!input.categories.length) throw badRequest('Choose the kinds of information shared.');
-  const check = await canDiscloseMany(ctx, { memberId: input.memberId, categories: input.categories, recipientName: input.recipientName, recipientOrganizationId: input.recipientOrganizationId, purpose: input.purpose, outOfState: input.outOfState });
+  namesItsTags(input.categories, input.tags);
+  const check = await canDiscloseMany(ctx, { tags: input.tags, memberId: input.memberId, categories: input.categories, recipientName: input.recipientName, recipientOrganizationId: input.recipientOrganizationId, purpose: input.purpose, outOfState: input.outOfState });
   const lawful = Boolean(input.requiredByLaw?.trim());
   if (lawful && !ctx.can('phi.sensitive')) throw forbidden('A disclosure required by law is recorded by the privacy officer or a supervisor.');
   if (input.purpose === 'mistake' && !input.happened) throw fieldError('purpose', '“Sent by mistake” is only for information that was already sent.');

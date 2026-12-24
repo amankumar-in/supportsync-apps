@@ -1,7 +1,7 @@
 // The file browser, modelled on Google Drive: folders first, then files, as a list or a grid with thumbnails, with search
 // and filters, one menu for each row (also on right-click), drag onto folders, and multi-select. The same browser shows
 // the Documents workspace and the files of one record (a member, a referral, a case).
-import { App, Button, Checkbox, Dropdown, Form, Input, Modal, Popover, Segmented, Select, Tag, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Input, Modal, Popover, Segmented, Select, Tag, TreeSelect, type MenuProps } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
@@ -19,11 +19,13 @@ import { CreateDocument } from './CreateDocument';
 import { Details } from './Details';
 import { FileIcon, FolderIcon } from './FileIcon';
 import { FolderDialog } from './FolderDialog';
-import { MoveDialog } from './MoveDialog';
+import { folderTree, MoveDialog } from './MoveDialog';
 import { Preview } from './Preview';
 import { useReasonPrompt } from './reason';
 import { ScanDialog } from './Scan';
 import { ShareDialog, type ShareTarget } from './Share';
+import { ShareMany } from './ShareMany';
+import { BoxSelect } from './BoxSelect';
 import { Thumb } from './Thumb';
 import { useUploads, type UploadTarget } from './uploads';
 import { DataTable } from '../../../platform/DataTable';
@@ -41,6 +43,7 @@ function state(doc: DocumentRow): { tone: 'good' | 'info' | 'none' | 'warn'; lab
   if (doc.superseded_by_id) return { tone: 'none', label: 'Superseded' };
   if (doc.signature_status === 'voided') return { tone: 'none', label: 'Void' };
   if (doc.kind === 'form_draft') return { tone: 'warn', label: 'Draft' };
+  if (doc.kind === 'paper_signature') return { tone: 'good', label: 'Paper' };
   if (doc.kind === 'signed') return { tone: 'good', label: 'Sealed' };
   if (doc.kind === 'form_final' || doc.kind === 'record_copy') return { tone: 'good', label: 'Final' };
   return null;
@@ -63,11 +66,13 @@ export interface BrowserProps {
   compact?: boolean;
   emptyText?: ReactNode;
   toolbarExtra?: ReactNode;
+  /** Stands under the search, and steps aside while somebody searches or filters. */
+  intro?: ReactNode;
   /** Only these categories, chosen from a record's folders. */
   categories?: string[];
 }
 
-export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, categories }: BrowserProps) {
+export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories }: BrowserProps) {
   const { message, modal } = App.useApp();
   const { can, option, picklist, personName } = useMeta();
   const phone = useSize() === 'phone';
@@ -89,6 +94,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const [folderEdit, setFolderEdit] = useState<{ folder?: Folder; parentId: string | null } | null>(null);
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const [renaming, setRenaming] = useState<DocumentRow | null>(null);
+  const [sharingMany, setSharingMany] = useState<DocumentRow[] | null>(null);
   const [tagging, setTagging] = useState<string[] | null>(null);
   const [combining, setCombining] = useState<string[] | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -105,7 +111,9 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const docs = useMemo(() => list.data?.documents ?? [], [list.data]);
   const searching = isSearch(filters);
   const trash = scope.view === 'trash';
-  const canUpload = can('document.create') && !trash;
+  const place = scope.view === 'folder' && scope.folderId ? overview.data?.folders.find((f) => f.id === scope.folderId) : undefined;
+  const blind = place?.level === 'uploader';
+  const canUpload = can('document.create') && !trash && (!place || place.adds);
   const canEdit = can('document.edit');
   const canDelete = can('document.delete');
   const tagColor = (tag: string) => overview.data?.tag_colors.find((t) => t.tag === tag)?.color;
@@ -121,7 +129,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const folders = useMemo<FolderItem[]>(() => {
     if (scope.record || scope.view !== 'folder' || searching) return [];
     return (overview.data?.folders ?? []).filter((f) => (f.parent_id ?? null) === (scope.folderId ?? null)).sort((a, b) => Number(b.starred) - Number(a.starred) || a.name.localeCompare(b.name))
-      .map((f) => ({ rowType: 'folder' as const, id: f.id, name: f.name, color: f.color, count: f.count, parent_id: f.parent_id, restricted: Boolean(f.restricted), shared: f.shared }));
+      .map((f) => ({ rowType: 'folder' as const, id: f.id, name: f.name, color: f.color, count: f.count, parent_id: f.parent_id, restricted: Boolean(f.restricted), shared: f.shared, blind: f.level === 'uploader' }));
   }, [overview.data, scope.record, scope.view, scope.folderId, searching]);
   const rows: BrowserRow[] = useMemo(() => [...(page === 1 ? folders : []), ...docs.map((d) => ({ ...d, rowType: 'file' as const }))], [folders, docs, page]);
   const picked = docs.filter((d) => selected.includes(d.id));
@@ -208,7 +216,10 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     onDragOver: (e: DragEvent) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); e.stopPropagation(); } },
     onDrop: (e: DragEvent) => { const data = e.dataTransfer.getData(DRAG_TYPE); if (data) { e.preventDefault(); e.stopPropagation(); void moveTo(JSON.parse(data) as string[], id); } },
   });
-  const drag = (row: BrowserRow) => (row.rowType === 'folder' ? folderDrop(row.id) : canEdit && !scope.record && !trash ? { draggable: true, onDragStart: dragStart(row) } : {});
+  const mayDrag = canEdit && !scope.record && !trash;
+  // A row is dragged by its name, or anywhere once it is selected; from any other place of it a box is drawn.
+  const drag = (row: BrowserRow) => (row.rowType === 'folder' ? folderDrop(row.id) : { 'data-file': '', ...(mayDrag && selected.includes(row.id) ? { draggable: true, onDragStart: dragStart(row) } : {}) });
+  const dragName = (row: BrowserRow) => (mayDrag && row.rowType === 'file' && !selected.includes(row.id) ? { draggable: true, onDragStart: dragStart(row) } : {});
 
   /** Ctrl or Command adds one; Shift takes everything from the last one picked. */
   const pick = (row: BrowserRow, e: MouseEvent) => {
@@ -242,12 +253,12 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     <button type="button" className="dx-name" onClick={() => openRow(row)}>
       <FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span>
       {row.restricted ? <Icon name="lock" size={12} label="Limited" className="dx-mark" /> : row.shared ? <Icon name="group" size={12} label="Shared" className="dx-mark" /> : null}
-      <small className="dx-count">{count(row.count, 'document')}</small>
+      {!row.blind && <small className="dx-count">{count(row.count, 'document')}</small>}
     </button>
   ) : (
     <div className="dx-name-cell">
-      <button type="button" className="dx-name" onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
-        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}{'edition' in row && row.edition && <span className="dx-version">{row.edition}</span>}
+      <button type="button" className="dx-name" {...dragName(row)} onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
+        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}{!compact && 'edition' in row && row.edition && <span className="dx-version">{row.edition}</span>}
       </button>
       {((!compact && signing(row)) || phone) && <span className="dx-line">{!compact && signing(row) && <Status tone={signing(row)!.tone}>{signing(row)!.label}</Status>}{phone && <small>{[row.member_name, row.category && (option('document_category', row.category)?.label ?? row.category), formatDate(trash ? row.deleted_at : row.updated_at)].filter(Boolean).join(' · ')}</small>}</span>}
       {snippet(row)}
@@ -260,6 +271,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
     ...(compact ? [
       { title: 'State', key: 'state', render: file((d) => { const s = state(d); return s ? <Status tone={s.tone}>{s.label}</Status> : null; }) },
+      { title: 'Kind', key: 'kind_label', responsive: ['lg' as const], render: file((d) => option('document_kind', d.kind)?.label) },
+      { title: 'Edition', key: 'edition', responsive: ['xl' as const], render: file((d) => d.edition) },
       { title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) },
     ] : []),
     { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
@@ -284,6 +297,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const chips: Array<[keyof Filters, string]> = [
     ...(filters.type ? [['type', TYPES.find((t) => t.value === filters.type)!.label] as [keyof Filters, string]] : []),
     ...(filters.category ? [['category', option('document_category', filters.category)?.label ?? filters.category] as [keyof Filters, string]] : []),
+    ...(filters.within ? [['within', `In ${overview.data?.folders.find((f) => f.id === filters.within)?.name ?? 'folder'}`] as [keyof Filters, string]] : []),
     ...(filters.owner ? [['owner', `Owner: ${personName(filters.owner)}`] as [keyof Filters, string]] : []),
     ...(filters.member ? [['member', 'One member'] as [keyof Filters, string]] : []),
     ...(filters.kind ? [['kind', option('document_kind', filters.kind)?.label ?? filters.kind] as [keyof Filters, string]] : []),
@@ -295,6 +309,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     <div className="dx-filters">
       <label>Type<Select allowClear value={filters.type} onChange={(type) => set({ type })} options={TYPES} placeholder="Any" /></label>
       <label>Category<Select allowClear value={filters.category} onChange={(category) => set({ category })} options={categoryOptions} placeholder="Any" showSearch={{ optionFilterProp: 'label' }} /></label>
+      {!scope.record && (overview.data?.folders.length ?? 0) > 0 && <label>Location<TreeSelect allowClear showSearch={{ treeNodeFilterProp: 'title' }} value={filters.within} onChange={(within: string | undefined) => set({ within })} treeData={folderTree(overview.data!.folders)} fieldNames={{ label: 'title', value: 'key' }} placeholder="Any folder" /></label>}
       <label>Owner<UserInput value={filters.owner} onChange={(v) => set({ owner: (v as string | null) ?? undefined })} placeholder="Anyone" /></label>
       {!scope.record && can('member.view') && <label>Member<LookupInput object="member" value={filters.member} onChange={(v) => set({ member: v ?? undefined })} placeholder="Search members" /></label>}
       {compact && <label>Kind<Select allowClear value={filters.kind} onChange={(kind) => set({ kind })} options={(picklist('document_kind')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} placeholder="Any" /></label>}
@@ -303,7 +318,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       <label>Modified to<DateInput value={filters.to} onChange={(v) => set({ to: v || undefined })} /></label>
     </div>
   );
-  const empty = list.error ? <Nothing title={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : <Nothing title={emptyText ?? (searching ? 'No documents found' : EMPTY[scope.view])} />;
+  const empty = list.error ? <Nothing title={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : <Nothing title={emptyText ?? (blind ? 'You can add files here. You can’t see what is in it.' : searching ? 'No documents found' : EMPTY[scope.view])} />;
   const total = list.data?.total ?? 0;
   const newItems: MenuProps['items'] = [
     ...(!scope.record && scope.view === 'folder' && can('document_folder.create') ? [{ key: 'folder', label: 'New folder', onClick: () => setFolderEdit({ parentId: scope.folderId ?? null }) }] : []),
@@ -332,7 +347,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         <input ref={fileInput} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
         <input ref={folderInput} type="file" multiple hidden aria-hidden tabIndex={-1} {...{ webkitdirectory: '' }} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
       </div>
-      {chips.length > 0 && <div className="dx-chips">{chips.map(([key, label]) => <Tag key={key} closable onClose={() => set({ [key]: undefined })}>{label}</Tag>)}<Button type="link" size="small" onClick={() => set({ type: undefined, kind: undefined, category: undefined, owner: undefined, member: undefined, signature: undefined, from: undefined, to: undefined })}>Clear</Button></div>}
+      {chips.length > 0 && <div className="dx-chips">{chips.map(([key, label]) => <Tag key={key} closable onClose={() => set({ [key]: undefined })}>{label}</Tag>)}<Button type="link" size="small" onClick={() => set({ type: undefined, kind: undefined, category: undefined, within: undefined, owner: undefined, member: undefined, signature: undefined, from: undefined, to: undefined })}>Clear</Button></div>}
 
       {selected.length > 0 && (
         <div className="dx-bulk" role="toolbar" aria-label="Actions for selected documents">
@@ -346,7 +361,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
             <>
               <Button size="small" onClick={() => void download(selected)}>Download{selected.length > 1 ? ' as zip' : ''}</Button>
               {!scope.record && canEdit && <Button size="small" onClick={() => setMoving({ ids: selected, as: 'move' })}>Move</Button>}
-              {canEdit && selected.length === 1 && picked[0] && <Button size="small" onClick={() => setSharing({ type: 'file', id: picked[0]!.id, name: picked[0]!.name })}>Share</Button>}
+              {canEdit && picked.length > 0 && <Button size="small" onClick={() => (picked.length === 1 ? setSharing({ type: 'file', id: picked[0]!.id, name: picked[0]!.name }) : setSharingMany(picked))}>Share</Button>}
               {canEdit && <Button size="small" onClick={() => { form.setFieldsValue({ tag: '' }); setTagging(selected); }}>Add tag</Button>}
               {can('document.create') && selected.length > 1 && <Button size="small" onClick={() => { form.setFieldsValue({ name: 'Combined' }); setCombining(selected); }}>Combine into PDF</Button>}
               {canEdit && <Button size="small" onClick={() => void bulk(selected, { action: picked.every((d) => d.starred) ? 'unstar' : 'star' }, 'Stars updated')}>{picked.every((d) => d.starred) ? 'Remove star' : 'Add star'}</Button>}
@@ -357,6 +372,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         </div>
       )}
 
+      {intro && !Object.values(filters).some(Boolean) && !selected.length && intro}
+      <BoxSelect on={!phone && docs.length > 0} selected={selected} onSelect={setSelected}>
       {layout === 'list' ? (
         <RowMenus.Provider value={(key) => { const row = rows.find((r) => r.id === key); return row ? menuOf(row) ?? null : null; }}>
           <DataTable<BrowserRow> opens={{ run: openRow }} cards={[]}
@@ -373,8 +390,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
           <ul className="dx-grid">
             {rows.map((row) => (
               <Dropdown key={row.id} trigger={['contextMenu']} menu={{ items: menuOf(row) }}>
-                <li className={`${row.rowType === 'folder' ? 'is-folder' : ''}${selected.includes(row.id) ? ' is-picked' : ''}`} {...drag(row)}>
-                  <button type="button" className="dx-card" onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
+                <li className={`${row.rowType === 'folder' ? 'is-folder' : ''}${selected.includes(row.id) ? ' is-picked' : ''}`} data-row-key={row.id} {...drag(row)}>
+                  <button type="button" className="dx-card" {...dragName(row)} onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
                     {row.rowType === 'folder' ? <><FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span></> : <><Thumb doc={row} /><span className="dx-name-text">{row.name}</span></>}
                   </button>
                   <span className="dx-card-foot">
@@ -388,11 +405,13 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
           {total > pageSize && <div className="dx-row-end"><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= total} onClick={() => setPage(page + 1)}>Next</Button></div>}
         </>
       )}
+      </BoxSelect>
       {over && <div className="dx-drop" aria-hidden><Icon name="upload" /> Drop to upload to {target.label}</div>}
 
       {preview !== null && docs[preview] && <Preview docs={docs} index={preview} onIndex={setPreview} onClose={() => setPreview(null)} onDetails={(doc) => { setPreview(null); setDetails({ id: doc.id }); }} />}
       {details && <Details key={details.id} id={details.id} initialTab={details.tab} onClose={() => setDetails(null)} onMade={(made) => setDetails({ id: made })} folders={overview.data?.folders ?? []} recordScope={scope.record} />}
       {sharing && <ShareDialog target={sharing} onClose={() => setSharing(null)} />}
+      {sharingMany && <ShareMany docs={sharingMany} onClose={(done) => { setSharingMany(null); if (done) setSelected([]); }} />}
       {creating && scope.record && <CreateDocument record={scope.record} onClose={(made) => { setCreating(false); if (made) setDetails({ id: made }); }} />}
       {scanning && <ScanDialog target={target} onClose={() => setScanning(false)} />}
       {moving && <MoveDialog folders={overview.data?.folders ?? []} count={moving.ids.length} current={scope.folderId ?? null} title={moving.as === 'shortcut' ? 'Add shortcut' : undefined} ok={moving.as === 'shortcut' ? 'Add shortcut' : 'Move'} onCancel={() => setMoving(null)}

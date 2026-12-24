@@ -10,10 +10,10 @@ import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
-import { assertLevel, folderAccess } from './access.js';
+import { assertAdds, atLeast, folderAccess } from './access.js';
 import { addVersion, allFolders, assertRecordAccess, createDocument, findSameName, freeName, logAccess, type DocumentRow } from './files.js';
 import { librarySettings } from './library-settings.js';
-import { checkFileType, cleanName, discard, extensionOf, keepBlob, MAX_FILE_BYTES, type Received } from './storage.js';
+import { checkFileType, cleanName, discard, keepBlob, tooLarge, type Received } from './storage.js';
 
 export interface UploadOutcome { name: string; status: 'uploaded' | 'new_version' | 'duplicate' | 'skipped' | 'failed'; message?: string; document?: DocumentRow; existing?: { id: string; name: string; version: number } }
 
@@ -24,7 +24,7 @@ export async function uploadHome(ctx: Ctx, fields: Record<string, string>) {
   if (folderId) {
     const folders = await allFolders(ctx.agency.id);
     if (!folders.some((f) => f.id === folderId)) throw badRequest('Choose a folder you can open.');
-    assertLevel(folderAccess(ctx, folders, folderId).level, 'editor', 'that folder');
+    assertAdds(ctx, folders, folderId);
   }
   const link = fields.object && isUuid(fields.record_id) ? { object: fields.object, recordId: fields.record_id! } : undefined;
   if (link) await assertRecordAccess(ctx, link.object, link.recordId);
@@ -32,10 +32,11 @@ export async function uploadHome(ctx: Ctx, fields: Record<string, string>) {
   return { folderId, link };
 }
 
+/** Whether a repeat name may be named: an uploader who sees nothing in the folder is not told what is there. */
+const seesFolder = async (ctx: Ctx, folderId: string | null) => !folderId || atLeast(folderAccess(ctx, await allFolders(ctx.agency.id), folderId).level, 'previewer');
+
 export function assertAllowedType(ctx: Ctx, name: string, head: Buffer) {
-  const type = checkFileType(name, head);
-  if (librarySettings(ctx.agency).blocked_types.includes(extensionOf(name))) throw badRequest(`Your agency does not accept .${extensionOf(name)} files.`);
-  return type;
+  return checkFileType(name, head, librarySettings(ctx.agency).blocked_types);
 }
 
 const dateField = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
@@ -46,18 +47,18 @@ export async function storeUpload(ctx: Ctx, file: { name: string; received: Rece
   const name = cleanName(file.name);
   try {
     const type = assertAllowedType(ctx, name, file.received.head);
-    const existing = fields.unfiled === 'true' ? null : await findSameName(ctx, name, folderId, link);
+    const existing = fields.unfiled === 'true' || !(await seesFolder(ctx, folderId)) ? null : await findSameName(ctx, name, folderId, link);
     if (existing && onDuplicate === 'ask') {
       await discard(file.received);
       return { name, status: 'duplicate', message: `A file named “${name}” is already here.`, existing: { id: existing.id, name: existing.name, version: existing.version } };
     }
     if (existing && onDuplicate === 'skip') { await discard(file.received); return { name, status: 'skipped' }; }
-    const kept = await keepBlob(ctx.agency.id, file.received, type.mime);
+    const kept = await keepBlob(ctx.agency.id, file.received, type.mime, name);
     if (existing && onDuplicate === 'new_version') return { name, status: 'new_version', document: await addVersion(ctx, existing.id, { ...kept, mime: type.mime, name }, fields.note?.trim() || null) };
     const document = await createDocument(ctx, {
       ...kept, name: existing ? await freeName(ctx, name, folderId, link) : name, mime: type.mime, folderId, category: fields.category || null, description: fields.description?.trim() || null,
       tags: fields.tags ? fields.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30) : [], sensitive: fields.sensitive === 'true',
-      expiresOn: dateField(fields.expires_on), documentDate: dateField(fields.document_date), links: link ? [link] : [], source: fields.source === 'scan' ? 'scan' : 'upload',
+      expiresOn: dateField(fields.expires_on), documentDate: dateField(fields.document_date), links: link ? [link] : [], source: fields.source === 'scan' ? 'scan' : 'upload', ...(fields.kind === 'evidence' ? { kind: 'evidence' } : {}),
     });
     await logAccess(ctx, document, 'upload', 'Uploaded');
     return { name, status: 'uploaded', document };
@@ -75,7 +76,7 @@ const partPath = (id: string) => path.join(path.resolve(env.UPLOAD_DIR), 'tmp', 
 
 export async function startUpload(ctx: Ctx, name: string, size: number, fields: Record<string, string>) {
   await uploadHome(ctx, fields);
-  if (size > MAX_FILE_BYTES) throw badRequest('This file is larger than 50 MB. Split it or reduce its size, then try again.');
+  const { max_file_mb } = librarySettings(ctx.agency); if (size > max_file_mb * 1024 * 1024) throw tooLarge(max_file_mb);
   if (size < 1) throw badRequest('This file is empty.');
   const [row] = await query<{ id: string }>(`insert into doc_upload (agency_id, user_id, name, size, fields, created_at) values ($1,$2,$3,$4,$5,$6) returning id`, [ctx.agency.id, ctx.user.id, cleanName(name), size, JSON.stringify(fields), now()]);
   await mkdir(path.dirname(partPath(row!.id)), { recursive: true });
@@ -110,7 +111,7 @@ export async function finishUpload(ctx: Ctx, id: string, onDuplicate: string | u
   const sha256 = hash.digest('hex');
   // A question about a repeat name keeps the parts, so that the answer does not mean sending the file again.
   const { folderId, link } = await uploadHome(ctx, upload.fields);
-  if ((!onDuplicate || onDuplicate === 'ask') && upload.fields.unfiled !== 'true') {
+  if ((!onDuplicate || onDuplicate === 'ask') && upload.fields.unfiled !== 'true' && await seesFolder(ctx, folderId)) {
     const existing = await findSameName(ctx, upload.name, folderId, link);
     if (existing) return { name: upload.name, status: 'duplicate', message: `A file named “${upload.name}” is already here.`, existing: { id: existing.id, name: existing.name, version: existing.version } };
   }

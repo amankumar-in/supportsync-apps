@@ -3,23 +3,25 @@
 // the list, and Escape closes it. PDFs show every page with zoom; images zoom and rotate; text,
 // audio and video play in place. Each open is recorded by the server.
 import { App, Button, Spin, Tooltip } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ClipboardEvent, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
-import { contentPath, errorText, fetchBytes, formatBytes, previewKind, isOffice, saveBytes, type DocumentRow } from '../api';
+import { contentPath, errorText, fetchBytes, formatBytes, previewKind, isOffice, printBytes, saveBytes, type DocumentRow } from '../api';
 import { PdfPages } from '../PdfPages';
 import { fileTypeLabel, needsReason } from './data';
 import { FileIcon } from './FileIcon';
 import { useReasonPrompt } from './reason';
 
+/** A document to be read on the screen only is not copied, saved from its menu or dragged out. */
+export const KEPT = { onCopy: (e: ClipboardEvent) => e.preventDefault(), onContextMenu: (e: MouseEvent) => e.preventDefault(), onDragStart: (e: DragEvent) => e.preventDefault() };
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: DocumentRow[]; index: number; onIndex: (i: number) => void; onClose: () => void; onDetails?: (doc: DocumentRow) => void }) {
   const doc = docs[index]!;
   const { message } = App.useApp();
   const [ask, reasonDialog] = useReasonPrompt();
-  const [file, setFile] = useState<{ data: ArrayBuffer; type: string; url: string; text?: string } | null>(null);
+  const [file, setFile] = useState<{ data: ArrayBuffer; type: string; url: string; text?: string; previewOnly: boolean } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [rotate, setRotate] = useState(0);
@@ -45,7 +47,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
         if (cancelled) return;
         url = URL.createObjectURL(new Blob([got.data], { type: got.type }));
         const text = kind === 'text' ? new TextDecoder().decode(got.data.slice(0, 2_000_000)) : undefined;
-        setFile({ data: got.data, type: got.type, url, text });
+        setFile({ data: got.data, type: got.type, url, text, previewOnly: got.previewOnly });
       } catch (error) {
         if (cancelled) return;
         if (needsReason(error)) {
@@ -81,13 +83,8 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
   };
   const print = async () => {
     if (!file) return;
-    // The print is recorded as its own access before the browser's print dialog opens.
-    try { await fetchBytes(contentPath(doc.id, { print: true, reason })); } catch (error) { message.error(errorText(error)); return; }
-    const frame = document.createElement('iframe');
-    frame.className = 'dx-print-frame';
-    frame.src = file.url;
-    frame.onload = () => { frame.contentWindow?.focus(); frame.contentWindow?.print(); setTimeout(() => frame.remove(), 60_000); };
-    document.body.appendChild(frame);
+    // The print is recorded as its own access, and the copy to print says who printed it.
+    try { const copy = await fetchBytes(contentPath(doc.id, { print: true, reason })); printBytes(copy.data, copy.type); } catch (error) { message.error(errorText(error)); }
   };
 
   const zoomable = kind === 'pdf' || kind === 'image';
@@ -139,14 +136,14 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
             </>
           )}
           <Button type="text" className="dx-preview-btn dx-preview-full" onClick={full}>Full screen</Button>
-          {(kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
-          {tool('Download', 'download', () => void download())}
+          {!file?.previewOnly && (kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
+          {!file?.previewOnly && tool('Download', 'download', () => void download())}
           {onDetails && tool('Details', 'info', () => onDetails(doc))}
         </span>
       </header>
       <div className="dx-preview-stage" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         {index > 0 && <Button shape="circle" size="large" className="dx-preview-nav dx-prev" aria-label="Previous document" icon={<Icon name="left" size={20} />} onClick={() => onIndex(index - 1)} />}
-        <div className="dx-preview-content">{body}</div>
+        <div className={`dx-preview-content${file?.previewOnly ? ' is-kept' : ''}`} {...(file?.previewOnly ? KEPT : {})}>{body}</div>
         {index < docs.length - 1 && <Button shape="circle" size="large" className="dx-preview-nav dx-next" aria-label="Next document" icon={<Icon name="right" size={20} />} onClick={() => onIndex(index + 1)} />}
       </div>
       <footer className="dx-preview-foot">{index + 1} of {docs.length}</footer>

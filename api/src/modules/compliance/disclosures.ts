@@ -18,7 +18,7 @@ import { givenAloneSql } from '../documents/minor-rules.js';
 import { textToPdf } from '../documents/pdf.js';
 import { manages } from './flow.js';
 import { MINOR_ALONE, MINOR_REASON } from './packet-sources.js';
-import { officerFor } from './settings.js';
+import { officerFor, settingsFor } from './settings.js';
 import { letterheadOf } from '../setup/brand.js';
 
 const D = 'disclosure';
@@ -26,6 +26,9 @@ const D = 'disclosure';
 export const shaOf = (data: Uint8Array | Buffer) => createHash('sha256').update(data).digest('hex');
 /** The short statement of 42 CFR 2.32(a)(2). */
 export const PART2_NOTICE = '42 CFR part 2 prohibits unauthorized use or disclosure of these records.';
+
+/** The notice as this agency sends it: counsel's own wording from Compliance settings, else the statement of the regulation. */
+export const part2Notice = async (agencyId: string): Promise<string> => { const s = await settingsFor(agencyId); return s.part2_notice?.trim() || PART2_NOTICE; };
 
 export interface DisclosureFile { document_id?: string | null; name: string; sha256: string | null }
 export interface Entry {
@@ -91,7 +94,7 @@ export async function part2Statement(ctx: Ctx, memberId: string, consentId: stri
   const c = await getRecord(ctx, 'consent', consentId, { system: true }); if (c.member_id !== memberId) throw badRequest('This consent belongs to another member.');
   const m = await getRecord(ctx, 'member', memberId, { system: true }); const list = await picklistOptions(ctx.agency.id, 'disclosure_category'); const kinds = ((c.categories as string[] | null) ?? []).map((k) => list.find((o) => o.value === k)?.label ?? k);
   const named = c.recipient_name || (c._labels as Record<string, string> | undefined)?.recipient_organization_id;
-  return [PART2_NOTICE, '', 'Scope of the consent', `Person: ${[m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')}`, named ? `May be shared with: ${named}` : 'May be shared with: the health care partners named on the consent form', kinds.length ? `Information: ${kinds.join(', ')}` : 'Information: Substance use treatment records (Part 2)',
+  return [await part2Notice(ctx.agency.id), '', 'Scope of the consent', `Person: ${[m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')}`, named ? `May be shared with: ${named}` : 'May be shared with: the health care partners named on the consent form', kinds.length ? `Information: ${kinds.join(', ')}` : 'Information: Substance use treatment records (Part 2)',
     c.purpose ? `Purpose: ${c.purpose}` : 'Purpose: Care coordination', `Signed: ${words(c.signed_on) ?? 'Date not recorded'}`, c.expires_on ? `Ends: ${words(c.expires_on)}` : 'Ends: when the person takes it back'].join('\n');
 }
 export async function part2Page(ctx: Ctx, memberId: string, consentId: string): Promise<Buffer> {
@@ -192,7 +195,7 @@ defineAction({
   run: async (ctx, { id, ...c }) => { const made = await correctDisclosure(ctx, id, c); return { id: made.id, number: made.number }; },
 });
 defineAction({
-  name: 'suspend_disclosure_accounting', title: 'Temporarily exclude a disclosure from the member’s accounting', effect: 'final', duty: true, permission: ['compliance.manage'],
+  name: 'suspend_disclosure_accounting', title: 'Exclude a disclosure from the member’s accounting for a time', effect: 'final', duty: true, permission: ['compliance.manage'],
   description: 'For a disclosure to an oversight or law enforcement agency that states that telling the member would impede its work. A spoken request holds for 30 days at most.',
   input: z.object({ id: entryId, asked_by: z.string().trim().min(2, 'Agency and official is required.').max(250).describe('The agency and the official who asked.'), form: z.enum(['written', 'oral'], 'Request is required.').describe('In writing or spoken.'), stated_on: z.iso.date('Request date is required.').describe('The day of the request.'), until: z.iso.date('End date is required.').describe('The last day to leave it out.') }),
   run: async (ctx, { id, ...i }) => { const saved = await suspendAccounting(ctx, id, i); return { id: saved.id, until: i.until }; },

@@ -28,6 +28,7 @@ const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
+const SignIdentityReturn = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.SignIdentityReturn })));
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const SharedFilePage = lazy(() => import('./modules/documents/public/SharedFilePage').then((m) => ({ default: m.SharedFilePage })));
 const UploadRequestPage = lazy(() => import('./modules/documents/public/UploadRequestPage').then((m) => ({ default: m.UploadRequestPage })));
@@ -162,6 +163,7 @@ export function App() {
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
             <Route path="/n/:to" element={<OpenLink />} />
+            <Route path="/sign/identity" element={<SignIdentityReturn />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
             <Route path="/shared/:token" element={<SharedFilePage />} />
             <Route path="/upload/:token" element={<UploadRequestPage />} />

@@ -71,7 +71,21 @@ describe.skipIf(!url)('support access', () => {
 
   it('tells an Operator nothing about members in the console, and asks for the written request behind a change', async () => {
     const { getRoutes } = { getRoutes: app.printRoutes({ commonPrefix: false }) }; const paths = [...new Set([...getRoutes.matchAll(/(\/api\/console\/[^\s(]*)/g)].map((m) => m[1]!))].filter((p) => !/:(?!id\b)/.test(p)); expect(paths.length).toBeGreaterThan(20); let ok = 0;
-    for (const p of paths) { const r = await olga.send('GET', p.replace(':id', agencyId)); if (r.s === 200) ok += 1; expect(r.text, p).not.toMatch(/ZZTESTONE|ZZTESTTWO/); } expect(ok).toBeGreaterThan(15);
+    for (const p of paths) { const r = await olga.send('GET', p.replace(':id', agencyId)); if (r.s === 200) ok += 1; expect(r.s, `${p}: ${r.text}`).toBeLessThan(500); expect(r.text, p).not.toMatch(/ZZTESTONE|ZZTESTTWO/); } expect(ok).toBeGreaterThan(15);
     await mark('production'); const path = `/api/console/agencies/${agencyId}/onboarding/notes`; expect((await olga.send('POST', path, {})).b.code).toBe('reference_needed'); expect((await olga.send('POST', path, {}, REF)).b.code).not.toBe('reference_needed'); await mark('demo');
+  });
+
+  it('is refused by the database itself, whatever the code asks', async () => {
+    const { across, enterOperator, enterSupport, inAgency, operatorWork } = await import('../../src/db/scope.js'); const count = (table: string) => db.query<{ n: number }>(`select count(*)::int as n from ${table} where agency_id = $1`, [agencyId]).then((r) => r[0]!.n);
+    await across('console', async () => {
+      enterOperator(); for (const run of [() => count('o_member'), () => inAgency(agencyId, () => count('o_member')), () => across('jobs', () => count('o_member')), () => db.query(`update o_member set first_name = 'Other' where agency_id = $1`, [agencyId])]) await expect(run()).rejects.toMatchObject({ code: 'SS020' });
+      // Rows about no member, such as a task of the office, are the agency's setup and the sales workspace.
+      expect(await db.query(`select 1 from o_task where agency_id = $1 and member_id is null`, [agencyId])).not.toHaveLength(0);
+      expect(await operatorWork('figures', () => count('o_member'))).toBe(2);
+    });
+    // An access that names its members shows nobody else, also to a question that forgets to ask.
+    await across('console', async () => { enterSupport([members[1]!.id]); expect(await db.query(`select id from o_member where agency_id = $1`, [agencyId])).toEqual([{ id: members[1]!.id }]); });
+    await across('console', async () => { enterSupport([]); expect(await count('o_member')).toBe(0); });
+    expect(await count('o_member')).toBe(2);
   });
 });

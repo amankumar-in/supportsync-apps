@@ -788,7 +788,7 @@ export async function printResponse(ctx: Ctx, id: string) {
       { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: dayWords(member.date_of_birth, lang) }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
       { label: 'Date given', value: dayWords(response.administered_on, lang) }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
     ],
-    signatures: response.signed_at ? [{ role: 'Signed by', name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
+    signatures: response.signed_at ? [{ role: `Signed${response.signed_as ? ` as ${String(response.signed_as)}` : ''} by`, name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
     amendments: ((response.amendments ?? []) as Amendment[]).map((a) => ({ at: a.at, by: a.by_name, reason: a.reason, text: a.text })),
   });
 }

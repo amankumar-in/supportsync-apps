@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { countryOf } from '../../auth/events.js';
 import { fromUs } from '../../auth/devices.js';
 import { query, queryAs } from '../../db/client.js';
-import { across, inAgency } from '../../db/scope.js';
+import { across, inAgency, operatorWork } from '../../db/scope.js';
 import { DEFAULT_ZONE, addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx, SessionUser } from '../../lib/context.js';
@@ -173,7 +173,7 @@ export async function supportRoutes(app: FastifyInstance) {
     const o = await requireOperator(request, 'support.request'); const r = await byId(z.uuid().parse(request.params.id)); if (r.operator_id !== o.user.id) throw notFound('Support access'); if (stateOf(r) !== 'approved') throw conflict('This support access is not approved.');
     assertAgencyScope(o, r.agency_id); await assertPapers(o.user.id); if (!fromUs(countryOf(request.headers['cf-ipcountry'] as string | undefined))) throw forbidden('Support access is used only from the United States. This server cannot tell that you are there now.');
     const passkey = z.object({ passkey: z.record(z.string(), z.unknown(), 'Use your passkey to open this access.') }).parse(request.body).passkey; await prove(request, { passkey });
-    const members = r.scope === 'agency' ? null : (await inAgency(r.agency_id, () => query<{ id: string }>(r.scope === 'program' ? `select distinct e.member_id as id from o_episode e where e.agency_id = $1 and e.deleted_at is null and e.sensitive_tags is null and e.member_id is not null and e.program_id = $2` : `select id from o_member where agency_id = $1 and deleted_at is null and upper(number) = any($2::text[])`, [r.agency_id, r.scope === 'program' ? r.program_id : r.member_numbers.map((n) => n.toUpperCase())]))).map((m) => m.id);
+    const members = r.scope === 'agency' ? null : (await operatorWork('support access', () => inAgency(r.agency_id, () => query<{ id: string }>(r.scope === 'program' ? `select distinct e.member_id as id from o_episode e where e.agency_id = $1 and e.deleted_at is null and e.sensitive_tags is null and e.member_id is not null and e.program_id = $2` : `select id from o_member where agency_id = $1 and deleted_at is null and upper(number) = any($2::text[])`, [r.agency_id, r.scope === 'program' ? r.program_id : r.member_numbers.map((n) => n.toUpperCase())])))).map((m) => m.id);
     if (members && !members.length) throw conflict('The agency has no record that fits this access.');
     const at = now(); const [opened] = await query<Row>(`update pc_support_access set opened_at = $2, expires_at = $3, session_id = $4, member_ids = $5 where id = $1 and opened_at is null and approved returning *`, [r.id, at, new Date(at.getTime() + r.minutes * 60_000), request.staff!.sessionId, members]); if (!opened) throw conflict('This support access was opened already.');
     await consoleAudit(o, { action: 'support.open', area: 'support', agencyId: r.agency_id, target: nameOf(r), summary: `Support access ${nameOf(r)} was opened.`, reason: r.reference, agencySummary: `SupportSync opened support access ${nameOf(r)}, approved by ${r.decided_by_name}.` }); return { agency_id: r.agency_id, expires_at: opened.expires_at };

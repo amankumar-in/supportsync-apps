@@ -1,6 +1,7 @@
 // What the server does once at every start, after the tables are there: setup that came with a newer version reaches the agencies that existed before it, and old data takes its new form.
 // Each step is safe to run again. A step that fails never keeps the server from starting, and never passes unseen: the log names it, the console opens an alert (health.ts, `start:<key>`), and
 // test/startup.db.test.ts runs them all and accepts no failure. The files are loaded here at once and not step by step, because a file that registers a table must be loaded before the tables are made.
+import { sealStoredValues } from './platform/sealed-values.js';
 import { freeTextOn } from './modules/messaging/settings.js';
 import { countSignedSessions } from './modules/workforce/supervision.js';
 import { query } from './db/client.js';
@@ -12,7 +13,7 @@ import { markAreasWithoutNeed, removePartsOfDeletedPlans } from './modules/clini
 import { moveGroupsToCalendar } from './modules/clinical/group-notes.js';
 import { ensureCodes } from './modules/clinical/icd10.js';
 import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
-import { ensureStarterConsentForms, renameMemberWebsite } from './modules/consents/forms.js';
+import { ensureStarterConsentForms, fillKnownEverywhere, renameMemberWebsite } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
 import { ensureRetention } from './modules/compliance/keeping.js';
 import { fillAcceptanceDates, moveReferralPaths } from './modules/clinical/referrals.js';
@@ -44,6 +45,7 @@ import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
 export const START_STEPS: StartStep[] = [
+  { key: 'sealed_values', failed: 'Stored Social Security numbers could not be encrypted', run: sealStoredValues },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
@@ -72,6 +74,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
   { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
+  { key: 'consent_blanks', failed: 'The blanks of consent forms could not be filled in from the agency’s records', run: fillKnownEverywhere },
   { key: 'website_name', failed: 'The member website could not be renamed in consent wording', run: renameMemberWebsite },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },

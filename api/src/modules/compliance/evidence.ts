@@ -1,5 +1,6 @@
 // The evidence of a privacy incident: the audit trail around it and the affected records as they stood, copied when the incident opens and kept
 // read-only with a fingerprint. Precedent: the evidence tab of a case in RLDatix and the preserved timeline of an incident in ServiceNow.
+import { withWords } from '../../platform/audit-words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
@@ -38,10 +39,10 @@ export async function preserve(ctx: Ctx, r: RecordRow, why: string, period?: { f
   if (!records.length && !who && !ip) return null;
   // A confidential address stays out of the copy: whoever needs it opens it on the member's page, with a reason.
   const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-  const events = await withoutAddresses(ctx.agency.id, types, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(
+  const events = await withWords(ctx.agency.id, await withoutAddresses(ctx.agency.id, types, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(
     `select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip, user_agent from audit_log
       where agency_id = $1 and agency_day($1, at) between $2::date and $3::date and (user_id = $4 or ip = $5 or exists (select 1 from jsonb_to_recordset($6::jsonb) as n(object text, id text) where n.object = audit_log.object and n.id = audit_log.record_id))
-      order by at desc, id desc limit ${MOST + 1}`, [ctx.agency.id, from, to, who, ip, JSON.stringify(records)]), (e) => ({ object: e.object as string | null, id: e.record_id as string | null }));
+      order by at desc, id desc limit ${MOST + 1}`, [ctx.agency.id, from, to, who, ip, JSON.stringify(records)]), (e) => ({ object: e.object as string | null, id: e.record_id as string | null })));
   const versions: Content['versions'] = [];
   for (const x of records) {
     const [row] = await query<{ record: Record<string, unknown> }>(`select to_jsonb(t) as record from o_${x.object} t where t.agency_id = $1 and t.id = $2`, [ctx.agency.id, x.id]);

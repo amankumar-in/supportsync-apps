@@ -43,6 +43,12 @@ Keep a copy of this key apart from the backups. If it is lost, the words of tagg
 Records tagged Sensitive service or Abortion open only in California. The server reads the place from `cf-ipcountry` and `cf-region-code`. The first comes by itself; the second
 needs "Add visitor location headers" turned on in Cloudflare (Rules, Settings, Managed Transforms). Without it the place counts as unknown and these two tags stay closed to everybody.
 
+## SupportSync's own staff
+
+A request to the console names itself to the database as an Operator's (`app.operator`). Every table with rows about members has a rule, `no_operator`, that answers such a question with an error instead of rows, whatever agency or
+named way the work runs in. Counting for the console, making a demo and deleting a closed agency are named pieces of work (`OPERATOR_WORK` in `db/scope.ts`). When an agency approves a support access for some members, the setting holds
+their IDs and the rule shows only their rows.
+
 ## What is checked at every start
 The server signs in as the second account and stops with the reason when that account
 - is the first account, a superuser, or may bypass the rules on rows,

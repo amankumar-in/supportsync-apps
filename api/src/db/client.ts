@@ -4,7 +4,7 @@ import pg from 'pg';
 import { SYSTEM_ROLE, appUrl } from './accounts.js';
 import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
-import { across, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
+import { across, operatorOf, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
 import { openAnswers, sealingKey } from './tags.js';
 
 // Dates stay as "YYYY-MM-DD" text (no time zone shifts), numbers come back as numbers.
@@ -15,7 +15,7 @@ openAnswers();
 
 /** The application account: it owns no table, and the database shows it only the agency that `query` names (db/isolation.ts). */
 export const pool = new pg.Pool({ connectionString: appUrl(), max: 10 });
-pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
+pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
 
 /** A rehearsal: everything inside it runs on one connection, sees its own changes, and is taken back at the end. */
 interface Rehearsal { client: Client; ask: (scope: Scope, text: string, params: unknown[]) => Promise<pg.QueryResult>; depth: number; /** False for work that is kept: see atOnce. */ trial: boolean }
@@ -29,7 +29,7 @@ const Base = pg.Query as unknown as new (config: { text: string; values: unknown
  *  can never stay on the connection for the next person, and nothing is added to the time on the way. */
 class ScopedQuery extends Base {
   private named = false;
-  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); }
+  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); }
   override prepare(c: Wire) { c.bind({ portal: '', statement: 'ss_scope', values: this.scope }); c.execute({ portal: '', rows: 0 }); super.prepare(c); }
   // The first answer is the one to the naming.
   override handleDataRow(m: unknown) { if (this.named) super.handleDataRow(m); }
@@ -46,7 +46,7 @@ function scoped(): Scope {
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown } = {}): Promise<pg.QueryResult> {
   const from = new Error(); const tags = tagsOf(scope);
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery({ text, values: params, ...more }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : ''], (error, result) => {
+    client.query(new ScopedQuery({ text, values: params, ...more }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope)], (error, result) => {
       if (!error) return resolve(result);
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);

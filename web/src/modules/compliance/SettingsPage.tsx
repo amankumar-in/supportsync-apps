@@ -66,6 +66,8 @@ function General({ form, setBusy }: { form: FormInstance; setBusy: (v: boolean) 
         <Typography.Title level={5}>Substance use treatment records</Typography.Title>
         <Form.Item name="part2_mode" label="Part 2 mode" valuePropName="checked" extra={<>For agencies with a treatment program under 42 CFR Part 2. Turns on the Substance use treatment (Part 2) tag. Notifications never name such treatment, and texts and emails to members say only that there is a new notification. To send texts, set the <Link to="/setup/messaging">name used in discreet notifications</Link>.
           <div>Service organization clause with SupportSync: {d.part2_clause.reference ? `${d.part2_clause.reference}, signed ${formatDate(d.part2_clause.signed_on)}` : `not on file${d.part2_clause.needed ? '. Ask SupportSync to record it before you turn the mode on' : ''}`}</div></>}><Switch disabled={!d.can_edit || (d.part2_clause.needed && !d.part2_clause.reference && d.settings.part2_mode !== true)} /></Form.Item>
+        <Form.Item name="part2_notice" label="Notice sent with Part 2 records" extra="Paste the wording from your attorney. If this is empty, the short statement of 42 CFR 2.32 is sent."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>
+        <Form.Item name="part2_notice_by" label="Wording supplied by"><Input maxLength={200} /></Form.Item>
         {NUMBERS.map((g) => (
           <section key={g.title}>
             <Typography.Title level={5}>{g.title}</Typography.Title>

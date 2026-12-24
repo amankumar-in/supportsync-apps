@@ -13,7 +13,7 @@ import { onOneServer } from '../../db/locks.js';
 import { enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { fieldError } from './access.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -91,6 +91,16 @@ export async function startPayment(ctx: Ctx, input: { memberId: string; amount: 
     link_token: token, link_expires_at: new Date(now().getTime() + LINK_DAYS * 86_400_000).toISOString(), started_by: ctx.user.id, refunded_amount: 0,
   });
   return { transaction, url, test: adapter.test };
+}
+
+/** A payment that is part of signing a document. The person who sent the request may not see the member's balance: they hear only whether a payment can be taken. */
+const forSigning = (ctx: Ctx): Ctx => ({ ...ctx, can: (p: string) => p === 'billing.post' || p === 'service_line.view' || ctx.can(p) });
+export async function signingPaymentProblem(ctx: Ctx, memberId: string, amount: number): Promise<string | null> {
+  const adapter = processorFor(ctx); if (!adapter.connected) return 'Card payments are not connected, so a payment box can’t be used.';
+  return assertCanPay(forSigning(ctx), memberId, amount).then(() => null, (e: unknown) => { if (e instanceof HttpError && e.statusCode < 500) return e.message; throw e; });
+}
+export async function signingPayment(ctx: Ctx, memberId: string, amount: number): Promise<{ id: string; url: string }> {
+  const { transaction, url } = await startPayment(forSigning(ctx), { memberId, amount, source: 'portal' }); return { id: transaction.id, url };
 }
 
 async function needsBirth(ctx: Ctx, memberId: string) {

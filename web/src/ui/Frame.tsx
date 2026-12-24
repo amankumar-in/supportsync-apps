@@ -109,7 +109,7 @@ function Whereabouts({ menu }: { menu: Menu }) {
   if (area.pages.length < 2) return <span className="fr-where">{name}</span>;
   return (
     <Dropdown trigger={['click']} menu={{ selectedKeys: menu.page ? [menu.page] : [], items: area.pages.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}>
-      <button type="button" className="fr-where" aria-label={`${area.label}, other pages`}>{name}<Icon name="down" size={12} /></button>
+      <button type="button" className="fr-where" aria-label={`${page && !page.own ? page.label : area.label}, other pages`}>{name}<Icon name="down" size={12} /></button>
     </Dropdown>
   );
 }

@@ -63,9 +63,9 @@ const ES: Record<string, string> = {
   'The photo is larger than 15 MB. Take it again at a lower resolution.': 'La foto pesa más de 15 MB. Tómela otra vez con menor resolución.',
   'Use a JPG or PNG photo of the card.': 'Use una foto JPG o PNG de la tarjeta.',
   'This file did not pass the safety check, so it was not saved.': 'Este archivo no pasó la revisión de seguridad y no se guardó.',
-  'This file is larger than 50 MB. Split it or reduce its size, then try again.': 'Este archivo pesa más de 50 MB. Redúzcalo e intente de nuevo.',
   'This file is empty.': 'Este archivo está vacío.',
-  'The file could not be checked for viruses, so it was not saved. Try again in a few minutes.': 'No se pudo revisar el archivo, así que no se guardó. Intente de nuevo en unos minutos.',
+  'We could not accept this file, because the virus check is not working at the moment. Your administrator has been told. Try again later.': 'No pudimos aceptar este archivo porque la revisión de virus no funciona en este momento. La agencia ya fue avisada. Intente más tarde.',
+  'We could not accept this file, because it did not pass the virus check. Do not open it. Your administrator can see what was found.': 'No pudimos aceptar este archivo porque no pasó la revisión de virus. No lo abra.',
   // Signing
   'This request does not use a one-time code.': 'Esta solicitud no usa un código.',
   'A code was just sent. Wait a minute before asking for another.': 'Acabamos de enviar un código. Espere un minuto antes de pedir otro.',
@@ -148,8 +148,9 @@ const PATTERNS: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^You can pay up to (\$[\d.]+)\.$/, (m) => `Puede pagar hasta ${m[1]}.`],
   [/^Please answer: (.+)$/s, (m) => `Responda: ${m[1]}`],
   [/^Choose one of the options for: (.+)$/s, (m) => `Elija una opción para: ${m[1]}`],
-  [/^“(.+)” is a kind of file that cannot be uploaded\./, (m) => `No se puede enviar este tipo de archivo: “${m[1]}”. Use una foto o un PDF.`],
-  [/^“(.+)” does not look like a real /, (m) => `No se pudo leer “${m[1]}”. Revise el archivo e intente de nuevo.`],
+  [/^This file is larger than (\d+) MB\./, (m) => `Este archivo pesa más de ${m[1]} MB. Redúzcalo e intente de nuevo.`],
+  [/^“(.+)” was not uploaded, because this type of file is not accepted\./, (m) => `No se puede enviar este tipo de archivo: “${m[1]}”. Use una foto o un PDF.`],
+  [/^“(.+)” is damaged or is not a /, (m) => `No se pudo leer “${m[1]}”. Revise el archivo e intente de nuevo.`],
   [/^.+ not found\.$/, () => 'No se encontró.'],
 ];
 

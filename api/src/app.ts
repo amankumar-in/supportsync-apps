@@ -1,3 +1,4 @@
+import { registerPrintMarks } from './platform/print-marks.js';
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
@@ -74,13 +75,13 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   await app.register(cors, {
     delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
   await app.register(websocket, { options: { maxPayload: 512 * 1024 } });
 
-  watchTraffic(app); registerAuditOfRequests(app, (request) => scopes.get(request));
+  watchTraffic(app); registerPrintMarks(app); registerAuditOfRequests(app, (request) => scopes.get(request));
   app.setErrorHandler((error, request, reply) => {
     const errorIn = (headers: Record<string, unknown>, sentence: string) => withOwnWords(knownWords(request.ownAgency), sentenceIn(headers, sentence), true);
     if (error instanceof HttpError) {

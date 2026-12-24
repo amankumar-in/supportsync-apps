@@ -23,6 +23,9 @@ const schema = z.object({
   WEB_ORIGINS: list('http://localhost:5183'),
   /** Where uploaded documents are stored (a persistent volume in production). */
   UPLOAD_DIR: z.string().default('./uploads'),
+  /** The virus scanner (ClamAV's clamd) for every file that arrives. Without a host, files are kept and marked "not scanned". */
+  CLAMAV_HOST: z.string().optional(),
+  CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
   /** Email goes out through ZeptoMail (Zoho). All three are needed; without them email is recorded in the outbox only. The address differs by region. */
   ZEPTOMAIL_TOKEN: z.string().optional(),
   ZEPTOMAIL_API_URL: z.string().optional(),

@@ -39,6 +39,8 @@ export interface ComplianceSettings {
   secure_methods: string[];
   /** The agency runs a substance use treatment program under 42 CFR Part 2 (modules/security/part2-mode.ts). */
   part2_mode: boolean;
+  /** The notice of 42 CFR 2.32 in the words that counsel gave, and who gave them. Empty: the short statement of the regulation itself. */
+  part2_notice: string | null; part2_notice_by: string | null;
   /** What staff do when the system is down (downtime.ts). Empty: the starting text is shown as not confirmed. */
   downtime_steps: string | null;
   /** Settings the agency has confirmed with counsel or its contract. */
@@ -48,7 +50,7 @@ export interface ComplianceSettings {
 export const LAW = { inspect_business_days: 5, copies_days: 15, records_outer_days: 30, accounting_days: 60, amendment_days: 60, breach_days: 60, large_breach: 500, page_fee: 0.25 } as const;
 
 export const DEFAULTS: ComplianceSettings = {
-  part2_mode: false, downtime_steps: null,
+  part2_mode: false, part2_notice: null, part2_notice_by: null, downtime_steps: null,
   privacy_officer_id: null, backup_officer_id: null, incident_contacts: [], ack_days: null, resolution_days: null, expedited_hours: null,
   inspect_business_days: LAW.inspect_business_days, copies_days: LAW.copies_days, accounting_business_days: 10, accounting_leaves_out_tpo: true, amendment_days: LAW.amendment_days, breach_days: LAW.breach_days,
   triage_hours_critical: 1, triage_hours_other: 4, review_business_days: 10, fee_per_page: null, fee_cap: null, fee_source: null, plan_escalation_text: null, safety_review_days: 90, access_review_months: 3, signal_times: 3, signal_opens: 20, signal_rows: 500, signal_matches: 3, vendor_notice_business_days: 5, licensed_facility: false, info_blocking_applies: false, tells_data_owner: true, secure_methods: ['plan_portal', 'secure_email', 'in_person'], confirmed: [],
@@ -67,6 +69,7 @@ export function settingsProblem(s: ComplianceSettings): string | null {
   if (!(s.access_review_months >= 1 && s.access_review_months <= 12)) return 'Access review: enter 1 to 12 months.';
   if (s.fee_per_page !== null && s.fee_per_page > LAW.page_fee) return `A copy fee cannot be above $${LAW.page_fee.toFixed(2)} a page (Health and Safety Code 123110(j)(2)).`;
   if (s.fee_per_page !== null && s.fee_cap === null) return 'Enter the fee cap before a fee per page.';
+  if (s.part2_notice?.trim() && !s.part2_notice_by?.trim()) return 'Name the attorney who supplied the notice for Part 2 records.';
   return null;
 }
 

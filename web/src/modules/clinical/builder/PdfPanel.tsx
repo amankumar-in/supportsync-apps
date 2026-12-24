@@ -58,7 +58,7 @@ function PageDesign({ form, disabled, onSaved }: { form: FormRow; disabled?: boo
           </Form>
         </Side>
       }>
-        {sample.error ? <Nothing title="Sample could not be made" action={<Button onClick={() => void sample.refetch()}>Try again</Button>}>{errorText(sample.error)}</Nothing> : <div className="ss-pdf-scroll"><PdfPages data={sample.data ?? null} reader={false} /></div>}
+        {sample.error ? <Nothing title="Sample could not be made" action={<Button onClick={() => void sample.refetch()}>Try again</Button>}>{errorText(sample.error)}</Nothing> : <div className="ss-pdf-scroll" tabIndex={0} role="region" aria-label="Pages"><PdfPages data={sample.data ?? null} reader={false} /></div>}
       </Columns>
     </Section>
   );
@@ -177,7 +177,7 @@ function OwnPdf({ form, def, disabled, onSaved }: { form: FormRow; def: FormDefi
       {documentId && (
         <Columns side={side}>
           {tool && <p className="sg-quiet" role="status">Select the place on the page for {wordsOf(tool)}. {pages.length > 0 && <Button size="small" type="link" onClick={() => put(1, 0.1, 0.05)}>Place at the top of page 1</Button>} <Button size="small" type="link" onClick={() => setTool(null)}>Cancel</Button></p>}
-          {pdf.error ? <Nothing title="PDF could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing> : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
+          {pdf.error ? <Nothing title="PDF could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing> : <div className="ss-pdf-scroll" tabIndex={0} role="region" aria-label="Pages"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
         </Columns>
       )}
       <Modal open={Boolean(sample)} title="Sample" width={900} footer={<Button onClick={() => setSample(null)}>Close</Button>} onCancel={() => setSample(null)}>{sample && <PdfPages data={sample} />}</Modal>
