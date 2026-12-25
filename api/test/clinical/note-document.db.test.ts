@@ -38,6 +38,12 @@ describe.skipIf(!url)('a note written as a page', () => {
     expect((await view(n.id)).words.comments).toMatchObject([{ words: 'How far?', by: 'ZZTEST Sue Park' }]); expect(await notes.verifyNote(ana, n.id)).toMatchObject({ intact: true });
     await db.query(`update doc_part set doc = $2::jsonb where record_id = $1 and field = 'narrative'`, [n.id, JSON.stringify([p('She walks daily.')])]); expect(await notes.verifyNote(ana, n.id)).toMatchObject({ intact: false });
   });
+  it('refuses the signature of a note dated ahead, and says so once', async () => {
+    const n = await start({ service_date: '2099-01-01', narrative: 'Planned call.' });
+    const said = await notes.signNote(ana, n.id).then(() => '', (e: Error) => e.message);
+    expect(said.match(/taken place|still ahead/g)?.length).toBeGreaterThan(0); expect(said.match(/2099|not taken place yet/g)).toHaveLength(1);
+    expect((await view(n.id)).note.status).toBe('draft');
+  });
   it('makes one task for each next step at signing, and none again when the note is corrected', async () => {
     const id = crypto.randomUUID(); const mine = crypto.randomUUID(); const forHer = crypto.randomUUID(); const n = await start({ narrative: 'Talked about the lease.' });
     await notes.saveDraft(ana, n.id, { next_steps: [{ id, text: 'Call the landlord', assignee_id: sue.user.id, backup_id: ana.user.id, due_date: '2026-12-29' }, { id: mine, text: 'Refill test strips' }, { id: forHer, text: 'Bring the lease', kind: 'member' }, { id: crypto.randomUUID(), text: ' ' }] }); expect(await tasks(`note_step:${id}`)).toEqual([]);
