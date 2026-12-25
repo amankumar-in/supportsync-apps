@@ -62,7 +62,7 @@ async function assertNotThereYet(ctx: Ctx, memberId: string, programId: string):
   if (open) throw needs2(`This member already has an open case in this program${open.care_manager ? `, with ${open.care_manager}` : ''}. Open the case instead.`, { to: `/o/member/${memberId}`, label: 'Open member' });
   const [waiting] = await query<{ id: string; number: string | null }>(
     `select id, number from o_referral where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and coalesce(direction, 'in') <> 'out' and coalesce(status, 'new') not in ('converted', 'declined', 'duplicate') order by created_at desc limit 1`, [ctx.agency.id, memberId, programId]);
-  if (waiting) throw needs2(`This member already has an open referral to this program${waiting.number ? `, ${waiting.number}` : ''}. Open the referral instead.`, { to: `/intake/${waiting.id}`, label: 'Open referral' });
+  if (waiting) throw needs2(`This member already has an open referral to this program${waiting.number ? `, ${waiting.number}` : ''}. Open the referral instead.`, { to: `/referrals/${waiting.id}`, label: 'Open referral' });
 }
 
 async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<string, string>> {

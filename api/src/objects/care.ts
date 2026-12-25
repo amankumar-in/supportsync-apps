@@ -160,7 +160,7 @@ defineObject({
   fields: [
     pick('prefix', 'Prefix', 'name_prefix'), text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
     text('suffix', 'Suffix', { maxLength: 10 }), text('preferred_name', 'Preferred name', { searchable: true }), text('former_names', 'Former names', { searchable: true }),
-    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death', { requiredWhen: [{ field: 'status', in: ['deceased'] }] }), pick('death_source', 'How the agency learned of the death', 'death_source', { requiredWhen: [{ field: 'date_of_death', set: true }] }),
+    date('date_of_birth', 'Date of birth', { required: true, dates: 'not_future' }), date('date_of_death', 'Date of death', { requiredWhen: [{ field: 'status', in: ['deceased'] }] }), pick('death_source', 'How the agency learned of the death', 'death_source', { requiredWhen: [{ field: 'date_of_death', set: true }] }),
     pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'), pick('sexual_orientation', 'Sexual orientation', 'sexual_orientation'), pick('marital_status', 'Marital status', 'marital_status'),
     multi('race', 'Race', 'race'), pick('ethnicity', 'Ethnicity', 'ethnicity'), text('plan_race_code', 'Plan race and ethnicity code', { readOnly: true }),
     pick('status', 'Status', 'member_status', { default: 'prospect', required: true }), pick('category', 'Member category', 'member_category'),
