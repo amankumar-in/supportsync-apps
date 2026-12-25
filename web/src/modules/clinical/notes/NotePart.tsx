@@ -14,7 +14,8 @@ import { useMeta } from '../../../lib/meta';
 import { DocumentEditor, type NoteCard } from '../../../ui/document/Editor';
 import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
-import { Head, MoreActions, Notice, Status, type Situation } from '../../../ui/Page';
+import { Head, MoreActions, Notice, Section, Status, type Situation } from '../../../ui/Page';
+import { Kept } from '../../../ui/Frame';
 import { useAiButtons } from '../../ai/WriteWithAi';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act } from '../../cards/data';
@@ -49,6 +50,13 @@ const FACT: Record<string, string> = { type: 'nt-type', service_date: 'nt-date',
 const BILLED = ['service_code', 'modifiers', 'units', 'diagnosis_code', 'authorization_id', 'billable'];
 function toPart(core: Core | null, key: string) { if (!core || core.isDestroyed) return; let at = -1; core.state.doc.forEach((n, pos) => { if (n.type.name === 'part' && n.attrs.key === key) at = pos; }); if (at >= 0) core.chain().focus(at + 2).scrollIntoView().run(); }
 
+/** The sections of the note, beside the text: a press leads to one. Read from the page itself, so that it lists what stands there. */
+function NoteSections({ of }: { of: string }) {
+  const [list, setList] = useState<string[]>([]); const heads = () => [...document.querySelectorAll<HTMLElement>('.nt .dc-paper :is(h2, h3)')].filter((h) => h.textContent?.trim());
+  useEffect(() => { const t = window.setTimeout(() => setList(heads().map((h) => h.textContent!.trim())), 300); return () => window.clearTimeout(t); }, [of]);
+  if (list.length < 2) return null;
+  return <Section className="nt-parts" title="Sections"><ul>{list.map((name, at) => <li key={`${name}${at}`}><button type="button" className="pl-fix" onClick={() => heads()[at]?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>{name}</button></li>)}</ul></Section>;
+}
 function NoteBody({ view, reload, tab, writing, stopped, pen, inside }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen; /** Placed in another page, which has the title and the way back. */ inside?: { sign: boolean } }) {
   const { meta, can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const today = useToday(); const label = usePickLabel(); const ask = useAsk(); const kept = useKeptWords(); const settings = useClinicalSettings(); const aiOn = useAiButtons();
   const id = view.note.id; const draft = view.note.status === 'draft'; const frozen = view.rules.frozen; const mayEdit = draft && view.can.edit && !frozen; const edit = mayEdit && writing; const work = useNoteDraft({ view, tab, on: edit }); const { note, set, save, saving } = work;
@@ -148,7 +156,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, inside }: { view: 
   const marks: Record<string, ReactNode> = { ...Object.fromEntries((copied.includes('content') ? Object.keys(view.note.content ?? {}) : []).map((k) => [k, copyMark])), ...Object.fromEntries(copied.filter((f) => f !== 'content').map((f) => [f, copyMark])), ...Object.fromEntries(written.map((f) => [f, ASSISTANT_MARK])) };
   const tools: NoteTools = { view, note, edit, set, template, evaluation, showErrors: asked, today, goals: goals.data, marks, ideas, suggesting, stepFocus: null, suggest: aiOn && edit ? () => void suggest() : null, attach: { file: () => picker.current?.click(), assessment: () => setOpen('assessment') }, writer: edit ? { place: 'note', recordId: id, memberId: note.member_id, goals: ticked, around } : null };
 
-  const back = useWayBack(note.member_id ? { to: memberPath(note.member_id), label: 'Member' } : { to: '/notes', label: 'Notes' });
+  const back = useWayBack(note.member_id ? { to: memberPath(note.member_id), label: 'Member' } : { to: '/notes', label: 'Notes' }, !inside);
   const failed = saving.state === 'error' || saving.state === 'conflict'; const retry = () => { if (saving.state === 'conflict') kept(work.unsaved(), () => { work.forget(); reload(); }); else void save(); };
   const state = saving.state === 'saving' || saving.state === 'dirty' ? 'Saving…' : failed ? <span className="pl-unsaved"><Icon name="warning" />Not saved</span> : saving.state === 'kept' ? `No connection. Saved on this device ${formatClock(saving.at)}` : saving.at ? `Saved ${formatClock(saving.at)}` : null;
   const others = usePenSituation(pen, meta.user.id);
@@ -178,21 +186,22 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, inside }: { view: 
   const comment = can('note.view') && (edit || !mayEdit);
   return (
     <div className={inside ? 'pl nt is-inside' : 'pl nt'}>
-      {inside ? <div className="nt-in"><span className="pg-who"><Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status><span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span><span className="nt-in-do">{actions}</span></div> : (
-        <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions}
-        about={<span className="pg-who">{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
+      {inside ? <div className="nt-in"><span className="pg-who"><Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>{edit && state && <span className="nt-saved" role="status">{state}</span>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span><span className="nt-in-do">{actions}</span></div> : (
+        <Head title={title} status={<><Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>{edit && state && <span className="nt-saved" role="status">{state}</span>}</>} back={back} actions={actions}
+        about={<span className="pg-who"><Kept><b>{String(note._labels?.member_id ?? title)}</b><span>{title}, {formatDate(note.service_date)}</span>{edit && state && <span className="nt-saved">{state}</span>}</Kept>{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       )}
       <Notice of={situations} />
+      {edit && !asked && problems.length > 0 && <p className="nt-stops"><Icon name="warning" /><button type="button" className="pl-fix" onClick={() => { setAsked(true); window.setTimeout(() => document.querySelector('.nt :is(.dc-about, .dc-first)')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50); }}>{problems.length === 1 ? '1 thing to finish before signing' : `${problems.length} things to finish before signing`}</button></p>}
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       <input ref={picker} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { void files(e.target.files); e.target.value = ''; }} />
       <NoteToolsContext value={tools}>
         <DocumentEditor
-          label="Note" value={value} editable={edit} me={meta.user.name} lang="en" state={state} onChange={work.onChange} bar={bar} notes={cards}
+          label="Note" value={value} editable={edit} me={meta.user.name} lang="en" onChange={work.onChange} bar={bar} notes={cards}
           parts={{ slot: [NoteSlot, phrases.extension], mine: (key) => edit && !work.isTheirs(fieldOf(key)), brought: work.start, ready: setCore, insert: inserts }}
           comments={comments.map((x) => ({ id: x.id, by: x.by, at: formatDateTime(x.at), text: x.words, mayResolve: x.mayResolve, replies: x.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) }))} onReply={async (cid, words) => { await act('comment_on_document', { ...root, words, reply_to: cid }); refresh(); }} onResolve={async (cid) => { await act('resolve_comment', { ...root, id: cid }); refresh(); }}
           onComment={comment ? async (words, quote, _id, part) => { try { if (edit) await save(); await act('comment_on_document', { ...root, words, quote, part: { object: 'note', id, field: fieldOf(part!.key), doc: part!.doc } }); refresh(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
-          head={<ConfigProvider componentDisabled={mayEdit && !edit ? true : undefined}><NotePaperHead view={view} note={note} edit={edit} set={set} needed={needed} /></ConfigProvider>} foot={<div className="pl-foot"><NoteSignatures note={note} cosigner={cosigner} member={signatureOf} /><NoteAmendments list={note.amendments} /></div>}
-          about={<><NoteNext view={view} note={note} problems={problems} cosigner={cosigner} warnings={work.warnings} asked={asked} billing={work.billing} onBilling={edit ? () => setOpen('billing') : undefined} /><CopiedText view={view} work={work} edit={edit} /><SafetyPlan view={view} /><NoteBilling note={note} billing={work.billing} unconfirmed={draft && note.billable === true && work.billing?.units !== null && !view.rules.units.confirmed} onEdit={edit ? () => setOpen('billing') : undefined} /></>}
+          head={<ConfigProvider componentDisabled={mayEdit && !edit ? true : undefined}><NotePaperHead view={view} note={note} edit={edit} set={set} needed={needed} inside={Boolean(inside)} /></ConfigProvider>} foot={<div className="pl-foot"><NoteSignatures note={note} cosigner={cosigner} member={signatureOf} /><NoteAmendments list={note.amendments} /></div>}
+          about={<><NoteSections of={shape} /><NoteNext view={view} note={note} problems={problems} cosigner={cosigner} warnings={work.warnings} asked={asked} billing={work.billing} onBilling={edit ? () => setOpen('billing') : undefined} /><CopiedText view={view} work={work} edit={edit} /><SafetyPlan view={view} /><NoteBilling note={note} billing={work.billing} unconfirmed={draft && note.billable === true && work.billing?.units !== null && !view.rules.units.confirmed} onEdit={edit ? () => setOpen('billing') : undefined} /></>}
           rest={<><Sharing view={view} onDone={done} /><OwnFields object="note" record={note} onSave={edit ? (patch) => set(patch as Partial<NoteRow>) : undefined} /><NoteRest view={view} note={note} edit={edit} assistant={written.filter((f) => HEADER_LABELS[f])} formatName={formatName} onFormat={formatPick} onRestrict={edit && can('phi.sensitive') ? () => setOpen('privacy') : undefined} /></>}
         />
       </NoteToolsContext>

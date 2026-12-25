@@ -63,3 +63,11 @@
 @media (min-width: 601px) { .is-narrow .dc-paper { padding: 32px; } }
 @media (max-width: 600px) { .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; } .dc-tool { min-width: 44px; height: 44px; } .dc-words table { display: block; overflow-x: auto; } }
 @media print { .dc-bar, .dc-count, .dc-margin, .dc-sheet { display: none; } }
+
+/* The tools of a document with room: nothing over the words. A plus beside an empty line, and a small row over marked words. On a phone they stay one row (.dc-bar). */
+.dc-menu { z-index: 30; }
+.dc-menu > div { display: flex; align-items: center; gap: 2px; padding: var(--ss-4); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
+.dc-menu.is-plus > div { padding: 0; background: none; box-shadow: none; opacity: .72; }
+.dc-menu.is-plus > div:is(:hover, :focus-within) { opacity: 1; }
+.dc-state.is-line { margin: 0 0 var(--ss-8); padding: 0; text-align: end; }
+@media print { .dc-menu { display: none; } }

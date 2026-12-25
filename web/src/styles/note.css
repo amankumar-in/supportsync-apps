@@ -104,3 +104,16 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 /* The note as a part of another page (the visit): its state and its actions in one row, where its own page has the head. */
 .nt-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
 .nt-in-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-left: auto; }
+
+/* The note after Profound (desktop) and Attio (phone): the words stand on the page itself at a width that reads well, nothing stands over them, and the
+   sections are listed beside them. On a phone the note comes first and what follows from it (next step, billing) after it. */
+.nt .dc-paper { max-width: calc(var(--ss-read) + var(--ss-48)); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.nt-saved { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; white-space: nowrap; }
+.nt-stops { display: flex; align-items: center; gap: var(--ss-8); margin: 0 0 var(--ss-16); color: var(--ss-warn); }
+.nt-parts ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ss-4); }
+.nt .dc.is-narrow, .nt .dc:not(.has-margin) { display: flex; flex-direction: column; }
+.nt .dc:not(.has-margin) > .dc-first { order: 2; margin: var(--ss-32) 0 0; }
+.nt .dc:not(.has-margin) > .dc-under { order: 3; }
+.nt .dc:not(.has-margin) > .dc-first .nt-parts { display: none; }
+.nt .dc.has-margin .dc-paper { padding-inline-start: var(--ss-48); }
+.nt .ProseMirror:focus-visible { outline: none !important; }

@@ -3,11 +3,13 @@
    something and why, and what a comment says, come from the records that `suggestions` and `comments` bring.
    On an upright tablet and a phone the margin has no room: a card opens under the page when its words are tapped, and a line counts them. */
 import { EditorContent, useEditor, useEditorState, type Editor as Core } from '@tiptap/react';
+import { BubbleMenu, FloatingMenu } from '@tiptap/react/menus';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import { disableSuggestChanges, enableSuggestChanges, suggestChangesKey } from '@handlewithcare/prosemirror-suggest-changes';
 import { Button, Dropdown, Input, Tooltip, type MenuProps } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSize } from '../size';
+import { useCanDictate, useDictation } from '../../platform/dictation';
 import { Icon, type IconName } from '../Icon';
 import { bringIn, partAt, partExtensions, partsIn, type PartJSON } from './parts';
 import { documentExtensions } from './schema';
@@ -53,24 +55,33 @@ const stay = (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest('b
 export function Tool({ icon, label, on, off, run }: { icon?: IconName; label: string; on?: boolean; off?: boolean; run: () => void }) {
   return <Tooltip title={label}><button type="button" className="dc-tool" aria-label={label} aria-pressed={on} disabled={off} onMouseDown={(e) => e.preventDefault()} onClick={run}>{icon ? <Icon name={icon} /> : <b className={`dc-letter is-${label.toLowerCase()}`}>{label[0]}</b>}</button></Tooltip>;
 }
-function Toolbar({ editor, onComment, state, tools, parts }: { editor: Core; onComment?: () => void; state?: ReactNode; tools?: ReactNode; parts?: PartsKit }) {
+/** The tools of a document. With room (`at` 'text') nothing stands over the words: an empty line offers a plus with what can be put in, marked words bring bold, italic, bullets and Comment.
+ *  On a phone (`at` 'row') the same tools are one row over the keyboard. Alt and F10 reaches whichever is shown; undo and redo stand in both. */
+function Toolbar({ editor, onComment, state, tools, parts, at }: { editor: Core; onComment?: () => void; state?: ReactNode; tools?: ReactNode; parts?: PartsKit; at: 'text' | 'row' }) {
   const s = useEditorState({ editor, selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: e.isActive('italic'), bullet: e.isActive('bulletList'), number: e.isActive('orderedList'), table: e.isActive('table'), style: e.isActive('heading', { level: 2 }) ? 'Heading' : e.isActive('heading', { level: 3 }) ? 'Small heading' : 'Text', undo: e.can().undo(), redo: e.can().redo(), some: !e.state.selection.empty, line: Boolean(partAt(e.state)?.line), inside: !parts || Boolean(partAt(e.state)) }) });
-  const c = () => editor.chain().focus();
+  const c = () => editor.chain().focus(); const mayDictate = useCanDictate();
+  const voice = useDictation((words) => { const before = editor.state.doc.textBetween(Math.max(0, editor.state.selection.from - 1), editor.state.selection.from); c().insertContent(`${before && !/\s/.test(before) ? ' ' : ''}${words}`).run(); });
+  const styles = !parts && <Dropdown trigger={['click']} menu={{ items: [{ key: 't', label: 'Text', onClick: () => c().setParagraph().run() }, { key: 'h', label: 'Heading', onClick: () => c().setHeading({ level: 2 }).run() }, { key: 's', label: 'Small heading', onClick: () => c().setHeading({ level: 3 }).run() }] }}><button type="button" className="dc-tool dc-style">{s.style}<Icon name="down" size={12} /></button></Dropdown>;
+  const marks = <><Tool label="Bold" on={s.bold} run={() => c().toggleBold().run()} /><Tool label="Italic" on={s.italic} run={() => c().toggleItalic().run()} /><Tool icon="list" label="Bullets" on={s.bullet} off={s.line} run={() => c().toggleBulletList().run()} /></>;
+  const insert = (
+    <Dropdown trigger={['click']} menu={{ items: [
+      ...(parts?.insert?.length ? [...parts.insert, { type: 'divider' as const }] : []),
+      { key: 'n', label: 'Numbered list', disabled: s.line || !s.inside, onClick: () => c().toggleOrderedList().run() }, { key: 'table', label: 'Table', disabled: s.table || s.line || !s.inside, onClick: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      ...(s.table ? [{ key: 'row', label: 'Row below', onClick: () => c().addRowAfter().run() }, { key: 'col', label: 'Column to the right', onClick: () => c().addColumnAfter().run() }, { key: 'delrow', label: 'Delete row', onClick: () => c().deleteRow().run() }, { key: 'delcol', label: 'Delete column', onClick: () => c().deleteColumn().run() }] : []),
+      ...(parts ? [] : [{ key: 'line', label: 'Line', onClick: () => c().setHorizontalRule().run() }]),
+      ...(at === 'text' ? [{ type: 'divider' as const }, { key: 'undo', label: 'Undo', disabled: !s.undo, onClick: () => c().undo().run() }, { key: 'redo', label: 'Redo', disabled: !s.redo, onClick: () => c().redo().run() }] : []),
+    ] }}><button type="button" className="dc-tool dc-style" aria-label="Insert" onMouseDown={(e) => e.preventDefault()}><Icon name="plus" />{at === 'row' && 'Insert'}</button></Dropdown>
+  );
+  const comment = onComment && <button type="button" className="dc-tool dc-style" disabled={!s.some} onMouseDown={(e) => e.preventDefault()} onClick={onComment}><Icon name="chat" />Comment</button>;
+  const mic = mayDictate && <Tool icon="mic" label={voice.listening ? 'Stop dictating' : 'Dictate'} on={voice.listening} run={() => (voice.listening ? voice.stop() : void voice.start())} />;
+  const steps = <><Tool icon="undo" label="Undo" off={!s.undo} run={() => c().undo().run()} /><Tool icon="refresh" label="Redo" off={!s.redo} run={() => c().redo().run()} /></>;
+  if (at === 'row') return <div className="dc-bar" role="toolbar" aria-label="Formatting">{styles}{marks}{insert}{mic}{comment}{steps}{tools}<span className="dc-state" role="status">{state}</span></div>;
   return (
-    <div className="dc-bar" role="toolbar" aria-label="Formatting">
-      {!parts && <Dropdown trigger={['click']} menu={{ items: [{ key: 't', label: 'Text', onClick: () => c().setParagraph().run() }, { key: 'h', label: 'Heading', onClick: () => c().setHeading({ level: 2 }).run() }, { key: 's', label: 'Small heading', onClick: () => c().setHeading({ level: 3 }).run() }] }}><button type="button" className="dc-tool dc-style">{s.style}<Icon name="down" size={12} /></button></Dropdown>}
-      <Tool label="Bold" on={s.bold} run={() => c().toggleBold().run()} /><Tool label="Italic" on={s.italic} run={() => c().toggleItalic().run()} />
-      <Tool icon="list" label="Bullets" on={s.bullet} off={s.line} run={() => c().toggleBulletList().run()} />
-      <Dropdown trigger={['click']} menu={{ items: [
-        ...(parts?.insert?.length ? [...parts.insert, { type: 'divider' as const }] : []),
-        { key: 'n', label: 'Numbered list', disabled: s.line || !s.inside, onClick: () => c().toggleOrderedList().run() }, { key: 'table', label: 'Table', disabled: s.table || s.line || !s.inside, onClick: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-        ...(s.table ? [{ key: 'row', label: 'Row below', onClick: () => c().addRowAfter().run() }, { key: 'col', label: 'Column to the right', onClick: () => c().addColumnAfter().run() }, { key: 'delrow', label: 'Delete row', onClick: () => c().deleteRow().run() }, { key: 'delcol', label: 'Delete column', onClick: () => c().deleteColumn().run() }] : []),
-        ...(parts ? [] : [{ key: 'line', label: 'Line', onClick: () => c().setHorizontalRule().run() }]),
-      ] }}><button type="button" className="dc-tool dc-style"><Icon name="plus" />Insert</button></Dropdown>
-      {onComment && <button type="button" className="dc-tool dc-style" disabled={!s.some} onMouseDown={(e) => e.preventDefault()} onClick={onComment}><Icon name="chat" />Comment</button>}
-      <Tool icon="undo" label="Undo" off={!s.undo} run={() => c().undo().run()} /><Tool icon="refresh" label="Redo" off={!s.redo} run={() => c().redo().run()} />
-      {tools}<span className="dc-state" role="status">{state}</span>
-    </div>
+    <>
+      {state && <p className="dc-state is-line" role="status">{state}</p>}
+      <BubbleMenu editor={editor} className="dc-menu" options={{ placement: 'top' }}><div role="toolbar" aria-label="Formatting" onMouseDown={stay}>{styles}{marks}{comment}{steps}</div></BubbleMenu>
+      <FloatingMenu editor={editor} className="dc-menu is-plus" options={{ placement: 'left', offset: 8 }} shouldShow={({ editor: e, state }) => e.isEditable && e.isFocused && state.selection.empty && state.selection.$from.parent.isTextblock && state.selection.$from.parent.content.size === 0}><div role="toolbar" aria-label="Insert" onMouseDown={stay}>{insert}{mic}{tools}</div></FloatingMenu>
+    </>
   );
 }
 
@@ -216,14 +227,14 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
   const aloud = !near || near.kind === 'note' ? '' : near.kind === 'comment' ? `Comment by ${near.info.by}. Press Alt and Enter to go to it.` : `Suggestion${near.info ? ` by ${near.info.ai ? 'AI' : near.info.by}` : ', author not recorded'}. ${whatItDoes(editor, near.id)}. Press Alt and Enter to go to it.`;
   const toCard = (key: string) => { setActive(key); requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`)?.focus()); };
   const keys = (e: React.KeyboardEvent) => {
-    if (e.altKey && e.key === 'Enter' && at) { e.preventDefault(); toCard(at); } else if (e.altKey && e.key === 'F10') { e.preventDefault(); root.current?.querySelector<HTMLElement>('.dc-bar button')?.focus(); }
+    if (e.altKey && e.key === 'Enter' && at) { e.preventDefault(); toCard(at); } else if (e.altKey && e.key === 'F10') { e.preventDefault(); (root.current?.querySelector<HTMLElement>('.dc-bar button') ?? document.querySelector<HTMLElement>('.dc-menu button'))?.focus(); }
     else if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.dc-words, textarea')) { e.preventDefault(); setActive(null); editor.commands.focus(); }
   };
   const open = cards.find((c) => c.key === active);
   return (
     <div ref={root} className={`dc${narrow ? ' is-narrow' : ''}${margin && (cards.length || about) ? ' has-margin' : ''}${parts ? ' is-parts' : ''}`} onKeyDown={keys}>
       <span className="ss-sr-only" role="status">{aloud}</span>
-      {editable && <Toolbar editor={editor} onComment={onComment && startComment} state={state} tools={tools} parts={parts} />}
+      {editable && <Toolbar editor={editor} onComment={onComment && startComment} state={state} tools={tools} parts={parts} at={size === 'phone' ? 'row' : 'text'} />}
       {notice && <p className="dc-notice" role="alert"><Icon name="warning" />{notice}</p>}
       {draft && (
         <div className={margin ? 'dc-draft' : 'dc-draft dc-sheet'} onMouseDown={stay}><p className="dc-quote">“{draft.quote}”</p><Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 6 }} value={draft.words} onChange={(e) => setDraft({ ...draft, words: e.target.value })} maxLength={2000} placeholder="Comment" aria-label="Comment" />
