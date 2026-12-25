@@ -1,5 +1,6 @@
 // The medication pass: what is due, recording a dose as taken or not taken, as-needed doses with their follow-up, and
 // correcting an entry. Precedents: PointClickCare eMAR (yes, or no with a reason; as-needed follow-up) and Epic MAR.
+import { allergyName, worstAllergiesFirst } from '../clinical/allergy-words.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -48,7 +49,7 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
     if (at < new Date(plan.start_at) || (plan.end_at && at > new Date(plan.end_at)) || (plan.stopped_at && at >= new Date(plan.stopped_at))) throw badRequest('This order was not active at that time.');
     if ((plan.holds ?? []).some((h) => at >= new Date(h.from) && (!h.until || at < new Date(h.until)))) throw badRequest('This order was on hold at that time.');
     if (taken) {
-      if (!input.symptoms?.trim()) throw badRequest('Symptoms is required.');
+      if (!input.symptoms?.trim()) throw badRequest('Symptoms are required.');
       const near = await takenTimes(ctx, o.id, new Date(at.getTime() - 48 * 3_600_000)); const stop = prnProblem(prnRule(o), near, at);
       if (stop) throw badRequest(stop.reason === 'too_soon' ? `Too soon. The order allows the next dose from ${clock(stop.next, tz)}.` : `The order allows no more than ${o.prn_max_doses} in 24 hours. The next dose can be given from ${clock(stop.next, tz)}.`);
       if (s.community_care && o.prn_ability === 'neither' && !paper) { if (!input.prescriber_called_at || !input.prescriber_directions?.trim()) throw badRequest('Contact the prescriber before this dose, and record when and what they directed.'); if (new Date(input.prescriber_called_at) > at) throw badRequest('Prescriber contacted must be before the dose.'); }
@@ -159,7 +160,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
   const ids = orders.map((o) => o.id); const people = [...new Set(orders.map((o) => String(o.member_id)))];
   const doses = await query<Record<string, unknown> & { order_id: string; due_at: Date | null; at: Date; outcome: string; follow_up_at: Date | null; effect: string | null }>(`select ${DOSE_COLUMNS} from o_med_dose d where d.agency_id = $1 and d.order_id = any($2::uuid[]) and d.deleted_at is null and d.corrected is not true and (agency_day($1, coalesce(d.due_at, d.at)) between ($3::date - 2) and $4::date)`, [ctx.agency.id, ids, input.day, until]);
   const members = await query<{ id: string; name: string; number: string; date_of_birth: string | null }>(`select id, trim(concat_ws(' ', coalesce(nullif(preferred_name, ''), first_name), last_name)) as name, number, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, people]);
-  const allergies = await query<{ member_id: string; allergen: string; reaction: string | null; type: string | null; no_known_allergies: boolean | null }>(`select member_id, allergen, reaction, type, no_known_allergies from o_allergy where agency_id = $1 and member_id = any($2::uuid[]) and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, people]);
+  const allergies = await query<{ member_id: string; allergen: string; reaction: string | null; severity: string | null; type: string | null; no_known_allergies: boolean | null }>(`select member_id, allergen, reaction, severity, type, no_known_allergies from o_allergy where agency_id = $1 and member_id = any($2::uuid[]) and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, people]);
   const isToday = input.day === agencyToday(ctx);
   const out = members.map((m) => {
     const mine = orders.filter((o) => o.member_id === m.id); const scheduled = []; const prn = [];
@@ -176,7 +177,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
     scheduled.sort((a, b) => a.due_at.localeCompare(b.due_at) || String(a.order.name).localeCompare(String(b.order.name)));
     const follow = doses.filter((d) => d.follow_up_at && !d.effect && mine.some((o) => o.id === d.order_id)).map((d) => ({ dose: d, order: mine.find((o) => o.id === d.order_id)!, state: new Date(d.follow_up_at!) <= at ? 'due' : 'later' }));
     const known = allergies.filter((a) => a.member_id === m.id);
-    return { ...m, allergies_by_hand: byHand(known, [...scheduled, ...prn].map((x) => String((x as { order: RecordRow }).order.name))), allergies: known.filter((a) => !a.no_known_allergies).map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : String(a.allergen))), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
+    return { ...m, allergies_by_hand: byHand(known, [...scheduled, ...prn].map((x) => String((x as { order: RecordRow }).order.name))), allergies: worstAllergiesFirst(known.filter((a) => !a.no_known_allergies)).map((a) => allergyName(a, true)), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
   }).filter((m) => m.scheduled.length || m.prn.length || m.follow_ups.length);
   out.sort((a, b) => Number(b.overdue > 0) - Number(a.overdue > 0) || Number(b.due > 0) - Number(a.due > 0) || a.name.localeCompare(b.name));
   return { settings: s, members: out, restricted };

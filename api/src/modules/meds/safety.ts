@@ -2,6 +2,7 @@
 // or given: an allergy to it or its family, and the same medication a second time. A person goes on only with a reason, which is kept.
 // Precedent: the drug-allergy and duplicate-therapy alerts of Epic and PointClickCare (warn at order, at verification and at administration,
 // with a required override reason).
+import { allergyName, worstAllergySql } from '../clinical/allergy-words.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -21,11 +22,11 @@ export const activeAllergies = (agencyId: string, memberId: string) => query<All
 /** What stands beside a member's name wherever a medication is written or given. */
 export interface AllergyLine { text: string; some: boolean; /** Neither an allergy nor "no known allergies" is on the chart. */ asked: boolean; /** What the drug families cannot compare, in one quiet sentence. */ by_hand: string | null }
 export async function allergyLine(ctx: Ctx, memberId: string, medication?: string): Promise<AllergyLine> {
-  const rows = await query<{ allergen: string; reaction: string | null; type: string | null; none: boolean | null }>(`select allergen, reaction, type, no_known_allergies as none from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, memberId]);
+  const rows = await query<{ allergen: string; reaction: string | null; severity: string | null; type: string | null; none: boolean | null }>(`select allergen, reaction, severity, type, no_known_allergies as none from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by ${worstAllergySql()}`, [ctx.agency.id, memberId]);
   const real = rows.filter((a) => !a.none);
   return { ...allergyWords(real, rows.length > 0), by_hand: byHand(real, medication) };
 }
-const allergyWords = (real: Array<{ allergen: string; reaction: string | null }>, any: boolean) => ({ some: real.length > 0, asked: any, text: real.length ? `Allergies: ${real.map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : a.allergen)).join(', ')}` : any ? 'No known allergies' : 'Allergies have not been asked yet' });
+const allergyWords = (real: Array<{ allergen: string; reaction: string | null; severity?: string | null }>, any: boolean) => ({ some: real.length > 0, asked: any, text: real.length ? `Allergies: ${real.map((a) => allergyName(a, true)).join(', ')}` : any ? 'No known allergies' : 'Allergies have not been asked yet' });
 /** Food, latex and the like are no drug allergy. Of the rest, silence means "no warning" only for what the families know. */
 export function byHand(allergies: Array<{ allergen: string; type?: string | null; no_known_allergies?: boolean | null }>, medication?: string | string[]): string | null {
   const drugs = allergies.filter((a) => !a.no_known_allergies && !['food', 'environmental', 'latex'].includes(String(a.type ?? '').toLowerCase()));

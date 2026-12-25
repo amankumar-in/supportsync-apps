@@ -117,7 +117,7 @@ function Allergies({ chart, memberId, onAdd, onOpen, onChanged }: { chart: Chart
     <Section title="Allergies" extra={may && <span className="hr-acts">{!a.list.length && <Button onClick={() => setNone(true)}>{a.noKnownAllergies ? 'Review again' : 'No known allergies'}</Button>}<Button icon={<Icon name="plus" />} onClick={onAdd}>Add allergy</Button></span>}>
       {!a.list.length ? <p className={`hr-said${a.noKnownAllergies ? '' : ' is-open'}`}>{a.noKnownAllergies ? <><b>No known allergies</b>{a.reviewed && <span>{a.reviewed.by ? `Recorded by ${personName(a.reviewed.by)}, ` : ''}{formatDate(a.reviewed.on)}</span>}</> : <><Icon name="warning" /><b>Allergies not recorded</b></>}</p> : (
         <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={a.list} pagination={false} cards={['Reaction', 'Severity']} columns={[
-          { title: 'Allergy', key: 'a', render: (_, r) => <b>{String(r.allergen ?? '')}</b> }, { title: 'Reaction', key: 'r', render: (_, r) => String(r.reaction ?? '') }, { title: 'Severity', key: 's', render: (_, r) => <PickTag list="allergy_severity" value={r.severity} /> },
+          { title: 'Allergy', key: 'a', render: (_, r) => <><b>{String(r.allergen ?? '')}</b>{r.severity === 'life_threatening' && <span className="hr-worst"><Status tone="bad">Life-threatening</Status></span>}</> }, { title: 'Reaction', key: 'r', render: (_, r) => String(r.reaction ?? '') }, { title: 'Severity', key: 's', render: (_, r) => <PickTag list="allergy_severity" value={r.severity} /> },
           { title: 'Type', key: 't', render: (_, r) => <PickTag list="allergy_type" value={r.type} /> }, { title: 'Onset', key: 'o', render: (_, r) => formatDate(r.onset_date) },
         ]} />
       )}

@@ -32,11 +32,11 @@ export function PrescriptionPage() {
   const print = () => void download(`/api/rx/prescriptions/${id}/pdf`).catch((e: unknown) => message.error(problem(e)));
   const printed = () => modal.confirm({ title: 'Mark as printed', content: 'The prescriber signed the printed copy by hand and it was handed over.', okText: 'Mark printed', onOk: () => run(() => act('record_prescription_delivery', { prescription_id: id, method: 'print' }), 'Marked as printed') });
   const main = d.can.approve ? { label: 'Approve', run: () => setOpen('approve') } : d.can.submit ? { label: 'Submit for approval', run: () => void run(() => act('submit_prescription', { prescription_id: id }), 'Submitted for approval') }
-    : d.can.resend ? { label: 'Send again', run: () => void run(() => act('send_prescription_again', { prescription_id: id }), 'Sent again') } : d.can.deliver ? (r.route_chosen === 'fax' ? { label: 'Record fax', run: () => setOpen('fax') } : { label: 'Mark printed', run: printed }) : null;
+    : d.can.resend ? { label: 'Send again', run: () => void run(() => act('send_prescription_again', { prescription_id: id }), 'Sent again') } : d.can.deliver ? (r.route_chosen === 'fax' ? { label: 'Record fax', run: () => setOpen('fax') } : d.can.print ? { label: 'Print', run: print } : { label: 'Mark printed', run: printed }) : null;
   const menu = [
     ...(d.can.edit ? [{ key: 'edit', label: 'Edit prescription', onClick: () => setOpen('edit') }] : []),
     ...(d.can.return ? [{ key: 'return', label: 'Return to preparer', onClick: () => setOpen('return') }] : []),
-    ...(d.can.print ? [{ key: 'print', label: 'Print', onClick: print }] : []),
+    ...(d.can.print && main?.label !== 'Print' ? [{ key: 'print', label: 'Print', onClick: print }] : []),
     ...(d.can.deliver && main?.label !== 'Record fax' ? [{ key: 'fax', label: 'Record fax', onClick: () => setOpen('fax') }] : []),
     ...(d.can.deliver && main?.label !== 'Mark printed' ? [{ key: 'printed', label: 'Mark printed', onClick: printed }] : []),
     ...(d.on && (can('rx.prepare') || can('rx.manage')) ? [{ key: 'favorite', label: 'Save as favorite', onClick: () => setOpen('favorite') }] : []),
