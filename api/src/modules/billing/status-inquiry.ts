@@ -130,6 +130,8 @@ async function keepAnswer(ctx: Ctx, c: Row, a: Ack277Claim | undefined, from: { 
     const contract = await find(ctx, 'payer_contract', c.contract_id);
     await openWorkItem(ctx, { type: 'no_response', claim: c, lineId: null, remittanceLineId: null, codes: `${s.category}:${s.status}`, text: s.text, rootCause: 'other', suggestion: s.text, amount: n(c.balance) || n(c.total_charge), receivedOn: today(ctx), deadlineDays: n(contract?.correction_days) || null });
   }
+  // The latest answer counts: a claim rejected earlier that the payer now has in processing is accepted.
+  else if (c.status === 'rejected' && /^(A2|P|F)/.test(s.category)) { await update(ctx, 'claim', String(c.id), { status: 'accepted', rejected_content: null }, `The payer answered: ${s.text}`); await settleFollowUp(ctx, c, null, `The payer answered: ${s.text}`, ['rejection', 'no_response']); }
   // The payer has the claim after all: what was opened because it gave no answer is done.
   else await settleFollowUp(ctx, c, null, `The payer answered: ${s.text}`, ['no_response']);
   await logBilling(ctx, `Claim status answer (277) for ${c.number}: ${s.text}`, 'claim', String(c.id));

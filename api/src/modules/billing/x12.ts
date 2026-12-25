@@ -68,6 +68,30 @@ export function parseX12(text: string): ParsedInterchange {
   return { delimiters, isa, gs, sets, segments };
 }
 
+/** Why a file is not whole: a closing segment is missing, or a count or control number does not agree (a transfer that was cut off). Null when it is whole. */
+export function x12Incomplete(text: string): string | null {
+  const clean = text.replace(/^\uFEFF/, '').trim();
+  const d = detectDelimiters(clean);
+  const same = (a: string | undefined, b: string | undefined) => (a ?? '').trim().replace(/^0+/, '') === (b ?? '').trim().replace(/^0+/, '');
+  type Open = { el: string[]; inside: number };
+  let isa: Open | null = null; let gs: Open | null = null; let st: Open | null = null;
+  const bad = (why: string) => `The file is not complete: ${why} Nothing in it was applied. Ask for the file again.`;
+  for (const line of clean.split(d.segment).map((s) => s.replace(/[\r\n]+/g, '').trim()).filter(Boolean)) {
+    const el = line.split(d.element); const id = el[0]!.toUpperCase();
+    if (st) st.inside += 1;
+    if (id === 'ISA') { if (isa) return bad('one envelope starts before the one before it ends.'); isa = { el, inside: 0 }; }
+    else if (id === 'GS') { if (gs) return bad('the end of a group (GE) is missing.'); gs = { el, inside: 0 }; if (isa) isa.inside += 1; }
+    else if (id === 'ST') { if (st) return bad('the end of a transaction (SE) is missing.'); st = { el, inside: 1 }; if (gs) gs.inside += 1; }
+    else if (id === 'SE') { if (!st || Number(el[1]) !== st.inside || !same(el[2], st.el[2])) return bad('a transaction does not have the number of lines its end states.'); st = null; }
+    else if (id === 'GE') { if (st) return bad('the end of a transaction (SE) is missing.'); if (!gs || Number(el[1]) !== gs.inside || !same(el[2], gs.el[6])) return bad('a group does not have the number of transactions its end states.'); gs = null; }
+    else if (id === 'IEA') { if (st || gs) return bad('the end of a group or transaction is missing.'); if (!isa || Number(el[1]) !== isa.inside || !same(el[2], isa.el[13])) return bad('the envelope does not have the number of groups its end states.'); isa = null; }
+  }
+  if (st) return bad('the end of a transaction (SE) is missing.');
+  if (gs) return bad('the end of a group (GE) is missing.');
+  if (isa) return bad('the end of the file (IEA) is missing.');
+  return null;
+}
+
 export const comp = (value: string | undefined, d: Delimiters) => (value ?? '').split(d.component);
 export const num = (value: string | undefined) => { const n = Number(value); return value !== undefined && value !== '' && Number.isFinite(n) ? n : 0; };
 /** CCYYMMDD (or YYMMDD) to YYYY-MM-DD. */

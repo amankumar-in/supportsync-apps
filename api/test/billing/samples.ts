@@ -31,10 +31,13 @@ const tail = ['GE*1*101~', 'IEA*1*000000101~'];
  * then provider-level adjustments: $25 withheld for an overpayment (WO) and $15 interest paid (L6).
  * 100 + 60 + 0 - 100 = 60 paid on claims; 60 - (25 - 15) = 50 paid.
  */
+/** Writes into each SE the number of lines its transaction really has. */
+export const counted = (text: string) => { let n = 0; return text.split('~').map((raw) => { const s = raw.trimStart(); const lead = raw.slice(0, raw.length - s.length); if (s.startsWith('ST*')) n = 0; n += 1; return s.startsWith('SE*') ? `${lead}SE*${n}*${s.split('*')[2]}` : raw; }).join('~'); };
+
 export const remit835 = (numbers: { claims?: string[]; lines?: string[]; payment?: string; trace?: string } = {}) => {
   const c = numbers.claims ?? ['CLM-000001', 'CLM-000002', 'CLM-000003', 'CLM-000004'];
   const l = numbers.lines ?? ['CHG-000001', 'CHG-000002', 'CHG-000003', 'CHG-000004', 'CHG-000005', 'CHG-000006'];
-  return [
+  return counted([
     ...isa('HP', '005010X221A1'),
     'ST*835*0001~',
     `BPR*I*${numbers.payment ?? '50'}*C*ACH*CCP*01*999999992*DA*123456*1953865941**01*999988880*DA*98765*20261218~`,
@@ -54,23 +57,23 @@ export const remit835 = (numbers: { claims?: string[]; lines?: string[]; payment
     `CLP*${c[3]}*22*-100*-100**MC*PCN0000*11*1~`, 'NM1*QC*1*ZZTEST NGUYEN*DAO****MI*94567890D~',
     'SVC*HC:G9008:U1*-100*-100**-4~', 'DTM*472*20261001~', `REF*6R*${l[5]}~`,
     'PLB*1234567893*20261231*WO:PCN0099*25*L6:INT001*-15~',
-    'SE*44*0001~', ...tail,
-  ].join('\n');
+    'SE*0*0001~', ...tail,
+  ].join('\n'));
 };
 
 /** Two claims in group 17: the first accepted, the second rejected because the member ID (NM109) is missing. */
-export const ack999 = (group = '17', sets: [string, string] = ['0001', '0002']) => [
+export const ack999 = (group = '17', sets: [string, string] = ['0001', '0002']) => counted([
   ...isa('FA', '005010X231A1'),
   'ST*999*0001*005010X231A1~',
   `AK1*HC*${group}*005010X222A1~`,
   `AK2*837*${sets[0]}*005010X222A1~`, 'IK5*A~',
   `AK2*837*${sets[1]}*005010X222A1~`, 'IK3*NM1*15*2010BA*8~', 'IK4*9*67*1~', 'IK5*R*5~',
   'AK9*P*2*2*1~',
-  'SE*9*0001~', ...tail,
-].join('\n');
+  'SE*0*0001~', ...tail,
+].join('\n'));
 
 /** Claim 1 accepted with the payer's claim number; claim 2 rejected for the subscriber's ID, with a line-level status. */
-export const ack277 = (claims: [string, string] = ['CLM-000001', 'CLM-000002']) => [
+export const ack277 = (claims: [string, string] = ['CLM-000001', 'CLM-000002']) => counted([
   ...isa('HN', '005010X214'),
   'ST*277*0001*005010X214~', 'BHT*0085*08*277X2140001*20261219*1200*TH~',
   'HL*1**20*1~', 'NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386~', 'TRN*1*PAYERTRACE1~', 'DTP*050*D8*20261219~', 'DTP*009*D8*20261219~',
@@ -79,5 +82,5 @@ export const ack277 = (claims: [string, string] = ['CLM-000001', 'CLM-000002']) 
   'HL*4*3*PT~', 'NM1*QC*1*ZZTEST RIVERA*ALMA****MI*91234567A~', `TRN*2*${claims[0]}~`, 'STC*A2:20:PR*20261219*WQ*100~', 'REF*1K*PCN0001~', 'REF*D9*CH0001~', 'DTP*472*D8*20261101~',
   'HL*5*3*PT~', 'NM1*QC*1*ZZTEST OKAFOR*BEN****MI*92345678B~', `TRN*2*${claims[1]}~`, 'STC*A7:164:IL*20261219*U*100~', 'DTP*472*D8*20261102~',
   'SVC*HC:G9012:U2*100*****1~', 'STC*A7:507*20261219*U~', 'REF*FJ*CHG-000002~',
-  'SE*33*0001~', ...tail,
-].join('\n');
+  'SE*0*0001~', ...tail,
+].join('\n'));

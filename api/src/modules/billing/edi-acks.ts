@@ -221,7 +221,7 @@ export function parse277CA(text: string): Ack277[] {
       const reasons = all.filter(statusRejects).map((x) => `${x.categoryText} ${x.message}`.trim());
       cl.summary = cl.accepted
         ? `Accepted for processing${cl.payerClaimNumber ? ` (payer’s claim number ${cl.payerClaimNumber})` : ''}. This is not a payment decision.`
-        : `Rejected before processing: ${[...new Set(reasons)].join(' ') || 'no reason was given.'}`;
+        : all.length ? `Rejected before processing: ${[...new Set(reasons)].join(' ') || 'no reason was given.'}` : 'Unclear: the claim is named without a status.';
     }
     out.push(ack);
   }

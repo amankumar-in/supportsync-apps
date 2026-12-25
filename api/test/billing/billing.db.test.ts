@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { RecordRow } from '../../src/platform/types.js';
-import { ack277, ack999 } from './samples.js';
+import { ack277, ack999, counted } from './samples.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const SYSTEM = Symbol.for('supportsync.system_write');
@@ -79,11 +79,11 @@ describe.skipIf(!url)('billing with a database', () => {
     await claims.transmitBatch(approver, batch.id);
     return { ...m, lineId: line!.id, claimId: claim.id, batch, number: String(claim.number), lineNumber: String(line!.number) };
   };
-  const remit = (trace: string, total: number, body: string[], plb: string[] = []) => [
+  const remit = (trace: string, total: number, body: string[], plb: string[] = []) => counted([
     'ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000101*0*T*:~', 'GS*HP*953865941*ZZTESTSENDER*20261218*0900*101*X*005010X221A1~', 'ST*835*0001~',
     `BPR*I*${total}*C*ACH*CCP*01*999999992*DA*123456*1953865941**01*999988880*DA*98765*20261218~`, `TRN*1*${trace}*1953865941~`, 'DTM*405*20261217~', 'N1*PR*ZZTEST HEALTH PLAN~', 'REF*2U*95386~', 'N1*PE*ZZTEST COMMUNITY CARE*XX*1234567893~', 'LX*1~',
     ...body, ...plb, 'SE*0*0001~', 'GE*1*101~', 'IEA*1*000000101~',
-  ].join('\n');
+  ].join('\n'));
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -718,10 +718,10 @@ describe.skipIf(!url)('billing with a database', () => {
 
   it('keeps a clearinghouse acknowledgment apart from the payer’s', async () => {
     const s = await sentClaim();
-    const ack = (source: string) => ['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000301*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*301*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
+    const ack = (source: string) => counted(['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000301*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*301*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
       'HL*1**20*1~', source, 'TRN*1*ZZBATCH~', 'DTP*050*D8*20261218~', 'DTP*009*D8*20261218~', 'HL*2*1*21*1~', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER~', 'TRN*2*ZZ1~', 'STC*A1:19*20261218*WQ*75~', 'QTY*90*1~', 'AMT*YU*75~',
       'HL*3*2*19*1~', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893~', 'HL*4*3*PT~', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A~', `TRN*2*${s.number}~`, 'STC*A2:20*20261218*WQ*75~', 'DTP*472*RD8*20261103-20261103~',
-      'SE*19*0001~', 'GE*1*301~', 'IEA*1*000000301~'].join('\n');
+      'SE*19*0001~', 'GE*1*301~', 'IEA*1*000000301~'].join('\n'));
     const before = (await read('claim', s.claimId)).status;
     await inbound.importEdi(ctx, ack('NM1*AY*2*ZZTEST CLEARINGHOUSE*****46*ZZCH01~'));
     const [sub] = await sql(`select clearinghouse_ack_result, ack_277_at from o_claim_submission where claim_id = $1`, [s.claimId]);
@@ -734,10 +734,10 @@ describe.skipIf(!url)('billing with a database', () => {
   it('closes a rejection when the corrected claim is accepted for processing', async () => {
     const s = await sentClaim();
     const [sub] = await sql(`select set_control, group_control from o_claim_submission where claim_id = $1`, [s.claimId]);
-    const ack = (accepted: boolean, control: string) => ['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000201*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*201*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
+    const ack = (accepted: boolean, control: string) => counted(['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000201*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*201*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
       'HL*1**20*1~', 'NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386~', 'TRN*1*ZZBATCH~', 'DTP*050*D8*20261218~', 'DTP*009*D8*20261218~', 'HL*2*1*21*1~', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER~', 'TRN*2*ZZ1~', 'STC*A1:19*20261218*WQ*75~', 'QTY*90*1~', 'AMT*YU*75~',
       'HL*3*2*19*1~', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893~', 'HL*4*3*PT~', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A~', `TRN*2*${s.number}~`, accepted ? `STC*A2:20*20261218*WQ*75~` : 'STC*A7:164*20261218*U*75~', `REF*1K*${control}~`, 'DTP*472*RD8*20261103-20261103~',
-      'SE*20*0001~', 'GE*1*201~', 'IEA*1*000000201~'].join('\n');
+      'SE*20*0001~', 'GE*1*201~', 'IEA*1*000000201~'].join('\n'));
     await inbound.importEdi(ctx, ack(false, 'PCN-R0'));
     expect((await read('claim', s.claimId)).status).toBe('rejected');
     const [rej] = await sql(`select id, status from o_work_item where claim_id = $1 and type = 'rejection'`, [s.claimId]);

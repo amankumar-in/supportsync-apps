@@ -20,6 +20,7 @@ import { parse271, parse999, parseTA1 } from './parse271.js';
 import { nextControlNumber, prepare, served, settle, todayIn, eligibilitySettings, type BatchItem, type ServiceDeps } from './service.js';
 import { simulate271 } from './simulator.js';
 import { parseX12, el, type Segment } from './x12.js';
+import { x12Incomplete } from '../billing/x12.js';
 
 type Row = Record<string, unknown>;
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
@@ -346,6 +347,7 @@ export async function takeEligibilityFile(ctx: Ctx, text: string, from: { fileNa
   const ak1 = segments.find((s) => s.id === 'AK1');
   const kind: Taken['kind'] | null = set === '271' ? '271' : set === '999' && el(ak1, 1) === 'HS' ? '999' : !set && ta1 ? 'TA1' : null;
   if (!kind) return null;
+  const cut = x12Incomplete(text); if (cut) throw badRequest(cut);
   const fileOf = async (column: 'interchange_control' | 'group_control', value: string) =>
     (await query<FileRow>(`select * from eligibility_file where agency_id = $1 and payer_id = $2 and ${column} = $3 order by built_at desc limit 1`, [ctx.agency.id, from.payerId, value]))[0];
   const acked = kind === 'TA1' ? await fileOf('interchange_control', parseTA1(text).controlNumber.padStart(9, '0')) : kind === '999' ? await fileOf('group_control', el(ak1, 2).replace(/^0+(?=\d)/, '')) : undefined;

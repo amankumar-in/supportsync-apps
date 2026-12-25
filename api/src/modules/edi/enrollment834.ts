@@ -9,7 +9,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
-import { parseX12, type Segment } from '../billing/x12.js';
+import { parseX12, x12Incomplete, type Segment } from '../billing/x12.js';
 
 const d8 = (v: string | undefined) => (v && /^\d{8}$/.test(v) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : null);
 const MAINTENANCE: Record<string, string> = { '001': 'change', '021': 'add', '024': 'cancel or end', '025': 'reinstate', '030': 'audit' };
@@ -58,6 +58,7 @@ export function read834(text: string): { members: Member834[]; sponsor: string |
 
 /** Applies an 834 for one payer: members created or updated, coverage opened, changed or ended. */
 export async function import834(ctx: Ctx, payerId: string, text: string, fileName: string | null = null): Promise<{ summary: string; created: number; updated: number; ended: number; review: Array<{ name: string; reason: string }> }> {
+  const cut = x12Incomplete(text); if (cut) throw badRequest(cut);
   const { members } = read834(text);
   const sha = createHash('sha256').update(text).digest('hex');
   let created = 0; let updated = 0; let ended = 0;
