@@ -105,7 +105,7 @@
 .tk-due-cell { display: flex; flex-wrap: wrap; gap: 6px; }
 .tk-date.ant-picker { min-width: 190px; }
 .tk-time.ant-picker { width: 120px; }
-.tk-number.ant-input-number { width: 110px; }
+.tk-number.ss-number { width: 110px; }
 .tk-lookup { width: 100%; }
 .tk-lookup .tk-field.ant-select { min-width: 220px; }
 .tk-link.ant-btn { padding-inline: 0; }
@@ -278,7 +278,7 @@
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
-.todo-due .ant-input-number { width: 100%; }
+.todo-due .ss-number { width: 100%; }
 
 /* The task panel. */
 .tk-number-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-secondary); }

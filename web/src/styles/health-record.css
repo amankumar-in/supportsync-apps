@@ -60,7 +60,7 @@
 .hr-ranges { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
 .hr-ranges li { display: grid; grid-template-columns: minmax(190px, 1.4fr) 170px 170px 84px 84px minmax(160px, 2fr) 40px; align-items: start; gap: 0 var(--ss-12); padding: var(--ss-12) 0 0; border-bottom: 1px solid var(--ss-line); }
 .hr-ranges li > .ant-btn { margin-top: 30px; }
-.hr-ranges .ant-input-number { width: 100%; }
+.hr-ranges .ss-number { width: 100%; }
 .hr-age { display: grid; grid-template-columns: 1fr 1.2fr; gap: var(--ss-4); }
 .hr-acts.is-start { justify-content: flex-start; }
 @media (max-width: 1220px) { .hr-ranges li { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hr-ranges li > :nth-child(6) { grid-column: 1 / -1; } .hr-ranges li > .ant-btn { grid-column: 2; justify-self: end; margin: 0 0 var(--ss-8); } }

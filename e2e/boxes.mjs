@@ -170,6 +170,8 @@ async function run(page, c) {
   if (c.kind === 'range' && c.leave !== 'click') { await page.locator('[aria-label="next"]').click({ force: true }); await pause(150); }
   // A calendar that stays open over the button is closed the way a person closes it: by pressing beside it.
   if (await page.locator('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden), .ant-select-dropdown:not(.ant-select-dropdown-hidden)').count()) { await page.locator(c.place === 'dialog' ? '.ant-modal-title' : 'h1').click({ force: true }); await pause(150); }
+  // With nothing to save beside it, Enter leaves somebody in the box, which writes itself out only when it is left.
+  if (c.place === 'self' && c.leave === 'Enter' && c.kind !== 'choice') { await page.locator('[aria-label="next"]').click({ force: true }); await pause(150); }
   if (c.place !== 'self') { await page.locator('#save').click(); await pause(200); }
   const shown = c.kind === 'choice' ? (await page.locator('.ant-select-content-has-value, .ant-select-selection-item').allInnerTexts()).join('') : c.kind === 'range' ? (await inputs.evaluateAll((list) => list.map((i) => i.value))).join(' | ') : await inputs.first().inputValue();
   const said = await page.locator('.ss-number-wrong, .ss-date-told, .ant-form-item-explain-error').allInnerTexts();
