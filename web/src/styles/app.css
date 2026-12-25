@@ -215,7 +215,8 @@ th:hover > .ls-edge::after { opacity: 1; }
 .ant-modal .ss-column-chooser { width: auto; max-width: none; }
 .ls-by { display: grid; gap: var(--ss-4); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
 .ls-which { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
-.ss-list td .rd-edit { min-width: 14rem; }
+.ls-unfit { margin-inline-start: var(--ss-8); color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.ls-cell-edit { width: 17rem; max-width: 80vw; }
 /* A column is never narrower than its longest word. */
 .ss-list :not(.ss-stack) td .rd-value > :first-child { overflow-wrap: break-word; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
@@ -892,6 +893,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
 .ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
+/* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
+.ss-short tbody > tr > td[data-place='first'] > .ant-table-row-expand-icon-spaced { display: none; }
+.ss-short tbody > tr > td[data-place='first']:has(> .ant-table-row-expand-icon:not(.ant-table-row-expand-icon-spaced)) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
+.ss-short tbody > tr.ant-table-row-level-1 > td:is([data-place='first'], [data-place='under']) { padding-inline-start: var(--ss-16) !important; }
 .ss-short tbody > tr > td[data-place='first'] .ss-row-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ss-short:not(.ss-choosing) tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 0; }
 .ss-short:not(.ss-choosing) tbody > tr > .ant-table-selection-column { display: none; }
@@ -918,6 +923,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }
 .ls-set:empty { display: none; }
 .ls-star { display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-4) var(--ss-12); }
+.pg-more .ls-star { padding-inline: var(--ss-16); }
+.pg-more .ls-star .ant-btn { width: auto; padding: 0; }
+/* What is done with chosen rows stands as words in one line. */
+.ss-bulk-bar .ant-btn-default:not(.ant-btn-primary) { border-color: transparent; background: none; box-shadow: none; }
 @media (max-width: 600px) {
   .ss-list > .ss-list-toolbar { gap: 0; margin-inline-end: calc(var(--ss-8) * -1); }
   .ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
@@ -936,7 +945,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .fr-name-slot > .ls-view > small { display: none; }
   .fr-name-slot > .ls-plus { order: 5; flex: none; }
   .fr-name-slot > .ant-btn:not(.ls-plus) { order: 4; flex: none; margin-inline-start: auto; border: 0; box-shadow: none; background: none; color: var(--ss-ink); }
-  .ls-led > .ss-list-toolbar:not(:has(> :not(.ss-toolbar-spacer, .ls-sort-slot:empty))) { min-height: 0; margin: 0; }
+  .ls-led > .ss-list-toolbar.is-bare { min-height: 0; margin: 0; }
   .fr-top.is-looking .fr-name-slot > * { display: none; }
   .ls-led > .ss-list-toolbar { min-height: var(--ss-touch); margin-bottom: var(--ss-8); }
   .ls-led > .ss-list-toolbar > .ls-quiet { flex: 1 1 0; min-width: 0; padding-inline: 0; }
@@ -953,3 +962,28 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 }
 .ls-set > .ant-btn:not(.ant-btn-primary) { height: auto; padding: var(--ss-4) 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
 .ls-set > .ant-btn:not(.ant-btn-primary):hover { color: var(--ss-ink); }
+
+/* On a phone the line under the name has room for the service in words, not its code too. */
+.ss-short tbody > tr > td[data-place="under"] .bl-code:not(:only-child) { display: none; }
+/* What the view holds, said above its rows. */
+.ls-about { margin: var(--ss-4) 0 var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* A money list (Stripe): the status choices in a row, under them the search and the filters as words. */
+.ls-choices { flex: 1 1 0; min-width: 0; }
+.ls-choices > .ant-tabs-nav { margin: 0; }
+.ls-choices small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
+.ls-choices small.is-late { color: var(--ss-bad); font-weight: 600; }
+.ls-sum { text-align: end; color: var(--ant-color-text-secondary); }
+.ls-sum > b { color: var(--ss-ink); }
+.bl-stated { display: grid; justify-items: end; gap: var(--ss-4); }
+.bl-stated > small { font-size: var(--ss-text-small); }
+.bl-claims.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2 / 3 / 3; }
+.bl-claims.ss-short tbody > tr > td[data-place='under'] { grid-area: 2 / 1 / 3 / 2; }
+.ls-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }
+.ls-pick { display: inline-flex; align-items: center; gap: var(--ss-4); padding: 0 var(--ss-12); border-radius: var(--ss-16); background: var(--ant-color-fill-quaternary); font-size: var(--ss-text-small); line-height: var(--ss-32); }
+.ls-pick.is-set { background: var(--ant-color-fill-secondary); }
+.ls-pick > button { display: inline-flex; align-items: center; gap: var(--ss-4); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ls-pick-body { display: grid; gap: var(--ss-12); width: 18rem; max-width: 80vw; }
+.ls-pick-body > * { width: 100%; }
+/* The status tabs take the whole row, and what to do leaves room for the due day and the payer. */
+.ls-led > .ss-list-toolbar:has(> .ls-choices) > .ss-toolbar-spacer { display: none; }
+.bl-claims th.ls-wide { min-width: 12rem; }

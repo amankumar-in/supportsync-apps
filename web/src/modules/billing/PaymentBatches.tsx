@@ -33,10 +33,12 @@ export function PaymentBatchesPage() {
   useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 250); return () => clearTimeout(t); }, [text]);
   const input = { status: tab, ...(q ? { q } : {}), ...askedPayer(payer), ...(member ? { member_id: member } : {}), ...(dates ? { from: dates[0], to: dates[1] } : {}) };
   const list = useQuery({ queryKey: ['billing', 'payment-batches', input], queryFn: () => act<{ batches: Batch[] }>('list_payment_batches', input), enabled: allowed }); const rows = list.data?.batches ?? []; const on = [payer, member, dates].filter(Boolean).length;
+  const useHowMany = (status: string) => useQuery({ queryKey: ['billing', 'payment-batches', { status }], queryFn: () => act<{ batches: Batch[] }>('list_payment_batches', { status }), enabled: allowed }).data?.batches.length;
+  const openCount = useHowMany('open'); const postedCount = useHowMany('posted');
   if (!allowed) return <Page><NoAccess what="see payment batches" /></Page>;
   return (
     <Page className="ss-list ls-led">
-      <ListHead title="Payment batches" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: tab === 'open' && !on && !q ? rows.length : undefined }, { key: 'posted', name: 'Posted' }]} />} actions={can('billing.post') && <NewButton words="New batch" onClick={() => setAdding(true)} />}>
+      <ListHead title="Payment batches" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: openCount }, { key: 'posted', name: 'Posted', count: postedCount }]} />} actions={can('billing.post') && <NewButton words="New batch" onClick={() => setAdding(true)} />}>
         <ListSearch what="name, number or check" value={text} onChange={setText} />
         <MoreFilters active={on}><PayerFilter value={payer} onChange={setPayer} /><LookupInput key={`m${member ?? ''}`} object="member" value={member} placeholder="Member" onChange={(v) => setMember((v as string | null) ?? undefined)} /><DatePicker.RangePicker aria-label="Deposit date" format={DATE_FORMATS} placeholder={['Deposited from', 'to']} value={dates ? [dayjs(dates[0]), dayjs(dates[1])] : null} onChange={(d) => setDates(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : undefined)} /></MoreFilters>
         {(on > 0 || q) && <Button type="text" onClick={() => { setText(''); setQ(''); setPayer(undefined); setMember(undefined); setDates(undefined); }}>Clear</Button>}
