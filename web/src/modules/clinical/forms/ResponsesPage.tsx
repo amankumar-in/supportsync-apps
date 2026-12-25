@@ -2,7 +2,7 @@
 // each question, and export. Precedents: Jotform Tables and REDCap's reports.
 import { count } from '../../../lib/format';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Popover, Select, Tabs } from 'antd';
+import { App, Button, Input, Popover, Select, Space, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, download } from '../../../lib/api';
@@ -17,7 +17,7 @@ import { Icon } from '../../../ui/Icon';
 import { Chart } from '../../../ui/Chart';
 import { Head, MoreActions, Nothing, Page, Section, Status, type Tone } from '../../../ui/Page';
 import { errorText, useClinical, type FormRow, type ResponseRow } from '../api';
-import { Loadable, MemberLink, SeverityTag } from '../shared';
+import { Loadable, MemberLink, SeverityTag, worstFirst } from '../shared';
 import '../../../styles/clinical.css';
 
 const STATUS: Record<string, [Tone, string]> = { draft: ['warn', 'In progress'], completed: ['info', 'Completed'], signed: ['good', 'Signed'], amended: ['good', 'Amended'] };
@@ -66,7 +66,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
               { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.member_id} name={(r._labels as Record<string, string> | undefined)?.member_id} /> },
               { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on) },
               { title: 'Result', key: 's', render: (_, r) => (r.total_score != null ? `${r.total_score}${r.score_band ? ` · ${r.score_band}` : ''}` : r.outcome ?? '') },
-              { title: 'Alerts', key: 'a', render: (_, r) => r.alerts?.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />) },
+              { title: 'Alerts', key: 'a', render: (_, r) => (r.alerts?.length ? <Space size={4} wrap>{worstFirst(r.alerts).slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}{r.alerts.length > 2 && <span>+{r.alerts.length - 2}</span>}</Space> : null) },
               { title: 'Status', key: 'st', render: (_, r) => <><Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Status tone="warn">Member-reported</Status>}</> },
             ]} />
         )}
