@@ -69,13 +69,20 @@ async function askedElsewhere(ctx: Ctx, b: Pick<Blocker, 'kind' | 'member_id' | 
 }
 const WAITING = /: \d[\d,]* charges? on hold$/;
 const says = async (ctx: Ctx, task: Asked | { id: string; subject: string }, words: string): Promise<void> => { const subject = words.slice(0, 250); if (task.subject !== subject) await updateRecord(ctx, 'task', task.id, { subject }, { system: true, quiet: true, reason: 'The number of charges on hold changed' }); };
+/** The key of such a problem holds the case, or the member when the charge stands on no case. */
+const memberOfCase = async (ctx: Ctx, id: string): Promise<string> => (await query<{ member_id: string }>(`select member_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, id]))[0]?.member_id ?? id;
 /** Brings the one task of each problem in line with what still waits: made, counted again, or closed. What belongs to a single charge stands together in its owner's list of billing fixes (lines.ts). */
 export async function syncBlockers(ctx: Ctx, keys: Iterable<string>): Promise<void> {
   const shared = [...new Set(keys)].filter((k) => !k.startsWith('charge:')); if (!shared.length) return;
   const found = new Map((await blockers(ctx, { keys: shared })).map((b) => [b.key, b]));
   for (const key of shared) {
     const b = found.get(key); const [open] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, taskKey(key)]);
-    if (!b || b.waits) { if (open) await closeTask(ctx, taskKey(key)); continue; }
+    if (!b || b.waits) {
+      if (open) await closeTask(ctx, taskKey(key));
+      // Nothing waits any more: the task that said so for this problem loses the words.
+      const [kind, episode] = key.split(':'); const other = kind === 'authorization' ? await askedElsewhere(ctx, { kind, member_id: await memberOfCase(ctx, episode!), episode_id: episode!, user_id: null, payer_id: null }) : null;
+      if (other && WAITING.test(other.subject)) await says(ctx, other, other.subject.replace(WAITING, '')); continue;
+    }
     const other = await askedElsewhere(ctx, b); if (other) { await says(ctx, other, `${other.subject.replace(WAITING, '')}: ${held(b.charges)}`); if (open) await closeTask(ctx, taskKey(key)); continue; }
     const subject = `${b.title}: ${held(b.charges)}`.slice(0, 250); if (open) { await says(ctx, open, subject); continue; }
     await createTask(ctx, { subject, assignee_id: b.owner_id, ...(b.kind === 'authorization' ? { member_id: b.member_id, episode_id: b.episode_id } : {}), due_date: agencyToday(ctx), priority: b.kind === 'authorization' ? 'normal' : 'high', type: 'to_do', source: 'Billing', source_key: taskKey(key),
