@@ -170,7 +170,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   const agencies = meta.agencies.length > 1 ? meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) : null;
   const createMenu = quickCreate.length > 0 && (
-    <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
+    <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button className="fr-new" icon={<Icon name="plus" />} aria-label="New" title="New task, note, visit and more"><span className="fr-tool-word">New</span><Icon name="down" size={12} /></Button></Dropdown>
   );
   const mine = usePlaces();
   const accountMenu = {

@@ -287,7 +287,8 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media (max-width: 600px) { .fr-kept-place { position: absolute; inset: 100% 0 auto 0; top: 100%; } .fr-kept { inset: 0 0 auto 0; } }
 .fr-kept-place:has(.fr-kept:not(.is-auto)) .fr-kept.is-auto { display: none; }
 /* With a page's actions in the bar, the app's own tools are their icons. */
-.fr-top:has(.fr-acts:not(:empty)) .fr-tool-word, .fr-acts .pg-word { display: none; }
+.fr-top:has(.fr-acts:not(:empty)) .fr-tool-word { display: none; }
+@media (max-width: 1280px) { .fr-acts .pg-word { display: none; } }
 .fr-top:has(.fr-acts:not(:empty)) .fr-tools .ant-btn-text.fr-named { padding: 0 6px; }
 /* What does not fit in the line about the page is left out whole, from the end: never half a word. */
 .fr-kept-line { flex-wrap: wrap; align-content: flex-start; height: 20px; line-height: 20px; gap: 0 var(--ss-12); }
@@ -297,3 +298,5 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-kept-line { flex: 1 1 auto; min-width: 0; }
 /* While the bar names the page, the way back is its arrow, and the crumbs wait. */
 @media (min-width: 601px) { .fr-top:has(.fr-kept) :is(.fr-back > span, .fr-crumbs) { display: none; } }
+/* The app's own "New" is a menu and says so with its arrow (GitHub's "+" beside a page's "New issue"). Beside a page's own actions it keeps the plus and the arrow and drops the word, so that no two buttons in the bar say "New". */
+.fr-new.ant-btn { gap: var(--ss-4); }
