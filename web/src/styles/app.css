@@ -429,7 +429,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .dt-empty > .ant-empty { margin-block: 0; margin-inline: 0; text-align: start; }
 .dt-empty:has(> .pg-nothing) { padding-block: 0; }
 /* A list that never had a row has nothing to search or filter. Its search and unused filters stand aside until something is typed or chosen. */
-:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), :focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
+:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), input:focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
 
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
@@ -859,3 +859,13 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ant-input-search.ant-space-compact > .ant-input-affix-wrapper { border-inline-end-width: 0; }
 .ant-input-search.ant-space-compact > .ant-input-search-btn.ant-btn-icon-only { border-inline-start-width: 0; box-shadow: none; background: var(--ant-color-bg-container); border-color: var(--ant-color-border); }
 .ant-input-search.ant-space-compact:focus-within > .ant-input-search-btn.ant-btn-icon-only { border-color: var(--ant-color-primary); }
+
+/* A form shown to somebody who may not change it reads as values, not as locked boxes: no fill, no frame, no arrow, no "Select…" in an empty box, and a field without a value is left out. */
+.ss-form-read :is(.ant-select-disabled .ant-select-selector, .ant-select-disabled, .ant-picker-disabled, .ant-input-number-disabled, .ant-input-disabled, .ant-input-affix-wrapper-disabled) { background: transparent; border-color: transparent; box-shadow: none; color: var(--ant-color-text); cursor: default; }
+.ss-form-read :is(.ant-select-disabled, .ant-picker-disabled, .ant-input-number-disabled) :is(input, .ant-select-selection-item, .ant-select-content) { color: var(--ant-color-text); cursor: default; }
+.ss-form-read :is(.ant-select-disabled .ant-select-arrow, .ant-select-disabled .ant-select-suffix, .ant-picker-disabled .ant-picker-suffix, .ant-input-number-disabled .ant-input-number-handler-wrap) { display: none; }
+.ss-form-read :is(.ant-select-disabled .ant-select-selection-placeholder, .ant-select-disabled .ant-select-placeholder) { visibility: hidden; }
+.ss-form-read :is(input, textarea):disabled::placeholder { color: transparent; }
+.ss-form-read .ant-form-item:not(:has(.ant-form-item)):is(:has(.ant-select-disabled .ant-select-selection-placeholder), :has(.ant-select-disabled .ant-select-placeholder), :has(.ant-picker-disabled input:placeholder-shown)) { display: none; }
+.ss-form-read .ant-form-item:not(:has(.ant-form-item)):is(:has(.ant-input-number-disabled input[value=""]), :has(input.ant-input:disabled[value=""])) { display: none; }
+.ss-form-read .ant-form-item-optional { display: none; }

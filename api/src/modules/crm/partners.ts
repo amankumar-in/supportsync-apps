@@ -11,7 +11,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord, visibleNames } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, picklistOptions, registerPresenter, updateRecord, visibleNames } from '../../platform/engine.js';
 import { MIN_SUPPRESSION_THRESHOLD } from '../reports/suppress.js';
 import { createTask } from '../clinical/common.js';
 import { CRM_OBJECTS } from './contact-log.js';
@@ -23,12 +23,12 @@ export const bandOf = (n: number) => (n === 0 ? 'none' : n < MIN_SUPPRESSION_THR
 /** Works out the volume shown on partner lists. Only the band and the month of the last referral leave the care side. Without an organization: all of them (daily). */
 export async function refreshVolume(organizationId?: string): Promise<void> {
   await query(
-    `update o_organization o set referral_volume = x.band, last_referral_on = x.last from (
-       select id, ${BAND} as band, last from (
+    `update o_organization o set referrals_12m = x.n, referral_volume = x.band, last_referral_on = x.last from (
+       select id, n, ${BAND} as band, last from (
          select o.id, count(r.id) filter (where r.received_at >= $1::timestamptz - interval '12 months')::int as n, date_trunc('month', max(agency_day(o.agency_id, r.received_at)))::date as last
            from o_organization o left join o_referral r on r.agency_id = o.agency_id and r.source_organization_id = o.id and r.deleted_at is null and r.sensitive_tags is null and coalesce(r.direction, 'in') <> 'out'
           where o.deleted_at is null ${organizationId ? 'and o.id = $2' : ''} group by o.id) c) x
-      where x.id = o.id and (o.referral_volume is distinct from x.band or o.last_referral_on is distinct from x.last)`, organizationId ? [now(), organizationId] : [now()]);
+      where x.id = o.id and (o.referrals_12m is distinct from x.n or o.referral_volume is distinct from x.band or o.last_referral_on is distinct from x.last)`, organizationId ? [now(), organizationId] : [now()]);
 }
 
 export async function partnerVolume(ctx: Ctx, organizationId: string, of: 'organization' | 'contact' = 'organization') {
@@ -163,3 +163,11 @@ export function installPartners(): void {
     }
   });
 }
+
+// Who may open the referrals sees the number itself where others see the range, the same one as on the Referrals tab (its four quarters).
+registerPresenter('organization', async (ctx, rows) => {
+  const told = ctx.can('referral.view') ? rows.filter((r) => r.referral_volume) : [];
+  if (!told.length) return;
+  const found = new Map((await query<{ id: string; n: number }>(`select source_organization_id as id, count(*)::int as n from o_referral where agency_id = $1 and source_organization_id = any($2::uuid[]) and deleted_at is null and coalesce(direction, 'in') <> 'out' and agency_day(agency_id, received_at) >= date_trunc('quarter', $3::date) - interval '9 months' group by 1`, [ctx.agency.id, told.map((r) => r.id), agencyToday(ctx)])).map((x) => [x.id, x.n]));
+  for (const row of told) row._labels = { ...(row._labels as Record<string, string> | undefined), referral_volume: String(found.get(row.id) ?? 0) };
+});

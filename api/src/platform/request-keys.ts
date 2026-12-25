@@ -34,8 +34,6 @@ export function registerRequestKeys(app: FastifyInstance, mayRead: (request: Fas
   const mine = new WeakMap<object, string>();
   app.addHook('preHandler', async (request, reply) => {
     const key = request.headers[REQUEST_KEY]; if (!CHANGES.has(request.method) || typeof key !== 'string' || !/^[\w-]{16,64}$/.test(key) || NOT_THESE.test(request.url)) return undefined;
-    // A file on its way is read by the route itself; uploads have their own way to go on (documents/files).
-    if (request.isMultipart?.()) return undefined;
     const action = /^\/api\/actions\/([\w]+)/.exec(request.url)?.[1]; if (action && onlyAsks(action)) return undefined;
     const id = ownerOf(request, key); const at = now();
     if (at.getTime() - swept > 600_000) { swept = at.getTime(); void queryAs('controls', `delete from request_key where at < $1`, [new Date(at.getTime() - KEEP_HOURS * 3_600_000)]).catch(logFailure('Old request keys could not be removed')); }
@@ -45,7 +43,8 @@ export function registerRequestKeys(app: FastifyInstance, mayRead: (request: Fas
       const [had] = await queryAs<Kept>('controls', `select state, status, answer, kind, at from request_key where key = $1`, [id]);
       if (!had) continue; // The first one was refused in this moment, so this one does the work.
       if (had.state === 'done') {
-        await mayRead(request); const text = had.answer === null ? '' : openText('request-answer', id, had.answer); if (text === null) throw unclear();
+        await mayRead(request); if (request.isMultipart?.()) request.raw.resume(); // The file came the first time. This copy of it is read away.
+        const text = had.answer === null ? '' : openText('request-answer', id, had.answer); if (text === null) throw unclear();
         reply.code(had.status!).header('x-repeated', '1'); if (had.kind) reply.header('content-type', had.kind); return reply.send(text || undefined);
       }
       if (had.state === 'unkept' || at.getTime() - new Date(had.at).getTime() > LOST_MS || Date.now() > until) throw unclear();

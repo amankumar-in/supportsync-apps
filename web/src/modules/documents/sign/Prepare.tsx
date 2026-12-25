@@ -12,6 +12,7 @@ import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Fold, Head, MoreActions, Nothing, Notice, Page, Side, Status } from '../../../ui/Page';
+import { AiButton } from '../../ai/AiButton';
 import { useAiButtons } from '../../ai/WriteWithAi';
 import { contentPath, errorText, fetchBytes } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
@@ -58,7 +59,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const saved_ = useRef(new Map<string, string>());
   const drag = useRef<{ id: string; mode: 'move' | 'resize'; startX: number; startY: number; orig: Box; width: number; height: number } | null>(null);
   const pdf = useQuery({ queryKey: ['esign-doc-bytes', detail.document?.id], enabled: Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(detail.document!.id, { reason: 'Preparing a signature request' }))).data });
-  const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null; short: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
+  const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id, request.related_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null; short: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : request.related_object === 'opportunity' ? `?opportunity=${request.related_id}` : ''}`) });
 
   // A refusal speaks of the boxes as they were: once they change, it no longer stands.
   const touch = () => { setDirty(true); setProblem(null); };
@@ -116,13 +117,19 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   };
   const signatureAtEnd = () => {
     const last = pages[pages.length - 1];
-    if (!active) { noOne(); return; }
+    if (!eligible.length) { noOne(); return; }
     if (!last) return;
-    const y = clamp(0.86 - eligible.findIndex((s) => s.local === active) * 0.075, 0.05, 0.9);
-    put([fresh('signature', last.number, 0.1, y), fresh('date', last.number, 0.56, y + 0.02)]);
+    // Everybody who signs and has no signature box yet gets one, so that one press is enough.
+    const lacking = eligible.filter((s) => !boxes.some((b) => b.signer === s.local && b.type === 'signature'));
+    const who = lacking.length ? lacking.map((s) => s.local) : [active ?? eligible[0]!.local];
+    put(who.flatMap((signer) => {
+      const y = clamp(0.86 - eligible.findIndex((s) => s.local === signer) * 0.075, 0.05, 0.9);
+      return [{ ...fresh('signature', last.number, 0.1, y), signer }, { ...fresh('date', last.number, 0.56, y + 0.02), signer }];
+    }));
     // The boxes land at the foot of the last page: go there, so the person sees them.
     window.setTimeout(() => { const all = document.querySelectorAll('.ss-pdf-scroll .ss-place-box'); all[all.length - 1]?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 150);
   };
+
 
   const signing = recipients.filter((r) => signs(r.role));
   const wire = (b: Box) => ({ choice: b.choice, type: b.type, page: b.page, x: b.x, y: b.y, w: b.w, h: b.h, required: b.required, label: b.label.trim() || null, name: b.name.trim() || null, props: Object.keys(b.props).length ? b.props : null });
@@ -317,7 +324,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
             {FIRST.map((t) => <Button key={t} draggable onDragStart={(e) => e.dataTransfer.setData('text/field', t)} aria-pressed={tool === t} className={tool === t ? 'is-on' : undefined} onClick={() => setTool(tool === t ? null : t)}>{FIELD_LABEL[t]}</Button>)}
             <Dropdown menu={{ items: paletteMore }} trigger={['click']}><Button className={tool && !FIRST.includes(tool) ? 'is-on' : undefined}>{tool && !FIRST.includes(tool) ? FIELD_LABEL[tool] : 'More fields'} <Icon name="down" size={12} /></Button></Dropdown>
             <Button onClick={signatureAtEnd}>Signature and date at the end</Button>
-            {!correcting && ai && <Button icon={<Icon name="ai" />} loading={suggesting} onClick={() => void suggest()}>Suggest fields</Button>}
+            {!correcting && ai && <AiButton loading={suggesting} onClick={() => void suggest()}>Suggest fields</AiButton>}
           </div>
         )}
         {tool && <p className="sg-quiet" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}

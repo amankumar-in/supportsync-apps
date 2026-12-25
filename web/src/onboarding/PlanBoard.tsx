@@ -23,7 +23,7 @@ const sideName = (side: Side, agency: string) => (side === 'client' ? agency : '
 /** The page a step is done on, so that its button can name it. */
 const PAGE: Record<string, string> = { '/setup/agency': 'agency profile', '/o/site': 'sites', '/o/program': 'programs', '/setup/workflows': 'workflows', '/readiness': 'health plans and go-live', '/workforce/staff': 'staff directory', '/setup/roles': 'roles and permissions', '/admin/security': 'security settings', '/o/payer_contract': 'payer contracts', '/o/billing_provider': 'billing providers' };
 /** Steps that finish when the work in the product is done cannot be ticked by the client. */
-const canTick = (task: Task, side: Side) => (side === 'supportsync' || (task.side === 'client' && (!task.auto_key || task.auto_key === 'members')));
+const canTick = (task: Task, side: Side) => (side === 'supportsync' || (task.side === 'client' && (!task.auto_key || task.auto_key === 'members' || task.auto_key.startsWith('setup:'))));
 
 const whoTicks = (task: Task, side: Side) => (canTick(task, side) ? null : task.side === 'supportsync' ? 'Marked done by SupportSync' : 'Marked done when the work is complete');
 

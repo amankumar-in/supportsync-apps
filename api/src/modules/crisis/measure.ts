@@ -8,6 +8,7 @@ import { leaving } from '../../lib/leaving.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { Fresh } from '../../scripts/danger-fresh.js';
 import { sumOf } from '../ai/version.js';
+import { isAway } from '../assistant/away.js';
 import { processor, providerReady } from '../assistant/provider.js';
 import type { Reading } from './meaning.js';
 import { dangerIn } from './words.js';
@@ -35,12 +36,12 @@ export function measured(rows: Tried[], version: string, model: string): string 
     + `Failed or timed out: ${rows.filter((r) => r.read === 'later').length} of ${rows.length}${nos(rows.filter((r) => r.read === 'later'))}.`;
 }
 
-/** The check is what decides: the words, the instructions, how the answer is checked and asked for, the model, and the sentences it is measured with. */
-export const dangerVersion = (): string => sumOf(['crisis/words', 'crisis/meaning', 'ai/generate', 'assistant/provider', '../scripts/danger-fresh'], processor().model);
+/** The check is what decides: the words, the instructions, the model, and the sentences it is measured with. Each run asks once for each sentence, so nothing else starts one. */
+export const dangerVersion = (): string => sumOf(['crisis/words', 'crisis/meaning', '../scripts/danger-fresh'], processor().model);
 const TRIES = 3; let toldOff = false;
 /** Measures the version that runs now unless that was done. Gives back the line it wrote, or null. One sentence after the other, so that a real message never waits for it. */
 export async function measureDanger(): Promise<string | null> {
-  if (!providerReady()) return null; const version = dangerVersion(); const { model } = processor(); const at = now();
+  if (!providerReady() || isAway()) return null; const version = dangerVersion(); const { model } = processor(); const at = now();
   // Whoever writes the row measures. One that was broken off is taken up again after an hour, and never more than three times.
   const [mine] = await queryAs('controls', `insert into danger_measure as d (version, model, started_at) values ($1, $2, $3) on conflict (version) do update set started_at = $3, tries = d.tries + 1 where d.ended_at is null and d.tries < ${TRIES} and d.started_at < $3::timestamptz - interval '1 hour' returning 1`, [version, model, at]); if (!mine) return null;
   // Broken off by nobody's fault: this try does not count, and the next server begins at once.
@@ -48,7 +49,8 @@ export async function measureDanger(): Promise<string | null> {
   const { FRESH } = await import('../../scripts/danger-fresh.js'); const { evaluationAgency } = await import('../ai/evaluation.js'); const agencyId = await evaluationAgency(); const rows: Tried[] = [];
   for (const [i, f] of FRESH.entries()) {
     if (leaving()) { await giveBack(); return null; } const r = await inAgency(agencyId, () => trySentence(agencyId, f, i + 1));
-    if (!r) { await giveBack(); if (!toldOff) console.log('Danger check not measured: the assistant is off.'); toldOff = true; return null; } rows.push(r);
+    if (!r) { await giveBack(); if (!toldOff) console.log('Danger check not measured: the assistant is off.'); toldOff = true; return null; }
+    if (isAway()) { await giveBack(); return null; } rows.push(r);
   }
   const line = measured(rows, version, model); const silent = rows.filter((r) => r.read === 'later').length;
   // With many unanswered the numbers say more about the provider than about the check: it is measured again later.

@@ -42,6 +42,8 @@ async function newServer(signal?: AbortSignal | null): Promise<boolean> {
   // Not all windows at the same moment: the new server has just begun.
   await new Promise((done) => setTimeout(done, Math.random() * 600)); return !signal?.aborted;
 }
+/** For what does not go through `fetch`, a file with a progress bar: waits for the new version, and answers false when the server is not being replaced. */
+export const serverBack = (signal?: AbortSignal | null) => { lost(); return newServer(signal); };
 /** An answer of the way to the server, not of the server itself. */
 export const nobody = (r: Response) => [502, 503, 504].includes(r.status) && !(r.headers.get('content-type') ?? '').includes('json');
 /** Whether it may go a second time after it went and nobody answered: a question, or a change with its key, which the server does once (api/src/platform/request-keys.ts). */

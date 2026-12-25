@@ -11,6 +11,7 @@ import { audit } from '../../platform/audit.js';
 import { complete, processor, ProviderError, type ChatMessage, type ToolCall } from './provider.js';
 import { citationProblems, citedIn, fallback, readsIn } from '../guidance/citations.js';
 import { addMessage, conversationOf, history, type Shown, type Step } from './store.js';
+import { isAway } from './away.js';
 import { assertAssistant } from './settings.js';
 import { ordersInside } from '../ai/orders.js';
 import { GENDERED, noDash } from './wording.js';
@@ -257,7 +258,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     }
   } catch (e) {
     const stopped = abort.signal.aborted; status = stopped ? 'stopped' : 'failed'; const detail = e instanceof Error ? e.message : String(e); if (!stopped) console.error('Assistant:', detail);
-    error = stopped ? aiText('stopped') : e instanceof HttpError ? e.message : aiText('assistant_unreachable');
+    error = stopped ? aiText('stopped') : e instanceof HttpError ? e.message : aiText(isAway() ? 'away' : 'assistant_unreachable');
     await closeOpenCalls(conversationId, () => JSON.stringify({ error: stopped ? 'The person stopped this.' : 'This step did not finish.' })).catch(() => undefined); await addMessage(conversationId, null, [{ kind: 'error', text: error }]).catch(() => undefined); emit({ type: 'shown', item: { kind: 'error', text: error } }); if (!stopped && !(e instanceof HttpError)) error = detail.slice(0, 500);
   } finally {
     running.delete(conversationId);

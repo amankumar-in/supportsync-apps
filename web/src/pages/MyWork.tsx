@@ -93,7 +93,7 @@ export function MyWork() {
     switch (key) {
       case 'tasks': return { key: `t:${r.id}`, section: key, title: String(r.subject), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : null, tag: String(r.due_date) < today ? 'Overdue' : 'Today', row: r };
       case 'clocks': return { key: `c:${r.id}`, section: key, title: String(r.title), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : 'warn', tag: r.confirmed ? LABELS[String(r.label)] ?? String(r.label ?? '') : 'Not confirmed', row: r };
-      case 'acknowledge': return { key: `a:${r.id}`, section: key, title: `${String(r.number)}: ${r.origin === 'plan_assignment_file' ? 'plan assignment' : 'referral'}`, who: privacy ? who : `${String(r.last_name ?? '')}, ${String(r.first_name ?? '')}`, when: r.acknowledge_by ? String(r.acknowledge_by) : null, tone: r.acknowledge_by && String(r.acknowledge_by) < today ? 'bad' : null, tag: r.acknowledge_by ? 'Acknowledge by' : 'Received', row: r };
+      case 'acknowledge': return { key: `a:${r.id}`, section: key, title: `${String(r.number)}: ${r.origin === 'plan_assignment_file' ? 'plan assignment' : 'referral'}`, who, when: r.acknowledge_by ? String(r.acknowledge_by) : null, tone: r.acknowledge_by && String(r.acknowledge_by) < today ? 'bad' : null, tag: r.acknowledge_by ? 'Acknowledge by' : 'Received', row: r };
       case 'responses': return { key: `r:${r.id}`, section: key, title: String(r.title), who, when: String(r.responded_on), tone: null, tag: 'Unverified', row: r };
       case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact yet', who, when: null, tone: Number(r.contact_overdue_days) > 0 || !r.last_contact_on ? 'bad' : null, tag: r.next_attempt_on && String(r.next_attempt_on) <= today ? 'Attempt due' : Number(r.contact_overdue_days) > 0 ? `${count(Number(r.contact_overdue_days), 'day')} overdue` : null, row: r };
       case 'proxies': return { key: `p:${r.id}`, section: key, title: 'Representative access ends', who, when: String(r.expires_on), tone: 'warn', tag: null, row: r };
@@ -149,7 +149,7 @@ export function MyWork() {
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
                   {byWork(i)
-                    ? <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name) : i.title}</span>{i.who && <small>{i.who}</small>}</span>
+                    ? <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name, i.row.legal_first) : i.title}</span>{i.who && <small>{i.who}</small>}</span>
                     : <span className="dy-what"><span>{i.who}</span><small>{[i.title, i.section === 'noContact' ? reach(i.row) : ''].filter(Boolean).join(' · ')}</small></span>}
                   {i.tag && !['Overdue', 'Today'].includes(i.tag) ? <Status tone={i.tag === 'Not confirmed' ? 'warn' : 'none'}>{i.tag}</Status> : <span />}
                   {i.when ? (i.tone === 'bad' ? <Status tone="bad">Due {dayjs(i.when).format('MMM D')}</Status> : <span className="dy-date">{i.when === today ? 'Today' : dayjs(i.when).format('MMM D')}</span>) : <span />}

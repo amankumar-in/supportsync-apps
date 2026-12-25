@@ -26,7 +26,7 @@ export function QualityPage() {
       <DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No quality measures' }} columns={[
         { title: 'Measure', render: (_, m) => <><strong>{m.name}</strong>{m.id && <small className="qm-id">{m.id}{m.version}</small>}</> },
         { title: 'Rate', align: 'right', render: (_, m) => { const ok = onTarget(m, m.rate, m.target); return <span className={ok === false ? 'qm-rate qm-low' : 'qm-rate'}>{pct(m.rate)}</span>; } },
-        { title: 'Target', align: 'right', render: (_, m) => (m.target === null ? '' : `${m.higher ? '' : 'up to '}${m.target}%`) }, { title: 'Last year', align: 'right', render: (_, m) => pct(m.last_year) },
+        ...(data?.measures.some((m) => m.target !== null) ? [{ title: 'Target', align: 'right' as const, render: (_: unknown, m: Row) => (m.target === null ? '' : `${m.higher ? '' : 'up to '}${m.target}%`) }] : []), { title: 'Last year', align: 'right', render: (_, m) => pct(m.last_year) },
         { title: 'Eligible', align: 'right', render: (_, m) => `${m.eligible} ${m.eligible === 1 ? m.unit.slice(0, -1) : m.unit}` }, { title: 'Gaps', align: 'right', render: (_, m) => (m.gap ? <Tag color="gold">{m.gap}</Tag> : 'None') }, { title: 'Not counted', align: 'right', render: (_, m) => m.exception + m.excluded || '' },
       ]} />
       <p className="qm-note">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p>

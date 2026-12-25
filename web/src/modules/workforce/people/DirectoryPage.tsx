@@ -1,7 +1,8 @@
 // Staff › Directory. Follows the BambooHR employee directory: one row per person with photo, title and contact,
 // search and filters.
 import { EnforceNotice, useClearanceList } from './Clearance';
-import { App, Button, Input, Select, Skeleton, Typography } from 'antd';
+import { App, Button, Input, Popover, Select, Skeleton, Typography } from 'antd';
+import { useSize } from '../../../ui/size';
 import { StartImport } from '../../imports/StartImport';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
@@ -50,7 +51,7 @@ export function DirectoryPage() {
     const text = q.trim().toLowerCase();
     return !text || [p.name, p.preferred_name, p.job_title, p.department, p.email, p.team_name, p.site_name, p.npi, p.external_organization].some((v) => String(v ?? '').toLowerCase().includes(text));
   });
-  const clearance = useClearanceList();
+  const clearance = useClearanceList(); const phone = useSize() === 'phone';
   const tagNames = (meta.picklists.find((l) => l.key === 'sensitive_tag')?.options ?? []).map((o) => ({ value: o.value, label: o.label })); const seesTags = people.some((p) => p.tags !== undefined);
   const set = Object.fromEntries(FILTERS.flatMap((k) => { const v = params.get(k); return v ? [[k, v]] : []; })); const some = Object.keys(set).length > 0;
   const apply = (id?: string) => { setChosen(id); const found = views.data?.views.find((v) => v.id === id); put(Object.fromEntries(FILTERS.map((k) => { const f = found?.config.filters?.find((x) => x.field === k); return [k, f ? String(f.value) : undefined]; }))); };
@@ -72,6 +73,18 @@ export function DirectoryPage() {
     ...(clearance.data?.people.length ? [{ title: 'Clearance', key: 'cleared', render: (_: unknown, p: Person) => { const c = clearance.data!.people.find((x) => x.user_id === p.user_id); return !c ? '' : c.cleared ? <Status tone="good">Cleared</Status> : <Status tone={clearance.data!.enforced ? 'bad' : 'warn'}>{`Not cleared (${c.missing})`}</Status>; } }] : []),
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
+  // A column that nobody listed has anything in is left out.
+  const filled: Record<string, (p: Person) => unknown> = { team_name: (p) => p.team_name, supervisor: (p) => p.supervisor_name, caseload: (p) => p.caseload || p.caseload_capacity != null, phone: (p) => p.work_phone, start: (p) => p.start_date };
+  const seen = columns.filter((c) => { const has = filled[String(c.key ?? (c as { dataIndex?: string }).dataIndex)]; return !has || shown.some((p) => Boolean(has(p))); });
+  const chosenCount = [role, program, language, site, tag].filter(Boolean).length + (status === 'current' ? 0 : 1);
+  const choices = <>
+    <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={filter('role')} options={roles} />
+    <Select allowClear placeholder="Program" aria-label="Program" value={program} onChange={filter('program')} popupMatchSelectWidth={false} options={(programs.data?.rows ?? []).map((p) => ({ value: p.id, label: p.name }))} />
+    <Select allowClear placeholder="Language" aria-label="Language" value={language} onChange={filter('language')} options={languages} />
+    {sites.length > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={site} onChange={filter('site')} options={sites} />}
+    {seesTags && <Select allowClear placeholder="Sensitive tag" aria-label="Sensitive tag" value={tag} onChange={filter('tag')} popupMatchSelectWidth={false} options={tagNames} />}
+    <Select aria-label="Status" value={status} onChange={(v: string) => filter('status')(v === 'current' ? undefined : v)} options={[{ value: 'current', label: 'Current' }, { value: 'invited', label: 'Invited' }, { value: 'external', label: 'External' }, { value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }, { value: 'former', label: 'Inactive' }, { value: 'all', label: 'All' }]} />
+  </>;
   return (
     <StaffPageFrame title="Directory" actions={can('setup.users') && <>{can('data.import') && <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)}>Import</Button>}{can('data.export') && shown.length > 0 && <Button loading={saving} onClick={() => void download()}>Export</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
       {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
@@ -79,19 +92,14 @@ export function DirectoryPage() {
           <EnforceNotice />
           <div className="wf-filters">
             <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" defaultValue={q} onChange={(e) => put({ q: e.target.value || undefined })} />
-            <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={filter('role')} options={roles} />
-            <Select allowClear placeholder="Program" aria-label="Program" value={program} onChange={filter('program')} popupMatchSelectWidth={false} options={(programs.data?.rows ?? []).map((p) => ({ value: p.id, label: p.name }))} />
-            <Select allowClear placeholder="Language" aria-label="Language" value={language} onChange={filter('language')} options={languages} />
-            {sites.length > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={site} onChange={filter('site')} options={sites} />}
-            {seesTags && <Select allowClear placeholder="Sensitive tag" aria-label="Sensitive tag" value={tag} onChange={filter('tag')} popupMatchSelectWidth={false} options={tagNames} />}
-            <Select aria-label="Status" value={status} onChange={(v: string) => filter('status')(v === 'current' ? undefined : v)} options={[{ value: 'current', label: 'Current' }, { value: 'invited', label: 'Invited' }, { value: 'external', label: 'External' }, { value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }, { value: 'former', label: 'Inactive' }, { value: 'all', label: 'All' }]} />
+            {phone ? <Popover trigger="click" placement="bottomRight" content={<div className="wf-filters wf-filters-held">{choices}</div>}><Button icon={<Icon name="filter" />}>Filter{chosenCount > 0 && ` (${chosenCount})`}</Button></Popover> : choices}
             {Boolean(views.data?.views.length) && <Select allowClear placeholder="Saved views" aria-label="Saved views" popupMatchSelectWidth={false} value={chosen} onChange={apply} options={(views.data?.views ?? []).map((v) => ({ value: v.id, label: v.name }))} />}
             {some && !chosen && <Button type="link" onClick={() => setNaming(true)}>Save view</Button>}
             {view?.mine && <Button type="link" onClick={() => remove(view)}>Delete view</Button>}
             {some && <Button type="link" onClick={() => apply(undefined)}>Clear filters</Button>}
             <Typography.Text type="secondary">{shown.length} {shown.length === 1 ? 'person' : 'people'}</Typography.Text>
           </div>
-          <DataTable<Person> opens={{ to: (p) => `/workforce/staff/${p.user_id}` }} rowKey="user_id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
+          <DataTable<Person> opens={{ to: (p) => `/workforce/staff/${p.user_id}` }} rowKey="user_id" size="middle" columns={seen} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
         </>
       )}
       {naming && <ViewDialog object="staff_profile" config={{ filters: Object.entries(set).map(([field, value]) => ({ field, op: 'eq', value })) }} onClose={() => setNaming(false)} onSaved={(id) => { setChosen(id); void views.refetch(); }} />}

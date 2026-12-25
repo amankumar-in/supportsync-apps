@@ -15,6 +15,7 @@ import { addBusinessDays } from '../../workflow/calendar.js';
 import { agencySetup } from '../../workflow/store.js';
 import { consoleAudit, type Operator } from '../access.js';
 import { getSetting, listCells, setSetting } from '../readiness/cells.js';
+import { joinSetupSteps, markSetupStep, tickSetupSteps } from './setup-steps.js';
 import { legalPack, loadQuestionnaire } from '../readiness/questionnaire.js';
 import { platformInfo } from '../tenant-info.js';
 import { DEFAULT_TEMPLATE, isOpen, projectHealth, templateProblem, type AutoKey, type Side, type TaskStatus, type TemplateStage } from './template.js';
@@ -29,6 +30,7 @@ registerDdl(
      title text not null, description text, side text not null, link text, auto_key text, required boolean not null default true, assignee_name text, assignee_email text, due_on date,
      status text not null default 'not_started', completed_at timestamptz, completed_by text, automatic boolean not null default false, updated_at timestamptz not null)`,
   `alter table ob_project add column if not exists handover jsonb`,
+  `alter table ob_project add column if not exists setup_joined_at timestamptz`,
   `create index if not exists ob_task_project_idx on ob_task (project_id, stage_position, position)`,
   `create table if not exists ob_note (id uuid primary key default gen_random_uuid(), project_id uuid not null references ob_project(id) on delete cascade, task_id uuid references ob_task(id) on delete cascade, at timestamptz not null, by_name text not null, side text not null, internal boolean not null default false, body text not null)`,
   // Plans made before these two steps opened the right page.
@@ -110,6 +112,7 @@ async function facts(agencyId: string, wanted: Set<AutoKey>): Promise<Set<AutoKe
 }
 
 export async function refreshProject(projectId: string, agencyId: string): Promise<void> {
+  await tickSetupSteps(projectId, agencyId);
   const open = (await tasksOf(projectId)).filter((x) => x.auto_key && isOpen(x.status));
   if (!open.length) return;
   const known = await facts(agencyId, new Set(open.map((x) => x.auto_key!)));
@@ -142,6 +145,7 @@ async function find(where: { agencyId?: string; token?: string }): Promise<Proje
 
 export async function projectView(where: { agencyId?: string; token?: string }, side: Side) {
   const project = await find(where);
+  await joinSetupSteps(project.id);
   if (project.status === 'active') await refreshProject(project.id, project.agency_id);
   // The clearance step names what this agency itself requires, as it has it set today.
   const needs = (await (await import('../../workforce/clearance.js')).agencyClearance(project.agency_id)).required;
@@ -166,7 +170,7 @@ export async function changeTask(where: { agencyId?: string; token?: string }, t
   if (actor.side === 'client') {
     if (task.side !== 'client') throw badRequest('SupportSync does this step.');
     if (patch.due_on !== undefined || patch.title !== undefined || patch.description !== undefined || patch.status === 'not_needed') throw badRequest('Ask SupportSync to change the plan.');
-    if (patch.status === 'done' && task.auto_key && !['members'].includes(task.auto_key)) throw badRequest('This step completes when the work in the product is done.');
+    if (patch.status === 'done' && task.auto_key && !['members'].includes(task.auto_key) && !task.auto_key.startsWith('setup:')) throw badRequest('This step completes when the work in the product is done.');
   }
   if (project.status === 'complete') throw badRequest('This onboarding project is complete.');
   const next = { ...task, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) } as TaskRow;
@@ -175,6 +179,7 @@ export async function changeTask(where: { agencyId?: string; token?: string }, t
   await query(`update ob_task set status = $2, assignee_name = $3, assignee_email = $4, due_on = $5, title = $6, description = $7, updated_at = $8,
       completed_at = case when $2 = 'done' then coalesce(completed_at, $8) end, completed_by = case when $2 = 'done' then coalesce(completed_by, $9) end, automatic = case when $2 = 'done' then automatic else false end where id = $1`,
     [taskId, next.status, next.assignee_name || null, next.assignee_email || null, next.due_on || null, next.title.trim(), next.description || null, now(), actor.name]);
+  if (next.status !== task.status && task.auto_key?.startsWith('setup:')) await markSetupStep(project.agency_id, task.auto_key, next.status === 'done' ? actor.name : null);
   if (next.status !== task.status) await logTo(project, actor, finished ? `Completed "${task.title}".` : `Changed "${task.title}" to ${{ not_started: 'not started', in_progress: 'in progress', done: 'done', not_needed: 'not needed' }[next.status]}.`);
   if (finished && actor.side === 'client') await tellOwner(project, `${project.agency_name}: ${task.title}`, `${actor.name} completed this onboarding step.`);
 }

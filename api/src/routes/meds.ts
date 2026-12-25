@@ -20,6 +20,7 @@ import { directions, planProblem, amountText, MEASURED } from '../modules/meds/r
 import { medSettings, saveMeds } from '../modules/meds/settings.js';
 import * as supply from '../modules/meds/supply.js';
 import { installMeds, runMedsJobs } from '../modules/meds/work.js';
+import { installOnFile } from '../platform/on-file.js';
 import { every, type Job } from '../lib/jobs.js';
 
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const at = z.iso.datetime({ offset: true }); const words = (n = 500) => z.string().trim().min(1).max(n); const maybe = (n = 1000) => z.string().trim().max(n).nullish().transform((v) => v || null); const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -36,7 +37,7 @@ const orderBody = z.object({
 const doseBody = z.object({ order_id: uuid, due_at: at.nullish(), outcome: words(40), at: at.nullish(), amount: z.number().positive().max(100_000).nullish(), site: maybe(60), reason: maybe(500), notified: maybe(200), observed: maybe(), symptoms: maybe(500), prescriber_called_at: at.nullish(), prescriber_directions: maybe(), readings: z.record(z.string(), z.number().nullable()).nullish(), supply_id: uuid.nullish(), second_id: words(80).nullish(), wasted: z.number().min(0).max(100_000).nullish(), paper: z.boolean().default(false), given_by_name: maybe(160) });
 
 export async function medRoutes(app: FastifyInstance) {
-  installMeds();
+  installMeds(); installOnFile();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
     timer = every(() => { runMedsJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Medication checks failed')); }, 5 * 60_000);

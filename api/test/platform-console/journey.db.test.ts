@@ -19,7 +19,7 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
   const setNow = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
   const one = async <T extends Record<string, unknown>>(text: string, params: unknown[] = []) => (await db.query<T>(text, params))[0]!;
   const visitor = { first_name: 'Zztest', last_name: 'Prospect', email: `prospect@zz${tag}.test`, phone: '8055550100', organization: `ZZTEST Harbor Care ${tag}`, elapsed_ms: 9000 };
-  const answers = { c_visitor_kind: 'Community care agency', c_staff_count: '11 to 25', c_programs: ['Enhanced Care Management (ECM)', 'Doula services'] };
+  const answers = { c_visitor_kind: 'Community care agency', c_staff_count: '11 to 25', c_programs: ['Enhanced Care Management (ECM)', 'Doula services'], c_health_plans: ['CenCal'] };
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -105,6 +105,9 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     const opp = await one<{ stage: string; pipeline: string; custom: Record<string, unknown>; next_step_date: string }>(`select * from o_opportunity where id = $1`, [opportunityId]);
     expect(opp).toMatchObject({ stage: 'demo_booked', pipeline: 'new_agency' });
     expect(opp.custom).toMatchObject({ c_visitor_kind: 'community_care_agency', c_programs: ['ecm', 'doula'] });
+    // With no demo that set plans up, the sale itself names what to open (R-192).
+    const { saleFacts } = await import('../../src/modules/platform-console/tenants/sale-facts.js');
+    expect((await saleFacts(opportunityId))!.cells).toEqual([{ planId: 'P06', program: 'ECM' }, { planId: 'P06', program: 'DOULA' }]);
     eventId = (await one<{ id: string }>(`select id from o_calendar_event where opportunity_id = $1`, [opportunityId])).id;
     // The same person books again: no second organization or sale.
     const later = slots.slots.find((s) => s.start.slice(0, 10) > start.slice(0, 10))!.start;
@@ -189,6 +192,13 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     const agency = await provision.provisionAgency({ name: visitor.organization, slug: `zztest-live-${tag}`, kind: 'production', packageKey: 'full', packageTo: '2028-01-31', orderReference: 'ZZ-ORDER-1', baaReference: 'ZZ-BAA-1', admin: { name: 'Zztest Admin', email: `admin@zz${tag}.test` }, cells: [{ planId: 'P06', program: 'ECM' }], requestId: request!.id }, operator);
     agencyId = agency.id; made.push(agencyId);
     expect((await one<{ started_on: string }>(`select started_on::text as started_on from ob_project where agency_id = $1`, [agencyId])).started_on).toBe(sold!.started_on);
+    // The plan is the one list: the setup steps it did not hold have joined it, none of them twice, and the agency ticks one (R-053).
+    const view = await projects.projectView({ agencyId }, 'client');
+    expect(view.tasks.filter((x) => x.auto_key?.startsWith('setup:')).map((x) => x.auto_key!.slice(6)).sort()).toEqual(['branding', 'defaults', 'hours', 'layouts', 'names', 'packages', 'payers', 'referral_backup', 'roles', 'security', 'templates']);
+    const names = view.tasks.find((x) => String(x.auto_key) === 'setup:names')!;
+    await projects.changeTask({ agencyId }, names.id, { status: 'done' }, { name: 'Zztest Admin', side: 'client' });
+    expect((await one<{ by: string }>(`select settings->'setup_steps'->'names'->>'by' as by from agency where id = $1`, [agencyId])).by).toBe('Zztest Admin');
+    expect((await projects.projectView({ agencyId }, 'client')).tasks.filter((x) => x.auto_key?.startsWith('setup:'))).toHaveLength(11);
     expect(agency.inviteUrl).toContain('/invite/'); expect(agency.questionnaireUrl).toContain('/questionnaire/');
     expect((await one<{ to: string }>(`select to_address as to from outbox_message where agency_id = $1 and kind = 'staff_invitation'`, [agencyId]).catch(() => one<{ to: string }>(`select "to" from outbox_message where agency_id = $1 and kind = 'staff_invitation'`, [agencyId]))).to).toBe(`admin@zz${tag}.test`);
     expect((await cells.listCells(agencyId))).toHaveLength(1);

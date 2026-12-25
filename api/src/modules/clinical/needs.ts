@@ -80,7 +80,7 @@ defineAction({
     if (n.diagnosis_id) throw badRequest('A code is already confirmed for this need.');
     const found = await codeOn(i.code, todayOf(ctx));
     if (!found?.billable) throw fieldError('code', 'That is not a complete ICD-10 code for today.');
-    const d = await createRecord(ctx, 'diagnosis', { member_id: n.member_id, episode_id: n.episode_id ?? null, kind: 'social_need', code: found.code, description: found.description, status: 'active', diagnosed_on: todayOf(ctx) });
+    const d = await createRecord(ctx, 'diagnosis', { member_id: n.member_id, episode_id: n.episode_id ?? null, kind: 'social_need', code: found.code, description: found.description, status: 'active', diagnosed_on: todayOf(ctx) }, { decided: true });
     await sysUpdate(ctx, 'identified_need', n.id, { status: 'accepted', code: found.code, code_confirmed_by: ctx.user.id, diagnosis_id: d.id, decided_by: n.decided_by ?? ctx.user.id, decided_on: n.decided_on ?? todayOf(ctx) });
     return { id: n.id, diagnosisId: d.id };
   },

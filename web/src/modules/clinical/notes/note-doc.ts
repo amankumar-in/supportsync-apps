@@ -22,7 +22,7 @@ const text = (v: unknown): v is string => typeof v === 'string' && v.trim() !== 
 const isWords = (f: FormField) => f.type === 'long_text' && !f.sensitive && !f.readOnly && !f.wordingPending;
 export const templateHas = (def: FormDefinition | null, key: string) => Boolean(def?.pages.some((p) => p.sections.some((s) => s.fields.some((f) => f.key === key))));
 
-export interface NoteLook { edit: boolean; template: FormDefinition | null; evaluation: FormEvaluation | null; /** The plan is a section only when it is used or asked for. */ plan: boolean; comments: Set<string> }
+export interface NoteLook { edit: boolean; template: FormDefinition | null; evaluation: FormEvaluation | null; /** The plan is a section only when it is used or asked for. */ plan: boolean; comments: Set<string>; /** A file was taken off this note. */ removed?: boolean }
 const tidy = (blocks: JSONContent[], open: Set<string>): JSONContent[] => blocks.map((b) => ({ ...b, ...(b.marks ? { marks: b.marks.filter((m) => m.type !== 'comment' || open.has(String(m.attrs?.id))) } : {}), ...(b.content ? { content: tidy(b.content, open) } : {}) }));
 
 export function noteDoc(note: NoteRow, words: NoteWords, look: NoteLook, /** What this window typed since the page came. */ typed: (field: string) => JSONContent[] | undefined): JSONContent {
@@ -56,7 +56,7 @@ export function noteDoc(note: NoteRow, words: NoteWords, look: NoteLook, /** Wha
   }
   if (!templateHas(template, 'plan') && (look.plan || has('plan'))) { slot('text', 'plan'); part('plan', { hint: 'What was agreed for the time until the next contact' }); }
   if (edit || (note.next_steps ?? []).length) { slot('h', 'Next steps'); slot('steps'); }
-  if (edit || (note.attached ?? []).length) { if ((note.attached ?? []).length) slot('h', 'Attached'); slot('attached'); }
+  if (edit || look.removed || (note.attached ?? []).length) { if (look.removed || (note.attached ?? []).length) slot('h', 'Attached'); slot('attached'); }
   if (note.visit_id) { slot('h', 'Telehealth visit'); slot('visit'); }
   return { type: 'doc', content: out };
 }

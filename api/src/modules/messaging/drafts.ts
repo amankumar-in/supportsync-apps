@@ -41,7 +41,7 @@ export async function saveDraft(ctx: Ctx, input: DraftInput): Promise<Pick<Draft
 /** Whoever the conversation is with on our side hears that a shared draft waits. */
 async function tellTeam(ctx: Ctx, threadId: string): Promise<void> {
   const thread = await threadFor(ctx, threadId); await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
-  if (thread.assignee_id && thread.assignee_id !== ctx.user.id) await notify(ctx.agency.id, thread.assignee_id, { event: 'message.reply', kind: 'message', title: `${ctx.user.name} shared a draft: ${thread.subject}`, link: `/inbox?c=${threadId}` });
+  if (thread.assignee_id && thread.assignee_id !== ctx.user.id) await notify(ctx.agency.id, thread.assignee_id, { event: 'message.reply', kind: 'message', title: `${ctx.user.name} shared a draft in your conversation`, link: `/inbox?c=${threadId}` });
 }
 
 export async function removeDraft(ctx: Ctx, id: string): Promise<void> { const row = await mayOpen(ctx, id); await query(`delete from msg_draft where id = $1`, [row.id]); }
