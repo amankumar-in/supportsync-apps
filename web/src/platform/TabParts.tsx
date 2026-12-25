@@ -1,3 +1,4 @@
+import { Button, Dropdown, type MenuProps } from 'antd';
 // One tab of a record that holds several parts (a person's Care, Health, Profile). Every part stands open in short form under its name, with the few newest
 // rows, its one action and the way to all of it; the few parts that are small or are the point of the tab stand in full. "All ..." and old links (?sub=, or
 // ?tab=<part>) open a part alone, with the way back. Precedents: the chart summary of Elation and the record overview of Attio and Healthie: short lists
@@ -23,6 +24,16 @@ export function Glance({ title, count, action, all, rows, empty, loading, total,
       )}
       {!loading && <Link className="rt-all" to={all}>{total && total > rows.length ? `All ${total} ${name}` : `Open ${name}`}</Link>}
     </Panel>
+  );
+}
+
+/** A part with nothing to list: its name, what is known about that, and one plus that opens what can be done. */
+export function EmptyRow({ name, state, warn, items }: { name: string; state: string; warn?: boolean; items: NonNullable<MenuProps['items']> }) {
+  return (
+    <p className="rt-empty">
+      <b>{name}</b><span className={warn ? 'is-warn' : undefined}>{state}</span>
+      {items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}><Button type="text" icon={<Icon name="plus" />} aria-label={`Add to ${name}`} /></Dropdown>}
+    </p>
   );
 }
 

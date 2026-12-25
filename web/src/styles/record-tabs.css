@@ -20,3 +20,7 @@
 .rt-parts .ov-what { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--ss-12); }
 .rt-parts .ov-what > :first-child { flex: 0 1 auto; white-space: normal; }
 .rt-parts .ov-what small { flex: 0 1 auto; }
+
+.rt-empty { display: flex; align-items: center; gap: var(--ss-12); min-height: 44px; margin: 0; border-bottom: 1px solid var(--ss-line); }
+.rt-empty span { flex: 1; min-width: 0; color: var(--ant-color-text-secondary); }
+.rt-empty span.is-warn { color: var(--ss-warn); }

@@ -1,5 +1,6 @@
 // Vital signs as a flowsheet: one line per measurement, the latest readings side by side, the normal range with its source, and the chart of the chosen
 // line. A reading outside the range is marked with a word, never by color alone. Precedent: the vitals flowsheet of Epic.
+import { EmptyRow } from '../../../platform/TabParts';
 import { Button, Drawer, Tooltip } from 'antd';
 import { useState } from 'react';
 import { agencyToday, formatClock, formatDate, formatDateTime, zoned } from '../../../lib/format';
@@ -28,8 +29,9 @@ export function Vitals({ chart, onAdd, onEdit }: { chart: ChartView; onAdd: () =
   const cell = (r: RecordRow, l: Line) => { const flag = v.readings[r.id]?.flags[l.key] ?? (l.second ? v.readings[r.id]?.flags[l.second] : undefined); const share = l.growth ? v.readings[r.id]?.percentiles?.[l.growth] : null; return has(r[l.key]) ? <span className={flag ? 'hr-out' : undefined}>{words(r, l)}{flag && <small>{flag === 'high' ? 'High' : 'Low'}</small>}{share != null && <small className="hr-share">Percentile {share}</small>}</span> : null; };
   const when = (r: RecordRow) => { const day = formatDate(r.taken_at); return <Button type="link" size="small" onClick={() => onEdit(r)} aria-label={`Readings of ${formatDateTime(r.taken_at)}`}>{day === formatDate(today) ? `Today, ${formatClock(r.taken_at)}` : day}</Button>; };
   const points = (key: string) => v.recent.filter((r) => has(r[key])).map((r) => ({ on: zoned(r.taken_at).format('YYYY-MM-DD'), value: Number(r[key]) })).reverse();
+  if (!v.recent.length) return <EmptyRow name="Vital signs" state="None recorded" items={can('vital_sign.create') ? [{ key: 'add', label: 'Add vital signs', onClick: onAdd }] : []} />;
   return (
-    <Section title="Vital signs" extra={<span className="hr-acts"><MoreActions items={v.recent.length ? [{ key: 'all', label: 'All readings', onClick: () => setAll(true) }] : []} />{can('vital_sign.create') && <Button icon={<Icon name="plus" />} onClick={onAdd}>Add vital signs</Button>}</span>}>
+    <Section title="Vital signs" extra={<span className="hr-acts"><MoreActions items={v.recent.length ? [{ key: 'all', label: 'All readings', onClick: () => setAll(true) }] : []} />{can('vital_sign.create') && <Button type="text" icon={<Icon name="plus" />} onClick={onAdd}>Add vital signs</Button>}</span>}>
       {!lines.length ? <p className="hr-none">No vital signs</p> : (
         <>
           <DataTable<Line> rowKey="key" dataSource={lines} pagination={false} opens={{ run: (l) => setChosen(l.key === chosen ? null : l.key) }} rowClassName={(l) => (l.key === chosen ? 'is-chosen' : '')} columns={[
