@@ -153,7 +153,9 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     const other = movable[i + dir];
     if (!other) return;
     await api(`/api/tasks/my/sections/${s.id}`, { method: 'PATCH', json: { position: other.position } });
-    await api(`/api/tasks/my/sections/${other.id}`, { method: 'PATCH', json: { position: s.position } });
+    // Both move or neither: a refused second step puts the first one back, so that no two sections share a place.
+    try { await api(`/api/tasks/my/sections/${other.id}`, { method: 'PATCH', json: { position: s.position } }); }
+    catch (e) { await api(`/api/tasks/my/sections/${s.id}`, { method: 'PATCH', json: { position: s.position } }).catch(() => undefined); void message.error(e instanceof Error ? e.message : 'Could not save.'); }
     actions.refresh();
   };
   const deleteSection = (s: Section) => modal.confirm({
