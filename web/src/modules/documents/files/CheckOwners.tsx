@@ -39,7 +39,7 @@ export function CheckOwners() {
         { title: 'Added', render: (_, f) => `${formatDateTime(f.added_on)}${f.added_by ? ` by ${f.added_by}` : ''}` },
         {
           key: 'do', title: '', render: (_, f) => (
-            <Space wrap>
+            <Space>
               <Button size="small" loading={busy === f.id} onClick={() => modal.confirm({ title: `Move to ${f.member}?`, content: `“${f.name}” will open only to people who can open ${f.member}’s record.`, okText: 'Move', onOk: () => decide(f, f.member_id) })}>Move to member</Button>
               <Button size="small" type="text" disabled={busy === f.id} onClick={() => modal.confirm({ title: 'Keep as an agency document?', content: `“${f.name}” stays open to everyone who can see agency documents.`, okText: 'Keep', onOk: () => decide(f, null) })}>Keep</Button>
             </Space>
