@@ -4,7 +4,7 @@
 .pg-about:has(> .vs-about) { overflow-x: clip; }
 .vs-about > span { position: relative; padding-inline-start: var(--ss-16); }
 .vs-about > span::before { content: '·'; position: absolute; inset-inline-start: 0; width: var(--ss-16); text-align: center; color: var(--ant-color-text-quaternary); }
-.vs-page > .pg-stages { margin: var(--ss-8) 0 var(--ss-16); }
+.vs-page > .pg-stages { margin: var(--ss-16) 0; }
 .vs-words { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
 .vs-know { display: grid; margin: 0; padding: 0; list-style: none; }
 .vs-know > li { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--ss-4) var(--ss-16); padding: 10px 0; border-top: 1px solid var(--ss-line); }

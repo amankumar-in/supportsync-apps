@@ -48,11 +48,10 @@ export function Head({ title: given, status, about, actions, back, photo, tab }:
   return (
     <header ref={self} className="ss-page-head pg-head">
       {back && <Back {...back} />}
-      {typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}
       <div className="pg-head-main">
         {photo}
         <div className="pg-head-words">
-          <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}</div>
+          <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}{typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}</div>
           {about && <div className="pg-about">{about}</div>}
         </div>
       </div>

@@ -8,7 +8,7 @@ import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../lib/api';
-import { agencyToday, count, formatDate, formatPhone } from '../../lib/format';
+import { agencyToday, count, dueWords, formatDate, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
@@ -39,7 +39,7 @@ function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; bu
   const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Link to={`/o/member/${d.member.id}?tab=${PART[s.link] ?? 'case-details'}`}><Button type="primary">{s.action}</Button></Link> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
-  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}{s.rule && <Why rule={s.rule} />}</Lead>;
+  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/^Due (\d{4}-\d{2}-\d{2})/, (_, at: string) => { const w = dueWords(at, d.today); return w.look === 'is-late' ? w.words : `Due ${w.words === 'Today' ? 'today' : w.words}`; }).replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}{s.rule && <Why rule={s.rule} />}</Lead>;
 }
 
 /** The seven core services of an ECM case this month: what a note carries, and what is still missing. */
@@ -126,7 +126,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       <dl className="pg-panel ov-now">{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.late ? 'is-late' : undefined}>{f.value}</dd>{f.note && <dd className="ov-note">{f.note}</dd>}</div>)}</dl>
       <Panel title="Coming up" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {coming.length === 0 ? <p className="ov-none">{d.lead ? 'Nothing else is open' : 'No open tasks'}</p> : (
-          <ul className="ov-rows">{coming.slice(0, 3).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span><span className={r.due && r.due < d.today ? 'ov-date is-late' : 'ov-date'}>{!r.due ? 'No due date' : r.due === d.today ? 'Today' : day(r.due)}</span></li>)}</ul>
+          <ul className="ov-rows">{coming.slice(0, 3).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span>{r.due && <span className={`ov-date ${dueWords(r.due, d.today).look}`}>{dueWords(r.due, d.today).words}</span>}</li>)}</ul>
         )}
         {d.tasks.total > 0 && <Link className={coming.length > 3 ? 'ov-all' : 'ov-all is-phone'} to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
       </Panel>

@@ -64,26 +64,29 @@ export function VisitPage() {
     try { const r = await cal<{ note: { id: string } }>(`/api/calendar/events/${encodeURIComponent(id)}/note`, { json: { occurrence: event.occurrence ?? undefined } }); void refresh(); navigate(`/notes/${r.note.id}`); }
     catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };
-  const end = () => set('complete', can('note.create') && memberId ? write : undefined);
+  // The server makes a visit's note once the visit is completed (its times come from the visit), so ending the visit opens the note in one step.
+  const writes = can('note.create') && Boolean(memberId);
+  const end = () => set('complete', writes ? write : undefined);
   const noShow = () => modal.confirm({ title: 'Mark as no-show?', content: `${name ?? 'The member'} did not come to this visit. The visit closes, and a follow-up follows the agency’s rules for missed visits.`, okText: 'Mark as no-show', onOk: () => set('no_show') });
 
   // The one button of the page: the step that comes now.
   const main = over || !mine ? null
     : now === 'prepare' ? (remote ? <Button type="primary" loading={busy} onClick={() => void set('start')}>{event.location_type === 'phone' ? 'Start call' : 'Start visit'}</Button> : <Button type="primary" loading={busy} onClick={() => void set('check_in')}>Check in</Button>)
       : event.status === 'checked_in' ? <Button type="primary" loading={busy} onClick={() => void set('start')}>Start visit</Button>
-        : event.status === 'in_session' ? <Button type="primary" loading={busy} onClick={() => void end()}>{can('note.create') && memberId ? 'End visit and write note' : 'End visit'}</Button>
+        : event.status === 'in_session' ? <Button type="primary" loading={busy} onClick={() => void end()}>{writes ? 'End visit and write note' : 'End visit'}</Button>
           : now === 'note' && can('note.create') && memberId ? <Button type="primary" loading={busy} onClick={() => void write()}>{note ? 'Continue note' : 'Write note'}</Button>
             : now === 'next' && memberId ? <Link to={`/calendar?new=1&member=${memberId}`}><Button type="primary">Book next visit</Button></Link> : null;
   const lead: Record<Step, [string, string]> = {
     prepare: ['Before the visit', ''],
     check_in: ['Ready for check-in', ''],
-    visit: event.status === 'in_session' ? ['The visit is going on', `Started ${event.started_at ? formatClock(event.started_at) : ''}. End it when you are done; the note opens with what is known filled in.`] : [`${name ?? 'The member'} is here`, `Checked in ${event.checked_in_at ? formatClock(event.checked_in_at) : ''}.`],
+    visit: event.status === 'in_session' ? ['The visit is going on', `Started ${event.started_at ? formatClock(event.started_at) : ''}. Ending it opens the note, with the member, the time, the type and the place filled in.`] : [`${name ?? 'The member'} is here`, `Checked in ${event.checked_in_at ? formatClock(event.checked_in_at) : ''}.`],
     note: note ? ['The note is not signed yet', 'Signing it makes the charge.'] : ['Write the note', 'It opens with the member, the visit’s date, time, type and place filled in.'],
     charge: ['The note is signed', 'The charge is made from the signed note. It is not there yet.'],
     next: ['This visit is finished', charge ? 'The note is signed and the charge is made.' : 'The note is signed.'],
   };
   const born = member?.date_of_birth ? String(member.date_of_birth) : null; const speaks = [member?.spoken_language && member.spoken_language !== 'english' ? option('language', member.spoken_language)?.label : null, member?.interpreter_needed ? 'interpreter needed' : null].filter(Boolean).join(', ');
-  const tasks = (d?.tasks.rows ?? []).filter((t) => t.subject !== d?.lead?.title).slice(0, 3); const needs = (care?.needs ?? []).filter((n) => !n.done); const service = d?.authorizations.service;
+  // Only what the person who holds the visit does there: their own tasks about this member. What the office does (coverage) stands beside, with its button.
+  const tasks = (d?.tasks.rows ?? []).filter((t) => t.subject !== d?.lead?.title && t.assignee_id === meta.user.id).slice(0, 3); const needs = (care?.needs ?? []).filter((n) => !n.done); const service = d?.authorizations.service;
   const label = (list: string, v: string | null | undefined) => (v ? option(list, v)?.label ?? v : '');
   // One list of what this visit is for: the step the case waits for, what the last note left to staff, papers to sign or fill in, the open tasks, and what holds the case.
   type Agreed = { id: string; text: string; kind?: string; done?: boolean; due_date?: string | null };
@@ -93,7 +96,7 @@ export function VisitPage() {
     ...agreed.filter((x) => x.kind !== 'member').map((x) => ({ key: `a-${x.id}`, what: x.text, from: `From the note of ${formatDate(before!.service_date).replace(/, \d{4}$/, '')}`, to: `/notes/${String(before!.id)}`, due: x.due_date ?? null })),
     ...needs.map((n) => ({ key: `n-${n.key}`, what: n.label, from: 'To sign or fill in', to: n.to ?? undefined })),
     ...tasks.map((t) => ({ key: t.id, what: t.subject, from: 'Task', to: `/tasks?task=${t.id}`, due: t.due_date })),
-    ...(d?.holds ?? []).filter((h) => h.kind !== 'Care team').map((h) => ({ key: `h-${h.reason}`, what: h.reason.replace(/\.$/, ''), from: h.kind, to: h.link ?? undefined })),
+    ...(d?.holds ?? []).filter((h) => !['Care team', 'Coverage'].includes(h.kind)).map((h) => ({ key: `h-${h.reason}`, what: h.reason.replace(/\.$/, ''), from: h.kind, to: h.link ?? undefined })),
   ];
   const mapTo = event.location_type !== 'phone' && event.location_type !== 'telehealth' && where && !member?.confidential_address && /\d/.test(where) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}` : null;
   return (
@@ -136,7 +139,7 @@ export function VisitPage() {
           {memberId && !over && (
             <Panel title="Coverage">
               <Facts items={[
-                care?.coverage !== undefined && ['Plan', <span key="c" className={care?.coverage?.active === false ? 'vs-bad' : !care?.coverage ? 'vs-warn' : undefined}>{care?.coverage ? [care.coverage.payer, care.coverage.headline ?? (care.coverage.active ? 'Active' : care.coverage.active === false ? 'Not active' : 'No answer yet')].filter(Boolean).join(', ') : 'Not checked'}</span>],
+                care?.coverage !== undefined && ['Plan', <span key="c" className={care?.coverage?.active === false ? 'vs-bad' : !care?.coverage ? 'vs-warn' : undefined}>{care?.coverage ? [care.coverage.payer, care.coverage.headline ?? (care.coverage.active ? 'Active' : care.coverage.active === false ? 'Not active' : 'No answer yet')].filter(Boolean).join(', ') : 'Not checked'}{(!care?.coverage || care.coverage.active === null) && can('eligibility_check.create') && <> <Link to={`/eligibility?member=${memberId}`}>Check eligibility</Link></>}</span>],
                 service && ['Authorization', `${label('auth_status', service.status)}${service.end_date ? ` until ${formatDate(service.end_date)}` : ''}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}`],
               ]} />
             </Panel>

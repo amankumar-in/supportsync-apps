@@ -332,7 +332,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rc-part > h2 .ss-icon { color: var(--ant-color-text-tertiary); }
 .rc-part > h2 .pg-count { font-weight: 600; }
 .rc-part > .pg-panel-body { padding-top: var(--ss-4); }
-}
 /* The head of a member (modules/members/Head.tsx): who, what must not be missed, the case. */
 .mh { display: grid; gap: 2px; margin-top: 2px; color: var(--ant-color-text-secondary); }
 .mh p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) 0; margin: 0; }

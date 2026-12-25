@@ -840,3 +840,18 @@ main:focus { outline: none; }
 
 /* The question "is it you" takes the place of the dialog that asked for a signature instead of lying on top of it. */
 body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
+
+/* A list (platform/ObjectListPage.tsx): its view is one control, and a row is one line high where its words fit. */
+.ls-view { gap: var(--ss-8); font-weight: 600; }
+.ls-view > small, .ls-view-line > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ls-view-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-24); }
+.ss-page > .ss-table .ant-table-tbody > tr > td, .ss-page .ant-table-wrapper .ant-table-tbody > tr > td { white-space: nowrap; }
+/* One line a row from tablet width on: the number stands beside the name, the day beside the next step. On a phone a row is a card and keeps two lines. */
+@media (min-width: 768px) {
+  .ss-page .ant-table-tbody .ls-name, .ss-page .ant-table-tbody .ls-next { display: flex; align-items: baseline; gap: var(--ss-12); }
+  .ss-page .ant-table-tbody .ls-next > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ss-page .ant-table-tbody .ls-next > small { flex: none; }
+  td.ls-wide { width: 100%; max-width: 0; }
+  th.ls-wide { min-width: 16rem; }
+}
+@media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } }
