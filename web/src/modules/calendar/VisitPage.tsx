@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatClock, formatDate, formatPhone, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useRecord } from '../../lib/records';
+import { useRecord, useRecords } from '../../lib/records';
 import { Stopped } from '../../platform/Stopped';
 import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
@@ -34,6 +34,10 @@ export function VisitPage() {
   const memberId = event?.member_id ?? undefined; const member = useRecord('member', memberId && can('member.view') ? memberId : undefined).data;
   const allergies = useChart(memberId && can('allergy.view') ? memberId : undefined).data?.allergies;
   const d = useCase(memberId ?? '').data; const note = useRecord('note', event?.note_id && can('note.view') ? event.note_id : undefined).data;
+  // What a care manager opens a visit for: the plan's goals and what was agreed at the last contact. Both are read from their records.
+  const plans = useRecords('care_plan', { filters: [{ field: 'member_id', op: 'eq', value: memberId ?? '' }, { field: 'status', op: 'eq', value: 'active' }], pageSize: 1 }, Boolean(memberId) && can('care_plan.view')); const plan = plans.data?.records[0];
+  const goals = useRecords('care_plan_goal', { filters: [{ field: 'care_plan_id', op: 'eq', value: plan?.id ?? '' }, { field: 'status', op: 'in', value: ['not_started', 'in_progress', 'on_hold', 'partly_met', 'not_met'] }], sort: [{ field: 'position', dir: 'asc' }], pageSize: 8 }, Boolean(plan)).data?.records ?? [];
+  const before = useRecords('note', { filters: [{ field: 'member_id', op: 'eq', value: memberId ?? '' }, { field: 'status', op: 'in', value: ['signed', 'cosigned', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 1 }, Boolean(memberId) && can('note.view')).data?.records[0];
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (q.error || !event) return <Stopped error={q.error} onRetry={() => void q.refetch()} to={{ path: '/calendar', label: 'Calendar' }} />;
   // An entry of a restricted case that is not opened, or one that is no appointment, is shown by the calendar, which asks for the reason and has every tool.
@@ -42,7 +46,7 @@ export function VisitPage() {
   const type = event._labels?.appointment_type_id ?? event.title ?? 'Appointment';
   // Somebody is checked in where they arrive at a desk. A call, a video visit and a visit at home or in the community begin when they begin.
   const remote = Boolean(event.location_type) && event.location_type !== 'site';
-  const where = event.location_type === 'phone' ? 'Phone call' : event.location_type === 'telehealth' ? 'Video visit' : event.address || (event.location_type === 'member_home' ? 'Member’s home' : [event._labels?.site_id, event._labels?.room_id].filter(Boolean).join(', ') || option('event_location_type', event.location_type)?.label || null);
+  const where = event.location_type === 'phone' ? 'Phone call' : event.location_type === 'telehealth' ? 'Video visit' : event.address || (event.location_type === 'member_home' ? [member?.street, member?.city].filter(Boolean).join(', ') || 'Member’s home' : [event._labels?.site_id, event._labels?.room_id].filter(Boolean).join(', ') || option('event_location_type', event.location_type)?.label || null);
   const today = zoned().format('YYYY-MM-DD'); const on = zoned(event.start_at).format('YYYY-MM-DD');
   const when = `${on === today ? 'Today' : formatDate(event.start_at)}, ${formatClock(event.start_at)} to ${formatClock(event.end_at)}`;
   const signed = Boolean(note && !['draft', 'in_review'].includes(String(note.status ?? 'draft'))); const charge = care?.charge ?? null; const billable = note ? note.billable !== false : true;
@@ -79,8 +83,19 @@ export function VisitPage() {
     next: ['This visit is finished', charge ? 'The note is signed and the charge is made.' : 'The note is signed.'],
   };
   const born = member?.date_of_birth ? String(member.date_of_birth) : null; const speaks = [member?.spoken_language && member.spoken_language !== 'english' ? option('language', member.spoken_language)?.label : null, member?.interpreter_needed ? 'interpreter needed' : null].filter(Boolean).join(', ');
-  const tasks = (d?.tasks.rows ?? []).filter((t) => t.subject !== d?.lead?.title).slice(0, 3); const last = d?.contacts[0]; const needs = (care?.needs ?? []).filter((n) => !n.done); const service = d?.authorizations.service;
+  const tasks = (d?.tasks.rows ?? []).filter((t) => t.subject !== d?.lead?.title).slice(0, 3); const needs = (care?.needs ?? []).filter((n) => !n.done); const service = d?.authorizations.service;
   const label = (list: string, v: string | null | undefined) => (v ? option(list, v)?.label ?? v : '');
+  // One list of what this visit is for: the step the case waits for, what the last note left to staff, papers to sign or fill in, the open tasks, and what holds the case.
+  type Agreed = { id: string; text: string; kind?: string; done?: boolean; due_date?: string | null };
+  const agreed = ((before?.next_steps as Agreed[] | null | undefined) ?? []).filter((x) => x.text && !x.done); const theirs = agreed.filter((x) => x.kind === 'member');
+  const todo: Array<{ key: string; what: string; from: string; to?: string; due?: string | null }> = [
+    ...(d?.lead ? [{ key: 'lead', what: d.lead.title, from: d.lead.detail ? d.lead.detail.replace(/\d{4}-\d{2}-\d{2}/g, (x) => formatDate(x).replace(/, \d{4}$/, '')).replace(/\.$/, '') : 'Next step of the case', to: d.lead.link && !d.lead.link.startsWith('#') ? d.lead.link : undefined, due: null }] : []),
+    ...agreed.filter((x) => x.kind !== 'member').map((x) => ({ key: `a-${x.id}`, what: x.text, from: `From the note of ${formatDate(before!.service_date).replace(/, \d{4}$/, '')}`, to: `/notes/${String(before!.id)}`, due: x.due_date ?? null })),
+    ...needs.map((n) => ({ key: `n-${n.key}`, what: n.label, from: 'To sign or fill in', to: n.to ?? undefined })),
+    ...tasks.map((t) => ({ key: t.id, what: t.subject, from: 'Task', to: `/tasks?task=${t.id}`, due: t.due_date })),
+    ...(d?.holds ?? []).filter((h) => h.kind !== 'Care team').map((h) => ({ key: `h-${h.reason}`, what: h.reason.replace(/\.$/, ''), from: h.kind, to: h.link ?? undefined })),
+  ];
+  const mapTo = event.location_type !== 'phone' && event.location_type !== 'telehealth' && where && !member?.confidential_address && /\d/.test(where) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}` : null;
   return (
     <Page open className="vs-page">
       <Head
@@ -104,40 +119,35 @@ export function VisitPage() {
       <Columns side={(
         <>
           {memberId && (
-            <Panel title="Member" extra={<Link to={`/o/member/${memberId}`}>Open page</Link>}>
-              <ul className="vs-member">
-                {born && <li>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born {formatDate(born)}</li>}
-                {speaks && <li>{speaks}</li>}
-                {allergies && <li className={allergies.list.length ? 'is-bad' : undefined}>{allergies.list.length ? `Allergies: ${allergies.list.slice(0, 3).map((x) => String(x.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</li>}
-                {Boolean(member?.safety_hold) && <li className="is-bad">Safety hold</li>}
-              </ul>
-              {member?.phone ? <p className="vs-call"><Icon name="phone" /><a href={`tel:${String(member.phone)}`}>{formatPhone(String(member.phone))}</a></p> : null}
+            <Panel title={`Reach ${member?.preferred_name || member?.first_name || 'the member'}`} extra={<Link to={`/o/member/${memberId}`}>Open page</Link>}>
+              <Facts items={[
+                member?.phone ? ['Phone', <a key="p" href={`tel:${String(member.phone)}`}>{formatPhone(String(member.phone))}</a>] : ['Phone', 'None on file'],
+                speaks && ['Language', speaks],
+                Boolean(member?.preferred_contact || member?.best_time) && ['Best reached', [member?.preferred_contact ? `By ${label('contact_method', String(member.preferred_contact)).toLowerCase()}` : null, member?.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')],
+                where && ['Where', <span key="w">{where}{mapTo && <> <a href={mapTo} target="_blank" rel="noreferrer">Map</a></>}</span>],
+                born && ['Age', `${ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born ${formatDate(born)}`],
+                allergies && ['Allergies', <span key="a" className={allergies.list.length ? 'vs-bad' : undefined}>{allergies.list.length ? `${allergies.list.slice(0, 3).map((x) => String(x.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</span>],
+                Boolean(member?.safety_hold) && ['Safety', <span key="s" className="vs-bad">Safety hold</span>],
+                event.interpreter_needed && ['Interpreter', event.language ? label('language', event.language) : 'Needed'], event.transportation_needed && ['Transportation', 'Needed'],
+                event.staff_id && event.staff_id !== meta.user.id && ['With', personName(event.staff_id)],
+              ]} />
             </Panel>
           )}
-          <Panel title="Visit">
-            <Facts items={[
-              ['Type', type], ['When', when], where && ['Where', where], event.staff_id && ['With', personName(event.staff_id)],
-              event.interpreter_needed && ['Interpreter', event.language ? label('language', event.language) : 'Needed'], event.transportation_needed && ['Transportation', 'Needed'],
-            ]} />
-          </Panel>
+          {memberId && !over && (
+            <Panel title="Coverage">
+              <Facts items={[
+                care?.coverage !== undefined && ['Plan', <span key="c" className={care?.coverage?.active === false ? 'vs-bad' : !care?.coverage ? 'vs-warn' : undefined}>{care?.coverage ? [care.coverage.payer, care.coverage.headline ?? (care.coverage.active ? 'Active' : care.coverage.active === false ? 'Not active' : 'No answer yet')].filter(Boolean).join(', ') : 'Not checked'}</span>],
+                service && ['Authorization', `${label('auth_status', service.status)}${service.end_date ? ` until ${formatDate(service.end_date)}` : ''}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}`],
+              ]} />
+            </Panel>
+          )}
         </>
       )}>
         {over ? (
           <Panel title={STATE[event.status]?.[1] ?? 'Closed'}><p className="vs-words">{event.cancel_reason ? `Reason: ${label('cancel_reason', event.cancel_reason)}. ` : ''}Nothing is left to do for this visit.</p>{memberId && <Link to={`/calendar?new=1&member=${memberId}`}><Button>Book another visit</Button></Link>}</Panel>
-        ) : (
+        ) : now !== 'prepare' && (
           <Panel tone="next" title={lead[now][0]}>
             {lead[now][1] && <p className="vs-words">{lead[now][1]}</p>}
-            {now === 'prepare' && memberId && (
-              <ul className="vs-know">
-                {d?.lead && <Know label="Next step" tone={d.lead.tone === 'bad' ? 'bad' : undefined}>{d.lead.link && !d.lead.link.startsWith('#') ? <Link to={d.lead.link}>{d.lead.title}</Link> : d.lead.title}</Know>}
-                {tasks.length > 0 && <Know label="Open tasks">{tasks.map((t) => <Link key={t.id} to={`/tasks?task=${t.id}`}>{t.subject}{t.due_date ? `, due ${formatDate(t.due_date).replace(/, \d{4}$/, '')}` : ''}</Link>)}{(d?.tasks.total ?? 0) > tasks.length && <Link to={`/tasks?view=all&member=${memberId}`}>All {d!.tasks.total} tasks</Link>}</Know>}
-                <Know label="Last contact">{last ? `${formatDate(last.date)}${last.method ? `, ${label('outreach_method', last.method).toLowerCase()}` : ''}${last.by ? `, ${personName(last.by)}` : ''}` : 'None yet'}</Know>
-                {needs.length > 0 && <Know label="To sign or fill in" tone="warn">{needs.map((n) => (n.to ? <Link key={n.key} to={n.to}>{n.label}</Link> : <span key={n.key}>{n.label}</span>))}</Know>}
-                {care?.coverage !== undefined && !(d?.holds ?? []).some((h) => h.kind === 'Coverage') && <Know label="Coverage" tone={care?.coverage?.active === false ? 'bad' : !care?.coverage ? 'warn' : undefined}>{care?.coverage ? [care.coverage.payer, care.coverage.headline ?? (care.coverage.active ? 'Active' : care.coverage.active === false ? 'Not active' : 'No answer yet'), care.coverage.checked_at ? `checked ${formatDate(care.coverage.checked_at)}` : null].filter(Boolean).join(', ') : <>Not checked. <Link to={`/o/member/${memberId}?tab=coverage`}>Check eligibility</Link></>}</Know>}
-                {service && <Know label="Authorization">{`${label('auth_status', service.status)}${service.end_date ? ` until ${formatDate(service.end_date)}` : ''}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}`}</Know>}
-                {(d?.holds ?? []).map((h) => <Know key={h.reason} label={h.kind} tone="warn">{h.link ? <Link to={h.link}>{h.reason}</Link> : h.reason}</Know>)}
-              </ul>
-            )}
             {now === 'note' && note && <p className="vs-words"><Link to={`/notes/${String(note.id)}`}>{String(note.number ?? 'Note')}</Link>, draft</p>}
             {(now === 'charge' || now === 'next') && (
               <ul className="vs-know">
@@ -146,6 +156,30 @@ export function VisitPage() {
               </ul>
             )}
           </Panel>
+        )}
+        {memberId && !over && (now === 'prepare' || now === 'visit') && (
+          <>
+            <Panel title="At this visit" count={todo.length || undefined} flush>
+              {todo.length === 0 ? <p className="vs-none">Nothing is open for this visit</p> : (
+                <ul className="vs-rows">{todo.map((t) => <li key={t.key}><span className="vs-what">{t.to ? <Link to={t.to}>{t.what}</Link> : <span>{t.what}</span>}<small>{t.from}</small></span>{t.due && <span className={t.due < today ? 'vs-date is-late' : 'vs-date'}>{t.due === today ? 'Today' : formatDate(t.due).replace(/, \d{4}$/, '')}</span>}</li>)}</ul>
+              )}
+            </Panel>
+            {before && (
+              <Panel title="Agreed last time" extra={<Link to={`/notes/${String(before.id)}`}>Open note</Link>}>
+                <p className="vs-from">{[formatDate(before.service_date), before._labels?.type, before.author_id ? personName(String(before.author_id)) : null].filter(Boolean).join(' · ')}</p>
+                {Boolean(before.plan) && <p className="vs-said">{String(before.plan)}</p>}
+                {Boolean(before.member_response) && <p className="vs-said">{String(before.member_response)}</p>}
+                {theirs.length > 0 && <ul className="vs-theirs">{theirs.map((x) => <li key={x.id}>{x.text}</li>)}</ul>}
+              </Panel>
+            )}
+            {can('care_plan.view') && (
+              <Panel title="Care plan" flush extra={plan ? <Link to={`/care-plans/${String(plan.id)}`}>Open plan</Link> : undefined}>
+                {goals.length === 0 ? <p className="vs-none">{plan ? 'No open goals' : 'No approved care plan'}</p> : (
+                  <ul className="vs-rows">{goals.map((g) => <li key={g.id}><span className="vs-what"><span>{String(g.goal)}</span><small>{[label('care_domain', String(g.domain ?? '')), g.problem ? String(g.problem) : null].filter(Boolean).join(' · ')}</small></span><span className="vs-date">{[label('goal_status', String(g.status ?? '')), g.target_date ? `by ${formatDate(g.target_date).replace(/, \d{4}$/, '')}` : null].filter(Boolean).join(', ')}</span></li>)}</ul>
+                )}
+              </Panel>
+            )}
+          </>
         )}
       </Columns>
     </Page>
