@@ -56,6 +56,10 @@ export async function joinedTask(ctx: Ctx, input: { source_key?: string | null; 
   if (Object.keys(patch).length) await updateRecord(ctx, 'task', open.id, patch, { system: true, reason: 'Another rule asked for the same work' });
   return open.id;
 }
+/** The last day of a piece of work on a case: that of its open task. Null while no task asks for it. A person who may not see the task is not told its day. */
+export async function dayOfWork(ctx: Ctx, work: string, episodeId: string): Promise<string | null> {
+  const w = SAME_WORK.find((x) => x.key === work); if (!w || !ctx.can('task.view')) return null; return (await openFor(ctx.agency.id, w, episodeId)).find((t) => t.due)?.due ?? null;
+}
 /** A step of a workflow wants a task: the open one of a rule that it takes over. */
 export async function taskToAdopt(agencyId: string, work: string | null, episodeId: string): Promise<OpenTask | null> {
   const w = SAME_WORK.find((x) => x.key === work); return w ? (await openFor(agencyId, w, episodeId)).find((t) => !t.step) ?? null : null;

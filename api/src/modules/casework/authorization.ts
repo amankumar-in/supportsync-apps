@@ -115,7 +115,9 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
   const kind: 'initial' | 'reauthorization' = open ? (String(open.type) === 'reauthorization' ? 'reauthorization' : 'initial') : approved ? 'reauthorization' : 'initial';
   const engaged = hasAgreed(episode) ? day(episode.engagement_status_date) : null;
   const presumptiveEnd = engaged ? addCalendarDays(engaged, PRESUMPTIVE_DAYS) : null;
-  const requestBy = presumptiveEnd ? subtractBusinessDays(presumptiveEnd, REQUEST_LEAD_WORKDAYS, calendar) : null;
+  // One piece of work has one last day, that of its open task. The plan's own day stands beside it when it is another one.
+  const planBy = presumptiveEnd ? subtractBusinessDays(presumptiveEnd, REQUEST_LEAD_WORKDAYS, calendar) : null;
+  const taskBy = planBy ? await (await import('../tasks/same-work.js')).dayOfWork(ctx, 'authorization_request', String(episode.id)) : null; const requestBy = taskBy ?? planBy;
   const present = (a: RecordRow) => ({
     id: a.id, number: a.number, type: a.type ?? 'initial', status: a.status, plan_reference: a.plan_reference ?? null, requested_on: day(a.requested_on), expedited: a.expedited === true, decision_due: day(a.decision_due), decision_on: day(a.decision_on),
     start_date: day(a.start_date), end_date: day(a.end_date), units_authorized: a.units_authorized ?? null, units_used: a.units_used ?? null, submitted_via: a.submitted_via ?? null, request_reference: a.request_reference ?? null, denial_reason: a.denial_reason ?? null,
@@ -132,7 +134,7 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
     current: open && (String(open.status) !== 'draft' || !approved) ? present(open) : approved ? present(approved) : null, history: service.map(present),
     // A renewal's checklist shows once the approved period is within 60 days of ending, not a year ahead.
     checklist: (open ? String(open.status) === 'draft' : !latest || !latest.end_date || day(latest.end_date)! <= addCalendarDays(today, 60)) ? await checklist(ctx, memberId, episode, kind) : null,
-    presumptive: engaged && !approved ? { engaged_on: engaged, ends_on: presumptiveEnd, request_by: requestBy, requested: Boolean(open && String(open.status) !== 'draft'), late: Boolean(requestBy && requestBy < today && !(open && String(open.status) !== 'draft')), source: 'Published by the plan: up to 30 days of services after engagement without an authorization; the request is due five working days before that ends.' } : null,
+    presumptive: engaged && !approved ? { engaged_on: engaged, ends_on: presumptiveEnd, request_by: requestBy, plan_by: planBy !== requestBy ? planBy : null, requested: Boolean(open && String(open.status) !== 'draft'), late: Boolean(requestBy && requestBy < today && !(open && String(open.status) !== 'draft')), source: 'Published by the plan: up to 30 days of services after engagement without an authorization; the request is due five working days before that ends.' } : null,
     rules: { routine: 'The plan decides a complete routine request in 1 to 5 business days.', urgent: 'The plan decides an urgent request in 72 hours.', renewal: `Ask for a reauthorization at least ${payer?.renewal_lead_days ?? 10} days before the current one ends.${payer?.renewal_items_confirmed_ref ? '' : ' Not confirmed by the plan.'}`,
       // Hints only: the dates and units saved are the ones on the plan's decision (ELIG-166, ELIG-183, ELIG-241).
       expected: `Expected period: ${kind === 'initial' ? '12 months for a first authorization' : '6 months for a reauthorization'} (state policy).`,
