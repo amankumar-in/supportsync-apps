@@ -627,13 +627,15 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
     const key = `form_response:${String(response.id)}:${item.key}`;
     const [had] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and (source_key = $2 or starts_with(source_key, $2 || ':')) and deleted_at is null limit 1`, [ctx.agency.id, key]);
     if (had) continue;
-    fresh.push(item);
     const assignee = item.urgent && named ? named : await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
     // About somebody's safety: the crisis module's task, with its mark, its place on Home and its word on what was done.
     const danger = dangerAnswer(evaluation.alerts.find((a) => a.key === item.key)?.flag, item.severity, item.urgent) || (item.key.startsWith('stop_') && evaluation.stop?.outcome === 'crisis');
     const subject = item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? 'Follow up today on a safety concern in a restricted answer' : 'Follow up on a restricted answer') : tr(item.task.subject);
     // One safety task for a person about a member: the alarm they already hold takes this follow-up with it.
-    if (danger && assignee && await joinSafety(ctx.agency.id, String(response.member_id), assignee, String(response.id), ['To do', subject])) continue;
+    // It counts as new, for the notice to the supervisor, only when it was put there now: a later save finds it standing.
+    const joined = danger && assignee ? await joinSafety(ctx.agency.id, String(response.member_id), assignee, String(response.id), ['To do', subject], true) : null;
+    if (joined) { if (joined === 'added') fresh.push(item); continue; }
+    fresh.push(item);
     const made = await createTask(ctx, {
       // A task is read by whoever sees the list, so its subject never says what a sensitive answer was.
       subject, priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,

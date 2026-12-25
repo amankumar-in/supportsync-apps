@@ -120,20 +120,43 @@ async function raiseIt(agencyId: string, h: Heard & { text?: string | null }, ki
     const since = tasks[0]!.created_at; if (by !== 'unclear') await whenKept(() => tellHelp(ctx.agency, h, since).catch(logFailure('Safety check: help numbers to the member')));
   }
 }
-/** One safety task for a person about a member: what a form asks of somebody who already holds the open one (raised by what the member wrote, or by an answer on this form) joins it, with the way to the form. True when it stands on their safety task, open or closed, so nobody is asked twice and nobody loses the alarm. */
-export async function joinSafety(agencyId: string, memberId: string, userId: string, formId: string, line: Line): Promise<boolean> {
-  const ctx = await systemCtx(agencyId); const said = taskLines([line]); const to = `/forms/responses/${formId}`;
+/** One safety task for a person about a member: what a form asks of somebody who already holds the open one (raised by what the member wrote, or by an answer on this form) joins it, with the way to the form.
+ *  'added' when the line was put on their open task now, 'there' when it already stands on a safety task of theirs, open or closed, null when they hold none: nobody is asked twice and nobody loses the alarm.
+ *  A follow-up (`sound`) tells its holder again, as a new message does, and becomes a task of its own when somebody else closes the alarm (followUpsOf). */
+export async function joinSafety(agencyId: string, memberId: string, userId: string, formId: string, line: [label: string, value: string], sound = false): Promise<'added' | 'there' | null> {
+  const ctx = await systemCtx(agencyId); const said = taskLines([line]); const to = `/forms/responses/${formId}`; const way: Line = { open: 'Open form', to };
   return openTags('messages', async () => {
     const mine = await query<{ id: string; open: boolean }>(`select id, status in ${OPEN_TASK} as open from o_task where agency_id = $1 and source = $2 and (source_key like $3 or source_key like $5) and assignee_id = $4 and deleted_at is null order by created_at, id`, [agencyId, CRISIS, `crisis:member:${memberId}:%`, userId, `form_response:${formId}:%`]);
-    let stands = false;
+    let stands: 'added' | 'there' | null = null;
     for (const t of mine) {
       // A task that was made with plain words keeps them as its first line.
       const task = await getRecord(ctx, 'task', t.id, { audit: false }); const has = String(task.description_rich ?? '') || (task.description ? taskLines([String(task.description)]) : ''); const there = has.includes(to) && has.includes(said);
-      if (t.open && !there) await updateRecord(ctx, 'task', t.id, { description_rich: has + taskLines([line, has.includes(to) ? null : { open: 'Open form', to }]) }, { system: true });
-      if (t.open || there) stands = true;
+      if (there) { stands ??= 'there'; continue; }
+      if (!t.open) continue;
+      // A follow-up stands with its own way to the form, so that it can be read again when the alarm closes.
+      await updateRecord(ctx, 'task', t.id, { description_rich: has + taskLines([line, sound || !has.includes(to) ? way : null]) }, { system: true }); stands = 'added';
+      if (sound) {
+        const [last] = await query<{ at: Date }>(`select max(created_at) as at from notification where agency_id = $1 and event = 'safety.crisis' and link = $2`, [agencyId, link(t.id)]);
+        if (!last?.at || now().getTime() - new Date(last.at).getTime() > 5 * 60_000) await tellTeam(agencyId, [{ id: t.id, assignee_id: userId }], 'A new answer on a form needs follow-up.', 'Act now: a safety answer needs follow-up');
+      }
     }
     return stands;
   });
+}
+/** The follow-ups that joined a safety task (joinSafety): each with its form. */
+function followUpsOf(rich: unknown): Array<{ subject: string; formId: string }> {
+  const plain = (s: string) => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return [...String(rich ?? '').replace(/\\"/g, '"').matchAll(/<strong>To do:<\/strong>\s*([^<]+)<\/p>\s*<p><a href="\/forms\/responses\/([0-9a-f-]{36})"/g)].map((m) => ({ subject: plain(m[1]!.trim()), formId: m[2]! }));
+}
+/** Somebody closed the alarm for everyone: a follow-up that stood only on another person's task was not read by whoever closed it, so that person gets it as a safety task of its own, as before the two were joined. */
+async function keepFollowUps(agencyId: string, o: { id: string; assignee_id: string | null }, closedBy: string): Promise<void> {
+  const ctx = await systemCtx(agencyId); const task = await getRecord(ctx, 'task', o.id, { audit: false });
+  for (const f of followUpsOf(task.description_rich)) {
+    const key = `form_response:${f.formId}:follow:${o.assignee_id ?? ''}`; const [had] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [agencyId, key]); if (had) continue;
+    const made = await createRecord(ctx, 'task', { subject: f.subject.slice(0, 250), priority: 'urgent', type: 'follow_up', status: 'open', due_date: agencyToday(ctx), assignee_id: o.assignee_id, member_id: task.member_id ?? null, episode_id: task.episode_id ?? null,
+      description_rich: taskLines([['Why', `${closedBy} closed the alarm this follow-up stood on. The answer on the form still needs its follow-up.`], { open: 'Open form', to: `/forms/responses/${f.formId}` }]), source: CRISIS, source_key: key }, { system: true });
+    await tellTeam(agencyId, [{ id: String(made.id), assignee_id: o.assignee_id }], undefined, 'Act now: a safety answer needs follow-up');
+  }
 }
 
 async function namesOf(ids: Array<string | null>): Promise<string> {
@@ -239,6 +262,7 @@ export async function remindCrisis(agencyId?: string): Promise<number> {
 async function closeOthers(ctx: Ctx, task: Record<string, unknown>): Promise<void> {
   const agencyId = ctx.agency.id; const mark = String(task.source_key).replace(/:[^:]*$/, ''); const false_alarm = task.status === 'cancelled'; const said = String((false_alarm ? task.cancel_reason : task.outcome) ?? '').trim();
   const others = await openTasks(agencyId, mark); const system = await systemCtx(agencyId);
+  for (const o of others) await keepFollowUps(agencyId, o, ctx.user.name).catch(logFailure('Keeping a follow-up of a closed alarm'));
   for (const o of others) await updateRecord(system, 'task', o.id, false_alarm ? { status: 'cancelled', cancel_reason: said } : { status: 'done', outcome: said }, { system: true, reason: `${ctx.user.name} closed it for everyone` });
   // The red line on top of everybody's screen goes with it.
   await query(`update notification n set read_at = $3 where n.agency_id = $1 and n.event = 'safety.crisis' and n.read_at is null and n.link in (select '/tasks?task=' || t.id from o_task t where t.agency_id = $1 and t.source = $4 and t.source_key like $2)`, [agencyId, `${mark}:%`, now(), CRISIS]);
