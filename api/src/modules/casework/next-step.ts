@@ -9,13 +9,14 @@ import { lastContactSql } from './standing.js';
 import { enrollmentNeeds, type GapKey } from './gates.js';
 import { capacityWarnings } from '../programs/capacity.js';
 import { rulesFor } from './program-rules.js';
+import { needsReviewSql } from './case-facts.js';
 
 export type Tone = 'bad' | 'warn' | 'good' | 'here';
 export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null }
-/** Where the assessment stands, from the signed forms. The agency's own form counts as done once a reviewer approved it; the plan's form once it is final. */
+/** Where the assessment stands, from the signed forms. The agency's own form counts as done once a reviewer approved it, or once it is signed where no review is needed (needsReviewSql); the plan's form once it is final. */
 export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work & { planName: string | null }> {
   const A = ctx.agency.id; const source = await assessmentSource(A, { episodeId: String(episode.id) }); const planName = source.source === 'plan' ? source.planName : null;
   const stored = day(episode.assessment_done); if (stored) return { state: 'done', on: stored, link: null, planName };
@@ -24,12 +25,12 @@ export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work
     const [form] = await query<{ id: string; status: string }>(`select id, status from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and deleted_at is null and status not in ('superseded', 'cancelled', 'rejected') order by created_at desc limit 1`, [A, episode.id]);
     return { state: form ? 'draft' : 'none', on: null, link: form ? `/plan-forms/${form.id}` : null, planName };
   }
-  const [r] = await query<{ id: string; status: string; review_status: string | null; on: string | null }>(
-    `select id, status, review_status, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
+  const [r] = await query<{ id: string; status: string; review_status: string | null; needs: boolean; on: string | null }>(
+    `select id, status, review_status, ${needsReviewSql('o_form_response')} as needs, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
       and status in ('draft', 'completed', 'signed', 'amended') order by (status in ('signed', 'amended')) desc, created_at desc limit 1`, [A, episode.member_id, episode.id]);
   if (!r) return { state: 'none', on: null, link: null, planName };
   const link = `/forms/responses/${r.id}`; if (!['signed', 'amended'].includes(r.status)) return { state: 'draft', on: null, link, planName };
-  return { state: r.review_status === 'approved' ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName };
+  return { state: r.review_status === 'approved' || !r.needs ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName };
 }
 /** Where the care plan stands. An approved version in effect is a care plan, whatever the episode's copied date says. */
 export async function planWork(ctx: Ctx, episode: RecordRow): Promise<Work> {

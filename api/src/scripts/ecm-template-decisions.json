@@ -279,7 +279,8 @@
   "c_sup": {
    "task": {
     "create": true,
-    "subject": "Approve or return closing the case as unable to reach"
+    "subject": "Approve or return closing the case as unable to reach",
+    "unsent": "Send the proposal to close the case as unable to reach"
    },
    "next": [
     {
@@ -414,7 +415,31 @@
    "task": {
     "create": true,
     "subject": "Send {{vars.plan}} the documents it asked for"
-   }
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "any",
+     "conditions": [
+      {
+       "field": "authorization.info_replied_on",
+       "op": "is_not_empty"
+      },
+      {
+       "field": "authorization.status",
+       "op": "in",
+       "value": [
+        "approved",
+        "partial",
+        "denied"
+       ]
+      }
+     ]
+    },
+    "note": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
+   },
+   "conversionNote": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
   },
   "e_d2": {
    "task": {
@@ -450,7 +475,30 @@
    "task": {
     "create": true,
     "subject": "Complete the assessment and send it for review"
-   }
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "any",
+     "conditions": [
+      {
+       "field": "assessment_review.status",
+       "op": "in",
+       "value": [
+        "pending",
+        "approved"
+       ]
+      },
+      {
+       "field": "subject.assessment_done",
+       "op": "is_not_empty"
+      }
+     ]
+    },
+    "note": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review."
+   },
+   "conversionNote": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review. Where the plan has its own assessment form, that form is the assessment; otherwise it is the agency’s own form."
   },
   "f_scr": {
    "task": {
@@ -496,7 +544,8 @@
   "f_rev": {
    "task": {
     "create": true,
-    "subject": "Approve or return the assessment"
+    "subject": "Approve or return the assessment",
+    "unsent": "Send the assessment for approval"
    },
    "next": [
     {
@@ -504,12 +553,16 @@
      "label": "Yes",
      "kind": "flow",
      "when": {
-      "match": "all",
+      "match": "any",
       "conditions": [
        {
         "field": "assessment_review.status",
         "op": "eq",
         "value": "approved"
+       },
+       {
+        "field": "subject.assessment_done",
+        "op": "is_not_empty"
        }
       ]
      }
@@ -530,7 +583,13 @@
      },
      "fresh": true
     }
-   ]
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review."
+   },
+   "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review."
   },
   "f_sign": {
    "task": {
@@ -550,29 +609,24 @@
     "subject": "Write the care plan with the member and send it for review"
    },
    "completion": {
-    "mode": "record_event",
+    "mode": "field_value",
     "allowManual": true,
-    "event": {
-     "object": "review_item",
-     "on": "any",
-     "conditions": {
-      "match": "all",
-      "conditions": [
-       {
-        "field": "type",
-        "op": "eq",
-        "value": "care_plan"
-       },
-       {
-        "field": "status",
-        "op": "in",
-        "value": [
-         "pending",
-         "approved"
-        ]
-       }
-      ]
-     }
+    "field": {
+     "match": "any",
+     "conditions": [
+      {
+       "field": "care_plan_review.status",
+       "op": "in",
+       "value": [
+        "pending",
+        "approved"
+       ]
+      },
+      {
+       "field": "subject.care_plan_done",
+       "op": "is_not_empty"
+      }
+     ]
     },
     "note": "Completes when the care plan is sent to its reviewer."
    },
@@ -581,7 +635,8 @@
   "g_rev": {
    "task": {
     "create": true,
-    "subject": "Approve or return the care plan"
+    "subject": "Approve or return the care plan",
+    "unsent": "Send the care plan for approval"
    },
    "next": [
     {
@@ -589,12 +644,16 @@
      "label": "Yes",
      "kind": "flow",
      "when": {
-      "match": "all",
+      "match": "any",
       "conditions": [
        {
         "field": "care_plan_review.status",
         "op": "eq",
         "value": "approved"
+       },
+       {
+        "field": "subject.care_plan_done",
+        "op": "is_not_empty"
        }
       ]
      }
@@ -817,7 +876,8 @@
   "l_rev": {
    "task": {
     "create": true,
-    "subject": "Approve or return the renewal packet"
+    "subject": "Approve or return the renewal packet",
+    "unsent": "Send the renewal packet for approval"
    },
    "next": [
     {
@@ -1021,7 +1081,8 @@
   "n_sup": {
    "task": {
     "create": true,
-    "subject": "Approve or return the closing of the case"
+    "subject": "Approve or return the closing of the case",
+    "unsent": "Send the closing of the case for approval"
    },
    "next": [
     {

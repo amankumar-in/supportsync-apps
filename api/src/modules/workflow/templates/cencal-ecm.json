@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 23",
+ "version": "1.0 (16 December 2026), revision 24",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -4017,7 +4017,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Approve or return closing the case as unable to reach"
+     "subject": "Approve or return closing the case as unable to reach",
+     "unsent": "Send the proposal to close the case as unable to reach"
     }
    },
    {
@@ -5563,8 +5564,27 @@
     "role": "portal_user",
     "roleLabel": "Named portal user",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "authorization.info_replied_on",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "authorization.status",
+        "op": "in",
+        "value": [
+         "approved",
+         "partial",
+         "denied"
+        ]
+       }
+      ]
+     },
+     "note": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
     },
     "source": {
      "labels": [
@@ -5613,7 +5633,8 @@
      "open": {
       "label": "Open the authorization",
       "path": "/o/member/{member}#authorization"
-     }
+     },
+     "conversionNote": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
     },
     "layout": {
      "col": 6,
@@ -6485,31 +6506,26 @@
     ],
     "roleLabel": "Lead Care Manager and Clinician",
     "completion": {
-     "mode": "record_event",
+     "mode": "field_value",
      "allowManual": true,
-     "event": {
-      "object": "review_item",
-      "on": "any",
-      "conditions": {
-       "match": "all",
-       "conditions": [
-        {
-         "field": "type",
-         "op": "eq",
-         "value": "assessment"
-        },
-        {
-         "field": "status",
-         "op": "in",
-         "value": [
-          "pending",
-          "approved"
-         ]
-        }
-       ]
-      }
+     "field": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "assessment_review.status",
+        "op": "in",
+        "value": [
+         "pending",
+         "approved"
+        ]
+       },
+       {
+        "field": "subject.assessment_done",
+        "op": "is_not_empty"
+       }
+      ]
      },
-     "note": "Completes when the assessment is sent to its reviewer."
+     "note": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review."
     },
     "source": {
      "labels": [
@@ -6558,7 +6574,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the assessment is sent to its reviewer. Where the plan has its own assessment form, that form is the assessment; otherwise it is the agency’s own form.",
+     "conversionNote": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review. Where the plan has its own assessment form, that form is the assessment; otherwise it is the agency’s own form.",
      "open": {
       "label": "Open assessments",
       "path": "/o/member/{member}?group=care&tab=chart-assessments"
@@ -6785,7 +6801,7 @@
     "completion": {
      "mode": "manual",
      "allowManual": true,
-     "note": "Answered when the reviewer approves or returns the assessment in the review queue."
+     "note": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review."
     },
     "source": {
      "labels": [
@@ -6807,12 +6823,16 @@
       "label": "Yes",
       "kind": "flow",
       "when": {
-       "match": "all",
+       "match": "any",
        "conditions": [
         {
          "field": "assessment_review.status",
          "op": "eq",
          "value": "approved"
+        },
+        {
+         "field": "subject.assessment_done",
+         "op": "is_not_empty"
         }
        ]
       }
@@ -6854,7 +6874,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue.",
+     "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review.",
      "open": {
       "label": "Open the review queue",
       "path": "/supervision"
@@ -6866,7 +6886,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Approve or return the assessment"
+     "subject": "Approve or return the assessment",
+     "unsent": "Send the assessment for approval"
     }
    },
    {
@@ -7383,29 +7404,24 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "record_event",
+     "mode": "field_value",
      "allowManual": true,
-     "event": {
-      "object": "review_item",
-      "on": "any",
-      "conditions": {
-       "match": "all",
-       "conditions": [
-        {
-         "field": "type",
-         "op": "eq",
-         "value": "care_plan"
-        },
-        {
-         "field": "status",
-         "op": "in",
-         "value": [
-          "pending",
-          "approved"
-         ]
-        }
-       ]
-      }
+     "field": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "care_plan_review.status",
+        "op": "in",
+        "value": [
+         "pending",
+         "approved"
+        ]
+       },
+       {
+        "field": "subject.care_plan_done",
+        "op": "is_not_empty"
+       }
+      ]
      },
      "note": "Completes when the care plan is sent to its reviewer."
     },
@@ -7575,12 +7591,16 @@
       "label": "Yes",
       "kind": "flow",
       "when": {
-       "match": "all",
+       "match": "any",
        "conditions": [
         {
          "field": "care_plan_review.status",
          "op": "eq",
          "value": "approved"
+        },
+        {
+         "field": "subject.care_plan_done",
+         "op": "is_not_empty"
         }
        ]
       }
@@ -7634,7 +7654,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Approve or return the care plan"
+     "subject": "Approve or return the care plan",
+     "unsent": "Send the care plan for approval"
     }
    },
    {
@@ -13092,7 +13113,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Approve or return the renewal packet"
+     "subject": "Approve or return the renewal packet",
+     "unsent": "Send the renewal packet for approval"
     }
    },
    {
@@ -15015,7 +15037,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Approve or return the closing of the case"
+     "subject": "Approve or return the closing of the case",
+     "unsent": "Send the closing of the case for approval"
     }
    },
    {

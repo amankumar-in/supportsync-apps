@@ -32,7 +32,7 @@ const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('names and answers in running cases', () => {
   let db: typeof import('../../src/db/client.js'); let common: typeof import('../../src/modules/clinical/common.js'); let clock: typeof import('../../src/lib/clock.js');
-  let engine: typeof import('../../src/platform/engine.js'); let ctx: Ctx; let plan: string; let ecm: string; let n = 0; let definition: any; let runtime: typeof import('../../src/modules/workflow/runtime.js');
+  let engine: typeof import('../../src/platform/engine.js'); let ctx: Ctx; let plan: string; let ecm: string; let n = 0; let definition: any; let sam: string; let cleo: string; let runtime: typeof import('../../src/modules/workflow/runtime.js');
   const make = async (object: string, v: Record<string, unknown>) => common.sysCreate(ctx, object, v);
   const person = async () => { n += 1; const m = await make('member', { first_name: 'Zztest', last_name: `Named${n}`, date_of_birth: '1980-01-02', status: 'active' }); const e = await make('episode', { member_id: m.id, payer_id: plan, program_id: ecm, stage: 'enrolled', care_manager_id: ctx.user.id }); return { member_id: String(m.id), episode_id: String(e.id) }; };
   const start = async (episode: string, atStep: string) => { const r = await runtime.startInstance(definition, episode, runtime.actorOf(ctx), { atStep }); expect(r.started).toBe(true); await runtime.idle(); return (await db.query<{ id: string }>(`select id from wf_instance where subject_id = $1`, [episode]))[0]!.id; };
@@ -48,6 +48,9 @@ describe.skipIf(!url)('names and answers in running cases', () => {
     await (await import('../../src/modules/workflow/index.js')).initWorkflowModule();
     ctx = { user: { id, name: 'Avery Quill', email }, agency: a!, membership: { id: m!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Administrator', record_access: 'all' }, permissions: new Set(['*']), can: () => true } as unknown as Ctx;
     plan = String((await make('payer', { name: 'CenCal Health', short_name: 'CenCal', type: 'medi_cal_mcp', status: 'active' })).id); ecm = String((await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' })).id);
+    // Sam leads the reviews and sees every case; Cleo is a clinician who sees only their own.
+    const join = (name: string, role: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' }); sam = await join('Sam Okafor', 'supervisor'); cleo = await join('Cleo Marsh', 'clinician');
+    await db.query(`update role set record_access = 'own' where agency_id = $1 and key = 'clinician'`, [agency.id]);
     // The workflow belongs to another program, so that each test starts it when it wants to.
     const other = String((await make('program', { name: 'ZZTEST Other program', type: 'other', status: 'active' })).id);
     definition = (await (await import('../../src/modules/workflow/definitions.js')).createDefinition(agency.id, runtime.actorOf(ctx), { name: 'ZZTEST ECM steps', subjectObject: 'episode', programId: other, templateKey: 'cencal_ecm', publish: true })).definition;
@@ -55,9 +58,9 @@ describe.skipIf(!url)('names and answers in running cases', () => {
   afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
   it('a returned plan is answered once, and sent again it waits for the next decision', async () => {
-    const p = await person(); const i = await start(p.episode_id, 'g_rev'); expect(await task((await step(i, 'g_rev')).task_id!)).toMatchObject({ subject: expect.not.stringContaining('?') });
+    const p = await person(); const i = await start(p.episode_id, 'g_rev'); const ask = (await step(i, 'g_rev')).task_id!; expect(await task(ask)).toMatchObject({ subject: 'Send the care plan for approval', assignee_id: ctx.user.id });
     clock.setClockOffset(new Date('2026-12-20T19:00:00Z').getTime() - Date.now());
-    const review = await make('review_item', { ...p, type: 'care_plan', status: 'pending', subject: 'ZZTEST care plan', requested_at: clock.now().toISOString() }); await runtime.idle(); expect((await step(i, 'g_rev')).status).toBe('available');
+    const review = await make('review_item', { ...p, type: 'care_plan', status: 'pending', summary: 'ZZTEST care plan', requested_by: ctx.user.id, reviewer_id: sam, requested_at: clock.now().toISOString() }); await runtime.idle(); const waits = await step(i, 'g_rev'); expect(waits.status).toBe('available'); expect(await task(ask)).toMatchObject({ status: 'done' }); expect(await task(waits.task_id!)).toMatchObject({ subject: 'Approve or return the care plan', status: 'open', assignee_id: sam });
     await engine.updateRecord(ctx, 'review_item', review.id, { status: 'returned' }, { system: true }); await runtime.idle();
     expect(await step(i, 'g_draft')).toMatchObject({ status: 'available' });
     clock.setClockOffset(new Date('2026-12-20T20:00:00Z').getTime() - Date.now());
@@ -66,6 +69,41 @@ describe.skipIf(!url)('names and answers in running cases', () => {
     clock.setClockOffset(new Date('2026-12-20T21:00:00Z').getTime() - Date.now());
     await engine.updateRecord(ctx, 'review_item', review.id, { status: 'approved' }, { system: true }); await runtime.idle();
     expect(await step(i, 'g_rev')).toMatchObject({ status: 'done', outcome: 'Yes', note: expect.stringMatching(/^Answered from the records\. .*Approved/) });
+  });
+
+  it('an approval is asked of nobody who cannot open the case, and follows the review to another person', async () => {
+    const p = await person(); const i = await start(p.episode_id, 'g_draft'); expect((await step(i, 'g_rev')).status).toBe('not_started');
+    const { opensRecord } = await import('../../src/platform/opens.js'); expect(await opensRecord(ctx.agency.id, cleo, 'episode', p.episode_id)).toBe(false); expect(await opensRecord(ctx.agency.id, sam, 'episode', p.episode_id)).toBe(true);
+    await expect(common.openReview(ctx, { type: 'care_plan', object: 'care_plan', record_id: p.episode_id, summary: 'ZZTEST', ...p, reviewer_id: cleo })).rejects.toThrow('cannot open this case');
+    // On file from before: sent to somebody who cannot open the case.
+    const review = await make('review_item', { ...p, type: 'care_plan', status: 'pending', summary: 'ZZTEST care plan', requested_by: ctx.user.id, reviewer_id: cleo, requested_at: clock.now().toISOString() }); await runtime.idle();
+    const asked = await step(i, 'g_rev'); expect((await step(i, 'g_draft')).status).toBe('done'); expect(await task(asked.task_id!)).toMatchObject({ assignee_id: sam, status: 'open' });
+    const { addUserToAgency } = await import('../../src/lib/agencies.js'); const [role] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'supervisor'`, [ctx.agency.id]); const ravi = await addUserToAgency({ agencyId: ctx.agency.id, roleId: role!.id, name: 'Ravi Lund', email: `ravi@${ctx.agency.slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    await engine.updateRecord(ctx, 'review_item', review.id, { reviewer_id: ravi }, { system: true }); await runtime.idle(); expect((await step(i, 'g_rev')).task_id).toBe(asked.task_id); expect(await task(asked.task_id!)).toMatchObject({ assignee_id: ravi, status: 'open' });
+  });
+
+  it('a request the plan pended is one task with one owner, ended by the reply', async () => {
+    const auth = await import('../../src/modules/casework/authorization.js'); const p = await person(); const i = await start(p.episode_id, 'e_d1');
+    const a = await make('authorization', { ...p, payer_id: plan, program_id: ecm, type: 'initial', status: 'submitted', requested_on: '2026-12-15' }); await auth.recordInfoRequest(ctx, a.id, { what: 'ZZTEST the assessment', askedOn: '2026-12-18', dueOn: '2027-01-04' }); await runtime.idle();
+    const open = () => db.query<{ id: string; due: string }>(`select id, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and episode_id = $2 and deleted_at is null and status not in ('done', 'cancelled') and subject ilike '%asked for%'`, [ctx.agency.id, p.episode_id]);
+    const [one, ...more] = await open(); expect(more).toEqual([]); expect(one!.id).toBe((await step(i, 'e_reply')).task_id); expect(one!.due <= '2027-01-04').toBe(true); expect(await task(one!.id)).toMatchObject({ assignee_id: ctx.user.id, description: expect.stringContaining('ZZTEST the assessment') });
+    await auth.recordInfoReply(ctx, a.id, { repliedOn: '2026-12-20' }); await runtime.idle(); expect(await open()).toEqual([]); expect((await step(i, 'e_reply')).status).toBe('done');
+    // Asked once more, and then decided without a reply on file.
+    await auth.recordInfoRequest(ctx, a.id, { what: 'ZZTEST a signature', askedOn: '2026-12-20', dueOn: '2027-01-08' }); await runtime.idle(); expect(await open()).toHaveLength(1);
+    await engine.updateRecord(ctx, 'authorization', a.id, { status: 'approved', decision_on: '2026-12-20', start_date: '2026-12-01', end_date: '2027-11-30' }, { system: true }); await runtime.idle(); expect((await step(i, 'e_d1')).iteration).toBe(3); expect(await open()).toEqual([]);
+  });
+
+  it('a signed assessment that needs no review finishes its step, one that needs a review does not', async () => {
+    const formId = (await make('form_definition', { key: `zztest_${n}`, name: 'ZZTEST Assessment', category: 'assessment' })).id; const form = async (review?: string, by = ctx.user.id) => { const p = await person(); const i = await start(p.episode_id, 'f_assess'); const asked = (await step(i, 'f_assess')).task_id!; await make('form_response', { ...p, form_id: formId, category: 'assessment', form_name: 'ZZTEST Assessment', status: 'signed', signed_by: by, administered_on: '2026-12-19', ...(review ? { review_status: review } : {}) }); await runtime.idle(); return { i, p, done: (await step(i, 'f_assess')).status === 'done', task: (await task(asked)).status }; };
+    const signed = await form(); expect(signed).toMatchObject({ done: true, task: 'done' }); expect(await form('returned')).toMatchObject({ done: false, task: 'open' });
+    await answer(signed.i, 'f_scr', 'No'); expect(await step(signed.i, 'f_rev')).toMatchObject({ status: 'done', outcome: 'Yes', completed_via: 'record' });
+    const { addUserToAgency } = await import('../../src/lib/agencies.js'); const [role] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'trainee'`, [ctx.agency.id]); const tia = await addUserToAgency({ agencyId: ctx.agency.id, roleId: role!.id, name: 'Tia Wren', email: `tia@${ctx.agency.slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    expect(await form(undefined, tia)).toMatchObject({ done: false, task: 'open' });
+  });
+
+  it('a program with a tag is not named in what the workflow writes', async () => {
+    const { caseNames } = await import('../../src/modules/workflow/task-names.js'); const [tagged] = await db.query<{ id: string }>(`insert into o_program (agency_id, name, type, status, record_tag) values ($1, 'ZZTEST Hidden Program', 'ecm', 'active', 'behavioral_health') returning id`, [ctx.agency.id]);
+    expect(await caseNames({ payer_id: plan, program_id: tagged!.id })).toEqual({ plan: 'CenCal', program: 'the program' }); expect(await caseNames({ payer_id: plan, program_id: ecm })).toEqual({ plan: 'CenCal', program: 'ECM' });
   });
 
   it('a question without a record asks a person, and a record answers it with its name', async () => {
@@ -84,7 +122,9 @@ describe.skipIf(!url)('names and answers in running cases', () => {
   it('workflows in use and open tasks get the names, and what the records now answer is closed with the reason, once', async () => {
     // As an earlier edition left it: no names, and answers that no record gave.
     const [version] = await db.query<{ id: string; body: WorkflowBody }>(`select id, body from wf_definition_version where definition_id = $1 and status = 'published'`, [definition.id]);
-    const old: WorkflowBody = { ...version!.body, steps: version!.body.steps.map((s) => ({ ...s, task: s.task ? { ...s.task, subject: undefined } : undefined, asks: undefined, next: s.key === 'e_d1' ? s.next.map((b) => ({ ...b, when: undefined, fresh: undefined })) : s.next })) };
+    const old: WorkflowBody = { ...version!.body, steps: version!.body.steps.map((s) => ({ ...s, task: s.task ? { ...s.task, subject: undefined } : undefined, asks: undefined, next: s.key === 'e_d1' ? s.next.map((b) => ({ ...b, when: undefined, fresh: undefined })) : s.next,
+      // The step used to finish with the draft of a care plan, before anybody sent it.
+      ...(s.key === 'g_draft' ? { completion: { mode: 'record_event', event: { object: 'care_plan', on: 'any' } } } : {}) } as typeof s)) };
     await db.query(`update wf_definition_version set body = $2 where id = $1`, [version!.id, JSON.stringify(old)]); await db.query(`update wf_definition set template_version = 'ZZTEST earlier' where id = $1`, [definition.id]); runtime.forgetVersions();
     const title = (key: string) => old.steps.find((s) => s.key === key)!.title;
     const p = await person(); const i = await start(p.episode_id, 'm_type'); const waits = (await step(i, 'm_type')).task_id!;
@@ -92,7 +132,12 @@ describe.skipIf(!url)('names and answers in running cases', () => {
     const r = await person(); const k = await start(r.episode_id, 'm_type'); const own = (await step(k, 'm_type')).task_id!;
     for (const id of [waits, known]) await db.query(`update o_task set subject = $2, description = $3 where id = $1`, [id, `Decide: ${title(id === waits ? 'm_type' : 'e_d1')}`, 'ZZTEST words\n\nSelect an outcome on the workflow: Yes or No.']);
     await db.query(`update o_task set subject = 'ZZTEST our own words' where id = $1`, [own]);
+    const d = await person(); const draft = await start(d.episode_id, 'g_draft'); await make('care_plan', { ...d, status: 'draft', version: 1 }); await runtime.idle(); expect((await step(draft, 'g_draft')).status).toBe('done');
+    // As it stood before: the approval was asked for although nothing was sent.
+    const early = await make('task', { ...d, subject: 'Approve or return the care plan', status: 'open', source: 'workflow', source_key: `wf:${draft}:g_rev`, assignee_id: cleo }); await db.query(`update wf_step set task_id = $2, work = null, owner_id = $3 where instance_id = $1 and step_key = 'g_rev'`, [draft, early.id, cleo]);
     await nameWorkflowTasks(); await runtime.idle();
+    const again = await step(draft, 'g_draft'); expect(again.status).toBe('available'); expect(await task(again.task_id!)).toMatchObject({ subject: expect.stringMatching(/^Write the care plan with .+ and send it for review$/), assignee_id: ctx.user.id, status: 'open' });
+    expect((await step(draft, 'g_rev')).status).toBe('not_started'); expect(await task(early.id)).toMatchObject({ status: 'cancelled', cancel_reason: 'Nothing was sent for approval yet' });
     expect(await task(waits)).toMatchObject({ status: 'open', subject: 'Decide whether the transition ends ECM', description: expect.stringMatching(/^ZZTEST words\n\n.*Answer on the workflow: Yes or No\.$/) }); expect((await task(own)).subject).toBe('ZZTEST our own words');
     expect((await task(known)).status).toBe('done'); expect(await step(j, 'e_d1')).toMatchObject({ status: 'done', outcome: 'Yes: Form F' });
     const [why] = await db.query<{ summary: string; reason: string | null }>(`select summary, reason from audit_log where record_id = $1 and object = 'task' order by id desc limit 1`, [known]); expect(`${why!.summary} ${why!.reason ?? ''}`).toContain('Answered from the records');
