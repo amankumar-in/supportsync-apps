@@ -81,7 +81,7 @@ export async function setUpAgency(): Promise<void> {
       ['G9008', 'U1', null, 'clinical', false, false, 37.5], ['G9008', 'U1', 'GQ', 'clinical', true, false, 37.5], ['G9008', 'U8', null, 'clinical', false, true, 15], ['G9008', 'U8', 'GQ', 'clinical', true, true, 15],
       ['G9012', 'U2', null, 'non_clinical', false, false, 25], ['G9012', 'U2', 'GQ', 'non_clinical', true, false, 25], ['G9012', 'U8', null, 'non_clinical', false, true, 12.5], ['G9012', 'U8', 'GQ', 'non_clinical', true, true, 12.5],
     ] as const) await put('rate', { contract_id: things.contract.id, service_code: code, modifier_1: m1, modifier_2: m2, description: `${code} ${[m1, m2].filter(Boolean).join(' ')}`, staff_classification: cls, payment_basis: 'per_unit', amount, effective_from: year, telehealth, outreach, contract_clause: 'Sample rate. Enter the rate from the signed contract.' });
-    await query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { edi: { senderId: 'HARBORCARE', usageIndicator: 'T' } } })]);
+    await query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { edi: { senderId: 'HARBORCARE', usageIndicator: 'P' } } })]);
 
     // Partners, their people, and what community relations works on.
     things.hospital = await put('organization', { name: 'Coast Valley Medical Center', type: 'hospital', relationships: ['referral_source'], tier: 'b_active', city: 'Santa Maria', state: 'CA', county: 'santa_barbara' });

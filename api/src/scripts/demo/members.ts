@@ -116,7 +116,7 @@ export async function book(m: Member, offset: number, hour: number, where: 'home
   for (let attempts = 0; ; attempts++) {
   const [h, min] = slot(m.cm, offset, hour);
   const start = at(offset, h, min);
-  const r = await call(m.cm, 'POST', '/api/calendar/events', { event: { title, kind: 'appointment', member_id: m.id, episode_id: m.episode, staff_id: who[m.cm]!.id, start_at: start.toISOString(), end_at: new Date(start.getTime() + (where === 'home' ? 45 : 30) * 60_000).toISOString(), timezone: 'America/Los_Angeles', status: 'scheduled', location_type: where === 'home' ? 'member_home' : 'phone' }, override_reason: 'Time agreed with the member.' });
+  const r = await call(attempts < 3 ? m.cm : 'supervisor', 'POST', '/api/calendar/events', { event: { title, kind: 'appointment', member_id: m.id, episode_id: m.episode, staff_id: who[m.cm]!.id, start_at: start.toISOString(), end_at: new Date(start.getTime() + (where === 'home' ? 45 : 30) * 60_000).toISOString(), timezone: 'America/Los_Angeles', status: 'scheduled', location_type: where === 'home' ? 'member_home' : 'phone' }, override_reason: 'Time agreed with the member.' });
   if (r.s < 300) return r.b.id ?? r.b.event.id;
   if (attempts >= 6) throw new Error(`${r.s} ${JSON.stringify(r.b).slice(0, 300)}`);
   }
@@ -150,12 +150,21 @@ async function assessment(m: Member, finish: boolean) {
   await ok(m.cm, 'POST', `/api/clinical/responses/${r.response.id}/sign`, {});
 }
 
+const MEMBER_WORDS: Record<string, string> = {
+  physical: 'I want a doctor I can go back to.', behavioral: 'I want to sleep and worry less.', housing: 'I want a place of my own that I can keep.', food: 'I do not want to run out of food before the month ends.',
+  social: 'I want to see my family more.', medications: 'I want to understand what I take and why.', transportation: 'I want to get to my appointments without asking my neighbor.', income: 'I want my benefits to come through.',
+};
+
 async function carePlan(m: Member) {
   const p = await act(m.cm, 'propose_care_plan', { episode_id: m.episode, from: 'assessment' });
-  const goals = (p.goals ?? []).map(({ key: _k, sources: _s, others: _o, ...g }: any) => g);
+  // An ECM goal is in the member's own words and answers something the assessment found: the finding it was proposed from.
+  const answered = (g: any) => (g.found_in?.length ? g.found_in : (g.sources ?? []).filter((x: any) => x.kind !== 'template').map(({ label, quote, path }: any) => ({ label, quote, path })));
+  const finding = (p.goals ?? []).map(answered).find((f: any[]) => f.length);
+  const goals = (p.goals ?? []).map((all: any) => { const { key: _k, sources: _s, others: _o, ...g } = all; const found = answered(all); return { ...g, ...(found.length || finding ? { found_in: found.length ? found : finding } : {}) }; });
   const made = await act(m.cm, 'start_care_plan', { episode_id: m.episode, goals, no_need: (p.no_need ?? []).map((q: any) => q.domain), started_from: p.made_from });
+  for (const g of await find(m.cm, 'care_plan_goal', 'care_plan_id', made.care_plan_id)) await patch(m.cm, 'care_plan_goal', g.id, { member_words: MEMBER_WORDS[g.domain] ?? 'I want to feel steadier day to day.' });
   await ok(m.cm, 'POST', `/api/clinical/care-plans/${made.care_plan_id}/submit`, { reviewerId: who.supervisor!.id });
   if (m.stage === 'plan_review') return;
   await ok('supervisor', 'POST', `/api/clinical/care-plans/${made.care_plan_id}/review`, { decision: 'approved' });
-  void find; void phoneShown;
+  void phoneShown;
 }
