@@ -89,7 +89,7 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
         failed.length > 0 && { tone: 'bad', title: 'The file could not be read', details: <ul>{failed.map((p) => <li key={p.message}>{p.message}</li>)}</ul> },
         view.outOfDate && f.status !== 'cancelled' && { tone: 'warn', title: view.outOfDate, action: send && f.status === 'draft' && <Button size="small" loading={busy === 'refresh'} onClick={() => void run('refresh', () => step(f.id, 'refresh'), 'Updated from records')}>Update from records</Button> },
         send && f.status === 'awaiting_approval' && own && { tone: 'info', title: 'Another person approves this file' },
-        out && f.status === 'draft' && (s.errors ?? 0) > 0 && { tone: 'warn', title: `${count(s.rowsWithErrors ?? 0, 'row')} with errors` },
+        out && f.status === 'draft' && (s.errors ?? 0) > 0 && { tone: 'warn', title: `${count(s.rowsWithErrors ?? 0, 'row')} to fix` },
         out && f.status === 'draft' && !(s.included ?? 0) && { tone: 'info', title: 'No members to report for this period' },
         f.practice && ['generated', 'checked'].includes(f.status) && { tone: 'warn', title: 'Practice file', why: view.warning },
         !out && pending > 0 && may.rows && { tone: 'warn', title: `${count(pending, 'row')} to review`, action: <Link to={paths.tab('rows')}>Review rows</Link> },
