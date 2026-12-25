@@ -244,6 +244,7 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   const a = await getRecord(ctx, 'authorization', authorizationId);
   if (a.packet_review_status !== 'pending') throw badRequest('This packet is not waiting for review.');
   if (a.packet_review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
+  if (decision === 'approved') await (await import('../workforce/supervision.js')).assertSupervises(ctx, a.packet_review_requested_by as string | null);
   if (decision === 'returned' && !(comment ?? '').trim()) throw fieldError('comment', 'Enter what needs to change.');
   await updateRecord(ctx, 'authorization', authorizationId, { packet_review_status: decision, packet_reviewed_by: ctx.user.id, packet_reviewed_at: now().toISOString(), packet_review_comment: comment ?? null }, { system: true, reason: decision === 'approved' ? 'Renewal packet approved' : 'Renewal packet returned for changes' });
   const { closeReview, createTask } = await import('../clinical/common.js');

@@ -415,6 +415,7 @@ export async function decideApproval(ctx: Ctx, id: string, decision: 'approved' 
   const row = await load(ctx, id);
   if (row.review_status !== 'pending') throw badRequest('This closure is not waiting for review.');
   if (row.review_requested_by === ctx.user.id) throw forbidden('You cannot approve your own work.');
+  if (decision === 'approved') await (await import('../workforce/supervision.js')).assertSupervises(ctx, row.review_requested_by as string | null);
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   const saved = await set(ctx, id, { status: decision === 'approved' ? 'approved' : 'in_progress', review_status: decision, reviewed_by: ctx.user.id, reviewed_by_name: ctx.user.name, reviewed_at: now(), review_comment: comment?.trim() || null });
   await closeReview(ctx, 'case_closing', id, 'closure_request', decision, comment);
