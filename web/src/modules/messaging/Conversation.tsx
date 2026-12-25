@@ -8,11 +8,19 @@ import { withRestricted } from '../../lib/restricted';
 import {
   CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Checkbox, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ActsSlot, NameSlot } from '../../ui/Frame';
+import { MoreActions } from '../../ui/Page';
+import { Face } from '../../ui/Face';
+import { Fits } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
+import { useRecord } from '../../lib/records';
+import { phoneNotes } from '../../lib/phone-note';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatPhone, initials, zoned } from '../../lib/format';
+import { formatPhone, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
 import { Back, Notice } from '../../ui/Page';
@@ -34,7 +42,7 @@ import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, firstReason, fullW
 
 export interface ConversationHandle { reply: () => void; note: () => void; assign: () => void; close: () => void; snooze: () => void; unread: () => void }
 
-function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: ThreadDetail; boot: Bootstrap; onPatch: (patch: Record<string, unknown>, done?: string) => Promise<void>; open: boolean; onOpenChange: (open: boolean) => void }) {
+function AssignMenu({ detail, boot, onPatch, open, onOpenChange, sheet }: { detail: ThreadDetail; boot: Bootstrap; onPatch: (patch: Record<string, unknown>, done?: string) => Promise<void>; open: boolean; onOpenChange: (open: boolean) => void; /** On a phone it opens from the list of actions, as a sheet. */ sheet?: boolean }) {
   const { meta } = useMeta();
   const t = detail.thread;
   const people = meta.people.filter((p) => p.status === 'active');
@@ -50,11 +58,19 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
       <Typography.Text type="secondary" className="msg-assign-note">If the assignee is away, the conversation goes to their backup.</Typography.Text>
     </div>
   );
+  if (sheet) return <Modal title="Assign" open={open} onCancel={() => onOpenChange(false)} footer={null} destroyOnHidden>{content}</Modal>;
   return (
     <Popover trigger="click" placement="bottomRight" content={content} open={open} onOpenChange={onOpenChange} destroyOnHidden>
       <Button icon={<UserSwitchOutlined />} aria-label={t.assignee_name ? `Assigned to ${t.assignee_name}` : 'Assign'}><span className="pg-word">{t.assignee_name ? t.assignee_name.split(' ')[0] : t.queue_name ?? 'Assign'}</span></Button>
     </Popover>
   );
+}
+
+/** What stops or limits contact with this member, in one line: said before anybody writes or calls. */
+function ContactRules({ id }: { id: string }) {
+  const { can } = useMeta(); const member = useRecord('member', can('member.view') ? id : undefined).data; if (!member) return null;
+  const rules = [...new Set([...phoneNotes(member, 'phone'), ...(member.interpreter_needed === true ? ['Interpreter needed'] : [])])];
+  return rules.length ? <p className="msg-rules"><Icon name="warning" size={16} />{rules.join(' · ')}</p> : null;
 }
 
 /** A long conversation opens on its newest messages. */
@@ -77,11 +93,11 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
   const kind = m.channel === 'note' ? 'note' : m.direction === 'in' ? 'in' : 'out';
   return (
     <li className={`msg-item msg-item-${kind} ${m.status === 'blocked' || m.status === 'failed' ? 'msg-item-stopped' : ''}`}>
-      {kind !== 'out' && <Avatar size="small" className="msg-avatar">{initials(m.author_name ?? '?')}</Avatar>}
+      {kind !== 'out' && <span className="msg-avatar"><Face name={m.author_name ?? ''} size="small" /></span>}
       <div className="msg-bubble-wrap">
         <div className="msg-meta">
           <span className="msg-author">{kind === 'note' ? `Note by ${m.author_name ?? 'staff'}` : mine ? 'You' : m.author_name ?? 'Unknown'}</span>
-          <span className="msg-meta-channel">{channelIcon(m.channel)} {CHANNEL_LABELS[m.channel]}{m.direction === 'out' && m.to_address ? ` to ${m.channel === 'sms' || m.channel === 'call' ? formatPhone(m.to_address) : m.to_address}` : ''}</span>
+          <span className={m.channel === 'secure' ? 'msg-meta-channel is-usual' : 'msg-meta-channel'}>{channelIcon(m.channel)} {CHANNEL_LABELS[m.channel]}{m.direction === 'out' && m.to_address ? ` to ${m.channel === 'sms' || m.channel === 'call' ? formatPhone(m.to_address) : m.to_address}` : ''}</span>
           <time dateTime={m.created_at} title={`${fullWhen(m.created_at)}${m.direction === 'in' && m.staff_opened_at ? `. Opened ${fullWhen(m.staff_opened_at)}` : ''}`}>{zoned(m.created_at).format('h:mm A')}</time>
         </div>
         {(m.cc?.length || m.bcc?.length) ? <div className="msg-meta">{m.cc?.some((c) => c.to) ? <span>Also to {names(m.cc.filter((c) => c.to))}</span> : null}{m.cc?.some((c) => !c.to) ? <span>Cc {names(m.cc.filter((c) => !c.to))}</span> : null}{m.bcc?.length ? <span>Bcc {names(m.bcc)}</span> : null}</div> : null}
@@ -134,6 +150,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const refresh = useRefreshMessaging();
   const { data: detail, isLoading, error, refetch } = useThread(id);
   const composer = useRef<ComposerHandle>(null);
+  const phone = useSize() === 'phone' && !embedded; const nameSlot = useContext(NameSlot); const actsSlot = useContext(ActsSlot).el; const [naming, setNaming] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const aiOn = useAiButtons(); const [aiAsk, setAiAsk] = useState<Ask | null>(null);
   const [dialog, setDialog] = useState<null | 'snooze' | 'merge' | 'link' | 'task' | 'calltask' | 'todo' | 'details' | 'tags' | 'simulate' | 'time' | 'spam' | 'log'>(null); const [blockToo, setBlockToo] = useState(true); const [adding, setAdding] = useState<'contact' | 'lead' | 'referral' | 'episode' | null>(null);
@@ -250,8 +267,40 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     else if (key.startsWith('priority:')) void patch({ priority: key.slice(9) });
   };
 
+  const who = detail.person?.name ?? (!t.external_address && t.member_id ? detail.about_member ?? 'Staff discussion' : t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'No contact');
+  const memberId = detail.person?.object === 'member' ? detail.person.id : detail.person?.memberId ?? t.member_id ?? null;
   return (<>
-    <section className={`msg-conversation ${embedded ? 'msg-conversation-embedded' : ''}`} aria-label={`Conversation: ${t.subject}`}>
+    <section className={`msg-conversation ${phone ? 'ss-inside' : ''} ${embedded ? 'msg-conversation-embedded' : ''}`} aria-label={`Conversation: ${t.subject}`}>
+      {phone ? <>
+        {onBack && <Back label="Messages" onBack={onBack} />}
+        {nameSlot && createPortal(<span className="msg-bar-who">
+          <Face name={who} size="small" />
+          {detail.person ? <Link to={recordPath(detail.person.object, detail.person.id)}><Fits>{who}</Fits></Link> : <Fits>{who}</Fits>}
+        </span>, nameSlot)}
+        {(actsSlot ?? nameSlot) && createPortal(<MoreActions label="Conversation actions" items={[
+          ...(canEdit ? [
+            { key: 'assign', label: t.assignee_name ? `Assigned to ${t.assignee_name}` : 'Assign', icon: <UserSwitchOutlined />, onClick: () => setAssignOpen(true) },
+            t.snoozed ? { key: 'unsnooze', label: 'End snooze', icon: <ClockCircleOutlined />, onClick: () => void patch({ snoozedUntil: null }, 'Snooze cleared') } : { key: 'snooze', label: 'Snooze', icon: <ClockCircleOutlined />, onClick: () => setDialog('snooze') },
+            { key: 'close', label: t.status === 'closed' ? 'Reopen' : 'Close', icon: <CheckOutlined />, onClick: () => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed') },
+            { key: 'rename', label: 'Rename', onClick: () => setNaming(t.subject) }, { type: 'divider' as const },
+          ] : []),
+          ...more.map((m) => ('key' in m && !('children' in m) ? { ...m, onClick: () => onMore(String(m.key)) } : 'children' in m && m.children ? { ...m, children: m.children.map((c) => ({ ...c, onClick: () => onMore(String(c.key)) })) } : m)),
+        ]} />, (actsSlot ?? nameSlot)!)}
+        {canEdit && <AssignMenu sheet detail={detail} boot={boot} onPatch={patch} open={assignOpen} onOpenChange={setAssignOpen} />}
+        <Modal title="Rename" open={naming !== null} okText="Save" onCancel={() => setNaming(null)} onOk={() => { const v = (naming ?? '').trim(); if (v && v !== t.subject) void patch({ subject: v }); setNaming(null); }} destroyOnHidden>
+          <Input aria-label="Subject" value={naming ?? ''} maxLength={200} onChange={(e) => setNaming(e.target.value)} />
+        </Modal>
+        <header className="msg-strip">
+          <p>
+            <b>{t.subject}</b>
+            <span>{[STATUS_LABELS[t.status], t.priority === 'urgent' ? 'Urgent' : t.priority === 'high' ? 'High' : '', t.sensitive ? 'Sensitive' : '', t.snoozed && t.snoozed_until ? `Snoozed until ${zoned(t.snoozed_until).format('ddd h:mm A')}` : ''].filter(Boolean).join(' · ')}</span>
+            <SlaTag sla={t.sla} />
+            <button type="button" onClick={() => setDialog('details')}>Details</button>
+          </p>
+          {detail.person?.kind === 'helper' && detail.person.memberName ? <p><span>Helper for {detail.person.memberName}</span></p> : !detail.person && !t.external_address && t.member_id ? <p><span>Staff discussion about {detail.about_member ?? 'a member'}</span></p> : null}
+          {memberId && <ContactRules id={memberId} />}
+        </header>
+      </> : (
       <header className="msg-conv-head">
         {onBack && <Back label="Messages" onBack={onBack} />}
         <div className="msg-conv-title">
@@ -278,6 +327,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => onMore(key) }}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>
         </Space>
       </header>
+      )}
       <Notice of={[
         crisisLine(detail.crisis, onChanged),
         detail.person?.safetyHold && { tone: 'bad' as const, title: 'Safety hold. Do not contact helpers. Texts and email may only say “Please call us”.' },

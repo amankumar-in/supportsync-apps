@@ -3,26 +3,28 @@
 import { Stopped } from '../../platform/Stopped';
 import { DateInput } from '../../platform/FieldInput';
 import {
-  CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
+  CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { App, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { fromNow, initials } from '../../lib/format';
+import { fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { channelIcon, SlaTag } from './Bits';
+import { ThreadRow } from './ThreadRow';
 import { Conversation, type ConversationHandle } from './Conversation';
 import { ComposeWindow } from './ComposeWindow';
 import { act } from '../cards/data';
 import { type Draft } from './writing';
-import dayjs from 'dayjs';
 import { DiscussDialog, ShortcutsDialog, SnoozeDialog } from './Dialogs';
-import { CHANNEL_LABELS, errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
+import { errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
 import { setPageTitle } from '../../lib/title';
 import { Icon } from '../../ui/Icon';
-import { Count, Head } from '../../ui/Page';
+import { Count, Head, MoreActions } from '../../ui/Page';
+import { Fits, ListSearch } from '../../ui/ListBar';
+import { NameSlot } from '../../ui/Frame';
+import { createPortal } from 'react-dom';
 import { useSize } from '../../ui/size';
 import '../../styles/messaging.css';
 
@@ -43,35 +45,6 @@ const EMPTY_TEXT: Record<View, string> = {
   sent: 'No sent messages', scheduled: 'No scheduled messages', failed: 'No undelivered messages', spam: 'No spam', trash: 'No conversations in the trash',
 };
 
-function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }: { t: Thread; active: boolean; cursor: boolean; selected: boolean; onOpen: () => void; onSelect: (checked: boolean, shift: boolean) => void; selectable: boolean }) {
-  const who = t.person_name ?? t.external_address ?? (t.member_name ? 'Staff discussion' : 'No contact');
-  return (
-    <li className={`msg-row ${active ? 'msg-row-active' : ''} ${cursor ? 'msg-row-cursor' : ''} ${t.unread ? 'msg-row-unread' : ''} ${t.crisis ? 'msg-row-crisis' : ''}`} data-thread={t.id}>
-      {selectable && <Checkbox className="msg-row-check" checked={selected} onClick={(e) => e.stopPropagation()} onChange={(e) => onSelect(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select ${t.subject}`} />}
-      <button type="button" className="msg-row-button" onClick={onOpen} aria-current={active ? 'true' : undefined}>
-        <span className="msg-row-top">
-          <span className="msg-row-who">{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{who}{t.member_name ? <span className="msg-quiet"> {t.person_name ? 'for' : 'about'} {t.member_name}</span> : null}</span>
-          <time className="msg-row-time" dateTime={t.last_message_at ?? t.created_at}>{shortWhen(t.last_message_at ?? t.created_at)}</time>
-        </span>
-        <span className="msg-row-subject">{t.subject}</span>
-        <span className="msg-row-preview">{t.sensitive ? <><LockOutlined /> Sensitive</> : t.last_preview ?? 'No messages yet'}</span>
-        <span className="msg-row-tags">
-          {t.crisis ? <Tag color="red" variant="solid" icon={<Icon name="warning" size={12} />}>{t.crisis}</Tag> : null}
-          {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
-          <SlaTag sla={t.sla} />{t.escalated_at ? <Tag color="red" variant="filled">Escalated</Tag> : null}
-          {t.waiting_since && t.status !== 'closed' ? <span className="msg-quiet">Needs reply · {waitWords(t.waiting_since)}</span>
-            : t.status === 'pending' ? <span className="msg-quiet">Waiting for their reply · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}
-          {t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
-          {t.snoozed ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed</Tag> : null}
-          {t.priority === 'urgent' ? <Tag color="red" variant="filled">Urgent</Tag> : t.priority === 'high' ? <Tag color="orange" variant="filled">High</Tag> : null}
-          {(t.tags ?? []).slice(0, 2).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
-          {t.has_attachments ? <PaperClipOutlined aria-label="Has attachments" /> : null}
-          <span className="msg-row-owner">{t.assignee_name ? <Tooltip title={`Assigned to ${t.assignee_name}`}><Avatar size={20} className="msg-owner-avatar">{initials(t.assignee_name)}</Avatar></Tooltip> : <span className="msg-quiet">{t.queue_name ?? 'Unassigned'}</span>}</span>
-        </span>
-      </button>
-    </li>
-  );
-}
 
 interface DraftRow extends Draft { thread_id: string | null; preview: string | null; mine: boolean; user_name: string; updated_at: string; subject: string | null; sensitive: boolean | null; person_name: string | null }
 function DraftList({ rows, error, onOpen }: { rows?: DraftRow[]; error: unknown; onOpen: (d: DraftRow) => void }) {
@@ -90,7 +63,6 @@ function DraftList({ rows, error, onOpen }: { rows?: DraftRow[]; error: unknown;
   );
 }
 /** How long somebody waits, in the largest whole unit. */
-function waitWords(since: string): string { const min = Math.max(1, dayjs().diff(since, 'minute')); return min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`; }
 
 const PANEL_KEY = 'ss-inbox-panel'; const ROOMY = window.matchMedia('(min-width: 1680px)');
 
@@ -125,7 +97,10 @@ export function InboxPage() {
   const query = { view, q: q || undefined, sort, page, pageSize: 30, unread: unreadOnly || undefined, queueId, tag };
   const list = useQuery({ queryKey: ['messaging', 'threads', query], queryFn: () => api<{ threads: Thread[]; total: number }>('/api/messaging/threads/query', { json: query }), placeholderData: keepPreviousData, refetchInterval: 20_000, enabled: allowed && view !== 'drafts' });
   const drafts = useQuery({ queryKey: ['messaging', 'drafts'], queryFn: () => act<{ drafts: DraftRow[] }>('list_message_drafts', {}), enabled: allowed && canEdit, staleTime: 10_000 });
-  const threads = useMemo(() => list.data?.threads ?? [], [list.data]);
+  // A message that reports danger stands on top, whatever the order of the rest.
+  const threads = useMemo(() => { const rows = list.data?.threads ?? []; return [...rows.filter((t) => t.crisis), ...rows.filter((t) => !t.crisis)]; }, [list.data]);
+  /** On a phone rows are chosen only after Select, so that a row is one thing to tap. */
+  const [selecting, setSelecting] = useState(false); const bar = useContext(NameSlot);
 
   const go = useCallback((next: Record<string, string | null>) => {
     const p = new URLSearchParams(params);
@@ -255,6 +230,26 @@ export function InboxPage() {
         <section className="msg-list-pane" aria-label="Conversations">
           <header className="msg-list-head">
             {dropped.map((d) => <div key={d.channel} className="msg-hint msg-hint-warn" role="alert"><Icon name="warning" /> <span>{d.name} lost its connection {fromNow(d.since)}. {can('setup.customize') ? <Link to="/setup/messaging?tab=connections">Reconnect</Link> : 'Ask an administrator to reconnect it.'}</span></div>)}
+            {phone && bar && createPortal(<>
+              <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [view], className: 'msg-menu-scroll', onClick: ({ key }) => setView(key as Shown), items: [...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ key: v, label: <span className="ls-view-line"><span>{LABELS[v]}</span>{countOf(v) ? <small>{countOf(v)}</small> : null}</span> })) }}>
+                <button type="button" className="ls-view" aria-label={`View: ${LABELS[view]}`}><Fits>{LABELS[view]}</Fits>{countOf(view) ? <small>{countOf(view)}</small> : null}<Icon name="down" size={12} /></button>
+              </Dropdown>
+              {can('conversation.create') && <Button type="text" icon={<Icon name="plus" />} className="ls-plus" aria-label="New message" onClick={() => setDialog('new')} />}
+            </>, bar)}
+            {phone ? (
+              <div className="ss-list-toolbar">
+                <ListSearch what="conversations" value={q} onChange={(text) => { setQ(text); setPage(1); }} />
+                <Popover trigger="click" placement="bottomRight" arrow={false} content={filterMenu} title="Filter and sort"><Button type="text" icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
+                <MoreActions items={[
+                  { key: 'refresh', label: 'Refresh', onClick: () => void refresh() },
+                  ...(canEdit && view !== 'drafts' ? [{ key: 'select', label: selecting ? 'Stop selecting' : 'Select', onClick: () => { setSelecting(!selecting); setSelected([]); setEverything(false); } }] : []),
+                  ...(can('conversation.create') ? [{ key: 'discuss', label: 'Staff discussion', onClick: () => setDialog('discuss') }] : []),
+                  { type: 'divider' as const },
+                  { key: 'templates', label: <Link to="/messages/templates">Templates</Link> }, { key: 'broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> },
+                  ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : []),
+                ]} />
+              </div>
+            ) : <>
             {!rail && (
               <div className="msg-list-top">
                 <Select<Shown> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
@@ -267,8 +262,9 @@ export function InboxPage() {
               <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
               <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
             </div>
+            </>}
             {chips.length > 0 && <div className="msg-chips">{chips.map((c) => <Tag key={c} closable onClose={() => { setQ(q.split(/\s+/).filter((w) => w !== c).join(' ')); setPage(1); }}>{c.replace(':', ': ')}</Tag>)}</div>}
-            {selected.length > 0 && canEdit && (
+            {(selected.length > 0 || (phone && selecting)) && canEdit && (
               <div className="msg-bulk" role="toolbar" aria-label="Actions for selected conversations">
                 <Checkbox checked={selected.length === threads.length} indeterminate={selected.length < threads.length} onChange={(e) => { setEverything(false); setSelected(e.target.checked ? threads.map((t) => t.id) : []); }} aria-label="Select all" />
                 <span className="msg-bulk-count">{everything ? list.data?.total : selected.length} selected</span>
@@ -289,7 +285,7 @@ export function InboxPage() {
               : list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} className="msg-pad" />
               : list.error ? <Stopped error={list.error} onRetry={() => void list.refetch()} />
               : threads.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description={q || activeFilters ? 'No conversations' : EMPTY_TEXT[view as View]} />
-              : <ul className="msg-rows">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={canEdit} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
+              : <ul className="msg-rows">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={phone ? selecting && canEdit : canEdit} owner={view !== 'mine'} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
           </div>
           {view !== 'drafts' && (list.data?.total ?? 0) > 30 && <footer className="msg-list-foot"><Pagination simple size="small" current={page} pageSize={30} total={list.data?.total ?? 0} onChange={setPage} /></footer>}
         </section>
