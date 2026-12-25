@@ -1179,6 +1179,8 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal', confirmation: 'ZZTEST 1' })).rejects.toThrow(/doesn’t cover this submission method/);
     await useRoute(payer.id, 'portal');
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Proof is required');
+    // Nothing is paid on a claim that never left.
+    await expect(posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-12-10', totalPaid: 70, lines: [{ claimId: claim.id, paid: 70 }] })).rejects.toThrow('is not recorded as sent');
     const recorded = await claims.recordManualSubmission(approver, claim.id, { route: 'portal', payerClaimNumber: '2026123400001234', confirmation: 'Portal receipt 77' });
     expect(recorded.claim).toMatchObject({ status: 'submitted', payer_claim_number: '2026123400001234' });
     expect(recorded.submission).toMatchObject({ route: 'portal', status: 'received', transport: 'manual' });

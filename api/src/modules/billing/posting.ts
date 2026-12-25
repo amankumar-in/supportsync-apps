@@ -289,10 +289,15 @@ export async function reverseRemittanceLine(ctx: Ctx, remittanceLineId: string, 
   return saved;
 }
 
+/** A claim that never left has no payer to answer it: no payment is recorded on it until its submission is. */
+const neverSent = (claim: Row) => !claim.submitted_at && ['draft', 'approved'].includes(String(claim.status));
+const notSent = (claim: Row) => `Claim ${claim.number} is not recorded as sent. Record its submission first.`;
+
 export async function matchRemittanceLine(ctx: Ctx, remittanceLineId: string, claimId: string, serviceLineId: string): Promise<RecordRow> {
   const lineRow = await get(ctx, 'remittance_line', remittanceLineId);
   if (lineRow.posted) throw badRequest('This line is already posted.');
   const claim = await get(ctx, 'claim', claimId);
+  if (neverSent(claim)) throw badRequest(notSent(claim));
   const lines = await linesAsSent(ctx, claim);
   if (!lines.some((l) => l.id === serviceLineId)) throw badRequest('That charge is not on that claim.');
   return update(ctx, 'remittance_line', remittanceLineId, { claim_id: claimId, service_line_id: serviceLineId, member_id: claim.member_id, match_note: `Matched by ${ctx.user.name}` });
@@ -336,6 +341,7 @@ export async function createManualRemittance(ctx: Ctx, input: ManualRemittance, 
   const ready: Row[] = [];
   for (const [i, entry] of input.lines.entries()) {
     const claim = await get(ctx, 'claim', entry.claimId);
+    if (neverSent(claim)) throw fieldError(`lines.${i}.claimId`, notSent(claim));
     const claimLines = await linesAsSent(ctx, claim);
     const adjustments = tidy(entry.adjustments ?? []);
     const targets = entry.serviceLineId ? claimLines.filter((l) => l.id === entry.serviceLineId) : claimLines;
@@ -486,9 +492,11 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
         ?? (free.filter((l) => lineCode(l) === s.code).length === 1 ? free.find((l) => lineCode(l) === s.code)! : null)
         ?? (services.length === 1 && claimLines.length === 1 ? claimLines[0]! : null);
       if (line) used.add(line.id); else unmatched++;
-      const why = !claim ? `No claim on record matches claim number ${c.patientControlNumber || '(none)'}${c.payerClaimNumber ? ` or payer claim number ${c.payerClaimNumber}` : ''}.` : !line ? `Claim ${claim.number} was found, but none of its charges match ${s.code} on ${s.serviceDate ?? 'this date'}.` : note;
+      // A payer's file that names a claim we hold as never sent waits for a person: the charge is left open until the submission is recorded.
+      const waits = claim && neverSent(claim);
+      const why = waits ? `${notSent(claim)} Then match this line.` : !claim ? `No claim on record matches claim number ${c.patientControlNumber || '(none)'}${c.payerClaimNumber ? ` or payer claim number ${c.payerClaimNumber}` : ''}.` : !line ? `Claim ${claim.number} was found, but none of its charges match ${s.code} on ${s.serviceDate ?? 'this date'}.` : note;
       await create(ctx, 'remittance_line', {
-        ...base, service_line_id: line?.id ?? null, service_date: s.serviceDate ?? c.serviceFrom, service_code: s.code || null, modifiers: s.modifiers.join(' ') || null, units_paid: s.unitsPaid, billed: s.charge, allowed: s.allowed, paid: s.paid,
+        ...base, service_line_id: waits ? null : line?.id ?? null, service_date: s.serviceDate ?? c.serviceFrom, service_code: s.code || null, modifiers: s.modifiers.join(' ') || null, units_paid: s.unitsPaid, billed: s.charge, allowed: s.allowed, paid: s.paid,
         patient_responsibility: round2(s.adjustments.filter((a) => a.group === 'PR').reduce((sum, a) => sum + a.amount, 0)), adjustments: s.adjustments.map((a) => ({ ...a, meaning: carcText(a.reason) })), adjustment_summary: summary(s.adjustments),
         remark_codes: [...new Set([...s.remarks, ...c.remarks])].join(' ') || null, line_control: s.lineControl, interest: i === 0 ? c.interest || null : null, difference: s.difference || null, match_note: why?.slice(0, 250) ?? null,
       });
