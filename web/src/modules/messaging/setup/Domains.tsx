@@ -19,7 +19,7 @@ const TITLE: Record<Kind, string> = { email: 'Email domain', website: 'Member we
 
 function Copy({ text, label }: { text: string; label: string }) {
   const { message } = App.useApp();
-  return <span className="msg-record"><code>{text}</code><Button type="text" size="small" icon={<Icon name="copy" />} aria-label={`Copy ${label}`} onClick={() => void navigator.clipboard.writeText(text).then(() => message.success('Copied'))} /></span>;
+  return <span className="msg-dns"><code>{text}</code><Button type="text" size="small" icon={<Icon name="copy" />} aria-label={`Copy ${label}`} onClick={() => void navigator.clipboard.writeText(text).then(() => message.success('Copied'))} /></span>;
 }
 function DomainForm({ kind, domain: d, onClose, onSaved }: { kind: Kind; domain: Domain | undefined; onClose: () => void; onSaved: () => Promise<unknown> }) {
   const [form] = Form.useForm<{ domain: string; mailbox?: string }>(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
