@@ -303,7 +303,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 /* The assistant's button. In the bar it keeps its word from 1280 px; on a phone it floats above the menu, and every page leaves room under its last line. */
 @media (max-width: 1279px) { .fr-top:has(.fr-acts:not(:empty)) .fr-ask-word { display: none; } }
 .fr-ask-bar .ss-icon, .fr-ask .ss-icon, .fr-ask-bar svg, .fr-ask svg { color: var(--ss-coral); }
-.fr-ask.ant-btn { position: fixed; inset: auto 0 calc(var(--ss-bottom) + var(--ss-12)) auto; z-index: 89; width: var(--ss-24); min-width: 0; height: var(--ss-touch); padding: 0; border-color: var(--ss-line); border-inline-end: 0; border-start-end-radius: 0; border-end-end-radius: 0; background: var(--ss-surface); box-shadow: none; }
-.fr-ask svg { width: var(--ss-16); height: var(--ss-16); }
-body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss-24)); }
+.fr-ask.ant-btn { position: fixed; inset: auto var(--ss-16) calc(var(--ss-bottom) + var(--ss-12)) auto; z-index: 89; width: var(--ss-48); height: var(--ss-48); border-color: var(--ss-line); background: var(--ss-surface); box-shadow: var(--ss-shadow); }
+body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss-48) + var(--ss-24)); }
+.fr-ask.ant-btn { transition: translate var(--ant-motion-duration-mid) ease, opacity var(--ant-motion-duration-mid) ease; }
+.fr-ask.is-away.ant-btn { translate: 0 calc(var(--ss-bottom) + var(--ss-48)); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .fr-ask.ant-btn { transition: none; } }
 body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: none']), .cal-fab, .dx-uploads) .fr-ask { display: none; }
