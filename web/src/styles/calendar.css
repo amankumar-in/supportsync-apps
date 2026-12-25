@@ -772,3 +772,5 @@ body.cal-side-open .cal-page { margin-right: calc(420px - var(--ss-page-room, 24
 .cal-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ant-padding-sm); }
 .cal-card-open { color: var(--ss-warn); font-weight: 600; }
 .cal-card-more { color: var(--ant-color-text-secondary); }
+.cal-pull .cal-mini-day { aspect-ratio: 1; justify-self: center; }
+.cal-mv-bar:not(.cal-banner-holiday, .is-unanswered, .is-declined, .is-maybe, .is-pending, .is-busy, .cal-mv-holiday) { background: color-mix(in srgb, var(--ev) 22%, var(--ss-surface)); color: var(--ss-ink); }
