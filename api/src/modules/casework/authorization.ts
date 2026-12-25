@@ -423,9 +423,10 @@ export async function askAfterFirstService(ctx: Ctx, line: RecordRow): Promise<v
   // Charges that wait for it say so on this task, not on a second one.
   await blockers.syncBlockers(ctx, problem);
 }
-/** The referral form went to the plan, and a service was given before that: now the request is asked for. */
+/** The referral form went to the plan, or a supervisor skipped that step, and a service was given before that: now the request is asked for. Not on a case that is being closed. */
 export async function askAfterReferral(ctx: Ctx, task: RecordRow): Promise<void> {
   if (!task.episode_id || !(await query(`select 1 from wf_step where agency_id = $1 and task_id = $2 and step_key = $3`, [ctx.agency.id, task.id, (await import('../tasks/same-work.js')).REFERRAL_STEP])).length) return;
+  if ((await query(`select 1 from o_episode where agency_id = $1 and id = $2 and stage in ('closing', 'closed')`, [ctx.agency.id, task.episode_id])).length) return;
   const [first] = await query<{ id: string }>(`select id from o_service_line where agency_id = $1 and episode_id = $2 and deleted_at is null and status <> 'void' order by service_date, created_at limit 1`, [ctx.agency.id, task.episode_id]);
   if (first) await askAfterFirstService(ctx, await getRecord(ctx, 'service_line', first.id, { system: true }));
 }
