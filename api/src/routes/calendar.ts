@@ -286,7 +286,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/events/:id', async (request) => {
     const ctx = await requireMember(request);
     const ref = eventRef(request);
-    const result = await getEvent(ctx, ref.id, ref.occurrence);
+    const result = await getEvent(ctx, ref.id, ref.occurrence, { overlaps: true });
     const row = await loadEventRow(ctx.agency.id, ref.id);
     if (row?.member_id) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'calendar_event', recordId: ref.id, recordLabel: row.title, ip: ctx.ip, userAgent: ctx.userAgent });
     return result;

@@ -161,6 +161,8 @@ async function converted(ctx: Ctx, leadId: string, body: Input): Promise<Record<
     `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at)
      select agency_id, $3, $4::uuid, type, subject, body, coalesce(meta, '{}'::jsonb) || '{"from_lead": true}'::jsonb, false, occurred_at, user_id, created_at, updated_at from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type <> 'stage_change' and not id = any($5::uuid[])`,
     [ctx.agency.id, lead.id, target.object, target.id, attempts]));
+  // What the person asked for stands on the opportunity too, as its first entries: whoever works the sale reads it there.
+  if (result.opportunityId && target.object === 'organization') await query(`insert into activity_link (activity_id, agency_id, object, record_id) select a.id, a.agency_id, 'opportunity', $3::uuid from activity a where a.agency_id = $1 and a.object = 'organization' and a.record_id = $2 and a.deleted_at is null and a.meta ->> 'from_lead' = 'true' and exists (select 1 from activity l where l.agency_id = a.agency_id and l.object = 'lead' and l.record_id = $4 and l.occurred_at = a.occurred_at and l.type = a.type) on conflict do nothing`, [ctx.agency.id, target.id, result.opportunityId, lead.id]);
   await query(`update attachment set object = $3, record_id = $4 where agency_id = $1 and object = 'lead' and record_id = $2`, [ctx.agency.id, lead.id, target.object, target.id]);
   return result;
 }
