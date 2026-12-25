@@ -49,8 +49,11 @@ export async function tellBookedStaff(ctx: Ctx, memberId: string): Promise<void>
   const soon = (await bookedVisits(ctx, memberId)).filter((v) => v.start.getTime() < until && v.staffId && v.staffId !== ctx.user.id);
   const { notifyUsers } = await import('../scheduling/notify.js');
   for (const staffId of new Set(soon.map((v) => v.staffId!))) {
-    const first = soon.find((v) => v.staffId === staffId)!;
-    await notifyUsers(ctx.agency.id, [staffId], { kind: 'calendar', event: 'calendar.change', title: 'Do not go: a member you have a visit with has died', body: `Your visit on ${when(ctx, first.start)} is still on the calendar. Cancel it or ask the care manager.`, link: `/calendar/day/${dayIn(ctx.agency.timezone, first.start)}` });
+    const mine = soon.filter((v) => v.staffId === staffId); const alone = mine.find((v) => !v.group); const first = alone ?? mine[0]!;
+    // A group goes on without this person: only a visit with them alone is to be cancelled.
+    await notifyUsers(ctx.agency.id, [staffId], { kind: 'calendar', event: 'calendar.change', ...(alone
+      ? { title: 'Do not go: a member you have a visit with has died', body: `Your visit on ${when(ctx, first.start)} is still on the calendar. Cancel it or ask the care manager.` }
+      : { title: 'A member of your group has died', body: `Take them off the list of the group on ${when(ctx, first.start)}. The group goes on.` }), link: `/calendar/day/${dayIn(ctx.agency.timezone, first.start)}` });
   }
 }
 

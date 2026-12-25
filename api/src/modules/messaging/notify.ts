@@ -2,6 +2,7 @@
 // per kind of event, whether it shows in the app, arrives by email (at once or in a daily or weekly
 // summary) and as a browser notification. Email and browser notifications never carry details:
 // they say that something is waiting and link back to SupportSync.
+import { hold } from '../../lib/job-notices.js';
 import { button, type Mail, type MailBlock, mailIn, mailText } from './mail.js';
 import { scopeNow } from '../../db/scope.js';
 import { inOwnWords } from '../../platform/engine.js';
@@ -98,6 +99,9 @@ export async function notify(agencyId: string, userId: string | null | undefined
     const setting = await userSetting(agencyId, userId);
     const event = input.event ?? 'general';
     const pref = prefFor(setting.notify.events, event);
+    // A job that finds many at once tells them as one. Anything urgent is told as it is.
+    const own = catalog.get(event);
+    if (!input.urgent && !own?.urgent && !own?.always && hold({ agencyId, userId, kind: event, title: input.title, body: input.body, link: input.link, words: (n) => summaryLine(event, n, own?.label ?? catalog.get('general')!.label), send: () => notify(agencyId, userId, input), sum: (title, body, link) => notify(agencyId, userId, { event, kind: input.kind, title, body, link, countsOnly: true }) })) return { ...nothing, inApp: true };
     const at = now();
     const paused = Boolean(setting.notify.pausedUntil && new Date(setting.notify.pausedUntil) > at);
     // Do not disturb and being out of office both hold back email and browser notices; the list in the app still fills.
