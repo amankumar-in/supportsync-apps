@@ -4,7 +4,7 @@
 import { Drawer, Dropdown } from 'antd';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigationType } from 'react-router';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { nameOf } from '../lib/title';
 import { useScrollPlace } from '../lib/scroll';
 import { cameFrom, forget, visit } from '../lib/trail';
@@ -49,9 +49,14 @@ const Above = createContext<Array<{ to: string; label: string }>>([]);
 export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
   const slot = useContext(BarSlot); const above = useContext(Above); const { pathname } = useLocation();
   if (!slot) return null;
-  const shown = (to && !onBack ? cameFrom(pathname) : null) ?? { to, label };
+  const came = to && !onBack ? cameFrom(pathname) : null; const shown = came ?? { to, label }; const navigate = useNavigate();
+  // The page the person came from is a real step back, like the browser's own: the list stands where it was, with its filters. Should the history hold something else there, the link is followed.
+  const step = (e: { preventDefault: () => void }) => {
+    if (!came?.steps) return; e.preventDefault(); const want = came.to.split('?')[0]; void navigate(-came.steps);
+    window.setTimeout(() => { if (window.location.pathname !== want) void navigate(came.to, { replace: true }); }, 400);
+  };
   const inside = <><Icon name="back" /><span>{shown.label}</span></>;
-  const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={onBack}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
+  const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={onBack ?? step}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
   // The parents of the page, from its area down. The way back stands first and may lead somewhere else: to where the person came from.
   const steps = above.filter((s) => s.to !== pathname); const home = steps.some((s) => s.to === shown.to || s.label === shown.label);
   // Where the person came from is one of the parents: the arrow alone goes back, and the parents stand in their order.

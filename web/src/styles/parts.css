@@ -558,3 +558,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .at-tick { display: inline-grid; place-items: center; flex: none; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .hs-when { display: grid; }
 .hs-when > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* On a phone the stage line of a record is the bar alone: the line under it says the stage and how long. */
+@media (max-width: 600px) {
+  .rc-whole .sp { margin-block: var(--ss-12) var(--ss-8); }
+  .rc-whole .sp > .pg-stages { margin-bottom: var(--ss-4); padding-bottom: 0; }
+  .rc-whole .sp > .pg-stages li.is-here > :is(button, div) > :is(span, small) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .rc-whole .sp > .pg-stages li > button { min-height: 0; }
+}

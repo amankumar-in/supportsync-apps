@@ -192,7 +192,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   const facts = <RecordDetails key={id} def={def} record={record} said={inHead} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} beside />;
   const items: TabItem[] = [
     whole
-      ? { key: 'details', label: 'Overview', children: <><ActivityTimeline object={object} id={id} canAdd={false} only="planned" />{phone && facts}<Around def={def} id={id} of={String(record._name ?? '')} counts={counts.data?.counts} tabs={tabKeys} onTab={(key) => setTab(key, null)} /><ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" only="past" /></> }
+      ? { key: 'details', label: 'Overview', children: <><ActivityTimeline object={object} id={id} canAdd={false} only="planned" />{phone && <>{facts}{own?.facts}{extra.side}</>}<Around def={def} id={id} of={String(record._name ?? '')} counts={counts.data?.counts} tabs={tabKeys} onTab={(key) => setTab(key, null)} /><ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" only="past" /></> }
       : { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
     ...(extra.tabs ?? []),
     ...relatedTabs,
@@ -248,7 +248,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
         )}
       />
       {extra.banner && <div className="rc-notices">{extra.banner}</div>}
-      <Columns side={whole ? <>{!phone && facts}{own?.facts}{extra.side}</> : (
+      <Columns side={whole ? (phone ? null : <>{facts}{own?.facts}{extra.side}</>) : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}
           {highlightFields.length > 0 && (Boolean(layout) || !detailsOpen) && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
