@@ -69,11 +69,12 @@ export const formatClock = (value: unknown) => {
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 /** How long ago. A moment that this clock has not reached yet (a server a little ahead) is "just now", never "in 3 minutes" for something that happened. */
 export const fromNow = (value: unknown) => (!value ? '' : dayjs(String(value)).isAfter(dayjs()) ? 'just now' : dayjs(String(value)).fromNow());
-/** When a piece of work is due, in the same words on every page: "Late, due Dec 23" (red), "Today", else the day. Nothing when it has no date. */
-export function dueWords(due: string | null | undefined, today: string): { words: string; look: '' | 'is-late' | 'is-today' } {
+/** When a piece of work is due, in the same words on every page: "Late, due Dec 23" (red), "Today", else the day. Nothing when it has no date.
+ * A row of a list is `short` ("Late, Dec 23"), so that the work beside it keeps its room. */
+export function dueWords(due: string | null | undefined, today: string, short = false): { words: string; look: '' | 'is-late' | 'is-today' } {
   if (!due) return { words: '', look: '' };
   const day = formatDate(due).replace(/, \d{4}$/, due.slice(0, 4) === today.slice(0, 4) ? '' : `, ${due.slice(0, 4)}`);
-  return due < today ? { words: `Late, due ${day}`, look: 'is-late' } : due === today ? { words: 'Today', look: 'is-today' } : { words: day, look: '' };
+  return due < today ? { words: short ? `Late, ${day}` : `Late, due ${day}`, look: 'is-late' } : due === today ? { words: 'Today', look: 'is-today' } : { words: day, look: '' };
 }
 export const formatMoney = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
 /** Minutes as people say them: 1 h 30 min. */
