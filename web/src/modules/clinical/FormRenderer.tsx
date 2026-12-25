@@ -571,6 +571,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'heading') return <Typography.Title key={field.key} level={5} className="cl-ff-heading cl-span-4">{label}</Typography.Title>;
     if (field.type === 'instructions') return <div key={field.key} className="cl-ff-instructions cl-span-4">{label}{field.help ? <div>{words(field.help)}</div> : null}</div>;
     if (field.type === 'divider') return <hr key={field.key} className="cl-ff-divider cl-span-4" />;
+    // A member is not told a score that is not shown to them: the field would only say "Not scored yet" after every answer.
+    if (field.type === 'score' && !c.signedIn && ((field.score ? evaluation?.scores[field.score]?.value : null) ?? null) === null) return null;
     if (field.type === 'pdf') {
       if (!field.document) return null;
       // The member's check of their own answers, and their copy: a page to read is not an answer, and its name alone would look like an empty one.

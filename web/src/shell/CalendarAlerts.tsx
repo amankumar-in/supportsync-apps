@@ -48,8 +48,9 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     const taskOf = (n: Item) => /[?&]task=([\w-]+)/.exec(n.link ?? '')?.[1] ?? n.id; const said = shownHere.split(',');
     const all = (items ?? []).filter((n) => n.kind === 'crisis' && !n.read_at); const rung = all.some((n) => !seen.current.has(n.id)); for (const n of all) seen.current.add(n.id);
     const open = all.filter((n) => !said.includes(taskOf(n))); const tasks = [...new Set(open.map(taskOf))];
-    const names = tasks.map((id) => crises?.find((c) => c.task_id === id)).flatMap((c) => (c?.who ? [privacy ? hideName(c.who, c.first_name, c.last_name) : c.who] : []));
-    const title = names.length && names.length === tasks.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const key = `${open.map((n) => n.id).join()}|${title}`;
+    // Two tasks about one person name that person once.
+    const known = tasks.map((id) => crises?.find((c) => c.task_id === id)).flatMap((c) => (c?.who ? [privacy ? hideName(c.who, c.first_name, c.last_name) : c.who] : [])); const names = [...new Set(known)];
+    const title = names.length && known.length === tasks.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const key = `${open.map((n) => n.id).join()}|${title}`;
     if (!open.length) notification.destroy(DANGER);
     else if (danger.current !== key) {
       const read = () => { notification.destroy(DANGER); readAll(open.map((n) => n.id)); }; const link = tasks.length > 1 ? '/tasks' : open[0]!.link;

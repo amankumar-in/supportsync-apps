@@ -101,10 +101,11 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
     for (const r of await read<Found & { number: string; status: string | null }>('claim.view',
       `select c.id, c.submitted_at as at, u.name as by, c.number, c.status from o_claim c left join "user" u on u.id = c.submitted_by where c.agency_id = $1 and c.deleted_at is null and c.submitted_at is not null and c.member_id = $2 order by c.submitted_at desc limit 100`))
       push('claim', 'sent a claim', r, `${r.number}${r.status ? ` (${label('claim_status', r.status).toLowerCase()})` : ''}`, `/billing/claims/${r.id}`);
-    for (const r of await read<Found & { number: string; name: string; category: string | null; sensitive: boolean | null; auto: boolean }>('document.view',
-      `select d.id, d.created_at as at, u.name as by, d.number, d.name, d.category, d.sensitive, d.kind is not distinct from 'record_copy' as auto from o_document d left join "user" u on u.id = d.created_by where d.agency_id = $1 and d.deleted_at is null and d.member_id = $2 and coalesce(d.kind, '') <> 'form_draft' order by d.created_at desc limit 100`))
+    for (const r of await read<Found & { number: string; name: string; category: string | null; sensitive: boolean | null; auto: boolean; own: boolean | null }>('document.view',
+      `select d.id, d.created_at as at, case when d.source = 'member_app' then null else u.name end as by, d.source = 'member_app' as own, d.number, d.name, d.category, d.sensitive, d.kind is not distinct from 'record_copy' as auto from o_document d left join "user" u on u.id = d.created_by where d.agency_id = $1 and d.deleted_at is null and d.member_id = $2 and coalesce(d.kind, '') <> 'form_draft' order by d.created_at desc limit 100`))
       // The fixed copy the software files of each finished record is marked, so that a screen can fold these into one line.
-      push('document', r.by ? 'filed a document' : 'A document was filed', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${r.name}`, `/o/document/${r.id}`, r.auto ? { auto: true } : {});
+      // What came through the member website is the member's own (or a helper's): the care manager it was filed under did not file it.
+      push('document', r.own ? 'A document came through the member website' : r.by ? 'filed a document' : 'A document was filed', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${r.name}`, `/o/document/${r.id}`, r.auto ? { auto: true } : {});
   }
   // Video visits that ended with an outcome: the outcome and length, opening the visit.
   for (const r of await read<Found & { outcome: string | null; modality: string; started_at: Date | null; ended_at: Date | null }>('calendar_event.view',

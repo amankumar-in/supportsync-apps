@@ -24,7 +24,7 @@ import { createTask } from '../clinical/common.js';
 import { turnedOff } from './notices.js';
 import { helperMay, WHY } from '../portal/visibility.js';
 import { caseIsClosed, partOf, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { dayIn, refusePastDue } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
 import { openAlso, openTags } from '../../db/scope.js';
@@ -1247,6 +1247,7 @@ export async function todoFromThread(ctx: Ctx, threadId: string, input: { kind: 
   // A to-do is read by more people than a tagged conversation, helpers of the member among them.
   if ((thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length) throw badRequest('This conversation is restricted. Ask the member in the conversation instead.');
   const { createTodo } = await import('../portal/service.js');
+  refusePastDue(ctx, (input as { due_on?: string | null }).due_on);
   const made = await createTodo(ctx, thread.member_id, input);
   await addEvent(ctx.agency.id, threadId, `${ctx.user.name} asked the member on the member website: ${input.title.trim()}.`, { id: ctx.user.id, name: ctx.user.name });
   return made;

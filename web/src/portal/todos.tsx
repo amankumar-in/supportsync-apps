@@ -12,7 +12,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { formatPhone } from '../lib/format';
 import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
 import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
-import { clockTime, longDate, usePortal } from './context';
+import { clockTime, dueWords, longDate, usePortal } from './context';
 import { Loading, Trouble, VisitLines } from './pages';
 import { BackLink, Card } from './parts';
 import { smallerPhoto } from './photo';
@@ -69,7 +69,7 @@ export function HomePage({ me }: { me: Me }) {
   const signVisit = visit?.sign_first ? visit : null;
   // Visits that wait for an answer are things to do too: the page never says all is done while one waits.
   const count = d.todos.length + d.waiting.length + d.toSign.length + d.forms.length + (signVisit ? 1 : 0) + (d.visitsToAnswer > 0 ? 1 : 0);
-  const dueLine = (day: string | null) => (day ? t.due(longDate(day, lang)) : undefined);
+  const dueLine = (day: string | null) => (day ? dueWords(day, lang, t) : undefined);
   const openVisitConsent = () => { setBusy(true); papi<{ path: string }>(`/api/portal/appointments/${encodeURIComponent(signVisit!.id)}/consent`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const confirm = (a: Appointment) => { setBusy(true); papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }).then(() => { void message.success(t.confirmed); refresh(); }).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const chooseTexts = () => { setBusy(true); papi<{ path: string }>('/api/portal/prefs/texts', { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
@@ -314,7 +314,7 @@ export function TodoPage({ me }: { me: Me }) {
       {!open && <SentView todo={todo} />}
       {open && (
         <div className="pt-one">
-          {todo.due_on && <p className="pt-quiet">{t.due(longDate(todo.due_on, lang))}</p>}
+          {todo.due_on && <p className="pt-quiet">{dueWords(todo.due_on, lang, t)}</p>}
           {todo.status === 'returned' && todo.return_reason && <p className="pt-returned"><strong>{t.sentBack}</strong> {todo.return_reason}</p>}
           {todo.status === 'call_requested' && <p className="pt-returned">{t.weCallBody}</p>}
           {todo.detail && <p className="pt-detail">{todo.detail}</p>}
@@ -356,7 +356,7 @@ export function SignItemPage({ me }: { me: Me }) {
       <Back />
       <h1 className="pt-hello">{item.title}</h1>
       <div className="pt-one">
-        {item.due_on && <p className="pt-quiet">{t.due(longDate(item.due_on, lang))}</p>}
+        {item.due_on && <p className="pt-quiet">{dueWords(item.due_on, lang, t)}</p>}
         {item.paper ? <><p>{t.paperComing}</p><Button size="large" block loading={busy === 'sign'} onClick={online}>{t.signOnline}</Button></> : item.needs_staff ? <p>{t.needsStaff}</p> : <Button type="primary" size="large" block loading={busy === 'sign'} onClick={open}>{t.signThis}</Button>}
         <Button size="large" block icon={<Icon name="phone" />} loading={busy === 'call'} onClick={call}>{t.callMe}</Button>
       </div>
@@ -384,7 +384,7 @@ export function FormItemPage({ me }: { me: Me }) {
       <Back />
       <h1 className="pt-hello">{item.title}</h1>
       <div className="pt-one">
-        {item.due_on && <p className="pt-quiet">{t.due(longDate(item.due_on, lang))}</p>}
+        {item.due_on && <p className="pt-quiet">{dueWords(item.due_on, lang, t)}</p>}
         <Button type="primary" size="large" block onClick={() => void navigate(`/my/forms/${item.id}`)}>{t.openForm}</Button>
         <Button size="large" block icon={<Icon name="phone" />} loading={busy} onClick={call}>{t.callMe}</Button>
       </div>
