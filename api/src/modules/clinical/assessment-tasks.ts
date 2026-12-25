@@ -46,13 +46,20 @@ export function dueLine(ctx: Ctx, stage: Stage): { due: string | null; text: str
 }
 
 const openWorkflowTasks = (ctx: Ctx, episodeId: string) => query<{ id: string; description: string | null }>(
-  `select id, description from o_task where agency_id = $1 and episode_id = $2 and source = 'workflow' and source_key like 'wf:%:f_assess' and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, episodeId]);
+  `select id, description from o_task t where agency_id = $1 and episode_id = $2 and source = 'workflow' and exists (select 1 from wf_step s where s.agency_id = t.agency_id and s.work = 'assessment' and t.source_key = 'wf:' || s.instance_id || ':' || s.step_key) and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, episodeId]);
+
+/** An assessment on the agency's own form has one due date too, the one on the case: the task of the workflow does not keep an earlier one of its own beside it. */
+async function sameDate(ctx: Ctx, episodeId: string): Promise<void> {
+  const [due] = await query<{ on: string }>(`select to_char(assessment_due, 'YYYY-MM-DD') as on from o_episode where agency_id = $1 and id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' and assessment_done is null and assessment_due is not null`, [ctx.agency.id, episodeId]); if (!due) return;
+  const late = await query<{ id: string }>(`select id from o_task where agency_id = $1 and episode_id = $2 and source = 'workflow' and source_key like 'wf:%:f_assess' and deleted_at is null and status not in ('done', 'cancelled') and due_date is distinct from $3::date and coalesce(due_date_basis, '') like 'Agency target%'`, [ctx.agency.id, episodeId, due.on]);
+  for (const t of late) await updateRecord(ctx, 'task', t.id, { due_date: due.on, due_date_basis: 'Assessment due date of the case' }, { system: true });
+}
 
 /** Brings the assessment's tasks into line with what is on file. Safe to run again. */
 export async function syncAssessmentTasks(ctx: Ctx, episodeId: string): Promise<void> {
   const key = `assessment:${episodeId}:due`;
   const stage = await openStage(ctx, episodeId);
-  if (!stage) { await closeTask(ctx, key); await closeTask(ctx, `assessment:${episodeId}:age21`); return; }
+  if (!stage) { await closeTask(ctx, key); await closeTask(ctx, `assessment:${episodeId}:age21`); return sameDate(ctx, episodeId); }
   const owner = (stage.episode.care_manager_id as string | null) ?? (await supervisorOf(ctx, ctx.user.id, episodeId));
   const base = { member_id: String(stage.episode.member_id), episode_id: episodeId, source: 'Assessment' };
   const line = dueLine(ctx, stage);
@@ -107,7 +114,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (type === 'deleted') return;
   if (object === 'episode') await syncAssessmentTasks(ctx, String(record.id));
   else if (object === 'authorization' && record.episode_id) await syncAssessmentTasks(ctx, String(record.episode_id));
-  else if (object === 'task' && type === 'created' && record.source === 'workflow' && String(record.source_key ?? '').endsWith(':f_assess') && record.episode_id) await syncAssessmentTasks(ctx, String(record.episode_id));
+  else if (object === 'task' && type === 'created' && record.source === 'workflow' && record.episode_id && (await openWorkflowTasks(ctx, String(record.episode_id))).some((t) => t.id === record.id)) await syncAssessmentTasks(ctx, String(record.episode_id));
 });
 
 // ----- Blank required answers -----

@@ -1,40 +1,40 @@
 // Money left on charges, and what waits for a second person: open balances chosen together for one write-off request, and the write-offs and refunds to approve.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Select, Tabs } from 'antd';
-import { useState } from 'react';
+import { App, Button, Form, Input, InputNumber, Select } from 'antd';
+import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Cut, ListHead, Named, ViewSwitch } from '../../ui/ListBar';
+import { MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { Service } from './Service';
-import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, usePhone, type ReasonRequest, useExportMenu } from './shared';
+import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, type ReasonRequest, useExportMenu } from './shared';
 import type { LedgerEntry } from './types';
 import { WriteOffMany } from './WriteOff';
 import { askedPayer, PayerFilter } from './payerFilter';
 
-interface Balance { id: string; number: string; member_id: string; member_name: string; payer_name: string | null; claim_id: string | null; claim_number: string | null; service_date: string; service_code: string | null; charge: number; balance: number; self_pay: boolean; age_days: number }
+interface Balance { id: string; number: string; member_id: string; member_name: string; payer_name: string | null; claim_id: string | null; claim_number: string | null; service_date: string; service_code: string | null; charge: number; balance: number; self_pay: boolean; age_days: number; line_status: string; claim_status: string | null }
 type Pending = LedgerEntry & { claim_number: string | null; member_name: string | null };
 interface Requests { requests: Pending[]; canApprove: boolean; twoPeople: boolean }
 
 export function BalancesPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const canAsk = can('billing.request_write_off'); const canDecide = can('billing.write_off'); const lists = can('service_line.view');
   const pending = useBilling<Requests>(['write-offs-pending'], '/write-offs/pending', { enabled: canAsk || canDecide }); const tab = params.get('tab') === 'approve' || !lists ? 'approve' : 'open';
+  const unpaid = useQuery({ queryKey: ['billing', 'open-balances'], queryFn: () => act<{ balances: Balance[] }>('list_open_balances', {}), enabled: lists }).data?.balances.length;
   if (!lists && !canAsk && !canDecide) return <Page><NoAccess what="see open balances" /></Page>;
   const waiting = pending.data?.requests.length ?? 0;
-  return (
-    <Page className="ss-list">
-      <Head title="Open balances" />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[...(lists ? [{ key: 'open', label: 'Not paid' }] : []), ...(canAsk || canDecide ? [{ key: 'approve', label: <>To approve{waiting ? <Count n={waiting} /> : null}</> }] : [])]} />
-      {tab === 'open' ? <Open canAsk={canAsk} /> : <ToApprove query={pending} />}
-    </Page>
-  );
+  const views = <ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[lists && { key: 'open', name: 'Not paid', count: unpaid }, (canAsk || canDecide) && { key: 'approve', name: 'To approve', count: waiting }]} />;
+  return <Page className="ss-list ls-led">{tab === 'open' ? <Open canAsk={canAsk} views={views} /> : <><ListHead title="Open balances" view={views} /><ToApprove query={pending} /></>}</Page>;
 }
 
-function Open({ canAsk }: { canAsk: boolean }) {
-  const { message } = App.useApp(); const refresh = useBillingRefresh(); const phone = usePhone(); const [payer, setPayer] = useState<string>(); const [upTo, setUpTo] = useState<number | null>(null); const [age, setAge] = useState<number>(); const [owed, setOwed] = useState<string>(); const [chosen, setChosen] = useState<string[]>([]); const [asking, setAsking] = useState(false);
+/** What somebody does about a balance now. */
+const todo = (r: Balance) => (r.self_pay ? 'Bill the member' : r.line_status === 'denied' ? 'Work the denial' : r.line_status === 'paid' ? 'Ask the payer for the rest' : r.claim_status === 'adjudicated' ? 'Follow up with the payer' : 'Waiting for the payer');
+
+function Open({ canAsk, views }: { canAsk: boolean; views: ReactNode }) {
+  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [payer, setPayer] = useState<string>(); const [upTo, setUpTo] = useState<number | null>(null); const [age, setAge] = useState<number>(); const [owed, setOwed] = useState<string>(); const [chosen, setChosen] = useState<string[]>([]); const [asking, setAsking] = useState(false);
   const { can } = useMeta(); const amounts = can('rate.view'); const files = useExportMenu(); const asked = { ...askedPayer(payer), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) };
   const list = useQuery({ queryKey: ['billing', 'open-balances', payer, upTo, age, owed], queryFn: () => act<{ balances: Balance[]; total: number | null }>('list_open_balances', asked) });
   const rows = list.data?.balances ?? []; const picked = rows.filter((r) => chosen.includes(r.id)); const sum = picked.reduce((s, r) => s + r.balance, 0); const on = [payer, upTo, age, owed].filter(Boolean).length; const narrow = <T,>(set: (v: T) => void) => (v: T) => { set(v); setChosen([]); };
@@ -42,16 +42,21 @@ function Open({ canAsk }: { canAsk: boolean }) {
     <PayerFilter key="p" value={payer} onChange={narrow(setPayer)} />, <Select key="o" allowClear className="bl-filter" placeholder="Owed by" aria-label="Owed by" value={owed} onChange={narrow(setOwed)} options={[{ value: 'payer', label: 'Payer' }, { value: 'member', label: 'Member' }]} />,
     ...(amounts ? [<InputNumber key="b" className="bl-filter" min={0.01} precision={2} prefix="$" placeholder="Balance up to" aria-label="Balance up to" value={upTo} onChange={narrow(setUpTo)} />] : []), <Select key="a" allowClear className="bl-filter" placeholder="Age" aria-label="Age" value={age} onChange={narrow(setAge)} options={[30, 60, 90, 120, 180, 365].map((d) => ({ value: d, label: `${d} days or older` }))} />,
   ];
+  const clear = on > 0 && <Button type="text" onClick={() => { setPayer(undefined); setUpTo(null); setAge(undefined); setOwed(undefined); setChosen([]); }}>Clear</Button>;
   return (
     <>
-      <div className="ss-list-toolbar">{phone ? <MoreFilters active={on}>{filters}</MoreFilters> : filters}{on > 0 && <Button type="text" onClick={() => { setPayer(undefined); setUpTo(null); setAge(undefined); setOwed(undefined); setChosen([]); }}>Clear</Button>}<span className="ss-toolbar-spacer" />{rows.length > 0 && <MoreActions label="More actions for these balances" items={files('/api/billing/lists/open-balances/file', () => asked)} />}</div>
+      <ListHead title="Open balances" view={views} actions={rows.length > 0 && <MoreActions label="More actions for these balances" items={files('/api/billing/lists/open-balances/file', () => asked)} />}>
+        <MoreFilters active={on}>{filters}</MoreFilters>{clear}
+      </ListHead>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected balances"><b>{picked.length} selected, {money(sum)}</b><Button size="small" onClick={() => setAsking(true)}>Request write-off</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button></div>}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load open balances" /> : (
-        <DataTable<Balance> opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : `${paths.charges}?tab=all&charge=${r.id}`) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Charge', 'Owed by', 'Age', 'Balance']} locale={{ emptyText: <Nothing title={on ? 'Nothing found' : 'No open balances'} /> }}
+        <DataTable<Balance> when={(r) => formatDate(r.service_date)} opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : `${paths.charges}?tab=all&charge=${r.id}`) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Owed by']} locale={{ emptyText: <Nothing title={on ? 'Nothing found' : 'No open balances'} /> }}
           rowSelection={canAsk ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (k) => amounts ? `${count(k, 'balance')}, ${money(list.data?.total ?? 0)}` : count(k, 'balance') }} columns={[
-            { title: 'Member', key: 'm', render: (_, r) => <b className="ss-keep">{r.member_name}</b>, sorter: (a, b) => a.member_name.localeCompare(b.member_name) }, { title: 'Charge', key: 'n', render: (_, r) => <><span className="ss-keep">{r.number}</span>{r.service_code && <span className="bl-under"><Service row={r} short inline /></span>}</> },
-            { title: 'Service date', key: 'd', render: (_, r) => formatDate(r.service_date), sorter: (a, b) => a.service_date.localeCompare(b.service_date) }, { title: 'Age', key: 'a', render: (_, r) => count(r.age_days, 'day'), sorter: (a, b) => a.age_days - b.age_days }, { title: 'Owed by', key: 'p', render: (_, r) => (r.self_pay ? 'Member' : r.payer_name ?? '') },
-            { title: 'Claim', key: 'c', render: (_, r) => r.claim_number ?? 'None' }, ...(amounts ? [{ title: 'Balance', key: 'b', align: 'right' as const, render: (_: unknown, r: Balance) => <Money value={r.balance} strong />, sorter: (a: Balance, b: Balance) => a.balance - b.balance }] : []),
+            { title: 'Member', key: 'm', render: (_, r) => <Named name={r.member_name} number={r.number} />, sorter: (a, b) => a.member_name.localeCompare(b.member_name) },
+            { title: 'What to do', key: 'w', className: 'ls-wide', render: (_, r) => <Cut>{todo(r)}</Cut> },
+            { title: 'Owed by', key: 'p', render: (_, r) => (r.self_pay ? 'Member' : r.payer_name ?? '') }, { title: 'Claim', key: 'c', render: (_, r) => r.claim_number ?? '' }, { title: 'Service', key: 'n', render: (_, r) => r.service_code && <Service row={r} short inline /> },
+            { title: 'Service date', key: 'd', render: (_, r) => <span className="ss-keep">{formatDate(r.service_date)}</span>, sorter: (a, b) => a.service_date.localeCompare(b.service_date) }, { title: 'Age', key: 'a', render: (_, r) => <span className="ss-keep">{count(r.age_days, 'day')}</span>, sorter: (a, b) => a.age_days - b.age_days },
+            ...(amounts ? [{ title: 'Balance', key: 'b', align: 'right' as const, render: (_: unknown, r: Balance) => <Money value={r.balance} strong />, sorter: (a: Balance, b: Balance) => a.balance - b.balance }] : []),
           ]} />
       )}
       {asking && <WriteOffMany n={picked.length} total={sum} onClose={() => setAsking(false)} onRun={async (reason, notes) => {
@@ -76,11 +81,11 @@ function ToApprove({ query }: { query: { data?: Requests; error: unknown; isLoad
   return (
     <>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected requests"><b>{picked.length} selected, {money(sum(picked))}</b><Button size="small" onClick={() => setApproving(picked)}>Approve</Button><Button size="small" onClick={() => askDeny(picked)}>Deny</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button></div>}
-      <DataTable<Pending> opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : r.member_id ? paths.record('member', String(r.member_id)) : null) }} rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Type', 'Amount', 'Note to approver', 'Requested by', 'Decision']} locale={{ emptyText: <Nothing title="Nothing to approve" /> }}
+      <DataTable<Pending> opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : r.member_id ? paths.record('member', String(r.member_id)) : null) }} rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Note to approver', 'Type', 'Requested by', 'Decision']} locale={{ emptyText: <Nothing title="Nothing to approve" /> }}
         rowSelection={data?.canApprove ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (r) => ({ disabled: !mayDecide(r), 'aria-label': `Select ${r.number}` }) as unknown as Record<string, unknown> } : undefined} columns={[
-          { title: 'Member', key: 'm', render: (_, r) => <><b className="ss-keep">{r.member_name ?? 'No member'}</b>{r.claim_id && <span className="bl-under"><Link to={paths.claim(r.claim_id)}>{r.claim_number}</Link></span>}</> },
-          { title: 'Type', key: 't', render: (_, r) => (r.type === 'refund' ? 'Member refund' : <>Write-off<span className="bl-under"><PickTag list="write_off_reason" value={r.write_off_reason} /></span></>) }, { title: 'Note to approver', key: 'n', render: (_, r) => <span className="bl-needs">{r.notes ?? ''}</span> },
-          { title: 'Requested by', key: 'b', render: (_, r) => <>{personName(r.requested_by) || 'Unknown'}<span className="bl-under">{formatDate(r.created_at)}</span></> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={size(r)} strong /> },
+          { title: 'Member', key: 'm', render: (_, r) => <><Named name={r.member_name ?? 'No member'} number={r.claim_id && <Link to={paths.claim(r.claim_id)}>{r.claim_number}</Link>} /></> },
+          { title: 'Type', key: 't', render: (_, r) => (r.type === 'refund' ? 'Member refund' : <Cut>Write-off <PickTag list="write_off_reason" value={r.write_off_reason} /></Cut>) }, { title: 'Note to approver', key: 'n', className: 'ls-wide', render: (_, r) => <Cut>{r.notes ?? ''}</Cut> },
+          { title: 'Requested by', key: 'b', render: (_, r) => <Named name={personName(r.requested_by) || 'Unknown'} number={formatDate(r.created_at)} /> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={size(r)} strong /> },
           { title: 'Decision', key: 'd', render: (_, r) => (mayDecide(r) ? <span className="bl-row"><Button size="small" onClick={() => setApproving([r])}>Approve</Button><MoreActions label={`More actions for ${r.number}`} items={[{ key: 'no', label: 'Deny', danger: true, onClick: () => askDeny([r]) }]} /></span> : <Status tone="none">{r.requested_by === meta.user.id ? 'Another person decides' : 'Waiting'}</Status>) },
         ]} />
       {approving && <FormDialog<{ note?: string }> title={approving.length === 1 ? `Approve ${words(approving[0]!)}` : `Approve ${count(approving.length, 'request')}`} ok={`Approve ${money(sum(approving))}`} about="This is posted to the ledger under your name. Only a reversing entry can undo it." onClose={() => setApproving(null)} onSave={(v) => decide(approving, true, v.note?.trim() ?? '')}><ReasonField name="note" label="Note" optional /></FormDialog>}

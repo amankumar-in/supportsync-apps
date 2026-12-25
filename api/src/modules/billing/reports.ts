@@ -1,4 +1,5 @@
 // Work queues and holds. The month end is in month-checklist.ts and month-end.ts, and billing's reports are in the report library (modules/reports).
+import { blockers } from './blockers.js';
 import { payerDaysSql } from './payer-rules.js';
 import { openOn } from './figures.js';
 import { mine } from './access.js';
@@ -27,7 +28,7 @@ export async function holdsByReason(ctx: Ctx) {
 
 export interface WorkQueue {
   key: string; stage: 'charges' | 'claims' | 'payer' | 'payments' | 'follow_up'; label: string; about: string; owner: string;
-  count: number; amount: number; oldest: string | null; dueSoon: number; overdue: number; children?: Array<{ key: string; label: string; count: number; amount: number; oldest: string | null }>;
+  count: number; amount: number; oldest: string | null; dueSoon: number; overdue: number; children?: Array<{ key: string; label: string; count: number; amount: number; oldest: string | null; /** Its hold reason. */ reason?: string; /** One problem that holds many charges, with who puts it right. */ title?: string; owner?: string | null; staff?: string | null; payer?: string | null }>;
 }
 
 /**
@@ -46,7 +47,10 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
   const WARN = payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3'); const late = (at: string, agencyDays: string) => `c.submitted_at < ${at}::timestamptz - make_interval(days => ${payerDaysSql('no_response', 'c.payer_id', `agency_day($1, ${at}::timestamptz)`, agencyDays)})`; const at = now().toISOString();
   const [held, holdKids, deadline, ready, draft, approved, rejected, noAnswer, toSend, waiting999, toPost, unmatched, deposits, denials, under, appeals, writeOffs, overpay, balance] = await Promise.all([
     one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held'`),
-    q<{ key: string; count: number; amount: number; oldest: string | null }>(ctx, `select coalesce(hold_reason, 'other') as key, count(*)::int as count, coalesce(sum(charge), 0)::float as amount, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' group by 1 order by 2 desc`),
+    // One provider's enrollment or one contract can hold most of the money: it stands as one line with its name and owner. Everything else stands under its hold reason. Each charge counts once.
+    q<{ key: string; reason: string; problem: string | null; count: number; amount: number; oldest: string | null }>(ctx, `select coalesce(p.problem, l.hold_reason, 'other') as key, coalesce(min(l.hold_reason), 'other') as reason, p.problem, count(*)::int as count, coalesce(sum(l.charge), 0)::float as amount, min(l.service_date)::text as oldest
+        from o_service_line l left join lateral (select f.problem from billing_fix f where f.line_id = l.id and ((l.hold_reason = 'provider_not_enrolled' and f.problem like 'enrollment:%') or (l.hold_reason in ('rate_not_set', 'setup_incomplete', 'unit_rule_unconfirmed', 'payer_rule_missing') and f.problem like 'contract:%')) order by f.problem limit 1) p on true
+       where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' group by 1, p.problem order by 4 desc, 1`),
     one(`${base('coalesce(expected, charge)')}, min(filing_deadline)::text as oldest, count(*) filter (where filing_deadline < $2::date)::int as overdue from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline <= ($2::date + ${WARN})`, [day, s.filingWarnDays]),
     one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'encounter_only') and claim_id is null`),
     claims("c.status = 'draft'", 'created_at'),
@@ -54,7 +58,9 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
     claims("c.status = 'rejected'", 'updated_at'),
     claims(`c.status in ('submitted', 'accepted') and ${late('$2', '$3')}`, 'submitted_at', [at, s.noResponseDays]),
     one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('prepared', 'failed')`),
-    one(`${base('total_charge')}, agency_day($1, min(sent_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status = 'transmitted'`),
+    // A file whose claims the payer has all answered since is not waiting for its acknowledgment any more.
+    one(`${base('total_charge')}, agency_day($1, min(sent_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status = 'transmitted'
+      and exists (select 1 from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.batch_id = o_billing_batch.id::text and c.status in ('submitted', 'accepted'))`),
     one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and to_post`),
     one(`${base('paid')}, agency_day($1, min(created_at))::text as oldest from o_remittance_line where agency_id = $1 and deleted_at is null and not coalesce(posted, false) and (claim_id is null or service_line_id is null)`),
     one(`${base('total_paid')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and coalesce(unposted, 0) = 0`),
@@ -62,23 +68,24 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
     one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and type = 'underpayment' and status in ('open', 'working', 'resubmitted')`, [day]),
     one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and status = 'appealed' or (agency_id = $1 and deleted_at is null and type in ('appeal', 'dispute') and status not in ('resolved', 'written_off'))`, [day]),
     one(`${base('abs(amount)')}, agency_day($1, min(created_at))::text as oldest from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval'`),
-    one(`${base('amount')}, min(identified_on)::text as oldest, count(*) filter (where return_by between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where return_by < $2::date)::int as overdue from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent')`, [day]),
+    one(`${base('amount - coalesce(recouped, 0)')}, min(identified_on)::text as oldest, count(*) filter (where return_by between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where return_by < $2::date)::int as overdue from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent')`, [day]),
     claims("c.status = 'adjudicated' and c.balance > 0.005", 'adjudicated_at'),
   ]);
-  const noElig = await eligibilityNoAnswer(ctx);
-  // One charge or claim can sit in several queues (on hold and near its deadline; denied and with money open). The total counts it once.
+  const noElig = await eligibilityNoAnswer(ctx); const shared = holdKids.flatMap((k) => (k.problem ? [k.problem] : [])); const problems = new Map((shared.length ? await blockers(ctx, { keys: shared }) : []).map((b) => [b.key, b]));
+  // The figure over the queues is the money not yet paid that waits in them, each charge counted once: a charge can sit in several (on hold
+  // and near its deadline; denied and with money open). Money that already came in, write-offs and money to give back are not part of it.
   const [stake] = await q<{ total: number }>(ctx, `select (
-      (select coalesce(sum(coalesce(charge, expected, 0)), 0) from o_service_line where agency_id = $1 and deleted_at is null and claim_id is null
-          and (status = 'held' or (status in ('ready', 'encounter_only') and filing_deadline <= ($2::date + ${WARN}))))
-      + ${openOn(`(c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and ${late('$4', '$5')}) or (c.status = 'adjudicated' and c.balance > 0.005)
+      (select coalesce(sum(coalesce(charge, expected, 0)), 0) from o_service_line where agency_id = $1 and deleted_at is null and claim_id is null and status in ('held', 'ready', 'encounter_only'))
+      + ${openOn(`(c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and ${late('$2', '$3')}) or (c.status = 'adjudicated' and c.balance > 0.005)
+            or exists (select 1 from o_billing_batch b where b.id::text = c.batch_id and b.deleted_at is null and b.status in ('prepared', 'failed', 'transmitted'))
             or exists (select 1 from o_work_item w where w.claim_id = c.id and w.deleted_at is null and w.status in ('open', 'working', 'resubmitted', 'appealed')))`)}
-    )::float as total`, [day, s.filingWarnDays, at, s.noResponseDays]);
+    )::float as total`, [at, s.noResponseDays]);
   const row = (key: string, stage: WorkQueue['stage'], label: string, about: string, owner: string, r: { count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }, extra: Partial<WorkQueue> = {}): WorkQueue =>
     ({ key, stage, label, about, owner, count: r.count, amount: round2(r.amount), oldest: r.oldest, dueSoon: r.due_soon ?? 0, overdue: r.overdue ?? 0, ...extra });
   return {
     asOf: day, atStake: round2(stake!.total),
     queues: [
-      row('held', 'charges', 'Charges on hold', 'Held by a check. Most holds clear automatically once the owner saves the fix.', 'Billing specialist and the hold’s owner', held, { children: holdKids.map((k) => ({ key: k.key, label: k.key, count: k.count, amount: round2(k.amount), oldest: k.oldest })) }),
+      row('held', 'charges', 'Charges on hold', 'Held by a check. Most holds clear automatically once the owner saves the fix.', 'Billing specialist and the hold’s owner', held, { children: holdKids.map((k) => { const b = k.problem ? problems.get(k.problem) : undefined; return { key: k.key, label: k.key, count: k.count, amount: round2(k.amount), oldest: k.oldest, reason: k.reason, ...(b ? { title: b.title, owner: b.owner, staff: b.kind === 'enrollment' ? b.user_id : null, payer: b.payer_id } : {}) }; }) }),
       row('deadline', 'charges', 'Near the filing deadline', `Unbilled charges due within ${count(s.filingWarnDays, 'day')}. Oldest shows the earliest deadline.`, 'Billing specialist', deadline),
       row('eligibility', 'charges', 'Eligibility checks with no answer', 'Members in a billing eligibility batch whose check got no answer. Their charges stay on hold until coverage is confirmed.', 'Intake coordinator', { count: noElig.count, amount: 0, oldest: noElig.oldest }),
       row('ready', 'charges', 'Ready to bill', 'Passed every check; waiting to be put on a claim.', 'Billing specialist', ready),

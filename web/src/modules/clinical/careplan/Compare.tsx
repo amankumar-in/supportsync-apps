@@ -29,7 +29,7 @@ function useShow() {
       if (def?.type === 'multipicklist') return (value as unknown[]).map((v) => option(def.picklist, v)?.label ?? String(v)).join(', ');
       if (def?.type === 'user') return personName(value);
       if (def?.type === 'date') return formatDate(value);
-      if (def?.type === 'boolean') return value ? 'Yes' : 'No';
+      if (def?.type === 'boolean') return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : 'Restricted';
       if (key === 'progress_pct') return `${String(value)}%`;
       return typeof value === 'object' ? JSON.stringify(value) : String(value);
     },

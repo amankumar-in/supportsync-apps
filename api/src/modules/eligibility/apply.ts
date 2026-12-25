@@ -1,12 +1,14 @@
 // What an answer may do to the record. It stamps the verification and fills details that are empty. Anything that differs from
 // what is on file, or puts the coverage in doubt, becomes an open coverage change for a person (reviews.ts).
-import { finishedSql, newestSql } from './latest.js';
+import { finishedSql, newestSql, VERIFIED } from './latest.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
-import { updateRecord } from '../../platform/engine.js';
+import { ifMissing } from '../../lib/errors.js';
+import { getRecord, updateRecord } from '../../platform/engine.js';
+import { settle } from '../../platform/facts.js';
 import type { RecordRow } from '../../platform/types.js';
-import { statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
+import { type ComparableResult, type EligibilityChange } from './changes.js';
 import type { EligibilitySummary } from './parse271.js';
 import { openChange, settleUnverified, type Proposal } from './reviews.js';
 
@@ -23,7 +25,7 @@ export async function applyAnswer(ctx: Ctx, member: Row, coverage: Row | null, p
   const today = agencyToday(ctx); const type = str(payer.type); const medicare = type.startsWith('medicare'); const definitive = ['active', 'inactive', 'not_found'].includes(a.status); const s = a.summary; const byHand = a.source === 'portal';
   const payerName = str(payer.short_name) || str(payer.name); const proposals = [...a.differences]; const kinds: string[] = []; const said: string[] = [];
   if (coverage && definitive) {
-    const patch: Row = { last_verified_on: today, last_verified_result: `${statusLabels[a.status] ?? a.status}${byHand ? ' (manual)' : ''}`, last_check_id: a.check.id };
+    const patch: Row = {};
     // The state's word on Medi-Cal and the plan's word on enrollment are two facts with their own dates (ELIG-010).
     if (a.status === 'active') { patch.imported_unverified = false; if (type === 'medi_cal_ffs') patch.state_verified_on = today; if (type === 'medi_cal_mcp') patch.plan_verified_on = today; }
     if (a.status === 'active' && s) {
@@ -45,7 +47,8 @@ export async function applyAnswer(ctx: Ctx, member: Row, coverage: Row | null, p
       if (medicare && m?.advantagePlan && type === 'medicare_b') { kinds.push('medicare_advantage'); said.push(`The member is in a Medicare Advantage plan, ${m.advantagePlan}. Check and bill that plan.`); }
       if (DSNP.test([m?.advantagePlan, s.planName, ...s.otherPayers.map((p) => p.name)].filter(Boolean).join(' '))) { kinds.push('dsnp'); said.push('The member may be in a dual eligible special needs plan. A member of one is generally not ECM-eligible through the Medi-Cal plan. Confirm with the plan.'); }
     }
-    await updateRecord(ctx, 'coverage', String(coverage.id), patch, { system: true });
+    if (Object.keys(patch).length) await updateRecord(ctx, 'coverage', String(coverage.id), patch, { system: true });
+    await settle(ctx, VERIFIED, [String(coverage.id)]);
   }
   if (a.status === 'unknown') { kinds.push('unclear'); said.push(str(a.check.headline)); }
   for (const c of a.changes.filter((x) => x.importance === 'important')) { kinds.push(c.type); said.push(c.type === 'share_of_cost' ? `${c.message} A member with a share of cost is generally outside ECM, except a long-term care share of cost. Confirm with the plan.` : c.message); }
@@ -71,4 +74,20 @@ async function disagreement(ctx: Ctx, memberId: string, payer: Row, a: Answer): 
   if (state.status !== 'active' && plan.status === 'active') return `${plan.name} says the member is active, and the state says Medi-Cal is not.`;
   if (state.status === 'active' && plan.status !== 'active' && state.plan && plain(state.plan).includes(plain(plan.name))) return `The state shows the member in ${plan.name}, and the plan says the member is not active.`;
   return null;
+}
+
+/** Medi-Cal county codes (as returned in 271 answers) for the counties in the agency's county list. */
+const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 'san_luis_obispo', '56': 'ventura', '15': 'kern', '19': 'los_angeles', '33': 'riverside', '36': 'san_bernardino', '30': 'orange', '37': 'san_diego', '27': 'monterey', '10': 'fresno' };
+/** An active answer fills the dates and the county that are still empty. A date that differs is a coverage change, which a person decides. */
+export async function fillFromAnswer(ctx: Ctx, check: RecordRow): Promise<void> {
+  const county = COUNTY_BY_CODE[String(check.county_code ?? '').padStart(2, '0')]; const reason = `From eligibility answer ${String(check.number ?? '')}`.trim();
+  if (typeof check.coverage_id === 'string') {
+    const coverage = await getRecord(ctx, 'coverage', check.coverage_id, { system: true }).catch(ifMissing(null));
+    if (coverage) {
+      const patch: Row = {}; if (day(check.coverage_start) && !coverage.effective_date) patch.effective_date = day(check.coverage_start); if (day(check.coverage_end) && !coverage.end_date) patch.end_date = day(check.coverage_end); if (county && !coverage.county) patch.county = county;
+      if (Object.keys(patch).length) await updateRecord(ctx, 'coverage', check.coverage_id, patch, { system: true, reason });
+    }
+  }
+  const member = county ? await getRecord(ctx, 'member', String(check.member_id), { system: true }).catch(ifMissing(null)) : null;
+  if (member && !member.county) await updateRecord(ctx, 'member', member.id, { county }, { system: true, reason: 'County from the eligibility answer' });
 }

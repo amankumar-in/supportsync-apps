@@ -75,6 +75,7 @@ body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: 2050; }
 .ss-notices .ant-notification { position: static; inset: auto; width: 100%; max-width: none; height: auto; max-height: none; padding: 0; overflow: visible; transform: none; }
 .ss-notices .ant-notification-list-content { display: block; height: auto !important; transform: none !important; }
 .ss-notices .ant-notification-notice { position: relative !important; inset: auto !important; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); width: 100% !important; max-width: none; margin: 0 !important; padding: var(--ss-8) calc(var(--ss-pad) + 28px) var(--ss-8) var(--ss-pad); border: 0; border-block-end: 1px solid var(--ss-line); border-radius: 0; background: var(--ss-info-bg); box-shadow: none; opacity: 1; transform: none !important; clip-path: none; animation: none !important; transition: opacity 1ms !important; }
+.ss-notices .ant-notification-notice:has(.ant-notification-notice-icon-error) { background: var(--ss-bad-bg); }
 .ss-notices .ant-notification-notice-section { flex: 1 1 60%; min-width: 0; display: flex; flex-flow: row wrap; gap: 0 var(--ss-12); margin: 0; padding: 0; }
 .ss-notices :is(.ant-notification-notice-title, .ant-notification-notice-description) { margin: 0; padding: 0; font-size: var(--ss-text-body); line-height: var(--ant-line-height); }
 .ss-notices .ant-notification-notice-title { color: var(--ss-ink); font-weight: 600; }
@@ -238,7 +239,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .tk-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-12); padding: var(--ss-8) var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-sunken); }
 .tk-run.is-inside { margin-bottom: var(--ss-16); padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ss-radius); }
 .tk-run-at { color: var(--ant-color-text-secondary); white-space: nowrap; }
-.tk-run > a { flex: 1; min-width: 0; color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
+.tk-run > a:not(.tk-run-who) { flex: 0 1 auto; min-width: 0; color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
 .tk-run-do { display: flex; gap: var(--ss-8); margin-inline-start: auto; }
 @media (max-width: 600px) { .tk-run:not(.is-inside) > a { flex-basis: 70%; } }
 
@@ -311,11 +312,35 @@ body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss
 body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: none']), .cal-fab, .dx-uploads) .fr-ask { display: none; }
 
 /* One line above a page. The shell orders them by weight; the others wait until the first is gone. */
-.fr-going { display: contents; }
-.fr-going > * ~ * { display: none !important; }
+.fr-above, .fr-going { display: contents; }
+.fr-above:not(.is-open) [data-waits] { display: none !important; }
+/* "and 2 more" stands at the end of the line that leads, on its ground, never in a row of its own. */
+.fr-waits { flex: none; padding: 0 var(--ss-4); border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); white-space: nowrap; cursor: pointer; }
+.fr-waits:hover { color: var(--ss-ink); }
+.fr-waits:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 @media (max-width: 600px) {
   /* The line above a page is one row on a phone too: its words wrap beside the button instead of pushing it below. */
   .ss-notices .ant-notification-notice { flex-wrap: nowrap; }
   .ss-notices .ant-notification-notice-section { flex: 1 1 0; }
   .ss-notices .ant-notification-notice-actions { flex: none; margin: 0; }
+  /* Several reminders are a count and the way to them; the first one's words have no room here. An error keeps all its words. */
+  .ss-notices .fr-many .ant-notification-notice-description { display: none; }
+  /* On a phone the line is a quiet strip inside the page's side margins, not a band from edge to edge: only an error keeps its color. */
+  .ss-notices { padding: 0 var(--ss-pad); }
+  .ss-notices .ant-notification-notice { margin: var(--ss-4) 0 !important; padding: var(--ss-4) var(--ss-32) var(--ss-4) var(--ss-12); border: 0; border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+  .ss-notices :is(.ant-notification-notice-title, .ant-notification-notice-description) { font-size: var(--ss-text-small); }
+  .ss-notices .ant-notification-notice-title { font-weight: 500; }
+  .ss-notices .ant-notification-notice-actions .ant-btn { height: var(--ss-32); padding-inline: var(--ss-8); border: 0; background: none; box-shadow: none; font-size: var(--ss-text-small); font-weight: 600; }
+  .ss-notices .ant-notification-notice-close { inset: 0 var(--ss-4) 0 auto; margin: auto; }
+}
+/* Whose task the running queue shows, and a service notice that stays low on a phone: two rows of words until pressed, the close mark at the right. */
+.tk-run-who { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-run-words { flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.tk-run-hide .ss-icon { display: none; }
+@media (max-width: 600px) {
+  .tk-run:has(> .tk-run-words) { flex-wrap: nowrap; align-items: flex-start; }
+  .tk-run-words:not(.is-all) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .tk-run-hide.ant-btn { width: var(--ss-32); padding: 0; border-color: transparent; background: none; box-shadow: none; }
+  .tk-run-hide .ss-icon { display: inline-block; }
+  .tk-run-hide > span:not(.ss-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }

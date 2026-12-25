@@ -7,6 +7,8 @@ import { ApiError } from '../../../lib/api';
 import { clearSealed, dropSealed, keepSealed, readSealed } from '../../../lib/sealed-store';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Notice } from '../../../ui/Page';
+import { onSupport, type Support } from '../../../lib/support';
+import { SupportCard } from '../../../ui/SupportNow';
 import { FormRenderer, focusFormField, useFormEvaluation, type FileValue } from '../FormRenderer';
 import { allFields, directionOf, formWords, isInput, languageTag, tr, type Answers, type FormDefinition, type Lang } from '../forms-eval';
 import '../../../styles/clinical.css';
@@ -66,6 +68,7 @@ function FillingOpen({ waiting, view, storageKey, shared, transient, lang, save,
   const [sent, setSent] = useState<Sent | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [support, setSupport] = useState<Support | null>(null); useEffect(() => onSupport(setSupport), []);
   const evaluation = useFormEvaluation(def, answers, { lang, ctx: view.ctx });
   const oneByOne = def.settings?.layout === 'one_at_a_time';
   // A step is a page, or a question when the form asks one at a time.
@@ -98,9 +101,10 @@ function FillingOpen({ waiting, view, storageKey, shared, transient, lang, save,
   const timer = useRef<number | undefined>(undefined);
   const unsaved = useRef(false);
   const store = useCallback(async () => {
-    setState('saving');
+    // While the server is away the save waits; what was typed then stands on this device too, for somebody who closes the page.
+    setState('saving'); const slow = window.setTimeout(() => keep(storageKey, latest.current), 2000);
     try { const sending = latest.current; await save(sending, false, confirmedNow.current); if (sending === latest.current) { unsaved.current = false; kept.current = false; keep(storageKey, null); } setState('saved'); }
-    catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { kept.current = true; keep(storageKey, latest.current); setState('offline'); } }
+    catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { kept.current = true; keep(storageKey, latest.current); setState('offline'); } } finally { window.clearTimeout(slow); }
   }, [save, storageKey]);
   const onChange = (next: Answers) => { setAnswers(next); latest.current = next; unsaved.current = true; kept.current = true; keep(storageKey, next); setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
   // "Still right" is saved at once, with the answers as they stand.
@@ -142,6 +146,7 @@ function FillingOpen({ waiting, view, storageKey, shared, transient, lang, save,
         {sent.sign && <Button size="large" type="primary" className="cl-no-print" onClick={() => onSign?.(sent.sign!)}>{t.sign}</Button>}
         {after?.(sent)}
       </div>}>{sent.closing ?? t.doneSub}</Nothing>
+      {support && <SupportCard lang={lang === 'es' ? 'es' : 'en'} support={support} inPage />}
       {!shared && <div className="cl-fill-copy"><FormRenderer def={def} answers={answers} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="copy" assets={assets} /></div>}
     </div>
   );

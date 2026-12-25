@@ -38,8 +38,8 @@ describe.skipIf(!url)('reports of outreach, authorizations and eligibility', () 
 
   it('units are those of authorizations in effect that state units', async () => {
     const m = await member(); const auth = (data: Record<string, unknown>) => make('authorization', { member_id: m.id, payer_id: plan.id, program_id: ecm.id, type: 'initial', status: 'approved', start_date: '2026-01-01', end_date: '2026-12-31', unit_type: 'visit', ...data });
-    await auth({ units_authorized: 40, units_used: 10 }); await auth({ units_authorized: 10, units_used: 12 }); await auth({ units_authorized: null, units_used: 25 }); await auth({ units_authorized: 100, units_used: 100, end_date: '2026-06-19' });
-    await auth({ units_authorized: 100, units_used: 0, start_date: '2026-06-21' }); await auth({ units_authorized: 50, status: 'submitted' }); await auth({ units_authorized: 20, units_used: 5, end_date: '2026-06-20' });
+    await auth({ units_authorized: 40, units_used_prior: 10 }); await auth({ units_authorized: 10, units_used_prior: 12 }); await auth({ units_authorized: null, units_used_prior: 25 }); await auth({ units_authorized: 100, units_used_prior: 100, end_date: '2026-06-19' });
+    await auth({ units_authorized: 100, units_used_prior: 0, start_date: '2026-06-21' }); await auth({ units_authorized: 50, status: 'submitted' }); await auth({ units_authorized: 20, units_used_prior: 5, end_date: '2026-06-20' });
     expect(total(await report('authorization_utilization'))).toMatchObject({ count: 3, authorized: 70, used: 27, left: 45 });
   });
 

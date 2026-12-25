@@ -1,0 +1,64 @@
+// What the task of a workflow step is called. The step is worded as on a chart ("Clinical oversight approves?"); its task says what a person does ("Approve or return the care plan") and stands
+// in the template (`task.subject`). The plan and the program come from the case: {{vars.plan}} and {{vars.program}}. An agency's own subject always wins. Precedent: the subject of a Salesforce Flow action.
+import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
+import { logFailure } from '../../lib/errors.js';
+import { programWordSql } from '../../platform/program-name.js';
+import { isEcmType } from '../casework/program-rules.js';
+import type { StepDef, WorkflowBody } from './types.js';
+
+/** The subject of a step's task, before the plan and the program are filled in. A question of the agency's own without a subject is asked as it stands. */
+export const taskSubject = (def: Pick<StepDef, 'title' | 'kind' | 'task'>): string => def.task?.subject?.trim() || (def.kind === 'decision' ? `Answer: ${def.title}` : def.title);
+
+/** What the task of a question says about it: the question itself, and how it is answered. */
+export function askingLine(def: StepDef): string | null {
+  if (def.kind !== 'decision' && !def.exclusive) return null;
+  const ways = def.next.filter((b) => b.kind !== 'reference' && b.label); const question = /\?$/.test(def.title.trim()) ? `${def.title.trim()} ` : '';
+  // Where every answer is read from a record, choosing one here does nothing: the task says what finishes it.
+  if (ways.length && ways.every((b) => b.when?.conditions.length) && !def.asks && def.completion.note) return `${question}${def.completion.note}`;
+  return `${question}Answer on the workflow: ${ways.map((b) => b.label).join(' or ')}.`;
+}
+
+/** The names of the plan and the program of a case, for the subjects of its tasks. Others read them too and they are kept with the step, so a program with a tag is only "the program". */
+export async function caseNames(subject: Record<string, unknown> | null): Promise<{ plan: string; program: string }> {
+  const [row] = subject ? await query<{ plan: string | null; program: string | null; type: string | null }>(
+    `select (select coalesce(nullif(p.short_name, ''), p.name) from o_payer p where p.id = $1) as plan, (select ${programWordSql('g', 'the program')} from o_program g where g.id = $2) as program, (select case when g.record_tag is null then g.type end from o_program g where g.id = $2) as type`, [subject.payer_id ?? null, subject.program_id ?? null]) : [];
+  return { plan: row?.plan ?? 'the health plan', program: isEcmType(row?.type) ? 'ECM' : row?.program ?? 'the program' };
+}
+
+/** Workflows an agency installed before their tasks had names of their own: a step that still has the title of the template takes the template's subject. A title or a subject the agency wrote stays. */
+export function withTaskNames(body: WorkflowBody, template: WorkflowBody): { body: WorkflowBody; named: number } {
+  const from = new Map(template.steps.map((s) => [s.key, s])); let named = 0;
+  const steps = body.steps.map((s) => {
+    const t = from.get(s.key); if (!t?.task?.subject || t.title !== s.title || (s.task?.subject && !WAS[s.key]?.includes(s.task.subject))) return s;
+    if (s.task?.subject === t.task.subject && s.task?.unsent === t.task.unsent) return s; named += 1; return { ...s, task: { ...(s.task ?? { create: true }), subject: t.task.subject, ...(t.task.unsent ? { unsent: t.task.unsent } : {}) } };
+  });
+  return { body: named ? { ...body, steps } : body, named };
+}
+/** Subjects that earlier editions of the templates had. */
+const WAS: Record<string, string[]> = { n_close: ['Close the episode: choose the reason services ended'] };
+/** What the task of this step was called before. */
+export const oldSubjects = (def: StepDef): string[] => [`Decide: ${def.title}`, def.title, ...(WAS[def.key] ?? [])];
+
+/** At the start: every workflow in use, and every task that is open, gets the names. A workflow the agency never changed also moves to the current edition of its template. Finds nothing the second time. */
+export async function nameWorkflowTasks(): Promise<void> {
+  const { getTemplate } = await import('./templates/index.js'); const { upgradeFromTemplate } = await import('./definitions.js'); const { forgetVersions, idle, systemActor, withInstance } = await import('./runtime.js');
+  // One case that fails stops no other. The step then counts as failed, so the console tells it and the next start tries again.
+  let failed: unknown = null; const note = (what: string) => (error: unknown) => { failed ??= error; logFailure(what)(error); };
+  for (const g of await query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`)) await inAgency(g.id, async () => {
+    for (const d of await query<{ id: string; template_key: string }>(`select d.id, d.template_key from wf_definition d where d.agency_id = $1 and d.template_key is not null order by d.created_at`, [g.id])) {
+      const template = getTemplate(d.template_key); if (!template) continue;
+      for (const v of await query<{ id: string; body: WorkflowBody }>(`select v.id, v.body from wf_definition_version v where v.definition_id = $1 and v.agency_id = $2`, [d.id, g.id])) {
+        const next = withTaskNames(v.body, template.body); if (next.named) await query(`update wf_definition_version set body = $2 where id = $1`, [v.id, JSON.stringify(next.body)]);
+      }
+      forgetVersions();
+      const tasks = async (answers: boolean) => { for (const i of await query<{ id: string }>(`select distinct i.id from wf_instance i join wf_step s on s.instance_id = i.id where i.agency_id = $1 and i.definition_id = $2 and i.status = 'active' and s.status in ('available', 'in_progress', 'blocked')`, [g.id, d.id]))
+        await withInstance(i.id, systemActor, (run) => run.renameTasks(answers)).catch(note('Naming the tasks of a workflow')); };
+      // Named first, so that a task the new edition closes has its name in the history; then again for how a question is answered in that edition.
+      await tasks(false);
+      await upgradeFromTemplate(g.id, d.id, systemActor).catch(note('Bringing a workflow up to its template')); await tasks(true);
+    }
+    await idle();
+  });
+  if (failed) throw failed;
+}

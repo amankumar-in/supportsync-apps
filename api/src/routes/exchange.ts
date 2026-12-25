@@ -20,6 +20,7 @@ import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../m
 import { applyInbound, cancelInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
 import '../modules/exchange/proposals.js';
 import { followUpSentFiles } from '../modules/exchange/delivery.js';
+import { rowsToFixSql } from '../modules/exchange/keys.js';
 import { SENT, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, decideProtectedContact, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
 import { checkProfile, NAME_PARTS, readTemplate, recognizeName, templatesToAskFor, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
 import { confirmProfile, createProfile, dropPlanned, editionToday, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile, versionsOf } from '../modules/exchange/profiles.js';
@@ -63,7 +64,7 @@ async function upload(request: FastifyRequest): Promise<{ data: Buffer; fileName
   return { data, fileName: part.filename || 'file', fields };
 }
 
-const FILE_SQL = `select f.*, p.name as payer_name, pr.name as profile_name, pr.status as profile_status,
+const FILE_SQL = `select f.*, ${rowsToFixSql('f')} as rows_to_fix, p.name as payer_name, pr.name as profile_name, pr.status as profile_status,
     u1.name as received_by_name, u2.name as prepared_by_name, u3.name as approved_by_name, u4.name as delivered_by_name, u5.name as applied_by_name, u6.name as ack_recorded_by_name
   from o_exchange_file f left join o_payer p on p.id = f.payer_id left join o_exchange_profile pr on pr.id = f.profile_id
   left join "user" u1 on u1.id = f.received_by left join "user" u2 on u2.id = f.prepared_by left join "user" u3 on u3.id = f.approved_by
@@ -114,7 +115,7 @@ export async function calendar(ctx: Ctx, today: string) {
   const profiles = await query<{ id: string; name: string; payer_id: string; payer_name: string; status: string; files: Profile['files']; holidays: string[] | null; set_up_on: string }>(
     `select pr.id, pr.name, pr.payer_id, p.name as payer_name, pr.status, pr.files, pr.holidays, to_char((pr.created_at at time zone '${(ctx.agency.timezone || 'America/Los_Angeles').replace(/'/g, '')}')::date, 'YYYY-MM-DD') as set_up_on from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.payer_id is not null`, [ctx.agency.id]);
   const files = await query<{ id: string; number: string; kind: string; payer_id: string; direction: string; status: string; errors: number; period_start: string | null; period_end: string | null; created_on: string; delivered_on: string | null }>(
-    `select id, number, kind, payer_id, direction, status, coalesce(error_count, 0)::int as errors, to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
+    `select id, number, kind, payer_id, direction, status, ${rowsToFixSql('o_exchange_file')} as errors, to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
             to_char((created_at at time zone $2)::date, 'YYYY-MM-DD') as created_on, to_char((delivered_at at time zone $2)::date, 'YYYY-MM-DD') as delivered_on
        from o_exchange_file where agency_id = $1 and deleted_at is null and kind <> 'CUSTOM' and status not in ('cancelled','blocked','simulated') and created_at > $3::date - 120 order by created_at`,
     [ctx.agency.id, ctx.agency.timezone || 'America/Los_Angeles', today]);
@@ -542,7 +543,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const q = z.object({ show: z.enum(['all', 'errors', 'warnings', 'review', 'new', 'matched', 'invalid', 'changed', 'left_out', 'by_hand', 'failed']).default('all'), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25) }).parse(request.query);
     const file = await getRecord(ctx, 'exchange_file', request.params.id, { system: true });
     const filter: Record<string, string> = {
-      all: '', errors: `and 'error' = any(levels)`, warnings: `and 'warning' = any(levels)`, review: `and match_status = 'review'`, new: `and match_status = 'new'`, matched: `and match_status = 'matched'`,
+      all: '', errors: `and 'error' = any(levels) and not excluded`, warnings: `and 'warning' = any(levels) and not excluded`, review: `and match_status = 'review'`, new: `and match_status = 'new'`, matched: `and match_status = 'matched'`,
       invalid: `and match_status = 'invalid'`, changed: `and change in ('new','changed')`, left_out: 'and excluded = true', by_hand: `and overrides <> '{}'::jsonb`, failed: `and result->>'action' = 'failed'`,
     };
     const [count] = await query<{ n: number }>(`select count(*)::int as n from exchange_file_row where file_id = $1 and agency_id = $2 ${filter[q.show]}`, [file.id, ctx.agency.id]);

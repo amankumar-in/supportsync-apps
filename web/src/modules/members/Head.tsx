@@ -55,6 +55,9 @@ function KeptMember({ member }: { member: RecordRow }) {
   );
 }
 
+/** What can harm somebody: a critical or high alert of a screening (suicide risk, violence at home). */
+const harms = (f: { severity?: string | null }) => f.severity === 'critical' || f.severity === 'high';
+
 function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
@@ -72,7 +75,7 @@ function About({ member }: { member: RecordRow }) {
   const harm = [
     member.safety_hold ? 'Safety hold' : null,
     ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? words(f)),
-    ...(chart?.flags ?? []).filter((f) => f.severity === 'critical').map((f) => f.label ?? words(f.flag ?? f.key ?? '')),
+    ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? words(f.flag ?? f.key ?? '')),
     allergies && allergies.list.length > 0 ? `Allergies: ${allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : null,
   ].filter((x): x is string => Boolean(x));
   const rules = reachRules(member);
@@ -102,7 +105,7 @@ function About({ member }: { member: RecordRow }) {
             <ul>
               {Boolean(member.safety_hold) && <li><b>Safety hold</b>Contact details do not change on the member website while it stands.</li>}
               {safety.filter((f) => !TALK.includes(f)).map((f) => <li key={f}><b>{label('safety_flag', f) ?? words(f)}</b></li>)}
-              {(chart?.flags ?? []).filter((f) => f.severity === 'critical').map((f, i) => <li key={i}><b>{f.label ?? words(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
+              {(chart?.flags ?? []).filter(harms).map((f, i) => <li key={i}><b>{f.label ?? words(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
               {allergies?.list.map((a, i) => <li key={`a${i}`}><b>{String(a.allergen)}</b>{a.reaction ? String(a.reaction) : 'Allergy'}</li>)}
             </ul>
             {rules && <p>{rules}</p>}
@@ -137,7 +140,7 @@ export function useLookAt(member: RecordRow): Situation[] {
     ...(current?.alerts ?? []).map((a) => ({ tone: 'warn' as const, title: `${a.text}${a.on ? ` ${formatDate(a.on)}` : ''}`, action: <Link to={a.path}><Button size="small">Open</Button></Link> })),
     ...(Number(member.contact_overdue_days) > 0 ? [{ tone: 'warn' as const, title: `Contact ${count(Number(member.contact_overdue_days), 'day')} late` }] : []),
     ...(stay ? [{ tone: 'warn' as const, title: `Hospital follow-up due${stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}` }] : []),
-    ...(chart?.flags ?? []).filter((f) => f.severity !== 'critical').slice(0, 3).map((f) => ({ tone: 'warn' as const, title: f.label ?? words(f.flag ?? f.key ?? ''), why: f.message ?? f.form_name })),
+    ...(chart?.flags ?? []).filter((f) => !harms(f)).map((f) => ({ tone: 'warn' as const, title: f.label ?? words(f.flag ?? f.key ?? ''), why: f.message ?? f.form_name })),
   ];
 }
 

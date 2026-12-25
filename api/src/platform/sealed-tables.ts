@@ -13,6 +13,7 @@ export const SEALED_TABLES: Record<string, SealedTable> = {
   card_scan: { json: ['reading', 'saved'] },
   import_row: { json: ['raw', 'fixes', 'candidates', 'before', 'saved'] },
   mig_file: { json: ['profile'] },
+  crisis_check: { json: ['words'] },
   merge_log: { json: ['master_before'] },
 };
 /** JSON in the form it is stored in, inside a larger value. What holds nothing stays readable, so that a question can ask for it. */

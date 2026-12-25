@@ -11,8 +11,9 @@ import type { RecordRow } from '../../platform/types.js';
 import { ageOn } from '../clinical/rules.js';
 import { closeTask, createTask, sysCreate, sysUpdate } from '../clinical/common.js';
 import { day, iso, MED_ORDER, planOf } from './med-orders.js';
-import { amountText, doseState, dueTimes, isTaken, NEEDS_REASON, nextPrn, outsideWindow, prnProblem } from './rules.js';
+import { amountText, chartWarnings, doseState, dueTimes, isTaken, NEEDS_REASON, nextPrn, outsideWindow, prnProblem } from './rules.js';
 import { assertMedsOn, medManager } from './settings.js';
+import { acknowledgeAllergies } from './safety.js';
 import { askSecond, checkSecond, closeIfEmpty, gives, moveStock, SUPPLY } from './supply.js';
 
 export const DOSE = 'med_dose';
@@ -73,6 +74,9 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
     readings = Object.fromEntries(keys.map((k) => [k, Number(got[k])]));
   }
 
+  // An allergy is answered for before the dose is on record; each person says it once for an order.
+  const past = taken ? await acknowledgeAllergies(ctx, o, 'dose') : null;
+
   const controlled = Boolean(o.controlled_schedule); const wasted = Number(input.wasted ?? 0); let supply: RecordRow | null = null;
   if (input.supply_id && (taken || wasted > 0) && !paper) {
     if (!(await containersFor(ctx, o)).some((x) => x.id === input.supply_id)) throw badRequest('Choose a container of this medication.');
@@ -92,6 +96,7 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
       member_id: o.member_id, order_id: o.id, program_id: o.program_id, medication: [o.name, o.strength].filter(Boolean).join(' '), dose: amountText(amount, unit), due_at: due?.toISOString() ?? null, at: at.toISOString(), outcome: input.outcome, given_by: ctx.user.id, given_by_name: paper ? input.given_by_name!.trim() : ctx.user.name,
       amount: taken ? amount : null, unit: o.dose_unit, site: taken ? input.site ?? null : null, reason: input.reason?.trim() || null, notified: input.notified?.trim() || null, observed: input.observed?.trim() || null, symptoms: prn ? input.symptoms?.trim() || null : null, prescriber_called_at: input.prescriber_called_at ?? null, prescriber_directions: input.prescriber_directions?.trim() || null,
       follow_up_at: prn && taken && !paper && s.follow_up_minutes !== null ? new Date(at.getTime() + s.follow_up_minutes * 60_000).toISOString() : null, vital_sign_id: vital?.id ?? null, supply_id: supply?.id ?? null, units, late_entry: now().getTime() - at.getTime() > Math.max(s.after_minutes ?? 0, 15) * 60_000, paper,
+      warnings: past?.warnings ?? null, override_reason: past?.reason ?? null,
       witness_id: o.two_person === true && taken && !paper ? second : null, witness_status: o.two_person === true && taken && !paper ? 'waiting' : null, sensitive: o.sensitive === true,
     });
   } catch (e) {
@@ -102,6 +107,7 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
     if (supply && units > 0) await moveStock(ctx, supply, 'dose', -units, { dose_id: dose.id });
     if (supply && wasted > 0) { const e = await moveStock(ctx, supply, 'wasted', -wasted, { dose_id: dose.id, reason: input.reason?.trim() || 'Wasted with this dose', ...(controlled ? { witness_id: second, witness_status: 'waiting' } : {}) }); if (controlled) await askSecond(ctx, 'med_movement', e.id, second!); }
   } catch (e) { await sysUpdate(ctx, DOSE, dose.id, { corrected: true, correct_reason: 'Not enough in the container', corrected_by: ctx.user.id, corrected_at: now().toISOString() }); throw e; }
+  if (past) await sysUpdate(ctx, MED_ORDER, o.id, { acknowledged: past.acknowledged }, past.reason);
   if (supply) await closeIfEmpty(ctx, supply.id, 'dose');
   if (dose.witness_id) await askSecond(ctx, DOSE, dose.id, String(dose.witness_id));
   if (input.outcome === 'missed' || input.outcome === 'unavailable') { const who = await medManager(ctx.agency.id, ctx.user.id); if (who) await createTask(ctx, { subject: input.outcome === 'missed' ? `Review the missed dose of ${o.number}` : `Get more medication for ${o.number}`, member_id: String(o.member_id), assignee_id: who, due_date: today, priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:${input.outcome}` }); }
@@ -166,10 +172,11 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
       }
       for (const d of dueTimes(planOf(o), input.day, input.day, tz)) { const done = own.find((x) => x.due_at && new Date(x.due_at).getTime() === d.at.getTime()); scheduled.push({ order: o, due_at: d.at.toISOString(), held: d.held, state: done ? 'recorded' : d.held ? 'held' : /* Someone at home gives it: never late or due for staff, who copy the paper log. */ o.method === 'family' ? 'home' : doseState(d.at, at, s), dose: done ?? null }); }
     }
+    for (const x of [...scheduled, ...prn] as Array<{ order: RecordRow; warnings?: string[] }>) x.warnings = chartWarnings(String(x.order.name), allergies.filter((a) => a.member_id === m.id && !a.no_known_allergies), []).map((w) => w.text);
     scheduled.sort((a, b) => a.due_at.localeCompare(b.due_at) || String(a.order.name).localeCompare(String(b.order.name)));
     const follow = doses.filter((d) => d.follow_up_at && !d.effect && mine.some((o) => o.id === d.order_id)).map((d) => ({ dose: d, order: mine.find((o) => o.id === d.order_id)!, state: new Date(d.follow_up_at!) <= at ? 'due' : 'later' }));
     const known = allergies.filter((a) => a.member_id === m.id);
-    return { ...m, allergies: known.filter((a) => !a.no_known_allergies).map((a) => [a.allergen, a.reaction].filter(Boolean).join(': ')), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
+    return { ...m, allergies: known.filter((a) => !a.no_known_allergies).map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : String(a.allergen))), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
   }).filter((m) => m.scheduled.length || m.prn.length || m.follow_ups.length);
   out.sort((a, b) => Number(b.overdue > 0) - Number(a.overdue > 0) || Number(b.due > 0) - Number(a.due > 0) || a.name.localeCompare(b.name));
   return { settings: s, members: out, restricted };

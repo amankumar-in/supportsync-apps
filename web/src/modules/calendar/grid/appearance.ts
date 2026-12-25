@@ -62,10 +62,21 @@ export function memberName(event: CalEvent): string | null {
   return name ?? null;
 }
 
+/** “Walter G.”: the member as written on an entry, where there is room for little. */
+export const shortName = (name: string): string => { const words = name.trim().split(/\s+/); return words.length > 1 ? `${words.slice(0, -1).join(' ')} ${words.at(-1)![0]}.` : name; };
+
+/** What an entry says on the calendar: the member first, for those who may open them, then what kind of visit it is. */
+export function eventTitle(event: CalEvent): string {
+  if (event.access !== 'details') return event.title || 'Busy';
+  const title = event.title || '(No title)';
+  const name = memberName(event);
+  return name && !title.includes(name.split(' ')[0]!) ? `${shortName(name)} · ${title}` : title;
+}
+
 /** What is said and shown when someone points at or focuses an entry. */
 export function eventLabel(event: CalEvent, ctx: LookContext): string {
   const parts: string[] = [];
-  parts.push(event.access === 'busy' ? event.title || 'Busy' : event.title || '(No title)');
+  parts.push(event.access === 'details' ? event.title || '(No title)' : event.title || 'Busy');
   if (event.kind === 'task') parts.push(event.done ? 'Task, done' : 'Task');
   parts.push(whenText(event, ctx.tz, ctx.format));
   if (event.access === 'details') {
@@ -88,10 +99,10 @@ export function eventLabel(event: CalEvent, ctx: LookContext): string {
   return parts.join('. ');
 }
 
-/** The short line under the title on a chip: member, place. */
+/** The short line under the title on a chip: the place. The member is in the title. */
 export function chipDetail(event: CalEvent): string | null {
   if (event.access !== 'details') return null;
-  const bits = [memberName(event), event._labels?.room_id ?? (event.location_type === 'telehealth' ? 'Video' : event.location_type === 'phone' ? 'Phone' : event.location_type === 'member_home' ? 'Home visit' : event.address ?? null)].filter(Boolean);
+  const bits = [event._labels?.room_id ?? (event.location_type === 'telehealth' ? 'Video' : event.location_type === 'phone' ? 'Phone' : event.location_type === 'member_home' ? 'Home visit' : event.address ?? null)].filter(Boolean);
   return bits.length ? bits.join(' · ') : null;
 }
 

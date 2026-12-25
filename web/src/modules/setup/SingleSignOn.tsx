@@ -97,7 +97,7 @@ function Details({ p, canEdit, close, edit }: { p: Provider; canEdit: boolean; c
       </Section>
       <Section title="Test" extra={canEdit && <Button onClick={() => void test()} loading={busy === 'test'}>Test sign-in</Button>}>
         {!t ? <p>Not tested since the settings were last changed.</p> : <Facts items={[['Result', t.ok ? <Status key="s" tone="good">Worked</Status> : <Status key="s" tone="bad">Failed</Status>], !t.ok && ['Reason', t.problem ?? 'Not known'], ['Tested', formatDateTime(t.at)], t.ok && ['Email from the provider', t.email ?? 'None'], t.ok && ['Staff member', t.person ?? 'Nobody on your staff list has this email'],
-          t.ok && ['Second step at the provider', t.mfa ? 'Yes' : 'Not stated, so staff confirm with their passkey'], t.ok && ['Unlocking the screen and signing', t.fresh ? 'Staff can use this account' : 'Staff use their passkey']]} />}
+          t.ok && ['Second step at the provider', t.mfa ? 'Yes' : 'Not stated, so staff confirm with their passkey'], t.ok && ['Unlocking and signing', t.fresh ? 'Staff can use this account' : 'Staff use their passkey']]} />}
       </Section>
       <Section title="Settings">
         <Facts items={[['Provider', p.preset_name], ['Method', p.kind === 'oidc' ? 'OpenID Connect' : 'SAML 2.0'], p.kind === 'oidc' && ['Issuer', p.settings.issuer], p.kind === 'oidc' && ['Client ID', p.settings.client_id], p.kind === 'saml' && ['Entity ID of the provider', p.settings.entity_id], p.kind === 'saml' && ['Sign-in address', p.settings.sign_in_url], p.kind === 'saml' && ['Metadata address', p.settings.metadata_url ?? 'None. A new certificate has to be saved here by hand'],

@@ -11,13 +11,13 @@ defineAction({ name: 'remove_notice_phone', title: 'Remove my mobile number', ef
 
 defineAction({
   name: 'get_urgent_notifications', title: 'Urgent notifications', effect: 'read', permission: ['setup.agency'], description: 'Which notifications to staff come through quiet hours at this agency.', input: z.object({}),
-  run: async (ctx) => { const own = messagingSettings(ctx.agency).urgentEvents; return { events: notificationEvents().map((e) => ({ key: e.key, label: e.label, group: e.group, urgent: own[e.key] ?? e.urgent ?? false, standard: e.urgent ?? false })) }; },
+  run: async (ctx) => { const own = messagingSettings(ctx.agency).urgentEvents; return { events: notificationEvents().filter((e) => !e.always).map((e) => ({ key: e.key, label: e.label, group: e.group, urgent: own[e.key] ?? e.urgent ?? false, standard: e.urgent ?? false })) }; },
 });
 defineAction({
   name: 'set_urgent_notifications', title: 'Change urgent notifications', effect: 'change', permission: ['setup.agency'], description: 'Sets which notifications to staff come through quiet hours.',
   input: z.object({ events: z.record(z.string().max(60), z.boolean()).describe('By kind of notification: true comes through quiet hours') }),
   run: async (ctx, i) => {
-    const known = new Set(notificationEvents().map((e) => e.key)); if (Object.keys(i.events).some((k) => !known.has(k))) throw badRequest('This kind of notification does not exist.');
+    const known = new Set(notificationEvents().filter((e) => !e.always).map((e) => e.key)); if (Object.keys(i.events).some((k) => !known.has(k))) throw badRequest('This kind of notification does not exist.');
     await saveMessagingSettings(ctx, { urgentEvents: { ...messagingSettings(ctx.agency).urgentEvents, ...i.events } }); return { ok: true };
   },
 });

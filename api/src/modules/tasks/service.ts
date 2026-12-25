@@ -1,6 +1,7 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
+import { lateTaskSql } from './standing.js';
 import { taskSeenSql } from './sensitive.js';
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
 import { daysOff, offOn } from './away.js';
@@ -15,6 +16,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { groupMentions, noteMarks, readNote } from '../../platform/notes.js';
 import { parentOf, react, REACTIONS, tellReplied } from '../../platform/comments.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
+import { CRISIS } from '../crisis/rule.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { rollToBusinessDay } from '../workflow/calendar.js';
@@ -69,7 +71,7 @@ export function installTaskEvents(): void {
     if (!['signed', 'pending_cosign'].includes(String(note.status)) || !['completed', ''].includes(String(note.encounter_status ?? ''))) return;
     const [task] = await query<{ status: string; type: string | null; source: string | null }>(`select status, type, source from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [note.from_task_id, event.ctx.agency.id]);
     if (!task || ['done', 'cancelled'].includes(task.status) || task.source === 'workflow' || !CONTACT_TYPES.includes(String(task.type))) return;
-    await updateRecord(event.ctx, 'task', String(note.from_task_id), { status: 'done' }, { system: true, reason: `Note ${String(note.number)} signed` });
+    await updateRecord(event.ctx, 'task', String(note.from_task_id), { status: 'done', ...(task.source === CRISIS ? { outcome: `See note ${String(note.number)}.` } : {}) }, { system: true, reason: `Note ${String(note.number)} signed` });
   });
   onRecordEvent(async (event) => {
     if (event.object !== 'task' || event.type === 'deleted') return;
@@ -79,8 +81,8 @@ export function installTaskEvents(): void {
     // Given to someone else: tell them. The workflow engine's own assignments say which step it is. Someone who cannot
     // open what the task is about is given no words from it.
     const assignee = event.type === 'created' ? t.assignee_id : event.changes.assignee_id?.to;
-    // Workflow steps tell their owner themselves (with the step's name), so their tasks are not announced twice.
-    if (typeof assignee === 'string' && assignee !== actor.id && t.source !== 'workflow') {
+    // Workflow steps tell their owner themselves (with the step's name), and a possible crisis has a notice of its own, so their tasks are not announced twice.
+    if (typeof assignee === 'string' && assignee !== actor.id && t.source !== 'workflow' && !(t.source === CRISIS && event.type === 'created')) {
       const open = await mayHear(event.ctx.agency.id, assignee, t);
       const title = !open ? 'A task is assigned to you' : !isSystem(event.ctx) ? `${actor.name} assigned you a task` : aboutSomeone(t) ? 'New task assigned to you' : `New task: ${subject}`;
       await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title, body: open && (!isSystem(event.ctx) || aboutSomeone(t)) ? subject : null, link: link(String(t.id)) });
@@ -207,7 +209,7 @@ export async function taskCounts(agencyId: string, today: string, userIds?: stri
   return query<{ user_id: string; open: number; overdue: number; due_today: number; no_date: number; urgent: number; done_7d: number }>(
     `select m.user_id,
             count(t.id) filter (where t.status in ('open','in_progress','waiting'))::int as open,
-            count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.due_date < $2::date)::int as overdue,
+            count(t.id) filter (where ${lateTaskSql('t', '$2::date')})::int as overdue,
             count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.due_date = $2::date)::int as due_today,
             count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.due_date is null)::int as no_date,
             count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.priority in ('urgent','high'))::int as urgent,

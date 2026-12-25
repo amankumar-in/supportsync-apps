@@ -12,6 +12,7 @@ import { Choose } from '../ui/Choose';
 import { Drop } from '../ui/Drop';
 import { Icon } from '../ui/Icon';
 import { useCalendarAlerts } from './CalendarAlerts';
+import { PausedLines } from './Paused';
 
 export interface BellItem { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string; more?: Array<{ id: string; title: string; created_at: string; read_at: string | null }> }
 const FILTERS = [{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread' }, { value: 'mentions', label: 'Mentions' }, { value: 'assigned', label: 'Assigned' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }];
@@ -40,12 +41,13 @@ export function Bell() {
           );
         })}</ul>
       )}
+      <PausedLines />
       <div className="bl-foot"><Link to="/notifications" onClick={() => setOpen(false)}>All notifications</Link></div>
     </div>
   );
   return (
     <Drop end title="Notifications" open={open} onOpen={setOpen} content={content}>
-      <Button type="text" icon={<Badge dot={unread > 0} offset={[-2, 2]} className="ss-new-dot"><Icon name="bell" size={20} /></Badge>} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} className="fr-named"><span className="fr-tool-word">Notifications</span></Button>
+      <Button type="text" icon={<Badge dot={unread > 0} offset={[-2, 2]} className="ss-new-dot"><Icon name="bell" size={20} bold /></Badge>} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} className="fr-named"><span className="fr-tool-word">Notifications</span></Button>
     </Drop>
   );
 }

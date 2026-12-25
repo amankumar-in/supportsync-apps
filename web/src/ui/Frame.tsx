@@ -2,13 +2,13 @@
    place on every screen (styles/tokens.css, "The page frame"). A tablet held upright gets a rail of icons, a phone a bar at the
    bottom with everything else under More. The agency app and the console both use it. */
 import { Drawer, Dropdown } from 'antd';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType } from 'react-router';
 import { nameOf } from '../lib/title';
 import { useScrollPlace } from '../lib/scroll';
 import { cameFrom, forget, visit } from '../lib/trail';
-import { Notices } from './Notices';
+import { Notices, RestButton, useRest } from './Notices';
 import { Icon, type IconName } from './Icon';
 import '../styles/frame.css';
 
@@ -121,13 +121,30 @@ function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo
 /** The pages of a place, as one row of tabs over the page. Those used less than daily stand under More at its end. A record has its way back instead, so the row is not shown there (frame.css). */
 function PlaceTabs({ menu }: { menu: Menu }) {
   const area = menu.back || menu.groups ? undefined : menu.areas.find((a) => a.key === menu.area);
+  // A row that is wider than the screen is never cut: the pages that do not fit join the others under More. The page the person is on always stands in the row.
+  const list = useRef<HTMLUListElement>(null); const wide = useRef<Record<string, number>>({}); const [fit, setFit] = useState(99);
+  const names = area?.pages.map((p) => p.key).join() ?? '';
+  useLayoutEffect(() => {
+    const ul = list.current; if (!ul) return;
+    const measure = () => {
+      for (const li of ul.querySelectorAll<HTMLElement>('li[data-tab]')) wide.current[li.dataset.tab!] = li.offsetWidth;
+      const gap = parseFloat(getComputedStyle(ul).columnGap) || 0; const more = ul.querySelector<HTMLElement>('li[data-more]')?.offsetWidth ?? 88;
+      const all = [...ul.querySelectorAll<HTMLElement>('li[data-tab]')].map((li) => li.dataset.tab!); const known = names.split(',').filter((k) => wide.current[k] !== undefined);
+      const room = ul.clientWidth; const sum = (keys: string[]) => keys.reduce((n, k) => n + wide.current[k]! + gap, 0);
+      if (known.length > all.length || sum(known) - gap > room) { let n = known.length; while (n > 1 && sum(known.slice(0, n)) + more > room) n -= 1; setFit(n); } else setFit(99);
+    };
+    measure(); const watch = new ResizeObserver(measure); watch.observe(ul); return () => watch.disconnect();
+  }, [names, menu.page]);
   if (!area || area.pages.length < 2) return null;
-  const daily = area.pages.filter((p) => !p.more || p.key === menu.page); const rest = area.pages.filter((p) => p.more && p.key !== menu.page);
+  const usual = area.pages.filter((p) => !p.more || p.key === menu.page);
+  const front = usual.slice(0, fit); const here = usual.find((p) => p.key === menu.page);
+  const daily = here && !front.includes(here) ? [...front.slice(0, -1), here] : front;
+  const rest = area.pages.filter((p) => !daily.includes(p));
   return (
     <nav className="fr-tabs" aria-label={`${area.label}, pages`}>
-      <ul>
-        {daily.map((p) => <li key={p.key}><Link to={p.path} aria-current={p.key === menu.page ? 'page' : undefined}>{p.own ? area.label : p.label}</Link></li>)}
-        {rest.length > 0 && <li><Dropdown trigger={['click']} menu={{ items: rest.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}><button type="button">More<Icon name="down" size={12} /></button></Dropdown></li>}
+      <ul ref={list}>
+        {daily.map((p) => <li key={p.key} data-tab={p.key}><Link to={p.path} aria-current={p.key === menu.page ? 'page' : undefined}>{p.own ? area.label : p.label}</Link></li>)}
+        {rest.length > 0 && <li data-more><Dropdown trigger={['click']} menu={{ items: rest.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}><button type="button">More<Icon name="down" size={12} /></button></Dropdown></li>}
       </ul>
     </nav>
   );
@@ -149,6 +166,13 @@ export interface FrameProps {
   /** The bar at the bottom of a phone: up to four areas, the same in Admin and Settings, then More. */
   phone?: MenuArea[]; phoneMore?: ReactNode;
   mainId: string; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
+}
+
+/** Everything that can stand above a page, as one line: the passing notices and the lines that stay while work goes on. The others wait behind "and 2 more". */
+function OneLine({ going }: { going: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const more = useRest(box);
+  return <div ref={box} className={more.open ? 'fr-above is-open' : 'fr-above'}><Notices /><div className="fr-going">{going}</div>{more.lead?.isConnected ? createPortal(<RestButton rest={more.rest} open={more.open} toggle={more.toggle} />, more.lead) : null}</div>;
 }
 
 export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
@@ -186,14 +210,12 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
           <div ref={setKeptSlot} className="fr-kept-place" />
           {search && <div className="fr-search">{search}</div>}
           <span className="fr-gap" />
-          {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => { setLooking(!looking); if (!looking) window.setTimeout(() => document.querySelector<HTMLInputElement>('.fr-search input')?.focus(), 0); }}><Icon name={looking ? 'close' : 'search'} size={20} /></button>}
+          {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => { setLooking(!looking); if (!looking) window.setTimeout(() => document.querySelector<HTMLInputElement>('.fr-search input')?.focus(), 0); }}><Icon name={looking ? 'close' : 'search'} size={20} bold /></button>}
           <div ref={setActsSlot} className="fr-acts" />
           <div className="fr-tools">{tools}</div>
           {create && <div className="fr-create">{create}</div>}
         </header>
-        <Notices />
-        {/* Of the lines that stay while work goes on (support access, an outage, a running queue) one is shown: the first in the order the shell gives them. */}
-        <div className="fr-going">{going}</div>
+        <OneLine going={going} />
         <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={wide <= 600 ? nameSlot : null}><ActsSlot value={acts}>{children}</ActsSlot></NameSlot></KeptSlot></BarSlot></Above></main>
       </div>
       {beside}

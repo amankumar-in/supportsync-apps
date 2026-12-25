@@ -99,7 +99,7 @@ function Log({ options }: { options: Options }) {
     { title: 'Health plan', key: 'p', render: (_, f) => f.payer_name }, { title: 'Period', key: 'r', render: (_, f) => <span className="bl-nowrap">{period(f.period_start, f.period_end)}</span> },
     { title: 'Status', key: 's', render: (_, f) => (f.deleted_at ? <Status tone="none">Removed</Status> : <FileStatus file={f} />) },
     { title: 'Direction', key: 'd', render: (_, f) => option('exchange_direction', f.direction)?.label ?? f.direction }, { title: 'Date', key: 'c', render: (_, f) => <span className="bl-nowrap">{formatDateTime(f.delivered_at ?? f.created_at)}</span> },
-    { title: 'Rows', key: 'w', align: 'right', render: (_, f) => f.row_count }, { title: 'Errors', key: 'e', align: 'right', render: (_, f) => f.error_count || null },
+    { title: 'Rows', key: 'w', align: 'right', render: (_, f) => f.row_count }, { title: 'Rows to fix', key: 'e', align: 'right', render: (_, f) => f.rows_to_fix || null },
   ];
   return <>
     <div className="ss-list-toolbar">

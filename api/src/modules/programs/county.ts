@@ -1,6 +1,7 @@
 // County-contracted services (parenting classes, county-referred counseling, domestic violence groups). A county referral says who may receive what, how many units and until when.
 // A person checks each of those facts against the original before the referral is used; a later authorization is its next version (PROG-207 to PROG-213). Attendance is on the
 // session's roster, units and invoice lines are decided on their own (PROG-214), and what goes to the county is a required report that a named person sends (PROG-222, PROG-223).
+import { defineCopy, settle } from '../../platform/facts.js';
 import { z } from 'zod';
 import { atOnce, query, transaction } from '../../db/client.js';
 import { addDays, agencyDay, agencyToday, dayIn, zoneOf } from '../../lib/agency-date.js';
@@ -98,14 +99,16 @@ defineAction({
 
 // ---------- Units, session by session ----------
 
-/** The first version of a chain. Units belong to the whole chain: a new version adds units, it does not start the count again. */
-async function chain(agencyId: string, countyId: string): Promise<string[]> {
-  const rows = await query<{ id: string }>(`with recursive up as (select id, previous_id from o_county_authorization where agency_id = $1 and id = $2 union select c.id, c.previous_id from o_county_authorization c join up on c.id = up.previous_id or c.previous_id = up.id where c.agency_id = $1) select id from up`, [agencyId, countyId]); return rows.map((r) => r.id);
-}
-async function recount(ctx: Ctx, countyId: string): Promise<number> {
-  const ids = await chain(ctx.agency.id, countyId); const [sum] = await query<{ n: number }>(`select coalesce(sum(units), 0)::float as n from county_session where agency_id = $1 and county_authorization_id = any($2::uuid[])`, [ctx.agency.id, ids]); const used = sum?.n ?? 0;
-  for (const x of ids) { const r = await getRecord(ctx, 'county_authorization', x, SYS); if (Number(r.units_used ?? 0) !== used) await updateRecord(ctx, 'county_authorization', x, { units_used: used }, { ...SYS, reason: 'Units used in sessions' }); } return used;
-}
+/** The versions of one authorization. Units belong to the whole chain: a new version adds units, it does not start the count again. */
+const chainSql = (id: string, agency: string): string => `(with recursive up as (select x.id, x.previous_id from o_county_authorization x where x.agency_id = ${agency} and x.id = ${id} union select c.id, c.previous_id from o_county_authorization c join up on c.id = up.previous_id or c.previous_id = up.id where c.agency_id = ${agency}) select id from up)`;
+async function chain(agencyId: string, countyId: string): Promise<string[]> { return (await query<{ id: string }>(`select id from ${chainSql('$2::uuid', '$1::uuid')} v`, [agencyId, countyId])).map((r) => r.id); }
+/** Units used are the units decided session by session, for all versions together (platform/facts.ts). */
+defineCopy({
+  key: 'county_units', reason: 'Units used in sessions', object: 'county_authorization',
+  sets: { units_used: (a) => `coalesce((select sum(s.units) from county_session s where s.agency_id = ${a}.agency_id and s.county_authorization_id in ${chainSql(`${a}.id`, `${a}.agency_id`)}), 0)` },
+  follows: { county_authorization: (c) => (c.type === 'created' || c.changes.previous_id ? chain(c.ctx.agency.id, c.record.id) : []) },
+});
+async function recount(ctx: Ctx, countyId: string): Promise<number> { await settle(ctx, 'county_units', await chain(ctx.agency.id, countyId)); return Number((await getRecord(ctx, 'county_authorization', countyId, SYS)).units_used ?? 0); }
 export interface SessionLine { event_id: string; title: string; on: string; attendance: string | null; evidence: string | null; makeup: boolean; units: number | null; invoice: boolean | null; /** The invoice it was sent on, from billing. */ invoice_number: string | null; outside_dates: boolean; suggested: number | null; why: string }
 /** Every session of the member in this program with its attendance as it stands on the roster, and the units and invoice line decided for it. */
 export async function countyLedger(ctx: Ctx, countyId: string) {
@@ -123,7 +126,7 @@ export async function countyLedger(ctx: Ctx, countyId: string) {
     const suggested = !a ? null : rule ? (rule.confirmed ? Number(rule.value ?? 0) : 0) : 1;
     return { event_id: x.id, title: x.title, on, attendance: a, evidence: (x.entry.evidence as string | null) ?? null, makeup: Boolean(x.entry.makeup_for), units: k ? k.units : null, invoice: k ? k.invoice : null, invoice_number: sent.get(`${String(r.member_id)}:${x.id}`) || null, outside_dates: on < iso(r.start_date)! || on > iso(r.end_date)!, suggested, why: !a ? 'Attendance is not marked' : rule && !rule.confirmed ? 'Contract rule not confirmed' : '' };
   });
-  const used = lines.reduce((n, l) => n + (l.units ?? 0), 0); return { authorized: Number(r.units ?? 0), used: Number(r.units_used ?? used), remaining: Number(r.units ?? 0) - Number(r.units_used ?? used), sessions: lines };
+  const used = Number(r.units_used ?? 0); return { authorized: Number(r.units ?? 0), used, remaining: Number(r.units ?? 0) - used, sessions: lines };
 }
 defineAction({ name: 'show_county_ledger', title: 'View units by session', effect: 'read', permission: ['county_authorization.view'], description: 'The units a county authorized, used and left, with the session that used each.', input: z.object({ id }), run: (ctx, i) => countyLedger(ctx, i.id) });
 /** Sessions that still wait for a decision before the referral can be closed. */

@@ -100,8 +100,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   // Two open tasks with the same words are one line here (the earlier one), and the lead is never repeated.
   const rows = (open.data?.records as typeof d.tasks.rows | undefined) ?? d.tasks.rows;
   const tasks = rows.filter((t, i, all) => d.lead?.link !== `/tasks?task=${t.id}` && t.subject !== d.lead?.title && all.findIndex((x) => x.subject === t.subject) === i);
-  // A workflow step that already has its task is that task.
-  const steps = d.steps.filter((s) => !rows.some((t) => t.subject.includes(s.title)));
+  // A workflow step that already has its task is that task: the server leaves it out.
+  const steps = d.steps;
   const { service } = d.authorizations;
   const visitDay = (at: string) => (String(at).slice(0, 10) === d.today ? 'Today' : day(String(at)));
   const visit = soon[0]; const last = [...d.contacts].sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];

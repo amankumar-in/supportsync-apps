@@ -60,6 +60,10 @@
 :root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon))::before { content: ''; flex: none; width: var(--ss-mark); height: var(--ss-mark); box-sizing: border-box; padding: 2px; border: 1.5px solid var(--ss-none); border-radius: 50%; color: var(--ss-none); }
 :root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-green, .ant-tag-success, .ant-tag-lime)::before { border: 0; background: var(--ss-good); mask: var(--ss-mark-tick) center / 100% no-repeat, linear-gradient(var(--ss-ink), var(--ss-ink)); mask-composite: exclude; }
 :root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue, .ant-tag-cyan)::before { border-color: var(--ss-info); background: conic-gradient(var(--ss-info) 25%, transparent 0) content-box; }
+/* An appointment's way to the visit is told by how full its mark is: scheduled is an empty ring, confirmed half, checked in three quarters. */
+:root[data-finish='soft'] .ant-tag.cal-status-tag.is-scheduled::before { background: none; }
+:root[data-finish='soft'] .ant-tag.cal-status-tag.is-confirmed::before { background: conic-gradient(var(--ss-info) 50%, transparent 0) content-box; }
+:root[data-finish='soft'] .ant-tag.cal-status-tag.is-checked_in::before { background: conic-gradient(var(--ss-info) 75%, transparent 0) content-box; }
 :root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange)::before { border-color: var(--ss-warn); background: conic-gradient(var(--ss-warn) 50%, transparent 0) content-box; }
 :root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-volcano, .ant-tag-purple)::before { border-color: var(--ss-coral); background: conic-gradient(var(--ss-coral) 75%, transparent 0) content-box; }
 :root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-red, .ant-tag-error, .ant-tag-magenta)::before { border-color: var(--ss-bad); background: radial-gradient(circle, var(--ss-bad) 0 2px, transparent 2.5px); }
@@ -150,12 +154,17 @@
 /* Phone. */
 @media (max-width: 600px) {
   /* The top bar has no line; its tools sit together in one white pill that floats. */
-  :root[data-finish='soft'] .fr-top { border-bottom-color: transparent; padding-inline-end: var(--ss-pad); }
-  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-tools { position: relative; }
-  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-tools::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
-  :root[data-finish='soft'] .fr-top:not(.is-looking, :has(.fr-name-slot:not(:empty))) .fr-look + .fr-acts:empty + .fr-tools::before { inset-inline-start: calc((var(--ss-touch) + var(--ss-8)) * -1); }
-  :root[data-finish='soft'] .fr-top :is(.fr-tool, .fr-tools .ant-btn-text) { border-radius: 50%; }
-  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-plus.ant-btn { background: var(--ss-surface-raised); box-shadow: var(--ss-float); color: var(--ss-ink); }
+  /* One capsule holds every sign of the bar (search, the page's dots, bell, plus), whatever the page puts there: each sign has one step of room, the signs are drawn large and bold, and the capsule ends where the content ends. */
+  :root[data-finish='soft'] .fr-top { --cap-step: calc(var(--ss-32) + var(--ss-8)); --cap-before: 0px; --cap-dots: 0px; --cap-plus: 0px; border-bottom-color: transparent; padding-inline-end: calc(var(--ss-pad) + var(--ss-4)); }
+  :root[data-finish='soft'] .fr-top:has(.fr-look):not(:has(.fr-name-slot:not(:empty))) { --cap-before: var(--cap-step); }
+  :root[data-finish='soft'] .fr-top:has(.fr-name-slot > .ant-btn:not(.ls-plus)) { --cap-dots: var(--cap-step); }
+  :root[data-finish='soft'] .fr-top:has(.fr-name-slot .ls-plus) { --cap-plus: var(--cap-step); }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-tools { position: relative; gap: 0; }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-tools::before { content: ''; position: absolute; inset: 0 calc((var(--ss-4) + var(--cap-dots) + var(--cap-plus)) * -1) 0 calc((var(--ss-4) + var(--cap-before)) * -1); z-index: -1; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) :is(.fr-look, .fr-tools .ant-btn-text, .fr-name-slot > .ant-btn) { width: var(--cap-step); min-width: 0; height: var(--ss-touch); padding: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--ss-ink); }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-look { margin-inline-end: calc(var(--ss-8) * -1); }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-name-slot > .ant-btn { margin-inline-start: calc(var(--ss-8) * -1); }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) :is(.fr-look, .fr-tools, .fr-name-slot > .ant-btn) .ss-icon { width: var(--ss-24); height: var(--ss-24); }
   :root[data-finish='soft'] .fr-tabs a[aria-current='page'] { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   :root[data-finish='soft'] :is(.rc-tabs > .ant-tabs-nav .ant-tabs-tab-active, .ant-segmented .ant-segmented-item-selected, .ant-segmented .ant-segmented-thumb) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   /* The name of the place in the top bar is a title. */

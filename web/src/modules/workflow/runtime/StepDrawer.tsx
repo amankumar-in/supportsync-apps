@@ -76,7 +76,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
           Boolean(ended && step.completedAt) && [step.status === 'skipped' ? 'Skipped' : 'Completed', `${formatDateTime(step.completedAt!)}${step.completedBy ? `, ${step.completedBy.name}` : ''}`],
           Boolean(step.skipReason) && ['Reason', step.skipReason],
           ...(ended ? step.evidence.map((e): [string, ReactNode] => [e.label, given(e)]) : []),
-          Boolean(step.note) && ['Comment', <span key="n" className="ss-longtext">{step.note}</span>],
+          Boolean(step.note) && [step.completedVia === 'record' ? 'Answered from' : 'Comment', <span key="n" className="ss-longtext">{step.note}</span>],
         ]} />
         {finish && <Form form={form} layout="vertical" className="wf-finish" scrollToFirstError onValuesChange={() => setDirty(true)}>
           {step.humanSignature && <p className="wfb-say">A person signs this. Completing the step records that you collected the signature.</p>}

@@ -17,7 +17,8 @@ import { QuickRow } from './QuickRow';
 import { MonthCalendar, Timeline } from './ScheduleViews';
 import { useTaskCovers } from './TaskCover';
 import { TaskRowView, useTaskActions } from './TaskRowView';
-import { compareTasks, type TaskRow } from './taskUtils';
+import { useSaidHere } from '../../lib/said-here';
+import { compareTasks, isSafety, type TaskRow } from './taskUtils';
 
 export type MyLayout = 'list' | 'board' | 'calendar' | 'timeline';
 export type MyShow = 'incomplete' | 'completed' | 'all';
@@ -25,7 +26,7 @@ export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'upda
 interface Section { id: string; name: string; builtin: string | null; position: number }
 interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
 
-const OVERDUE = 'overdue'; const STEP = 100;
+const SAFETY = 'safety'; const OVERDUE = 'overdue'; const fixed = (id: string) => id === OVERDUE || id === SAFETY; const STEP = 100;
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, b: TaskRow) => number> = {
   due: compareTasks,
@@ -69,9 +70,11 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   const bySection = useMemo(() => {
     const term = filter.q.trim().toLowerCase();
     const weekEnd = dayjs(board.data?.today).add(7, 'day').format('YYYY-MM-DD');
+    /** Snoozed until a later day: not of today, as on Home. */
+    const asleep = (t: TaskRow) => Boolean(t.snoozed_until && String(t.snoozed_until).slice(0, 10) > String(board.data?.today));
     const keep = (t: TaskRow) => (!term || [t.subject, t.description, (t._labels as Record<string, string | null> | undefined)?.member_id, ...(t.labels ?? [])].some((v) => v && String(v).toLowerCase().includes(term)))
       && (!filter.type || t.type === filter.type) && (!filter.priority || t.priority === filter.priority)
-      && (!filter.due || (filter.due === 'overdue' ? Boolean(t.due_date && t.due_date < String(board.data?.today)) : Boolean(t.due_date && t.due_date <= weekEnd)));
+      && (!filter.due || (filter.due === 'overdue' ? Boolean(t.due_date && t.due_date < String(board.data?.today) && !asleep(t)) : Boolean(t.due_date && t.due_date <= weekEnd)));
     const rows = new Map(((tasks.data?.records ?? []) as unknown as TaskRow[]).filter(keep).map((t) => [t.id, t]));
     const map = new Map<string, Array<TaskRow & { _pos: number }>>();
     for (const p of board.data?.placements ?? []) {
@@ -85,8 +88,8 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       const moving: Array<{ to: string; task: TaskRow & { _pos: number } }> = [];
       for (const [key, list] of map) {
         map.set(key, list.filter((t) => {
-          if (t.status === 'done' || !t.due_date || t.due_date > String(board.data?.today)) return true;
-          const to = t.due_date < String(board.data?.today) ? OVERDUE : todayId ?? key;
+          if (t.status === 'done' || (!isSafety(t) && (!t.due_date || t.due_date > String(board.data?.today) || asleep(t)))) return true;
+          const to = isSafety(t) ? SAFETY : String(t.due_date) < String(board.data?.today) ? OVERDUE : todayId ?? key;
           if (to === key) return true;
           moving.push({ to, task: t });
           return false;
@@ -94,16 +97,18 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       }
       for (const m of moving) map.set(m.to, [...(map.get(m.to) ?? []), m.task]);
     }
-    for (const [key, list] of map) map.set(key, [...list].sort(key === OVERDUE ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : inOrder));
+    for (const [key, list] of map) map.set(key, [...list].sort(fixed(key) ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : inOrder));
     return map;
   }, [tasks.data, board.data, sort, filter, show]);
+  useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;
   const sections = board.data!.sections;
   // Overdue (when there is any) and Today stand first; the person's own order of the others is kept.
+  const urgent = bySection.get(SAFETY)?.length ? [{ id: SAFETY, name: 'Someone may be in danger', builtin: SAFETY, position: 0 }] : [];
   const late = bySection.get(OVERDUE)?.length ? [{ id: OVERDUE, name: 'Overdue', builtin: OVERDUE, position: 0 }] : [];
-  const ordered: Section[] = [...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
+  const ordered: Section[] = [...urgent, ...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
   const movable = sections.filter((s) => s.builtin !== 'today');
 
   const place = async (taskId: string, sectionId: string, beforeId?: string) => {
@@ -130,7 +135,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     e.preventDefault(); e.stopPropagation();
     const id = e.dataTransfer.getData('text/task');
     setDragging(null);
-    if (id && id !== beforeId && sectionId !== OVERDUE) void placeAll(selected.includes(id) ? selected : [id], sectionId, beforeId);
+    if (id && id !== beforeId && !fixed(sectionId)) void placeAll(selected.includes(id) ? selected : [id], sectionId, beforeId);
   };
   const dragProps = (t: TaskRow) => ({ draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/task', t.id); setDragging(t.id); }, onDragEnd: () => setDragging(null) });
 
@@ -185,7 +190,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     };
     return (
     <Dropdown trigger={['click']} menu={{ items: [
-      ...(sort === 'manual' && current !== OVERDUE ? [{ key: 'up', label: 'Move up', disabled: at <= 0 }, { key: 'down', label: 'Move down', disabled: at < 0 || at >= list.length - 1 }, { type: 'divider' as const }] : []),
+      ...(sort === 'manual' && !fixed(current) ? [{ key: 'up', label: 'Move up', disabled: at <= 0 }, { key: 'down', label: 'Move down', disabled: at < 0 || at >= list.length - 1 }, { type: 'divider' as const }] : []),
       ...sections.filter((s) => s.id !== current).map((s) => ({ key: s.id, label: `Move to ${s.name}` })),
     ], onClick: ({ key }) => (key === 'up' ? shift(-1) : key === 'down' ? shift(1) : void place(t.id, key)) }}>
       <Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Move ${t.subject}`} />
@@ -215,7 +220,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
                 </div>
               ))}
               {more(s.id, list)}
-              {s.id !== OVERDUE && <QuickRow today={today} due={s.builtin === 'today' ? today : null} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
+              {!fixed(s.id) && <QuickRow today={today} due={s.builtin === 'today' ? today : null} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
             </section>
           );
         })}
@@ -282,20 +287,20 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
           <section key={s.id} className={`tk-group tk-section${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
             <div className="tk-section-head">
               <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => toggle(s.id)}>
-                <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className="tk-section-name">{s.name}</span> <span className="tk-group-count">{list.length}</span>
+                <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className={s.id === SAFETY ? 'tk-section-name is-bad' : 'tk-section-name'}>{s.name}</span> <span className="tk-group-count">{list.length}</span>
               </button>
-              {s.id !== OVERDUE && <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>}
+              {!fixed(s.id) && <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>}
             </div>
             {!closed && (
               <>
                 {some(s.id, list).map((t, i) => (
                   <div key={t.id} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)}>
                     {row(t, s.id, { drag: dragProps(t), trailing: moveMenu(t, s.id) })}
-                    {addBelow(t, s.id, s.id === OVERDUE ? { values: { due_date: today } } : { sectionId: s.id, position: list[i + 1] ? (t._pos + list[i + 1]!._pos) / 2 : t._pos + 1, values: due ? { due_date: due } : undefined })}
+                    {addBelow(t, s.id, fixed(s.id) ? { values: { due_date: today } } : { sectionId: s.id, position: list[i + 1] ? (t._pos + list[i + 1]!._pos) / 2 : t._pos + 1, values: due ? { due_date: due } : undefined })}
                   </div>
                 ))}
                 {more(s.id, list)}
-                {show !== 'completed' && s.id !== OVERDUE && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
+                {show !== 'completed' && !fixed(s.id) && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
               </>
             )}
           </section>

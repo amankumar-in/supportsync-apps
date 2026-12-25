@@ -1,5 +1,6 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
+import { lateTaskSql } from '../tasks/standing.js';
 import { hasRole } from '../../platform/by-role.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from '../casework/standing.js';
@@ -109,7 +110,7 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
   const counted = await caseCounts(ctx.agency.id, userId ? [userId] : undefined);
   const perUser = async (sql: string) => new Map((await query<{ user_id: string; count: number }>(sql, [ctx.agency.id, today])).map((r) => [r.user_id, r.count]));
   const [overdueTasks, drafts, overdueNotes, pendingCosign, staleReferrals, transitionsDue] = await Promise.all([
-    perUser(`select assignee_id as user_id, count(*)::int as count from o_task where agency_id = $1 and deleted_at is null and status not in ('done','cancelled') and due_date < $2::date and assignee_id is not null group by assignee_id`),
+    perUser(`select assignee_id as user_id, count(*)::int as count from o_task t where agency_id = $1 and ${lateTaskSql('t', '$2::date')} and assignee_id is not null group by assignee_id`),
     perUser(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and $2::date is not null group by author_id`),
     query<{ user_id: string; count: number }>(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and sign_due_at < $2 group by author_id`, [ctx.agency.id, now()]).then((r) => new Map(r.map((x) => [x.user_id, x.count]))),
     perUser(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'pending_cosign' and $2::date is not null group by author_id`),

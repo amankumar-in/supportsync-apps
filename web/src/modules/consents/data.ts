@@ -13,7 +13,7 @@ export interface Entry { key: string; label: string; text: string; long?: boolea
 export interface Blank { blank: string; label: string; date: boolean; line: string; start: string; known: boolean }
 export interface FormView { form: FormFacts & { entries: Entry[]; wording: Record<FormLanguage, Wording & { texts: Record<string, string> }> }; blanks: Record<FormLanguage, Blank[]> }
 
-export const useForms = () => useQuery({ queryKey: ['consent-forms'], queryFn: () => act<{ forms: FormRow[]; starters: string[] }>('list_consent_forms', {}) });
+export const useForms = (enabled = true) => useQuery({ queryKey: ['consent-forms'], enabled, queryFn: () => act<{ forms: FormRow[]; starters: string[] }>('list_consent_forms', {}) });
 export const useForm1 = (key: string) => useQuery({ queryKey: ['consent-forms', key], queryFn: () => act<FormView>('get_consent_form', { form_key: key }) });
 
 export interface Criteria { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean }

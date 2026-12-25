@@ -10,7 +10,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifRefused } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, getRecord, GROUP_OBJECTS, listRecords, updateRecord, visibleIds, type ListOptions } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, GROUP_OBJECTS, listRecords, updateRecord, visibleIds, type ListOptions, assertFilterValues } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask } from '../clinical/common.js';
@@ -51,6 +51,7 @@ defineAction({
     const before = i.group_id ? await own(ctx, i.group_id) : null; const of = before ? ofOf(before) : i.of; if (!ctx.can(`${of}.view`)) throw forbidden();
     if (i.kind === 'rules') {
       if (!i.filters?.length) throw fieldError('filters', 'Add at least one rule.'); if (i.filters.some((f) => f.field === 'member_group')) throw fieldError('filters', 'A group can’t be used as a rule in another group.');
+      await assertFilterValues(ctx, of, i.filters);
       await listRecords(ctx, of, { filters: i.filters as ListOptions['filters'], match: i.match, pageSize: 1 });
     }
     const values = { name: i.name, description: i.description ?? null, kind: i.kind, shared: i.shared, filters: i.kind === 'rules' ? i.filters : null, match: i.match };

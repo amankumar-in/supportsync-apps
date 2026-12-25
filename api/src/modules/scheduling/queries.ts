@@ -11,9 +11,11 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isDvService } from '../programs/services-list.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { addressLine } from './day-route.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
+import { answersForSql, mainPayerSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
 import { busyByParty, busyFor, expandRows, findOccurrence, freshRow, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
 import { describeRRule } from './rrule.js';
@@ -157,12 +159,31 @@ async function chargeOf(ctx: Ctx, row: EventRow) {
   return line ?? null;
 }
 
+/** Where a home visit goes when nobody typed an address on it: the member's own, unless it is confidential. */
+async function homeOf(ctx: Ctx, row: EventRow) {
+  if (row.location_type !== 'member_home' || (row as { address?: string | null }).address?.trim()) return null;
+  const [m] = await query<Record<string, unknown>>(`select street, unit, city, state, zip, confidential_address from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, row.member_id]);
+  if (!m) return null;
+  return m.confidential_address === true ? { address: null, confidential: true } : { address: addressLine(m), confidential: false };
+}
+
+/** The authorization this visit is booked against: its number, dates and what is left. */
+async function authorizationOf(ctx: Ctx, row: EventRow) {
+  if (!row.authorization_id || !ctx.can('authorization.view')) return null;
+  const { authUse } = await import('../casework/auth-use.js');
+  const read = await Promise.all([getRecord(ctx, 'authorization', row.authorization_id), authUse(ctx, row.authorization_id)]).catch(ifMissing(null));
+  if (!read) return null;
+  const [a, use] = read;
+  const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : null);
+  return { id: row.authorization_id, number: String(a.number ?? ''), status: String(a.status ?? ''), start: day(a.start_date), end: day(a.end_date), approved: use.units.approved, left: use.units.left };
+}
+
 async function careFacts(ctx: Ctx, row: EventRow) {
   if (row.kind !== 'appointment' || !row.member_id) return null;
   const { visibleIds } = await import('../../platform/engine.js');
   if (!(await visibleIds(ctx, 'member', [row.member_id])).has(row.member_id)) return null;
   const [check] = ctx.can('eligibility_check.view') ? await query<{ id: string; status: string | null; active: boolean | null; headline: string | null; run_at: Date | null; created_at: Date; payer: string | null }>(
-    `select c.id, c.status, c.active, c.headline, c.run_at, c.created_at, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by coalesce(c.run_at, c.created_at) desc limit 1`, [ctx.agency.id, row.member_id]) : [];
+    `select c.id, c.status, c.active, c.headline, c.run_at, c.created_at, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${answersForSql('c', `coalesce((select e.payer_id from o_episode e where e.id = $3::uuid), ${mainPayerSql('$1', '$2::uuid')})`)} desc, ${newestSql('c')} limit 1`, [ctx.agency.id, row.member_id, row.episode_id ?? null]) : [];
   const kind = row.location_type === 'telehealth' ? 'telehealth_video' : row.location_type === 'phone' ? 'telehealth_audio' : null;
   const today = now().toLocaleDateString('en-CA', { timeZone: ctx.agency.timezone });
   const { consentInForce } = await import('../clinical/consents.js');
@@ -170,6 +191,7 @@ async function careFacts(ctx: Ctx, row: EventRow) {
   return {
     coverage: ctx.can('eligibility_check.view') ? (check ? { check_id: check.id, status: check.status, active: check.active, headline: check.headline, payer: check.payer, checked_at: (check.run_at ?? check.created_at).toISOString() } : { check_id: null, status: null, active: null, headline: null, payer: null, checked_at: null }) : null,
     can_check: ctx.can('eligibility.run'), consent, needs: await visitNeeds(ctx, row, row.member_id), missed: await missedVisits(ctx.agency, row.member_id), missed_fee: await missedFee(ctx, row), charge: await chargeOf(ctx, row),
+    home: await homeOf(ctx, row), authorization: await authorizationOf(ctx, row),
   };
 }
 

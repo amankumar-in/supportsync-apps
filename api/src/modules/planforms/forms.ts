@@ -860,11 +860,6 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
     authorization_id: form.needsAuth ? subject.authorization?.id ?? null : record.authorization_id ?? null,
     record_values: { values: state.values, controls: state.controls.map((c) => ({ ...c, mode: c.mode === 'never' ? 'never' : 'record', fix: undefined, why: undefined })), basis: basisOf(form, subject, entriesOf(record), state.controls), generatedSha256: generatedSha, factsSha256: fingerprint(state.values), blankSha256: form.sha256, mapVersion: form.mapVersion ?? 1, acceptedMissing: hasSignature && missing.length ? missing.map((t) => t.label) : [] },
   }));
-  // The case's own dates follow the signed form: the assessment is complete when its form is final, and so is the care plan.
-  if (subject.episode && !record.correction_of_id) {
-    const field = form.kind === 'assessment' ? 'assessment_done' : form.kind === 'care_plan' && !/DII/.test(form.id) ? 'care_plan_done' : null;
-    if (field && !subject.episode[field]) await engineUpdate(ctx, 'episode', String(subject.episode.id), { [field]: subject.today }, { system: true, reason: `${form.title} finalized` });
-  }
   await closeOf(ctx, id);
   // The version this corrects stops being the current one only now, when its replacement is final.
   if (record.correction_of_id) await updateRecord(ctx, 'plan_form', String(record.correction_of_id), internal({ status: 'superseded' }), { system: true });
