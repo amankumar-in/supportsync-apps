@@ -1,15 +1,15 @@
 // Authorizations a plan's file lists, for a person to confirm. Precedent: the bank feed of QuickBooks: tick the right lines and
 // confirm them together; a line that disagrees with the books shows both values.
-import { App, Button, Form, Input, Modal, Space, Typography } from 'antd';
+import { App, Button, Form, Input, Modal, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
-import { MemberLink } from '../clinical/shared';
+import { Cut, Named } from '../../ui/ListBar';
 import { Nothing, Status } from '../../ui/Page';
 
 type Fact = 'status' | 'plan_reference' | 'start_date' | 'end_date' | 'decision_on' | 'denial_reason';
@@ -29,14 +29,15 @@ export function PlanFileAuthorizations({ find }: { find: string }) {
   if (q.error) return <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   return (
     <>
-      {picked.length > 0 && <Space className="ss-gap-bottom"><Typography.Text>{picked.length} selected</Typography.Text><Button type="primary" onClick={() => { form.resetFields(); setConfirming(true); }}>Confirm</Button></Space>}
-      <DataTable<Proposed> rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No authorizations to confirm' }}
+      {picked.length > 0 && <div className="ss-bulk-bar"><span>{picked.length} selected</span><Button type="primary" size="small" onClick={() => { form.resetFields(); setConfirming(true); }}>Confirm</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button></div>}
+      <DataTable<Proposed> rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} cards={['In the plan’s file', 'Type', 'Plan']} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No authorizations to confirm' }}
         rowSelection={q.data?.may_edit ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined}
         columns={[
-          { title: 'Member', key: 'm', fixed: 'left', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> },
-          { title: 'In the plan’s file', key: 'p', render: (_, r) => (r.fresh ? <><strong>{word('status', r.proposal.status)}</strong>{r.proposal.plan_reference ? ` · ${r.proposal.plan_reference}` : ''}<div><Typography.Text type="secondary">{r.proposal.start_date ? formatDate(r.proposal.start_date) : 'No start date'} to {r.proposal.end_date ? formatDate(r.proposal.end_date) : 'no end date'}</Typography.Text></div></>
-            : <>{r.changed.map((k) => <div key={k}>{NAME[k]}: <Typography.Text delete type="secondary">{word(k, r.now![k])}</Typography.Text> <strong>{word(k, r.proposal[k])}</strong></div>)}</>) },
-          { title: 'Type', key: 't', render: (_, r) => <>{option('auth_type', r.type)?.label ?? ''}{!r.fresh && <> <Status tone="warn">Differs from {r.number}</Status></>}</> },
+          { title: 'Member', key: 'm', render: (_, r) => <Named name={r.member} number={r.number} /> },
+          { title: 'In the plan’s file', key: 'p', className: 'ls-wide', render: (_, r) => (r.fresh
+            ? <Cut>{[word('status', r.proposal.status), r.proposal.plan_reference, `${r.proposal.start_date ? formatDate(r.proposal.start_date) : 'No start date'} to ${r.proposal.end_date ? formatDate(r.proposal.end_date) : 'no end date'}`].filter(Boolean).join(' · ')}</Cut>
+            : <Cut title={r.changed.map((k) => `${NAME[k]}: ${word(k, r.now![k])} → ${word(k, r.proposal[k])}`).join(', ')}>{r.changed.map((k, i) => <Fragment key={k}>{i > 0 && ' · '}{NAME[k]}: <Typography.Text delete type="secondary">{word(k, r.now![k])}</Typography.Text> <strong>{word(k, r.proposal[k])}</strong></Fragment>)}</Cut>) },
+          { title: 'Type', key: 't', render: (_, r) => <>{option('auth_type', r.type)?.label ?? ''}{!r.fresh && <> <Status tone="warn">Differs from the record</Status></>}</> },
           { title: 'Plan', dataIndex: 'payer' }, { title: 'File', key: 'f', render: (_, r) => <><Link to={`/exchange/files/${r.proposal.file_id}`}>{r.proposal.file}</Link>, row {r.proposal.row}</> },
           ...(q.data?.may_edit ? [{ title: <span className="ss-sr-only">Actions</span>, key: 'x', render: (_: unknown, r: Proposed) => <Button size="small" onClick={() => { form.resetFields(); setWrong(r); }}>Dismiss</Button> }] : []),
         ]} />

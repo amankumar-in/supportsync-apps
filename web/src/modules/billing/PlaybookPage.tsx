@@ -6,9 +6,9 @@ import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { MergeEditor } from '../documents/merge/MergeEditor';
 import { useAll, useBillingRefresh } from './data';
 import { LETTER_FIELDS, LETTER_KINDS } from './followUpData';
@@ -23,13 +23,14 @@ export function PlaybookPage() {
   const list = useRecords('denial_playbook', { q: q || undefined, sort: [{ field: 'reason_code', dir: 'asc' }], page, pageSize: 50 }, allowed);
   if (!allowed) return <Page><NoAccess what="see the playbook" /></Page>;
   return (
-    <Page className="ss-list">
-      <Head title="Playbook" back={BACK} actions={can('denial_playbook.create') && <Button type="primary" onClick={() => setOpen({ id: null })}>New entry</Button>} />
-      <div className="ss-list-toolbar"><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search reason codes" aria-label="Search reason codes" value={text} onChange={(e) => setText(e.target.value)} /></div>
+    <Page className="ss-list ls-led">
+      <ListHead title="Playbook" view={<ViewSwitch value="all" views={[{ key: 'all', name: 'Playbook' }]} />} back={BACK} actions={can('denial_playbook.create') && <NewButton words="New entry" onClick={() => setOpen({ id: null })} />}>
+        <ListSearch what="reason codes" value={text} onChange={setText} />
+      </ListHead>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the playbook" /> : (
-        <DataTable<RecordRow> opens={{ run: (r) => setOpen({ id: r.id }) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'What to do', 'Letter']} locale={{ emptyText: <Nothing title={q ? 'Nothing found' : 'No entries'} /> }} pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'entry', 'entries') }} columns={[
-          { title: 'Reason code', key: 'c', render: (_, r) => <><b>{String(r.reason_code)}</b>{r.active === false && <> <Status tone="none">Off</Status></>}</> }, { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'All payers') }, { title: 'Root cause', key: 'r', render: (_, r) => <PickTag list="denial_root_cause" value={r.category} /> },
-          { title: 'What to do', key: 'a', render: (_, r) => <span className="bl-needs">{String(r.action ?? '')}</span> }, { title: 'Letter', key: 'l', render: (_, r) => (r.letter_kind ? <>{LETTER_KINDS.find((k) => k.value === r.letter_kind)?.label}{!r.letter && <span className="bl-under">Standard comment</span>}</> : 'None') },
+        <DataTable<RecordRow> opens={{ run: (r) => setOpen({ id: r.id }) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['What to do', 'Payer']} locale={{ emptyText: <Nothing title={q ? 'Nothing found' : 'No entries'} /> }} pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'entry', 'entries') }} columns={[
+          { title: 'Reason code', key: 'c', render: (_, r) => <Named name={String(r.reason_code)} number={r.active === false ? 'Off' : ''} /> }, { title: 'What to do', key: 'a', className: 'ls-wide', render: (_, r) => <Cut>{String(r.action ?? '')}</Cut> },
+          { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'All payers') }, { title: 'Root cause', key: 'r', render: (_, r) => <PickTag list="denial_root_cause" value={r.category} /> }, { title: 'Letter', key: 'l', render: (_, r) => (r.letter_kind ? LETTER_KINDS.find((k) => k.value === r.letter_kind)?.label : '') },
         ]} />
       )}
       {open && <PlaybookPanel id={open.id} onClose={() => setOpen(null)} />}
