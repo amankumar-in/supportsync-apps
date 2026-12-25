@@ -309,3 +309,13 @@ body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss
 .fr-ask.is-away.ant-btn { translate: 0 calc(var(--ss-bottom) + var(--ss-48)); opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .fr-ask.ant-btn { transition: none; } }
 body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: none']), .cal-fab, .dx-uploads) .fr-ask { display: none; }
+
+/* One line above a page. The shell orders them by weight; the others wait until the first is gone. */
+.fr-going { display: contents; }
+.fr-going > * ~ * { display: none !important; }
+@media (max-width: 600px) {
+  /* The line above a page is one row on a phone too: its words wrap beside the button instead of pushing it below. */
+  .ss-notices .ant-notification-notice { flex-wrap: nowrap; }
+  .ss-notices .ant-notification-notice-section { flex: 1 1 0; }
+  .ss-notices .ant-notification-notice-actions { flex: none; margin: 0; }
+}
