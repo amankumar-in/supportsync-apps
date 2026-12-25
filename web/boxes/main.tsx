@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { DateInput, TimeInput } from '../src/platform/FieldInput';
 import { DatePicker } from '../src/platform/pickers';
+import { DayPicker } from '../src/modules/calendar/shared';
 import { Typed } from '../src/platform/Typed';
 
 declare global { interface Window { saved: unknown[]; show: (place: string, kind: string) => void } }
@@ -27,6 +28,7 @@ function Box({ kind, ...p }: BoxProps & { kind: string }) {
     case 'decimal': return <InputNumber {...num} aria-label="box" min={0} precision={1} />;
     case 'amount': return <InputNumber {...num} aria-label="box" prefix="$" min={0} precision={2} />;
     case 'left': return <InputNumber {...num} aria-label="box" prefix="$" min={0.01} max={20} precision={2} />;
+    case 'weekday': return <DayPicker ariaLabel="box" min="2026-12-01" value={(p.value as string) ?? null} onChange={p.onChange} />;
     case 'percent': return <InputNumber {...num} aria-label="box" min={0} max={100} suffix="%" />;
     case 'date': return <DateInput {...(p as object)} aria-label="box" max="today" value={p.value as string} onChange={p.onChange} />;
     case 'datetime': return <DateInput {...(p as object)} aria-label="box" showTime max="today" value={p.value as string} onChange={p.onChange} />;

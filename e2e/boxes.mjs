@@ -65,6 +65,17 @@ add('date', 'a day still to come', t('12/30/2030'), refused(/^(12\/30\/2030|Dec 
 add('date', 'a wrong value corrected', corrected('13/45/2026', '12/20/2026'), taken(/^(12\/20\/2026|Dec 20, 2026)$/, day('2026-12-20')));
 add('date', 'a day still to come, corrected', corrected('12/30/2030', '12/20/2026'), taken(/^(12\/20\/2026|Dec 20, 2026)$/, day('2026-12-20')));
 
+// A box that shows its date with the weekday (New appointment, Reschedule, a task's date) reads its own writing.
+const monday = taken(/^(Mon, Dec 28, 2026|12\/28\/2026)$/, day('2026-12-28'));
+add('weekday', 'a normal value', t('12/28/2026'), monday);
+add('weekday', 'typed as it is shown', t('Mon, Dec 28, 2026'), monday);
+add('weekday', 'left, then entered and left again', [['type', '12/28/2026'], ['leave']], monday);
+add('weekday', 'another day under the old weekday', [['type', '12/28/2026'], ['leave'], ['clear'], ['type', 'Mon, Dec 29, 2026']], taken(/^(Tue, Dec 29, 2026|Mon, Dec 29, 2026)$/, day('2026-12-29')));
+add('weekday', 'pasted', paste('12/28/2026'), monday);
+add('weekday', 'a wrong value', t('13/45/2026'), refused(/^13\/45\/2026$/));
+add('weekday', 'a day that is over', t('11/02/2026'), refused(/^(11\/02\/2026|Mon, Nov 2, 2026)$/));
+add('weekday', 'a wrong value corrected', corrected('13/45/2026', '12/28/2026'), monday);
+
 const at = (iso) => (saved) => typeof saved === 'string' && new Date(saved).getTime() === Date.parse(iso);
 const morning = taken(/^(12\/20\/2026|Dec 20, 2026) 9:30 AM$/, at('2026-12-20T17:30:00Z'));
 add('datetime', 'a normal value', t('12/20/2026 9:30 AM'), morning);
