@@ -15,7 +15,6 @@ import { useMeta } from '../../../lib/meta';
 import { DocumentEditor, type NoteCard } from '../../../ui/document/Editor';
 import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
-import { OwnHead } from '../../../platform/RecordOffers';
 import { MoreActions, Notice, Section, Status, type Situation } from '../../../ui/Page';
 import { Kept } from '../../../ui/Frame';
 import { useAiButtons } from '../../ai/WriteWithAi';
