@@ -1,7 +1,7 @@
 // The stages of a record: where it stands, what to do in this stage, for how long, and every stage before (precedent: Salesforce Path).
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Modal, Skeleton } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { inProcess, mayGo } from '../lib/pipeline';
@@ -14,7 +14,7 @@ import { useStageMove, useStages } from './useStageMove';
 interface Step { stage: string | null; from: string; until: string | null; days: number; by: string | null }
 const span = (n: number) => (n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`);
 
-export function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow; canEdit: boolean }) {
+export function StagePath({ def, record, canEdit, note }: { def: ObjectDef; record: RecordRow; canEdit: boolean; /** What the page adds to the line under the stages, such as a late first response. */ note?: ReactNode }) {
   const { field, all, stagesFor } = useStages(def); const { move, dialog } = useStageMove(def); const [open, setOpen] = useState(false);
   const history = useQuery({ queryKey: ['stage-history', def.key, record.id, record[def.stageField!]], enabled: Boolean(field && !field.readOnly), queryFn: () => api<{ steps: Step[] }>('/api/actions/get_stage_history', { json: { object: def.key, record_id: record.id } }) });
   if (!field || field.readOnly) return null;
@@ -40,6 +40,7 @@ export function StagePath({ def, record, canEdit }: { def: ObjectDef; record: Re
         <div className="sp-line">
           {here?.guidance && !isClosed && <p>{here.guidance}</p>}
           {now && <button type="button" onClick={() => setOpen(true)}>{now.days === 0 ? `${here?.label ?? 'This stage'} since today` : `${span(now.days)} in ${here?.label ?? 'this stage'}`}<Icon name="right" size={12} /></button>}
+          {note && <span className="sp-note">{note}</span>}
           {may && !isClosed && <Dropdown trigger={['click']} menu={{ items: options.filter((o) => o !== here && mayGo(here, o)).map((o) => ({ key: o.value, label: o.label, onClick: () => move(record, o) })) }}><Button className="sp-move">Move to<Icon name="down" size={12} /></Button></Dropdown>}
         </div>
       )}

@@ -256,7 +256,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
           {!leads && <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="side" />}
         </>
       )}>
-        {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
+        {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} note={own?.stageNote} />}
         <GroupedTabs record={record} object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" /> : undefined} />
       </Columns>
       <Modal title="Record information" open={info} onCancel={() => setInfo(false)} footer={null}><Stamps record={record} /></Modal>
