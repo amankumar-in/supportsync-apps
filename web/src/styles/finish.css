@@ -170,6 +170,10 @@
   /* The name of the place in the top bar is a title, small enough that the name of a list stands whole beside the capsule; only a really long one ends in dots. */
   :root[data-finish='soft'] { --ss-text-place: var(--ss-text-document); }
   :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { gap: var(--ss-4); letter-spacing: var(--ss-tight-title); }
+  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view > b[data-fit='small'] { font-size: var(--ss-text-lead); }
+  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view > b[data-fit='smaller'] { font-size: var(--ss-title-quiet); }
+  /* On the narrowest phones the name of a list gets the room of the mark; Home stands in the bottom bar. */
+  @media (max-width: 380px) { :root[data-finish='soft'] .fr-top:has(.fr-name-slot:not(:empty)) .fr-top-mark { display: none; } }
   :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { font-size: var(--ss-text-place); font-weight: 650; }
   /* The way back is a white circle that floats, and the place it leads to is written in ink. */
   :root[data-finish='soft'] .fr-back { gap: var(--ss-12); color: var(--ss-ink); font-weight: 600; }
