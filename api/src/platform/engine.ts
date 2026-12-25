@@ -476,8 +476,18 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
   if (custom) parts.push(`(${custom})`);
   // A role without members (Community Relations) sees no record of one either, whichever list it is in, unless it is their own work.
   if (!ctx.can('member.view') && def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member')) { const me = sql.p(ctx.user.id); parts.push(`(t.member_id is null or t.created_by = ${me} or t.owner_id = ${me}${def.key === 'task' ? ` or t.assignee_id = ${me}` : ''})`); }
+  // Somebody who asked for help is protected like a member before they are one: the same roles see no record about them that is not their own work.
+  if (!ctx.can('member.view') && def.fields.some((f) => f.key === 'lead_id' && f.type === 'lookup' && f.ref === 'lead')) { const me = sql.p(ctx.user.id); parts.push(`(t.lead_id is null or ${ownWork(def.key, me)} or ${partnerLeadSql('t.lead_id')})`); }
   return parts.length ? parts.join(' and ') : null;
 }
+
+/** A lead that is an organization's inquiry, not a person asking for care. Anything else, also a lead the database keeps back, counts as a person. */
+export const partnerLeadSql = (column: string): string => `exists (select 1 from o_lead pl where pl.id = ${column} and pl.type = 'partner')`;
+
+/** A row this person works on: they made or own it, or it names them. */
+const ownWork = (object: string, me: string): string => [`t.created_by = ${me}`, `t.owner_id = ${me}`,
+  ...(object === 'task' ? [`t.assignee_id = ${me}`] : []),
+  ...(object === 'calendar_event' ? [`t.staff_id = ${me}`, `t.organizer_id = ${me}`, `(jsonb_typeof(t.attendees) = 'array' and t.attendees @> jsonb_build_array(jsonb_build_object('user_id', ${me}::text)))`] : [])].join(' or ');
 
 /** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */

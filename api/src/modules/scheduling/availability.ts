@@ -299,7 +299,7 @@ export interface BusyEvent extends Interval {
   /** out_of_office blocks are reported as time off instead of a double booking. */
   kind: string;
   /** Who may be told this entry's own title in a conflict message: its owners. Everyone else gets a neutral name. */
-  guard?: { private: boolean; outside: boolean; owners: string[]; hasMember: boolean };
+  guard?: { private: boolean; outside: boolean; owners: string[]; hasMember: boolean; /** Somebody who is not yet a member. */ lead?: string | null };
   buffer_before_min?: number; buffer_after_min?: number;
 }
 

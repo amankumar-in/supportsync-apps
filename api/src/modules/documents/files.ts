@@ -19,7 +19,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
 import { auditorClause } from '../../platform/auditor-scope.js';
-import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
+import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames, partnerLeadSql } from '../../platform/engine.js';
 import { chosenMember, maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
@@ -81,6 +81,10 @@ export function mayName(ctx: Ctx, p: (v: unknown) => string): string {
   return where.length ? `(d.id is null or (${where.join(' and ')}))` : 'true';
 }
 
+/** A file that hangs on somebody who asked for help and is not yet a member: on their lead, or on an appointment, task or request about them. */
+const aboutProspectSql = (document: string): string => `exists (select 1 from doc_link al where al.document_id = ${document} and ((al.object = 'lead' and not ${partnerLeadSql('al.record_id')})
+  or ${['calendar_event', 'task', 'crm_request'].map((o) => `(al.object = '${o}' and exists (select 1 from o_${o} ar where ar.id = al.record_id and ar.lead_id is not null and not ${partnerLeadSql('ar.lead_id')}))`).join(' or ')}))`;
+
 /** Work that waits in a queue: it names its member to people who may not open that member. */
 const NAMES_ONLY = ['task', 'lead'];
 interface Via { object: string; recordId: string }
@@ -127,7 +131,7 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   if (!canSeeSensitive(ctx)) where.push(`(coalesce(d.sensitive, false) = false${orOpened('d')})`);
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
-  if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); }
+  if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not ${aboutProspectSql('d.id')})`); }
   // What waits in the unfiled queue may be about anyone: only the people who file, and whoever added it.
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
