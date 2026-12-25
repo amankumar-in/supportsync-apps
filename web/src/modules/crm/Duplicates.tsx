@@ -54,13 +54,11 @@ function useContactRules(def: ObjectDef, record: RecordRow): Array<Situation | f
   if (def.key !== 'lead' && def.key !== 'contact') return [];
   const reviews = ['supervisor', 'agency_admin'].includes(meta.role.key) && can(`${def.key}.edit`);
   const reviewed = async () => { try { await save.mutateAsync({ id: record.id, values: { other_ecm: 'reviewed' } }); message.success('Review saved'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
-  const late = record.status === 'new' && !record.first_response_at && record.response_due_at && zoned(record.response_due_at).isBefore(zoned());
   return [
     record.do_not_contact === true && { tone: 'bad', title: 'Do not contact', why: 'This person asked not to be called, written to or messaged.' },
     Boolean(record.contact_instructions) && { tone: 'warn', title: 'Before you contact this person', why: String(record.contact_instructions) },
     Boolean(stopped.data?.reason) && { tone: 'warn', title: 'No bulk email', why: `${stopped.data!.reason!.replace(/\.$/, '')} on ${formatDate(stopped.data!.at!)}.` },
     record.other_ecm === 'reported' && { tone: 'warn', title: 'May have another ECM provider', why: 'A supervisor reviews this before anyone does outreach.', action: reviews && <Button onClick={() => void reviewed()}>Mark reviewed</Button> },
-    Boolean(late) && !record.do_not_contact && { tone: 'bad', title: 'First response is late', why: `It was due ${formatDateTime(record.response_due_at)}.` },
     Boolean(record.details_removed_on) && { tone: 'info', title: 'Personal details removed', why: `Removed ${formatDate(record.details_removed_on)} at the end of the retention period` },
   ];
 }
@@ -83,3 +81,6 @@ export function RecordNotice({ def, record }: { def: ObjectDef; record: RecordRo
   const contact = useContactRules(def, record); const duplicates = useDuplicateSituation(def, record);
   return <><Notice of={[...contact, duplicates.situation]} />{duplicates.window}</>;
 }
+
+/** A new lead that nobody answered in time. The page says it once, in the line under the stages. */
+export const responseLate = (record: RecordRow): string | null => (record.status === 'new' && !record.first_response_at && record.response_due_at && !record.do_not_contact && zoned(record.response_due_at).isBefore(zoned()) ? `It was due ${formatDateTime(record.response_due_at)}.` : null);

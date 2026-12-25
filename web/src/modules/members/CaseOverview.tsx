@@ -118,7 +118,9 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     can('authorization.view') && ep.stage !== 'referral' && { key: 'auth', label: 'Authorization', value: <Link to={to('case-authorization')}>{!service ? 'None' : service.end_date && ['approved', 'partial'].includes(service.status) ? `Until ${formatDate(service.end_date)}` : label('auth_status', service.status)}</Link>, note: service?.units_authorized ? `${service.units_used ?? 0} of ${service.units_authorized} units used` : undefined },
   ];
   const facts = now.filter((x): x is Exclude<typeof x, false | null | undefined> => Boolean(x));
-  const coming = [...steps.map((s) => ({ key: `s-${s.title}`, what: <span>{s.title}</span>, who: s.owner_id ? personName(s.owner_id) : 'Workflow step', due: s.due_date })), ...tasks.map((t) => ({ key: t.id, what: <Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>, who: t.assignee_id ? personName(t.assignee_id) : 'Unassigned', due: t.due_date }))];
+  const coming = [...steps.map((s) => ({ key: `s-${s.title}`, what: <span>{s.title}</span>, who: s.owner_id ? personName(s.owner_id) : 'Workflow step', due: s.due_date })), ...tasks.map((t) => ({ key: t.id, what: <Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>, who: t.assignee_id ? personName(t.assignee_id) : 'Unassigned', due: t.due_date }))]
+    // By day: what is late, then today, then later; what has no day comes last.
+    .sort((x, y) => String(x.due ?? '9').localeCompare(String(y.due ?? '9')));
   return (
     <div className="ov">
       {d.lead && <Panel tone="next"><NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} /></Panel>}
