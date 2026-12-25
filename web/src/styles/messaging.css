@@ -557,3 +557,4 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-tools > .ant-space-item { flex: none; }
 @media (max-width: 600px) { .msg-tools.ant-space { overflow-x: auto; scrollbar-width: none; } }
 .msg-composer-foot > .msg-tools { flex: 1 1 0; min-width: 0; }
+@media (max-width: 600px) { .msg-way-word { display: none; } .msg-composer-foot .msg-template-select { flex: 0 0 7rem; } }

@@ -240,9 +240,9 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       <div className="msg-composer-foot">
         <Space size={4} className="msg-tools">
           <Dropdown trigger={['click']} menu={{ items: ways, selectable: true, multiple: true, selectedKeys: [`way:${channel}`, `privacy:${purpose === 'sensitive' ? 'sensitive' : 'operational'}`, `notify:${promptBy ?? 'none'}`, `purpose:${purpose}`], onClick: ({ key }) => onWay(key) }}>
-            <Button size="small" type="text" className="msg-way-button" icon={channelIcon(channel)} aria-label={`Way of sending: ${option?.label ?? 'Internal note'}`}>{option?.label ?? 'Internal note'}{channel === 'secure' && purpose === 'sensitive' ? ', sensitive' : ''}<Icon name="down" size={12} /></Button>
+            <Button size="small" type="text" className="msg-way-button" icon={channelIcon(channel)} aria-label={`Way of sending: ${option?.label ?? 'Internal note'}`}><span className="msg-way-word">{option?.label ?? 'Internal note'}{channel === 'secure' && purpose === 'sensitive' ? ', sensitive' : ''}</span><Icon name="down" size={12} /></Button>
           </Dropdown>
-          <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
+          <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
             onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
           {channel !== 'sms' && <AttachButton files={files} word />}
           {outside && <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Preview" onClick={() => void runPreview()} loading={busy && !preview}><span className="pg-word">Preview</span></Button>}

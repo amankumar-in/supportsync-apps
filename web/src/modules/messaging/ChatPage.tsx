@@ -292,7 +292,7 @@ export function ChatPage() {
   };
 
   return (
-    <div className={`chat ${phone ? 'chat-phone' : ''}`}>
+    <div className={`chat ${phone ? 'chat-phone' : ''} ${phone && current ? 'ss-inside' : ''}`}>
       <h1 className="ss-sr-only">Staff chat</h1>
       {(!phone || !current) && sidebar}
       {current ? (
