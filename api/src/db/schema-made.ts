@@ -3,6 +3,7 @@
 // The list counts only while the tables, functions, triggers and rules are exactly as that start left them (`print`): after an earlier release, a restored backup or work by hand, everything runs once.
 // The list lies in the same database, so a copy of the database knows its own state. Precedent: repeatable migrations, which Flyway runs again only when their checksum changed.
 import { createHash } from 'node:crypto';
+import { APP_ROLE } from './accounts.js';
 import { ownerPool } from './owner.js';
 
 const keyOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 20);
@@ -26,7 +27,8 @@ const PRINT = `select md5(string_agg(x, '|' order by x)) as print from (
   union all select concat_ws('.', 'index', md5(pg_get_indexdef(i.indexrelid))) from pg_index i join pg_class c on c.oid = i.indexrelid where c.relnamespace = 'public'::regnamespace
   union all select concat_ws('.', 'constraint', conrelid::regclass, conname, md5(pg_get_constraintdef(oid))) from pg_constraint where connamespace = 'public'::regnamespace
   union all select concat_ws('.', 'rule', polrelid::regclass, polname, polcmd, polroles::regrole[], md5(pg_get_expr(polqual, polrelid)), md5(pg_get_expr(polwithcheck, polrelid))) from pg_policy) everything`;
-const printOf = async () => (await ownerPool.query<{ print: string }>(PRINT)).rows[0]!.print;
+/** The accounts belong to it: rules that name another account protect nobody. */
+const printOf = async () => `${APP_ROLE} ${(await ownerPool.query<{ print: string }>(PRINT)).rows[0]!.print}`;
 
 export interface SchemaLedger { /** Whether this statement can be left out. Asked right before it would run. */ skips: (text: string) => Promise<boolean>; /** How many ran because they were new. */ ran: () => number; finish: () => Promise<void> }
 
