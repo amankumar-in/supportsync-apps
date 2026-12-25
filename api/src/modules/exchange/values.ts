@@ -71,7 +71,7 @@ export async function noteDifferences(ctx: Ctx, member: RecordRow, differ: Diffe
       [ctx.agency.id, member.id, d.part, sealedJson(ctx.agency.id, d.ours), sealedJson(ctx.agency.id, d.plan), await sourceOf(ctx, member, d), from.fileId, from.rowId, from.row, now()]);
     open += 1;
   }
-  if (open) await createTask(ctx, { subject: `Decide on ${count(open, 'detail')} the plan’s file gives differently for ${String(member.first_name)} ${String(member.last_name)}`, member_id: member.id, assignee_id: from.assignee ?? (await planFilePeople(ctx.agency.id)).owner?.id ?? null, due_date: null, type: 'review', source: 'Plan data files', source_key: keyOf(member.id) });
+  if (open) await createTask(ctx, { subject: `Decide on ${count(open, 'detail')} that the plan’s file gives differently for ${String(member.first_name)} ${String(member.last_name)}`, short: 'Compare with the plan’s file', member_id: member.id, assignee_id: from.assignee ?? (await planFilePeople(ctx.agency.id)).owner?.id ?? null, due_date: null, type: 'review', source: 'Plan data files', source_key: keyOf(member.id) });
   else await closeWhenDone(ctx, member.id);
   return open;
 }
@@ -82,7 +82,7 @@ export async function noteReturned(ctx: Ctx, member: RecordRow, referralId: stri
   const [last] = await query<{ id: string; number: string; closed_on: string | null; referral_id: string | null; program_id: string | null }>(`select id, number, to_char(closed_on, 'YYYY-MM-DD') as closed_on, referral_id, program_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and stage = 'closed' order by closed_on desc nulls last, created_at desc limit 1`, [ctx.agency.id, member.id]); if (!last) return false;
   const made = await query(`insert into exchange_value_change (agency_id, member_id, part, ours, plan, ours_source, file_id, row_id, row_index, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (agency_id, member_id, part) where state = 'open' do nothing returning 1`,
     [ctx.agency.id, member.id, EARLIER, sealedJson(ctx.agency.id, { episode_id: last.id, number: last.number, closed_on: last.closed_on ?? '', referral_id: last.referral_id ?? '' }), sealedJson(ctx.agency.id, { referral_id: referralId }), 'Case record', from.fileId, from.rowId, from.row, now()]); if (!made.length) return false;
-  await createTask(ctx, { subject: `Link the earlier case of ${String(member.first_name)} ${String(member.last_name)}: the plan lists them as returned`, member_id: member.id, links: { referral_id: referralId }, assignee_id: from.assignee ?? (await planFilePeople(ctx.agency.id)).owner?.id ?? null, type: 'review', source: 'Plan data files', source_key: `plan-returned:${member.id}` }); return true;
+  await createTask(ctx, { subject: `Link the earlier case of ${String(member.first_name)} ${String(member.last_name)}: the plan lists them as returned`, short: 'Link the earlier case', member_id: member.id, links: { referral_id: referralId }, assignee_id: from.assignee ?? (await planFilePeople(ctx.agency.id)).owner?.id ?? null, type: 'review', source: 'Plan data files', source_key: `plan-returned:${member.id}` }); return true;
 }
 /** Links the new referral, and its case when there is one, to what was closed before. */
 async function linkEarlier(ctx: Ctx, r: { ours: Record<string, string>; plan: Record<string, string>; file: string; row_index: number }): Promise<void> {

@@ -34,7 +34,7 @@ const stepFor = (list: PicklistOption[], usual: string, like: (o: PicklistOption
 
 async function followUpTask(ctx: Ctx, referral: Row, due: string) {
   return createTask(ctx, {
-    subject: 'Follow up on the referral: has the member been connected?', lines: [['Referral', String(referral.number)]], due_date: due, assignee_id: (referral.follow_up_owner_id as string | null) ?? ctx.user.id,
+    subject: 'Find out whether the referral got the member connected', short: 'Check on the referral', lines: [['Referral', String(referral.number)]], due_date: due, assignee_id: (referral.follow_up_owner_id as string | null) ?? ctx.user.id,
     member_id: String(referral.member_id), episode_id: referral.episode_id as string | null, type: 'follow_up', source: 'Referral out', source_key: `referral_out:${referral.id}:follow_up`,
   });
 }
@@ -285,7 +285,7 @@ export async function referralUpkeep(ctx: Ctx): Promise<{ reminders: number }> {
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (object !== 'episode' || type !== 'updated' || !changes.care_manager_id?.from) return; const from = String(changes.care_manager_id.from); const to = (record.care_manager_id as string | null) ?? null; const sys = await systemCtx(ctx.agency.id);
   const rows = await query<{ id: string }>(`select id from o_referral_out where agency_id = $1 and deleted_at is null and closed_on is null and member_id = $2 and (episode_id = $3 or episode_id is null) and follow_up_owner_id = $4`, [ctx.agency.id, record.member_id, record.id, from]); if (!rows.length) return;
-  if (!to) { await createTask(sys, { subject: `Reassign ${rows.length === 1 ? 'an open referral' : `${rows.length} open referrals`}: the case has no care manager`, assignee_id: await supervisorOf(sys, from, record.id), due_date: todayOf(sys), member_id: String(record.member_id), episode_id: record.id, source: 'Referral out', source_key: `referral_out_owner:${record.id}` }).catch(logFailure('Task to reassign referrals')); return; }
+  if (!to) { await createTask(sys, { subject: `Reassign ${rows.length === 1 ? 'an open referral' : `${rows.length} open referrals`}: the case has no care manager`, short: 'Reassign the referrals', assignee_id: await supervisorOf(sys, from, record.id), due_date: todayOf(sys), member_id: String(record.member_id), episode_id: record.id, source: 'Referral out', source_key: `referral_out_owner:${record.id}` }).catch(logFailure('Task to reassign referrals')); return; }
   await closeTask(sys, `referral_out_owner:${record.id}`);
   for (const { id } of rows) {
     await updateRecord(sys, 'referral_out', id, { follow_up_owner_id: to }, { system: true, reason: 'The care manager changed' });
@@ -341,7 +341,7 @@ export async function consentTaskForReferral(ctx: Ctx, input: { memberId: string
   await getRecord(ctx, 'member', input.memberId);
   const kinds = input.categories.map((c) => c.replace(/_/g, ' ')).join(', ');
   const task = await createTask(ctx, {
-    subject: `Ask the member for permission to share: ${kinds}`.slice(0, 200),
+    subject: `Ask the member for permission to share: ${kinds}`.slice(0, 200), short: 'Ask permission to share',
     description: `A referral${input.recipientName ? ` to ${input.recipientName}` : ''} could not include this information because the member’s sharing choices do not cover it.\nOffer the member the sharing form (ASCMI) from the member’s plan forms. The member may decline; the referral goes on with what may be shared.`,
     assignee_id: ctx.user.id, member_id: input.memberId, episode_id: input.episodeId ?? null, type: 'follow_up', source: 'Referral out', source_key: `referral_consent:${input.memberId}:${[...input.categories].sort().join('+')}`,
   });

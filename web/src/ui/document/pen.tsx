@@ -9,15 +9,15 @@ import { activeAgency, api } from '../../lib/api';
 import { Notice, type Situation } from '../Page';
 
 export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing' | 'form_definition';
-export interface Pen { state: 'checking' | 'mine' | 'other' | 'reading'; holder: { id: string; name: string; since: string } | null; tab: string; take: () => void; taking: boolean }
+export interface Pen { state: 'checking' | 'mine' | 'other' | 'reading'; holder: { id: string; name: string; since: string } | null; tab: string; take: () => void; taking: boolean; /** When the draft was last saved, by whomever. Newer than what the page has: something came from elsewhere. */ version: string | null }
 const EVERY = 15_000;
 
 export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
   // Each open window has its own name, so that one person in two windows does not write over their own words.
   // A window that is only loaded again keeps its name, so that nobody has to take over from themselves. The name begins with the window's own.
   const kept = `pen:${object}:${id}`; const [tab] = useState(() => { const was = sessionStorage.getItem(kept); sessionStorage.removeItem(kept); return was?.startsWith(WINDOW_ID) ? was : `${WINDOW_ID}:${crypto.randomUUID().slice(0, 8)}`; });
-  const ask = useCallback((take?: boolean) => api<{ mine: boolean; holder: Pen['holder'] }>('/api/actions/hold_pen', { json: { object, record_id: id, tab, ...(take ? { take } : {}) } }), [object, id, tab]);
-  const q = useQuery({ queryKey: ['pen', object, id, tab], queryFn: () => ask(), enabled: wanted, refetchInterval: EVERY, refetchIntervalInBackground: true, gcTime: 0, staleTime: 0 });
+  const ask = useCallback((take?: boolean) => api<{ mine: boolean; holder: Pen['holder']; version: string | null }>('/api/actions/hold_pen', { json: { object, record_id: id, tab, ...(take ? { take } : {}) } }), [object, id, tab]);
+  const q = useQuery({ queryKey: ['pen', object, id, tab], queryFn: () => ask(), enabled: wanted, refetchInterval: EVERY, refetchIntervalInBackground: true, refetchOnWindowFocus: 'always', gcTime: 0, staleTime: 0 });
   const take = useMutation({ mutationFn: () => ask(true), onSuccess: () => void q.refetch() });
   useEffect(() => {
     if (!wanted) return undefined;
@@ -26,8 +26,11 @@ export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
     const hide = () => { sessionStorage.setItem(kept, tab); leave(); };
     window.addEventListener('pagehide', hide); return () => { window.removeEventListener('pagehide', hide); leave(); };
   }, [object, id, tab, wanted, kept]);
-  return { state: !wanted ? 'reading' : !q.data ? 'checking' : q.data.mine ? 'mine' : 'other', holder: q.data?.holder ?? null, tab, take: () => take.mutate(), taking: take.isPending };
+  return { state: !wanted ? 'reading' : !q.data ? 'checking' : q.data.mine ? 'mine' : 'other', holder: q.data?.holder ?? null, tab, take: () => take.mutate(), taking: take.isPending, version: q.data?.version ?? null };
 }
+
+/** Whether one save is newer than another. */
+export const isNewer = (a: string | null | undefined, b: string | null | undefined) => Boolean(a) && (!b || Date.parse(a!) > Date.parse(b));
 
 /** Why a button is off while another window writes. */
 export const penReason = (pen: Pen, me: string): string | undefined => pen.state !== 'other' ? undefined : pen.holder?.id === me ? 'You are writing this in another window' : `${pen.holder?.name ?? 'Someone else'} is editing this now`;

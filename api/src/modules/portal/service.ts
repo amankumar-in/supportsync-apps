@@ -35,7 +35,7 @@ import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from 
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
-import { closeTask, createTask } from '../clinical/common.js';
+import { closeTask, createTask, said, type Said } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, MAX_INVITE_ATTEMPTS, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
@@ -441,9 +441,9 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
-export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null, to?: string | null, again?: string | null): Promise<string | null> {
+export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, words: Said, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null, to?: string | null, again?: string | null): Promise<string | null> {
   // "queue:<id>" puts the task in a team's queue, for whoever of them takes it.
-  const queue = to?.startsWith('queue:') ? to.slice(6) : null;
+  const { subject: sentence, short } = said(words); const queue = to?.startsWith('queue:') ? to.slice(6) : null;
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper) for the member`;
     if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) {
@@ -454,7 +454,7 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
     const facts = type === 'call' ? await callFacts(view.agency.id, view.member.id) : [];
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
-      subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: queue ? null : to ?? view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null, ...(queue ? { queue_id: queue } : {}),
+      subject: sentence.slice(0, 200), short, type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: queue ? null : to ?? view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null, ...(queue ? { queue_id: queue } : {}),
       due_date: view.agency ? todayIn(view.agency.timezone) : null, description_rich: taskLines([detail, ...facts, view.self ? 'Entered by the member on the member website.' : `Entered by ${view.actorName} (helper) for the member on the member website. Not verified.`]), source: 'Member website', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
@@ -465,13 +465,13 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 /** Somebody whose language the website does not show asks to be called in it (NFR-183). The task gives their spoken language and whether they need an interpreter. */
 export async function askLanguageCall(view: View) {
   noPreview(view);
-  const task = await followUp(view, 'Call the member in their language', 'The member asked for a call because a page is in English only.', 'call', `language_call:${view.member.id}`);
+  const task = await followUp(view, ['Call the member in their language', 'Call in the member’s language'], 'The member asked for a call because a page is in English only.', 'call', `language_call:${view.member.id}`);
   if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   return { ok: true };
 }
 export async function askTermsCall(view: View) {
   noPreview(view);
-  const task = await followUp(view, 'Call the member about electronic documents', `The member asked to hear the electronic document terms in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
+  const task = await followUp(view, ['Call the member about electronic documents', 'Call about the documents'], `The member asked to hear the electronic document terms in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
   if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   return { ok: true };
 }
@@ -509,7 +509,7 @@ export async function flagOverdueTodos(): Promise<number> {
     if (!agency || !member) return;
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
-      subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
+      subject: `Ask the member about the overdue to-do “${todo.title}”`.slice(0, 200), short: 'Ask about the overdue to-do', type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
       due_date: todayIn(agency.timezone), description: `It was due ${usDays(String(todo.due_on))} and has no answer. That is not a no: try to reach them another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
@@ -602,9 +602,9 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   // an answer or a file to be checked. Ticking "I have read this" leaves nothing to check.
   const staffSide = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id);
   await closeTodoWork(staffSide, todo.id, ['call', 'overdue', 'ask']);
-  if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Update what the member says changed: “${todo.title}”`, `Reported: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
-  else if (todo.kind === 'rsvp' && input.choice === 'change') await followUp(view, `Change what the member asked to change: “${todo.title}”`, `The member asked: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
-  else if (todo.kind !== 'review') await followUp(view, input.category === 'directive' ? 'Review and file the advance directive the member sent' : `Check what the member sent for “${todo.title}”`, 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by === FROM_MEMBER ? null : todo.created_by);
+  if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, [`Update what the member says changed: “${todo.title}”`, 'Update what changed'], `Reported: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
+  else if (todo.kind === 'rsvp' && input.choice === 'change') await followUp(view, [`Change what the member asked to change: “${todo.title}”`, 'Make the requested change'], `The member asked: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
+  else if (todo.kind !== 'review') await followUp(view, input.category === 'directive' ? ['Review and file the advance directive the member sent', 'File the advance directive'] : [`Check what the member sent for “${todo.title}”`, 'Check what was sent'], 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by === FROM_MEMBER ? null : todo.created_by);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_responded', detail: { id: todo.id, kind: todo.kind } });
   return { ok: true, message: 'Sent. Your care team will check it.' };
 }
@@ -629,7 +629,7 @@ export async function callMeTodo(view: View, id: string) {
   const todo = await todoFor(view, id);
   if (!todoCanRespond(todo)) throw conflict('This was already sent. Your care team will check it.');
   if (todo.status === 'call_requested') return { ok: true };
-  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'The member asked for a call instead.', 'call', todoKey(todo.id, 'call'), todo.created_by);
+  const taskId = await followUp(view, [`Call the member about “${todo.title}”`, 'Call about the to-do'], 'The member asked for a call instead.', 'call', todoKey(todo.id, 'call'), todo.created_by);
   await query(`update portal_todo set status = 'call_requested', call_requested_at = $3, task_id = coalesce($4, task_id), updated_at = $3 where id = $1 and agency_id = $2`, [todo.id, view.agency.id, now(), taskId]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_call_requested', detail: { id: todo.id } });
   return { ok: true };
@@ -736,7 +736,7 @@ export async function unreadMessages(view: View): Promise<number> {
 export async function callInstead(view: View, threadId?: string | null) {
   await assertCanMessage(view);
   if (threadId && !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
-  const made = await followUp(view, 'Call the member instead of writing', 'The member asked for a call on the Messages page.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
+  const made = await followUp(view, ['Call the member instead of writing', 'Call instead of writing'], 'The member asked for a call on the Messages page.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
   if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de atención.' : 'We could not ask for the call. Please call your care team.');
   if (threadId) await addEvent(view.agency.id, threadId, `${view.self ? 'The member' : view.actorName} asked for a call instead.`, null);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'call_asked', detail: { thread_id: threadId ?? null } });
@@ -890,7 +890,7 @@ export async function stopHelper(view: View, grantId: string) {
 export async function askAboutHelpers(view: View, note: string | null) {
   noPreview(view);
   if (!view.self) throw neutral();
-  await followUp(view, 'Member website: the member wants to talk about who can help them', clip(note, 1000) || 'No note was written.', 'follow_up', `helper_talk:${view.member.id}`, null, null, clip(note, 1000));
+  await followUp(view, ['Talk with the member about who can help on the member website', 'Talk about a helper'], clip(note, 1000) || 'No note was written.', 'follow_up', `helper_talk:${view.member.id}`, null, null, clip(note, 1000));
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'helper_follow_up_requested' });
   return { ok: true };
 }
@@ -992,7 +992,7 @@ export async function inviteCall(token: string, ip: string) {
   const invite = await inviteByToken(token); const member = await loadMember(invite.agency.id, invite.member_id);
   if (!member) throw expiredLink();
   const helper = Boolean(invite.contact_id);
-  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member website' : 'Call the member about the member website', `The ${helper ? 'helper' : 'member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
+  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? ['Call the member’s helper about the member website', 'Call the helper'] : ['Call the member about the member website', 'Call about the website'], `The ${helper ? 'helper' : 'member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
   return { ok: true, message: 'We will call you.' };
 }
 
@@ -1013,7 +1013,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
     if (codeOk && (!askDob || (input.date_of_birth && input.date_of_birth === member.date_of_birth))) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
     else {
       if (!inviteUsable({ ...invite, attempts: row.attempts }, now())) {
-        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The code or date of birth was entered incorrectly too many times, so the invitation no longer works. Check with the member before creating a new one.');
+        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, ['Ask the member about the invitation: it is locked after wrong answers', 'Ask about the invitation'], 'The code or date of birth was entered incorrectly too many times, so the invitation no longer works. Check with the member before creating a new one.');
         throw expiredLink();
       }
       throw badRequest(askDob ? 'The code or the date of birth does not match. Check them and try again.' : 'That code does not match. Check it and try again.');
@@ -1395,7 +1395,7 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { /** The st
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
     // The heading of a care plan to-do says nothing (and is in the member's language): the task names the step itself.
-    subject: input.source_key?.startsWith('care_plan_action:') && question ? `Ask the member about the care plan step “${question.trim().replace(/\.$/, '')}”` : `Ask the member: “${title}”`, assignee_id: member.care_manager_id ?? ctx.user.id, due_date: dateOrNull(input.due_on) ?? todayIn(ctx.agency.timezone), member_id: memberId, episode_id: input.episode_id ?? null, source: 'Member website', source_key: todoKey(row!.id, 'ask'),
+    subject: input.source_key?.startsWith('care_plan_action:') && question ? `Ask the member about the care plan step “${question.trim().replace(/\.$/, '')}”` : `Ask the member: “${title}”`, short: input.source_key?.startsWith('care_plan_action:') && question ? 'Ask about a care plan step' : 'Ask the member a question', assignee_id: member.care_manager_id ?? ctx.user.id, due_date: dateOrNull(input.due_on) ?? todayIn(ctx.agency.timezone), member_id: memberId, episode_id: input.episode_id ?? null, source: 'Member website', source_key: todoKey(row!.id, 'ask'),
     description: 'The member does not use the member website. Ask by phone or in person, then record the answer on the to-do.',
   });
   return { ok: true, id: row!.id, notice: await tellAboutTodo(ctx, memberId, row!.id, 'new') };
@@ -1534,7 +1534,7 @@ export async function followUpUnusedInvites(agencyId?: string): Promise<void> {
           and not exists (select 1 from portal_invite later where later.agency_id = i.agency_id and later.member_id = i.member_id and later.contact_id is not distinct from i.contact_id and (later.used_at is not null or later.created_at > i.created_at))
           and not exists (select 1 from o_task t where t.agency_id = i.agency_id and t.source_key = 'invite_unused:' || i.id)`,
       [agency.id, now(), new Date(now().getTime() - 14 * 86_400_000)]);
-    for (const invite of unused) await createTask(systemCtxFor(agency), { subject: invite.helper ? 'Follow up: the helper’s invitation was not used' : 'Follow up: the member website invitation was not used', member_id: invite.member_id, assignee_id: invite.lead ?? invite.created_by, due_date: todayIn(agency.timezone), source: 'Member website', source_key: `invite_unused:${invite.id}`,
+    for (const invite of unused) await createTask(systemCtxFor(agency), { subject: invite.helper ? 'Ask the helper about the unused website invitation' : 'Ask the member about the unused website invitation', short: 'Ask about the invitation', member_id: invite.member_id, assignee_id: invite.lead ?? invite.created_by, due_date: todayIn(agency.timezone), source: 'Member website', source_key: `invite_unused:${invite.id}`,
       description: 'The invitation expired unused. Ask whether the member wants help with setup, then send a new invitation manually. It isn’t resent automatically.' });
   }
 }
@@ -1554,26 +1554,26 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
       `select distinct g.member_id, m.care_manager_id as lead from portal_grant g join o_member m on m.id = g.member_id and m.deleted_at is null
         where g.agency_id = $1 and g.revoked_at is null and g.basis = 'parent_guardian_of_minor' and m.date_of_birth <= ($2::date - interval '18 years')::date
           and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18:' || g.member_id)`, [agency.id, today]);
-    for (const member of grown) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: member.lead, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`,
+    for (const member of grown) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', short: 'Now 18: review the consents', member_id: member.member_id, assignee_id: member.lead, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`,
       description: 'Parent and guardian access to the member website has ended. Ask the member who may be told about their care and how, and have the member re-sign consents that were signed for them as a minor.' });
     // Someone else's authority over an adult is looked at anew: a conservatorship or court order for a child does not go on by itself (PLAT-114).
     const kept = await query<{ member_id: string; lead: string | null }>(`select distinct g.member_id, m.care_manager_id as lead from portal_grant g join o_member m on m.id = g.member_id and m.deleted_at is null
         where g.agency_id = $1 and g.revoked_at is null and g.basis in ('conservator', 'court_order', 'conservator_or_court') and (m.date_of_birth + interval '18 years')::date between $2::date - 30 and $2::date
           and g.created_at < (m.date_of_birth + interval '18 years') and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18_authority:' || g.member_id)`, [agency.id, today]);
-    for (const m of kept) await createTask(systemCtxFor(agency), { subject: 'Check the conservatorship or court order: the member turned 18', member_id: m.member_id, assignee_id: m.lead, due_date: today, source: 'Member website', source_key: `turned_18_authority:${m.member_id}`,
+    for (const m of kept) await createTask(systemCtxFor(agency), { subject: 'Check the conservatorship or court order: the member turned 18', short: 'Now 18: check the court order', member_id: m.member_id, assignee_id: m.lead, due_date: today, source: 'Member website', source_key: `turned_18_authority:${m.member_id}`,
       description: 'A helper still sees this member’s information under a conservatorship or court order from before the 18th birthday. Check that it applies to an adult. If it does not, end the helper’s access.' });
     // Old enough for a sign-in of their own. A member born on 29 February has their birthday on 28 February in other years, as in every date the database counts by years.
     const young = agencyHas(agency, 'portal') ? await query<{ member_id: string; lead: string | null }>(`select m.id as member_id, m.care_manager_id as lead from o_member m where m.agency_id = $1 and m.deleted_at is null and coalesce(m.status, 'active') not in ('inactive', 'deceased') and (m.date_of_birth + make_interval(years => $3))::date between $2::date - 30 and $2::date
           and not exists (select 1 from portal_account pa where pa.agency_id = m.agency_id and pa.member_id = m.id) and not exists (select 1 from o_task t where t.agency_id = m.agency_id and t.source_key = 'own_login:' || m.id)`, [agency.id, today, portalSettings(agency).min_member_age]) : [];
-    for (const m of young) await createTask(systemCtxFor(agency), { subject: 'Offer the member their own sign-in to the member website', member_id: m.member_id, assignee_id: m.lead, due_date: addDays(today, 14), source: 'Member website', source_key: `own_login:${m.member_id}`,
+    for (const m of young) await createTask(systemCtxFor(agency), { subject: 'Offer the member their own sign-in to the member website', short: 'Offer an own website sign-in', member_id: m.member_id, assignee_id: m.lead, due_date: addDays(today, 14), source: 'Member website', source_key: `own_login:${m.member_id}`,
       description: 'The member is now old enough for a sign-in of their own. Talk with them alone about what a parent or guardian can see, and then invite them on the Member website tab.' });
     // A consent signed for a minor ends at 18: the adult member gets one to-do to sign again (PORT-006). The to-do names no form.
     const ended = await query<{ member_id: string }>(
       `select distinct c.member_id from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null
         where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and c.expires_on = (m.date_of_birth + interval '18 years')::date and c.expires_on between $2::date - 90 and $2::date
           and not exists (select 1 from portal_todo t where t.agency_id = c.agency_id and t.source_key = 'turned_18_consent:' || c.member_id)`, [agency.id, today]);
-    for (const member of ended) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: null, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`, description: 'A consent signed for a minor ended on the 18th birthday. The member has a to-do to ask for a new one.' });
+    for (const member of ended) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', short: 'Now 18: review the consents', member_id: member.member_id, assignee_id: null, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`, description: 'A consent signed for a minor ended on the 18th birthday. The member has a to-do to ask for a new one.' });
     for (const member of ended) await createTodo(systemCtxFor(agency), member.member_id, { kind: 'review', title: 'A permission you gave ended when you turned 18. Ask your care team for a new one.', in_spanish: { title: 'Un permiso que dio terminó cuando cumplió 18 años. Pida uno nuevo a su equipo de atención.' }, only_member: true, source_key: `turned_18_consent:${member.member_id}` });
-    for (const grant of ending) await createTask(systemCtxFor(agency), { subject: `A helper’s access ends on ${formatDay(grant.expires_on)}: renew it or let it end`, member_id: grant.member_id, assignee_id: grant.lead, due_date: today, source: 'Helper access', source_key: `grant_expiry:${grant.id}` });
+    for (const grant of ending) await createTask(systemCtxFor(agency), { subject: `Renew the helper’s access or let it end: it runs until ${formatDay(grant.expires_on)}`, short: 'Decide on the helper’s access', member_id: grant.member_id, assignee_id: grant.lead, due_date: today, source: 'Helper access', source_key: `grant_expiry:${grant.id}` });
   }
 }

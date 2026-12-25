@@ -40,11 +40,12 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
   // A moment that may not lie ahead: the hours and minutes after this one are not offered today.
   const hours = showTime && max === 'today' ? (d: Dayjs | null) => { const at = agencyNow(tz); if (!d || !d.isSame(at, 'day')) return {}; const after = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i); return { disabledHours: () => after(at.hour() + 1, 24), disabledMinutes: (h: number) => (h === at.hour() ? after(at.minute() + 1, 60) : []) }; } : undefined;
   const words = (d: Dayjs) => { const key = d.format('YYYY-MM-DD'); const what = named ?? label ?? 'Date'; if (last && key > last) return max === 'today' ? `${what} can’t be in the future.` : `${what} can’t be after ${formatDate(last)}.`; if (first && key < first) return min === 'today' ? `${what} can’t be in the past.` : `${what} can’t be before ${formatDate(first)}.`; return null; };
+  const tooLate = showTime && max === 'today' ? (d: Dayjs) => (d.isAfter(agencyNow(tz).add(5, 'minute')) ? `${d.format('MMM D, YYYY h:mm A')} has not happened yet. Type the date and the time it happened.` : null) : undefined;
   return (
     <DatePicker
       id={id}
       disabled={disabled} autoFocus={open} defaultOpen={open}
-      className={className} disabledDate={disabledDate || first || last ? (d: Dayjs) => outside(d) || Boolean(disabledDate?.(d)) : undefined} disabledTime={hours} refusal={words} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
+      className={className} disabledDate={disabledDate || first || last ? (d: Dayjs) => outside(d) || Boolean(disabledDate?.(d)) : undefined} disabledTime={hours} refusal={words} tooLate={tooLate} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
       format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
       value={shown}
@@ -166,6 +167,9 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
   return <Switch id={id} disabled={disabled} checked={Boolean(value)} onChange={(checked) => onChange?.(checked)} checkedChildren="Yes" unCheckedChildren="No" />;
 }
 
+/** The unit a label names, such as "Temperature (°F)", for the sentence that says the allowed range. */
+const unitOf = (label: string) => /\((%|°F|mg\/dL|lb|in|bpm|pt|ms|bytes|per minute|(?:business )?days|hours|minutes|months|years)(?=[ )])/.exec(label)?.[1];
+
 /** Minutes, typed as hours and minutes. */
 function DurationInput({ value, onChange, id, disabled }: InputProps<number>) {
   const hours = value === null || value === undefined ? null : Math.floor(value / 60); const minutes = value === null || value === undefined ? null : value % 60;
@@ -182,7 +186,7 @@ function DurationInput({ value, onChange, id, disabled }: InputProps<number>) {
 /** `among` limits a list to the choices that go with another answer. `first` names the field to answer before this one. */
 export function FieldInput({ field, initialLabel, pipeline, among, first, day, filters, ...props }: InputProps & { filters?: Filter[]; day?: string | null; field: FieldDef; initialLabel?: string; pipeline?: string | null; among?: string[] | null; first?: string }) {
   const p = props as InputProps<never>;
-  const ends = { max: field.dates === 'not_future' ? 'today' : undefined, min: field.dates === 'not_past' ? 'today' : undefined, what: field.label };
+  const ends = { max: field.dates === 'not_future' || field.max === 0 ? 'today' : undefined, min: field.dates === 'not_past' ? 'today' : undefined, what: field.label };
   if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   if (/time_zone$/.test(field.key)) return <ZoneSelect {...(p as object)} allowClear={!field.required} placeholder="Agency default" value={props.value as string | null} onChange={(v) => props.onChange?.(v)} />;
   if (hasShape(field.format)) {
@@ -200,7 +204,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'number':
       if (field.display === 'rating') return <Stars {...(p as object)} count={field.max ?? 5} value={Number(props.value ?? 0)} onChange={(v) => props.onChange?.(v || null)} />;
       if (field.display === 'duration') return <DurationInput {...(props as InputProps<number>)} />;
-      return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} placeholder={field.placeholder} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
+      return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} precision={field.decimals} data-unit={unitOf(field.label)} placeholder={field.placeholder} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'currency':
       return <InputNumber {...(p as object)} className="ss-full" prefix="$" min={field.min} max={field.max} placeholder={field.placeholder} precision={2} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'percent':

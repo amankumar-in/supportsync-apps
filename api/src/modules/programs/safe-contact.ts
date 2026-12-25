@@ -73,7 +73,7 @@ async function checkerOf(agencyId: string, s: Standing, fallback: string | null)
 /** Asks for the check when it is needed. One task per referral, closed by the check. */
 export async function askSafeContact(ctx: Ctx, memberId: string, fallback: string | null = null): Promise<void> {
   const s = await standing(ctx.agency.id, memberId, agencyToday(ctx)); if (!s?.why) return;
-  await createTask(ctx, { subject: 'Check how to reach the participant safely', description: `${ASK[s.why]} No messages are sent until the check is done.`, priority: 'high', assignee_id: await checkerOf(ctx.agency.id, s, fallback), member_id: memberId, episode_id: s.episode_id, due_date: agencyToday(ctx), source: 'County referral', source_key: `county:${s.referral_id}:safe_contact` });
+  await createTask(ctx, { subject: 'Check how to reach the participant safely', short: 'Ask about safe contact', description: `${ASK[s.why]} No messages are sent until the check is done.`, priority: 'high', assignee_id: await checkerOf(ctx.agency.id, s, fallback), member_id: memberId, episode_id: s.episode_id, due_date: agencyToday(ctx), source: 'County referral', source_key: `county:${s.referral_id}:safe_contact` });
 }
 /** The same from a place that knows only the agency, such as a message that was stopped. */
 export async function askSafeContactFor(agencyId: string, memberId: string): Promise<void> { const { systemCtx } = await import('../workflow/store.js'); await askSafeContact(await systemCtx(agencyId), memberId); }

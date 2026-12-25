@@ -43,7 +43,7 @@ export function TransitionCard({ memberId, deciding, onDecided }: { memberId: st
               { title: 'Decision', key: 'd', render: (_, d) => <div><strong>{KIND[String(d.kind)]}</strong> to {TO[String(d.destination)]}<div className="rs-quiet">{String(d.clinician_name ?? '')} · {formatDate(String(d.decided_on ?? ''))}</div></div> },
               { title: 'Status', key: 's', render: (_, d) => (d.connected_on ? <Status tone="good">Connected {formatDate(String(d.connected_on))}</Status> : <Status tone="warn">Not yet connected</Status>) },
               { title: 'Tool', key: 't', render: (_, d) => (d.response_id ? <Link to={`/forms/responses/${String(d.response_id)}`}>Transition of Care Tool</Link> : can('form_response.create') && <Button size="small" onClick={() => void start()}>Start Transition of Care Tool</Button>) },
-              { title: '', key: 'a', align: 'right', render: (_, d) => !d.connected_on && can('form_response.edit') && <Button size="small" onClick={() => { form.resetFields(); setConnect(d.id); }}>Record connected</Button> },
+              { title: '', key: 'a', align: 'right', render: (_, d) => !d.connected_on && can('form_response.edit') && <Button data-saves size="small" onClick={() => { form.resetFields(); setConnect(d.id); }}>Record connected</Button> },
             ]} />
         </Section>
       )}

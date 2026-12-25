@@ -44,7 +44,7 @@ export function FormRulesPanel({ form, def, disabled, onSaved }: { form: FormRow
     finally { setBusy(false); }
   };
   return (
-    <Section title="Responses and sharing" extra={!disabled && <Button loading={busy} disabled={JSON.stringify(rules) === JSON.stringify(saved)} onClick={() => void save()}>Save settings</Button>}>
+    <Section title="Responses and sharing" extra={!disabled && <Button data-saves loading={busy} disabled={JSON.stringify(rules) === JSON.stringify(saved)} onClick={() => void save()}>Save settings</Button>}>
       <Form layout="vertical" component="div" disabled={disabled} className="clb-rules-form">
         <div className="clb-switches">
           <Checkbox checked={Boolean(rules.onePerMember)} onChange={(e) => put({ onePerMember: e.target.checked })}>One response for each member</Checkbox>
@@ -159,7 +159,7 @@ export function LibraryDrawer({ open, onClose, def, mutate, selected }: { open: 
       {target && (
         <div className="clb-save-block">
           <Input aria-label="Name in the library" placeholder={`Name for this ${field ? 'question' : 'section'}`} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
-          <Button disabled={!name.trim()} onClick={() => void save()}>Save to library</Button>
+          <Button data-saves disabled={!name.trim()} onClick={() => void save()}>Save to library</Button>
           {mine && list.some((b) => b.id === mine.block) && <Button onClick={() => void save(mine.block, list.find((b) => b.id === mine.block)!.name)}>Update library copy</Button>}
         </div>
       )}
@@ -168,7 +168,7 @@ export function LibraryDrawer({ open, onClose, def, mutate, selected }: { open: 
           { title: 'Name', dataIndex: 'name', render: (v: string) => <b>{v}</b> },
           { title: 'Kind', render: (_, b) => (b.kind === 'field' ? typeLabel((b.content as FormField).type) : 'Section') },
           { title: '', align: 'right', render: (_, b) => <span className="clb-block-do">
-            {stale(b) && <Button size="small" onClick={() => pull(b)}>Apply library update</Button>}
+            {stale(b) && <Button data-saves size="small" onClick={() => pull(b)}>Apply library update</Button>}
             <Button size="small" onClick={() => { insert(b); message.success('Added to the form'); }}>Add</Button>
             <Button size="small" type="text" icon={<Icon name="trash" />} aria-label={`Remove ${b.name} from the library`} onClick={() => void act('remove_form_block', { id: b.id }).then(refresh).catch((e: unknown) => void message.error(errorText(e)))} />
           </span> },

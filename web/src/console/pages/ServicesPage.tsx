@@ -70,7 +70,7 @@ export function ServiceList({ id, manage }: { id: string; manage: boolean }) {
   const query = useConsole<{ list: Difference | null }>(['agency', id, 'services'], `/api/console/agencies/${id}/services`); const { save, busy, problem } = useSave(); const [asking, setAsking] = useState(false); const [form] = Form.useForm(); const l = query.data?.list;
   const send = (json: object, done: string) => save(`/api/console/agencies/${id}/services`, 'POST', json, done); const differs = Boolean(l && (l.added.length || l.gone.length));
   return (
-    <Section title="Outside services in the agreement" extra={manage && <Space>{l && !differs && <Button size="small" loading={busy} onClick={() => void send({ attached_on: null }, 'Comparison recorded')}>Mark as compared</Button>}<Button size="small" onClick={() => setAsking(true)}>Record new list</Button></Space>}>
+    <Section title="Outside services in the agreement" extra={manage && <Space>{l && !differs && <Button size="small" loading={busy} onClick={() => void send({ attached_on: null }, 'Comparison recorded')}>Mark as compared</Button>}<Button data-saves size="small" onClick={() => setAsking(true)}>Record new list</Button></Space>}>
       <Problem error={!asking && problem} />
       {!query.data ? null : !l ? <Typography.Text type="secondary">Not recorded</Typography.Text> : <>
         <p>Attached {formatDate(l.attached_on)}. Last compared {formatDateTime(l.compared_at)} by {l.compared_by_name}.</p>

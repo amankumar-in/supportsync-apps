@@ -105,7 +105,7 @@
 .tk-due-cell { display: flex; flex-wrap: wrap; gap: 6px; }
 .tk-date.ant-picker { min-width: 190px; }
 .tk-time.ant-picker { width: 120px; }
-.tk-number.ant-input-number { width: 110px; }
+.tk-number.ss-number { width: 110px; }
 .tk-lookup { width: 100%; }
 .tk-lookup .tk-field.ant-select { min-width: 220px; }
 .tk-link.ant-btn { padding-inline: 0; }
@@ -278,7 +278,7 @@
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
-.todo-due .ant-input-number { width: 100%; }
+.todo-due .ss-number { width: 100%; }
 
 /* The task panel. */
 .tk-number-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-secondary); }
@@ -358,7 +358,7 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
   .tk-phone .tk-section-head { padding: var(--ss-12) 0 var(--ss-4); }
   .tk-phone .tk-section-toggle { margin-inline-start: calc(var(--ss-4) * -1); }
   .tk-phone .tk-group + .tk-group { margin-top: var(--ss-8); }
-  .tk-phone:not(.is-arranging) :is(.tk-section-head .ant-btn, .tk-row-my > .ant-btn:last-child, .tk-inline-add, .tk-add-section, .tk-section:not(:has(.tk-row))) { display: none; }
+  .tk-phone:not(.is-arranging) :is(.tk-section-head .ant-btn:not(.tk-resched), .tk-row-my > .ant-btn:last-child, .tk-inline-add, .tk-add-section, .tk-section:not(:has(.tk-row))) { display: none; }
 }
 .tk-detail .pg-notice li:has(.pg-notice-do) { flex-wrap: wrap; }
 .tk-detail .pg-notice li:has(.pg-notice-do) > div:first-of-type { flex: 1 1 80%; }
@@ -366,15 +366,16 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 
 /* My tasks on a wide screen (Attio's): one list across the page, with due day, member and assigned person in columns. */
 @media (min-width: 601px) {
-  .tk-cols .tk-row.tk-row-my { grid-template-columns: var(--ant-control-height) minmax(14rem, 1fr) var(--tk-p, 6rem) 6.5rem var(--tk-m, minmax(5rem, 10rem)) minmax(6rem, 9rem) 2rem; }
-  .tk-cols .tk-row.tk-row-my:has(> .tk-select), .tk-cols .tk-row.tk-heads.is-selecting { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(14rem, 1fr) var(--tk-p, 6rem) 6.5rem var(--tk-m, minmax(5rem, 10rem)) minmax(6rem, 9rem) 2rem; }
+  .tk-cols .tk-row.tk-row-my { grid-template-columns: var(--ant-control-height) minmax(14rem, 1fr) var(--tk-p, 6rem) 6.5rem var(--tk-m, minmax(5rem, 10rem)) minmax(6rem, 11rem) 2rem; }
+  .tk-cols .tk-row.tk-row-my:has(> .tk-select), .tk-cols .tk-row.tk-heads.is-selecting { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(14rem, 1fr) var(--tk-p, 6rem) 6.5rem var(--tk-m, minmax(5rem, 10rem)) minmax(6rem, 11rem) 2rem; }
   .tk-cols.no-priority { --tk-p: ; }
   .tk-cols.no-member { --tk-m: ; }
   .tk-cols.no-priority .tk-row .tk-priority-cell, .tk-cols.no-member .tk-row > .tk-col-member { display: none; }
   .tk-row.tk-heads { min-height: var(--ss-32); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); border-bottom: 1px solid var(--ant-color-border-secondary); }
   .tk-row.tk-heads:hover { background: none; }
-  .tk-col-member, .tk-col-person { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tk-col-member, .tk-col-area { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tk-cols .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tk-about { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
   .tk-empty-line { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-4) var(--ss-12); }
   .tk-empty-line > .tk-section-name { flex: none; width: 10rem; font-weight: 600; }
   .tk-empty-line > .tk-inline-add { flex: 1; padding-inline-start: 0; }
@@ -386,3 +387,7 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
   .tk-cols .tk-row.tk-row-my:has(> .tk-select), .tk-cols .tk-row.tk-heads.is-selecting { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(12rem, 1fr) 6.5rem var(--tk-m, minmax(5rem, 9rem)) minmax(6rem, 8rem) 2rem; }
 }
 .ss-list-toolbar .tk-filter-sm.ant-select { min-width: 0; }
+/* Overdue on a phone: one way to give all of its tasks a new day, at the right of the group's name (after Todoist). */
+.tk-section-head > .tk-resched { margin-inline-start: auto; padding-inline: 0; color: var(--ss-bad); font-weight: 500; }
+.tk-resched-day { display: grid; gap: var(--ss-4); }
+.tk-resched-day > span { font-weight: 500; }

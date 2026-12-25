@@ -22,4 +22,4 @@
 .rq-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ss-8); }
 .rq-row .ant-form-item { margin-bottom: var(--ss-8); flex: 1 1 30%; min-width: 0; }
 .rq-row .ant-form-item:has(.ant-checkbox-wrapper) { flex: 0 0 auto; }
-.rq-row .ant-form-item:has(.ant-input-number) { flex: 0 1 96px; }
+.rq-row .ant-form-item:has(.ss-number) { flex: 0 1 96px; }

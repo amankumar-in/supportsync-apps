@@ -51,14 +51,14 @@ export interface EventQuery {
 async function tasksInRange(ctx: Ctx, fromDate: string, toDate: string, staffIds?: string[]): Promise<Array<Record<string, unknown>>> {
   const assignees = ctx.can('task.view') ? (staffIds?.length ? staffIds : [ctx.user.id]) : [ctx.user.id];
   const args: unknown[] = [ctx.agency.id, fromDate, toDate, assignees];
-  const rows = await query<{ id: string; subject: string; status: string; priority: string | null; due_date: string; due_time: string | null; assignee_id: string | null; member_id: string | null; type: string | null }>(
-    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type from o_task t where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) and ${taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`)} order by due_date, due_time nulls first limit 2000`,
+  const rows = await query<{ id: string; subject: string; short: string | null; status: string; priority: string | null; due_date: string; due_time: string | null; assignee_id: string | null; member_id: string | null; type: string | null }>(
+    `select id, subject, short, status, priority, due_date, due_time, assignee_id, member_id, type from o_task t where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) and ${taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`)} order by due_date, due_time nulls first limit 2000`,
     args);
   const tz = ctx.agency.timezone;
   return rows.map((t) => {
     const time = t.due_time ? parseTime(t.due_time) : null;
     const start = time ? fromLocal({ ...parseDate(t.due_date), h: time.h, mi: time.mi, s: 0 }, tz) : null;
-    return { id: `task_${t.id}`, task_id: t.id, kind: 'task', title: t.subject, status: t.status, priority: t.priority, all_day: !time, start_date: t.due_date, end_date: t.due_date,
+    return { id: `task_${t.id}`, task_id: t.id, kind: 'task', title: t.subject, short: t.short, status: t.status, priority: t.priority, all_day: !time, start_date: t.due_date, end_date: t.due_date,
       start_at: (start ?? startOfDay(t.due_date, tz)).toISOString(), end_at: (start ? new Date(start.getTime() + 30 * 60000) : new Date(startOfDay(t.due_date, tz).getTime() + 86_400_000)).toISOString(), staff_id: t.assignee_id, member_id: ctx.can('member.view') ? t.member_id : null, done: ['done', 'cancelled'].includes(t.status) };
   });
 }

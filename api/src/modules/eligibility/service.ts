@@ -579,7 +579,7 @@ async function countFailures(ctx: Ctx, payer: Row, payerName: string): Promise<v
 async function connectionProblem(ctx: Ctx, payerId: string, payerName: string, why: string): Promise<void> {
   try {
     const { createTask } = await import('../clinical/common.js'); const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
-    if (admin) await createTask(ctx, { subject: `Fix the eligibility connection to ${payerName}`, description: why, assignee_id: admin.user_id, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: `eligibility_connection:${payerId}` });
+    if (admin) await createTask(ctx, { subject: `Fix the eligibility connection to ${payerName}`, short: 'Fix the connection', about: payerName, description: why, assignee_id: admin.user_id, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: `eligibility_connection:${payerId}` });
   } catch (error) { console.error('Couldn’t send the alert about the connection problem', error); }
 }
 
@@ -936,7 +936,7 @@ export async function askForStaleRechecks(at: Date = now(), options: { agencyIds
         const interval = intervalFor(settings.rules, row.payer_id, row.programs) ?? row.payer_days ?? settings.recheckDays;
         const assignee = intake?.user_id ?? row.care_manager_id;
         if (!assignee || row.verified >= addCalendarDays(today, -interval)) continue;
-        await createTask(ctx, { subject: `Check eligibility again with ${row.payer}`, assignee_id: assignee, member_id: row.member_id, episode_id: row.episode_id, due_date: today, source: 'Eligibility', source_key: `eligibility:${row.coverage_id}:stale:${row.verified}` });
+        await createTask(ctx, { subject: `Check eligibility again with ${row.payer}`, short: 'Check eligibility again', assignee_id: assignee, member_id: row.member_id, episode_id: row.episode_id, due_date: today, source: 'Eligibility', source_key: `eligibility:${row.coverage_id}:stale:${row.verified}` });
         made += 1;
       }
     } catch (error) { console.error('Re-check tasks failed for agency', agency.id, error); }

@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useRecord, useRecords } from '../../lib/records';
+import { basedOn, useRecord, useRecords } from '../../lib/records';
 import type { FieldDef } from '../../lib/types';
 import { FieldInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
@@ -93,7 +93,7 @@ function TermsPanel({ contract, group, onClose }: { contract: Contract; group: G
       onSave={async (_, form) => {
         const v = form.getFieldsValue(true) as Record<string, unknown>; const patch = Object.fromEntries(changed(v).map((k) => [k, now(k, v)])); if (!Object.keys(patch).length) { message.info('Nothing was changed.'); return; }
         const source = String(v._source ?? '').trim() || (patch.terms_confirmed || contract.terms_confirmed ? String(v.confirmation_reference ?? '').trim() : '');
-        await save('payer_contract', contract.id, { ...patch, _version: contract.updated_at, ...(source ? { _source: source, _effective_date: v._effective_date ?? null } : {}) }, patch.terms_confirmed ? 'Terms confirmed' : 'Contract saved');
+        await save('payer_contract', contract.id, { ...basedOn(contract, patch), ...(source ? { _source: source, _effective_date: v._effective_date ?? null } : {}) }, patch.terms_confirmed ? 'Terms confirmed' : 'Contract saved');
       }}>
       {(form) => <Form.Item noStyle shouldUpdate>{() => { const v = form.getFieldsValue(true) as Record<string, unknown>; return <>{body(v)}{changed(v).some((k) => !FREE.includes(k)) && !(group === 'confirmation' && v.terms_confirmed) && <ChangeSource />}</>; }}</Form.Item>}
     </PanelForm>
@@ -109,7 +109,7 @@ export function SetupContractTerms({ contract: c, canEdit }: { contract: Contrac
     <>
       <Notice of={[
         waiting.length > 0 && { tone: 'info', title: `${count(waiting.length, 'change')} to these terms ${waiting.length === 1 ? 'waits' : 'wait'} for approval`, why: 'Until then the terms below apply.', action: <Link to={waiting.length === 1 ? paths.setupAt('changes', waiting[0]!.id) : paths.setupAt('changes')}>{waiting.length === 1 ? 'Open the change' : 'Open the changes'}</Link> },
-        !c.terms_confirmed && { tone: 'warn', title: 'The terms were not checked against the signed contract', why: 'Charges under this contract are on hold until the terms are confirmed.', action: canEdit && <Button size="small" onClick={() => setEditing('confirmation')}>Confirm terms</Button> },
+        !c.terms_confirmed && { tone: 'warn', title: 'The terms were not checked against the signed contract', why: 'Charges under this contract are on hold until the terms are confirmed.', action: canEdit && <Button data-saves size="small" onClick={() => setEditing('confirmation')}>Confirm terms</Button> },
       ]} />
       <EditableFacts title={TITLE.contract} onEdit={edit('contract')} items={[['Payer', label(c, 'payer_id', 'No payer')], ['Program', names('program_id', 'All programs')], ['Billing provider', names('billing_provider_id', 'The default')], ['Contract number', text(c.contract_reference)], ['In effect', datesOf(c)], ['Billing owner', c.billing_owner_id ? personName(c.billing_owner_id) : <None>No one</None>], ['Billing backup', c.billing_backup_id ? personName(c.billing_backup_id) : <None>No one</None>]]} />
       <EditableFacts title={TITLE.units} onEdit={edit('units')} status={c.unit_rule ? undefined : <Status tone="warn">Not set</Status>} items={[['Unit rule', chosen('unit_rule', c.unit_rule)], ['Unit definition', text(c.unit_definition)], ['Units counted', chosen('unit_aggregation', c.unit_aggregation ?? 'per_contact')], c.case_rate_trigger && ['Case rate starts with', chosen('case_rate_trigger', c.case_rate_trigger)]]} />

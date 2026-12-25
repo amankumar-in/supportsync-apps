@@ -30,7 +30,7 @@ async function tell(ctx: Ctx, assignment: RecordRow, responseId: string, reminde
   // Nothing went out: the member website shows the form where the member has it; a person makes sure they know.
   if (channel === 'none' && member?.portal_enabled && !reminder) return false;
   const [episode] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, memberId]);
-  await createTask(ctx, { subject: reminder ? 'Remind the member about the form waiting for them' : 'Give the member the form that was assigned to them', type: 'follow_up', assignee_id: episode?.care_manager_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id), member_id: memberId, due_date: todayOf(ctx), description: 'No message was sent. Open the form to create a link, or help the member fill it in.', source: 'Assigned measure', source_key: `measure:${assignment.id}:send:${responseId}` });
+  await createTask(ctx, { subject: reminder ? 'Remind the member to complete the form' : 'Give the member the form to complete', short: reminder ? 'Remind about the form' : 'Hand over the form', type: 'follow_up', assignee_id: episode?.care_manager_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id), member_id: memberId, due_date: todayOf(ctx), description: 'No message was sent. Open the form to create a link, or help the member fill it in.', source: 'Assigned measure', source_key: `measure:${assignment.id}:send:${responseId}` });
   return false;
 }
 

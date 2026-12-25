@@ -140,7 +140,7 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     const [agency] = await db.query<any>(`select * from agency where id = $1`, [admin.agency.id]); setNow(at(18, 7));
     await (await import('../../src/modules/scheduling/jobs.js')).runRemindersFor(agency, new Date(at(18, 7)));
     expect(await outbox(early)).toHaveLength(0);
-    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1`, [early]); expect(tasks.map((t) => t.subject)).toEqual([expect.stringMatching(/^Call .+: remind about the appointment on /)]);
+    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1`, [early]); expect(tasks.map((t) => t.subject)).toEqual([expect.stringMatching(/^Call .+ about the appointment on /)]);
   });
 
   it('uses an approved template and refuses one that is not', async () => {

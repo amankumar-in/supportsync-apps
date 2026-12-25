@@ -1,5 +1,6 @@
 // One claim: where it stands, what is in its way and where that is fixed, the next step, then its services, forms, sending, payments and history.
 // Follows the claim detail of the leading clearinghouses: one line of state, one list of findings that lead to their field, one real next step.
+import { OwnHead } from '../../platform/RecordOffers';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Select, Skeleton, Tabs, type MenuProps } from 'antd';
 import { useState } from 'react';
@@ -148,7 +149,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const attach = attachments.find((a) => a.id === sending);
   return (
     <Page>
-      <Head tab="Claim" back={belongsTo(claim, can) ?? { to: paths.claims, label: 'Claims' }} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
+      <OwnHead of="claim" id={claim.id} tab="Claim" back={belongsTo(claim, can) ?? { to: paths.claims, label: 'Claims' }} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
         about={<span><Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={[...situations, twice]} />

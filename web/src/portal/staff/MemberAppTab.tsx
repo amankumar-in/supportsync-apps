@@ -186,7 +186,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               </span>
               {editable && (
                 <span className="ps-actions">
-                  {h.grant?.can_approve && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/grants/${h.grant!.id}/approve`, { json: {} }), 'Approved')}>Approve</Button>}
+                  {h.grant?.can_approve && <Button data-saves size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/grants/${h.grant!.id}/approve`, { json: {} }), 'Approved')}>Approve</Button>}
                   <Button size="small" disabled={h.ceiling.length === 0} onClick={() => open({ kind: 'grant', contactId: h.contact.id, name: h.contact.name, ceiling: h.ceiling, grant: h.grant })}>{h.grant ? 'Edit' : 'Grant access'}</Button>
                   {h.grant && (
                     <Dropdown trigger={['click']} menu={{ items: [

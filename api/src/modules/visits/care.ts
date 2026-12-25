@@ -128,7 +128,7 @@ export async function followUpAfterOutcome(ctx: Ctx, visit: VisitRow, outcome: O
   if (have) return;
   const { createRecord } = await import('../../platform/engine.js');
   const due = addDays(agencyToday(ctx), 2);
-  await createRecord(ctx, 'task', { subject: `Reschedule video visit: ${OUTCOMES[outcome].toLowerCase()}`, member_id: visit.member_id, episode_id: visit.episode_id ?? null, assignee_id: visit.host_id ?? ctx.user.id, due_date: due, priority: 'normal', status: 'open', source_key: key, description: `Video visit outcome: ${OUTCOMES[outcome]}. Contact the member and book a new time.` }, { system: true });
+  await createRecord(ctx, 'task', { subject: `Rebook the video visit: ${OUTCOMES[outcome].toLowerCase()}`, short: 'Rebook the video visit', member_id: visit.member_id, episode_id: visit.episode_id ?? null, assignee_id: visit.host_id ?? ctx.user.id, due_date: due, priority: 'normal', status: 'open', source_key: key, description: `Video visit outcome: ${OUTCOMES[outcome]}. Contact the member and book a new time.` }, { system: true });
 }
 
 export interface HistoryFilter { memberId?: string | null; staffId?: string | null; from?: string | null; to?: string | null; outcome?: string | null; q?: string | null; noteStatus?: 'none' | 'draft' | 'signed' | null; /** Only the person's own ended sessions that still need an outcome or a signed note. */ toFinish?: boolean }

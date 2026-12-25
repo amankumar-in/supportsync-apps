@@ -90,20 +90,20 @@ export async function createMedOrder(ctx: Ctx, input: OrderInput): Promise<Recor
   if (warnings.some((w) => w.kind === 'restricted')) await continueMatch(ctx, member.id, input.name, { object: MED_ORDER, id: order.id }, reason!);
   await onWaiting(ctx, order);
   if (status === 'active') await activate(ctx, order);
-  if (input.authorization === 'emergency') await createTask(ctx, { subject: `Request court authorization for ${order.number}`, member_id: member.id, assignee_id: ctx.user.id, priority: 'urgent', due_date: addBusinessDays(input.ordered_on, 2, (await agencySetup(ctx.agency.id)).calendar), source: 'Medications', source_key: `${MED_ORDER}:${order.id}:authorization` });
-  if (order.signed_copy_due) await createTask(ctx, { subject: `Get the signed copy of ${order.number} from the prescriber`, member_id: member.id, assignee_id: ctx.user.id, due_date: day(order.signed_copy_due), source: 'Medications', source_key: `${MED_ORDER}:${order.id}:signed_copy` });
+  if (input.authorization === 'emergency') await createTask(ctx, { subject: 'Request court authorization for the medication', short: 'Request court authorization', lines: [['Medication order', String(order.number)]], member_id: member.id, assignee_id: ctx.user.id, priority: 'urgent', due_date: addBusinessDays(input.ordered_on, 2, (await agencySetup(ctx.agency.id)).calendar), source: 'Medications', source_key: `${MED_ORDER}:${order.id}:authorization` });
+  if (order.signed_copy_due) await createTask(ctx, { subject: 'Get the signed medication order from the prescriber', short: 'Get the signed order', lines: [['Medication order', String(order.number)]], member_id: member.id, assignee_id: ctx.user.id, due_date: day(order.signed_copy_due), source: 'Medications', source_key: `${MED_ORDER}:${order.id}:signed_copy` });
   return getRecord(ctx, MED_ORDER, order.id);
 }
 
 /** Puts the order in front of the person who acts on it next. */
 async function onWaiting(ctx: Ctx, r: RecordRow): Promise<void> {
   if (r.status === 'unsigned' && r.prescriber_id !== ctx.user.id) {
-    await createTask(ctx, { subject: `Sign ${r.number}`, member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${r.id}:sign` });
+    await createTask(ctx, { subject: 'Sign the medication order', short: 'Sign the medication order', lines: [['Medication order', String(r.number)]], member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${r.id}:sign` });
     await notify(ctx, String(r.prescriber_id), 'A medication order needs your signature', 'Open it to read and sign.', medPath(r.id));
   }
   if (r.status === 'unchecked') {
     const who = await medManager(ctx.agency.id, r.entered_by ?? ctx.user.id);
-    if (who) await createTask(ctx, { subject: `Check ${r.number} against the prescriber’s order`, member_id: String(r.member_id), assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${r.id}:check` });
+    if (who) await createTask(ctx, { subject: 'Check the medication order against what the prescriber wrote', short: 'Check the medication order', lines: [['Medication order', String(r.number)]], member_id: String(r.member_id), assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${r.id}:check` });
   }
 }
 

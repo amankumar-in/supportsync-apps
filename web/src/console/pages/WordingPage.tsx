@@ -60,7 +60,7 @@ export function WordingPartPage() {
             actions={<Space wrap>
               <Button icon={<Icon name="download" />} onClick={() => void cdownload(`${base}/file`)}>Translator file</Button>
               {may && <Upload showUploadList={false} accept=".csv" beforeUpload={(f) => { void read(f); return false; }}><Button icon={<Icon name="upload" />}>Upload corrections</Button></Upload>}
-              {may && d.state !== 'approved' && <Button type={d.state === 'reviewed' ? 'default' : 'primary'} onClick={() => open({ kind: 'review' })}>Record review</Button>}
+              {may && d.state !== 'approved' && <Button data-saves type={d.state === 'reviewed' ? 'default' : 'primary'} onClick={() => open({ kind: 'review' })}>Record review</Button>}
               {may && d.state === 'reviewed' && <Button type="primary" loading={busy} onClick={() => void save(`${base}/approval`, 'POST', { approved: true }, 'Spanish approved')}>Approve</Button>}
               {may && d.state === 'approved' && <Popconfirm title="Withdraw the approval?" description="Members of real agencies then see this part in English." okText="Withdraw" onConfirm={() => save(`${base}/approval`, 'POST', { approved: false }, 'Approval withdrawn')}><Button>Withdraw approval</Button></Popconfirm>}
             </Space>} />

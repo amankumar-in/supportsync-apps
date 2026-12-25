@@ -114,9 +114,9 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     await engine.updateRecord(admin, 'organization', org.id, { next_follow_up: null }); await expect.poll(async () => (await tasks(key)).map((t) => t.status)).toEqual(['done', 'cancelled']);
   });
 
-  it('names the person and the lead number, and stops when the lead is closed', async () => {
+  it('names the person, and stops when the lead is closed', async () => {
     const l = await lead({ first_name: 'ZZTEST Wren', next_follow_up: '2027-03-09' }); const key = `crm_follow_up:lead:${l.id}`;
-    await expect.poll(async () => (await tasks(key)).map((t) => [t.subject, t.lead_id])).toEqual([[`Follow up with ${String(l.name ?? [l.first_name, l.last_name].filter(Boolean).join(' '))}, lead ${String(l.number)}`, l.id]]);
+    await expect.poll(async () => (await tasks(key)).map((t) => [t.subject, t.lead_id])).toEqual([[`Follow up with ${String(l.name ?? [l.first_name, l.last_name].filter(Boolean).join(' '))}`, l.id]]);
     await engine.updateRecord(admin, 'lead', l.id, { status: 'lost', lost_reason: 'no_response' }); await expect.poll(async () => (await tasks(key)).map((t) => t.status)).toEqual(['cancelled']);
   });
 

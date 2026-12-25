@@ -211,7 +211,7 @@ function ClaimList() {
         <div className="ss-bulk-bar" role="region" aria-label="Actions for selected claims">
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
           <BarSteps phone={phone} more={steps} busy={busy === 'worked'} steps={[
-            canSubmit && drafts.length > 0 && { key: 'approve', label: `Approve${part(drafts.length)}`, run: () => setApproving(drafts) },
+            canSubmit && drafts.length > 0 && { key: 'approve', saves: true, label: `Approve${part(drafts.length)}`, run: () => setApproving(drafts) },
             canSubmit && toBatch.length > 0 && { key: 'batch', label: `Create ${new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}${toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}`, loading: busy === 'batch', run: () => void makeBatches(toBatch) },
             canEdit && unsent.length > 0 && { key: 'check', label: `Recheck${part(unsent.length)}`, loading: busy === 'check', run: () => void recheck(unsent) },
             canSubmit && answered.length > 0 && { key: 'status', label: `Check status${part(answered.length)}`, loading: busy === 'status', run: () => void askStatus(answered) },

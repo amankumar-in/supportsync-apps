@@ -96,7 +96,7 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 /* Each person's name is the heading of their part. */
 .nt-person .cl-form-section-title { display: none; }
 .nt-to { display: inline-flex; align-items: center; gap: var(--ss-8); margin-inline-start: auto; color: var(--ant-color-text-secondary); }
-.nt-to .ant-input-number { width: 84px; }
+.nt-to .ss-number { width: 84px; }
 .nt-aside.pg-side { grid-template-columns: minmax(0, 1fr); align-content: start; }
 @media (max-width: 900px) { .dc.has-margin.nt-group .dc-cols { grid-template-columns: minmax(0, 1fr); } .nt-aside { order: -1; } }
 @media (max-width: 600px) { .nt-three { grid-template-columns: minmax(0, 1fr); } }

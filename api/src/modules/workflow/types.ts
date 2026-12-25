@@ -325,7 +325,8 @@ export interface StepDef {
   onComplete?: Action[];
   /** `unsent`: an approval that nobody asked for yet is no work for its reviewer. Its lead is asked for this instead ("Send the renewal packet for approval"). */
   /** `wasSent`: nothing on file proves this sending and its date has passed. The person is then asked this, once ("Was the assessment sent to CenCal?"), instead of being told to send it again. */
-  task?: { create: boolean; subject?: string; unsent?: string; wasSent?: string; /** A date of the case that the task never goes past, such as `subject.care_plan_due`: the agency's own target counts only while it is earlier. */ noLaterThan?: string; taskType?: string; priority?: string };
+  /** `short`, `unsentShort`, `wasSentShort`: the same sentences in at most about 30 characters, for a row that already shows the member. */
+  task?: { create: boolean; subject?: string; short?: string; unsent?: string; unsentShort?: string; wasSent?: string; wasSentShort?: string; /** A date of the case that the task never goes past, such as `subject.care_plan_due`: the agency's own target counts only while it is earlier. */ noLaterThan?: string; taskType?: string; priority?: string };
   /** Outcomes exclude each other even though the step is not drawn as a decision (a hold that is resolved or not). */
   exclusive?: boolean;
   /** Moot once later work is recorded (planning a first contact, asking whether more documents are needed). Without this,
@@ -409,7 +410,7 @@ export const stepSchema = z.object({
   deadline: deadlineSchema.optional(), reminders: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalation: z.object({ afterDays: z.number().min(0).max(365), to: z.string() }).optional(),
   source: z.object({ labels: z.array(sourceLabelSchema), confirmed: z.boolean(), citations: z.array(z.object({ label: sourceLabelSchema, by: z.string().optional(), text: z.string() })), sources: z.array(z.string()), bestPractice: z.string().optional(), humanSignature: z.boolean().optional(), openItems: z.array(z.string()).optional() }),
   next: z.array(branchSchema).max(20), onEnter: z.array(actionSchema).max(20).optional(), onComplete: z.array(actionSchema).max(20).optional(),
-  task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), unsent: z.string().max(255).optional(), wasSent: z.string().max(255).optional(), noLaterThan: z.string().max(80).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
+  task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), short: z.string().max(40).optional(), unsent: z.string().max(255).optional(), unsentShort: z.string().max(40).optional(), wasSent: z.string().max(255).optional(), wasSentShort: z.string().max(40).optional(), noLaterThan: z.string().max(80).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
   exclusive: z.boolean().optional(), passable: z.boolean().optional(), asks: z.boolean().optional(), ends: z.enum(['instance', 'phase']).optional(), clock: z.string().optional(), guidance: z.record(z.string(), z.unknown()).optional(), layout: z.object({ col: z.number().optional(), row: z.number().optional() }).optional(),
 });
 

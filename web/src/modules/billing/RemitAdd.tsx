@@ -74,7 +74,7 @@ function FromFile({ paste, onCancel }: { paste: boolean; onCancel: () => void })
         : <Upload.Dragger accept=".edi,.txt,.835,.x12,.era,text/plain" multiple={false} showUploadList={false} beforeUpload={(f) => { void readFileText(f).then((c) => open(c, f.name)).catch((e: unknown) => setError(errorText(e))); return false; }}><p><Icon name="upload" size={24} /></p><p><b>{name ?? 'Drop the 835 here, or select a file'}</b></p></Upload.Dragger>}
       <FormError>{error}</FormError>
       {read && <>{read.map((r, i) => <Preview key={r.setControl} remit={r} title={read.length === 1 ? 'Claims in the file' : `Payment ${i + 1} of ${read.length}`} />)}
-        <footer className="bl-rem-foot"><span>Posting leaves out lines with a difference or without a charge.</span><Button onClick={onCancel}>Cancel</Button><Button loading={busy === 'save'} disabled={busy !== null} onClick={() => void save(false)}>Save for review</Button><Button type="primary" loading={busy === 'post'} disabled={busy !== null} onClick={() => void save(true)}>Save and post</Button></footer></>}
+        <footer className="bl-rem-foot"><span>Posting leaves out lines with a difference or without a charge.</span><Button onClick={onCancel}>Cancel</Button><Button data-saves loading={busy === 'save'} disabled={busy !== null} onClick={() => void save(false)}>Save for review</Button><Button type="primary" loading={busy === 'post'} disabled={busy !== null} onClick={() => void save(true)}>Save and post</Button></footer></>}
     </>
   );
 }

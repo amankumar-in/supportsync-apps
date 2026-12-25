@@ -14,7 +14,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask, notify, sysUpdate, todayOf } from '../clinical/common.js';
+import { createTask, notify, sysUpdate, todayOf, said, type Said } from '../clinical/common.js';
 import { canDiscloseMany } from '../clinical/consents.js';
 import { toDay, type DisclosureCategory, type ShareDecision } from '../clinical/rules.js';
 import { part2Statement } from '../compliance/disclosures.js';
@@ -113,7 +113,7 @@ export async function showReferral(agency: AgencyRow, s: Session, id: string, ip
     const base = { id: r.id, number: String(r.number), sent_on: toDay(r.sent_on), ...(await stateOf(ctx, r)), outcome: closed ? await label(ctx, 'referral_out_outcome', r.outcome) : null };
     if (closed) return { ...base, shown: false as const };
     if (!may.ok) {
-      await createTask(ctx, { subject: `Check consent and agreement for referral ${String(r.number)}: the organization cannot open it`, assignee_id: (r.follow_up_owner_id ?? r.sent_by) as string | null, due_date: todayOf(ctx), member_id: String(r.member_id), source: 'Referral out', source_key: `referral_out:${r.id}:closed_to_partner` });
+      await createTask(ctx, { subject: 'Check consent and agreement: the organization cannot open the referral', short: 'Check consent and agreement', lines: [['Referral', String(r.number)]], assignee_id: (r.follow_up_owner_id ?? r.sent_by) as string | null, due_date: todayOf(ctx), member_id: String(r.member_id), source: 'Referral out', source_key: `referral_out:${r.id}:closed_to_partner` });
       return { ...base, can: [] as Can[], shown: false as const };
     }
     const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const reach = memberReach(m, 'print'); const part2 = may.decisions.find((d) => d.category === 'sud_part2' && d.consent_id);
@@ -139,12 +139,12 @@ export async function answerReferral(agency: AgencyRow, s: Session, id: string, 
   return openTags('partner', async () => {
     const { r } = await referralOf(ctx, s, id); const at = await stateOf(ctx, r); if (!at.can.includes(a.kind)) throw badRequest(r.closed_on ? 'This referral is closed.' : 'This referral was answered already.'); if (!(await mayShow(ctx, r)).ok) throw NO();
     const step = await steps(ctx); const byName = `${s.name}, ${await partnerName(agency.id, s.organization_id)}`; const as = { source: 'receiver' as const, byName }; const no = String(r.number); const owner = (r.follow_up_owner_id ?? r.sent_by) as string | null; const link = `/referrals-out/${r.id}`;
-    const next = (subject: string) => createTask(ctx, { subject, assignee_id: owner, due_date: todayOf(ctx), member_id: String(r.member_id), episode_id: r.episode_id as string | null, type: 'follow_up', source: 'Referral out', source_key: `referral_out:${r.id}:answer` });
+    const next = (words: Said) => createTask(ctx, { ...said(words), lines: [['Referral', no]], assignee_id: owner, due_date: todayOf(ctx), member_id: String(r.member_id), episode_id: r.episode_id as string | null, type: 'follow_up', source: 'Referral out', source_key: `referral_out:${r.id}:answer` });
     if (a.kind === 'accept') { await ownStatus(ctx, r, { ...as, status: step.accepted, note: a.note ?? null }); await notify(ctx, owner, `Referral ${no} was accepted`, 'The receiving organization accepted it.', link); }
-    if (a.kind === 'decline') { await ownStatus(ctx, r, { ...as, status: step.declined, reason: a.reason }); await next(`Find another organization for referral ${no}: it was declined`); }
+    if (a.kind === 'decline') { await ownStatus(ctx, r, { ...as, status: step.declined, reason: a.reason }); await next(['Find another organization: this one declined the referral', 'Find another organization']); }
     if (a.kind === 'forward') {
       // Nothing goes on by itself: the referral comes back with a name, and staff decide after a consent check for the new organization.
-      await ownStatus(ctx, r, { ...as, status: step.back, note: `Suggests ${a.organization}: ${a.reason}` }); await sysUpdate(ctx, 'referral_out', r.id, { forwarded: { organization: a.organization, phone: a.phone ?? null, reason: a.reason, by_name: byName, on: todayOf(ctx) } }); await next(`Review the organization suggested for referral ${no}`);
+      await ownStatus(ctx, r, { ...as, status: step.back, note: `Suggests ${a.organization}: ${a.reason}` }); await sysUpdate(ctx, 'referral_out', r.id, { forwarded: { organization: a.organization, phone: a.phone ?? null, reason: a.reason, by_name: byName, on: todayOf(ctx) } }); await next(['Review the organization suggested for the referral', 'Review the suggestion']);
     }
     if (a.kind === 'outcome') {
       const sent = toDay(r.sent_on); if (sent && a.on < sent) throw fieldError('on', 'Date cannot be before the referral was sent.'); const good = a.outcome === 'connected'; const usual = good ? 'closed_resolved' : 'closed_unresolved';

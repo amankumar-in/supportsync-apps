@@ -148,7 +148,7 @@ async function closed(r: Row): Promise<void> {
   if (!(await query(`update pc_support_access set told_at = $2 where id = $1 and told_at is null returning 1`, [r.id, now()])).length) return;
   await inAgency(r.agency_id, async () => {
     const system = await systemCtx(r.agency_id); const officer = await officerFor(r.agency_id); await audit({ agencyId: r.agency_id, userId: null, userName: 'SupportSync', action: 'support_access', object: 'support_access', recordId: r.id, summary: `Support access ${nameOf(r)} ended`, reason: r.reference });
-    if (officer) await createTask(system, { subject: `Review support access ${nameOf(r)} by ${r.operator_name}`, assignee_id: officer, due_date: addDays(agencyToday(system), 3), source: 'Compliance', source_key: `support_access:${r.id}:review`, priority: 'high' });
+    if (officer) await createTask(system, { subject: `Review support access ${nameOf(r)} by ${r.operator_name}`, short: 'Review support access', about: r.operator_name, assignee_id: officer, due_date: addDays(agencyToday(system), 3), source: 'Compliance', source_key: `support_access:${r.id}:review`, priority: 'high' });
   });
 }
 async function end(r: Row, by: string): Promise<Row> {

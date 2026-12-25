@@ -59,7 +59,7 @@ export function useApprovalActions(before?: () => void): ApprovalActions {
 export function DecideButtons({ request, actions }: { request: ApprovalRequest; actions: ApprovalActions }) {
   const { meta } = useMeta(); const items = actions.menu(request);
   return <span className="wf-do">
-    {iCanDecide(request, meta.user.id) && <><Button onClick={() => actions.ask('approve', request)}>Approve</Button><Button onClick={() => actions.ask('reject', request)}>Reject</Button></>}
+    {iCanDecide(request, meta.user.id) && <><Button data-saves onClick={() => actions.ask('approve', request)}>Approve</Button><Button onClick={() => actions.ask('reject', request)}>Reject</Button></>}
     {items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${request.process_name ?? 'request'}, ${request.record_label ?? ''}`} /></Dropdown>}
   </span>;
 }

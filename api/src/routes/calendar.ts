@@ -46,7 +46,7 @@ import { voiceMode } from '../modules/scheduling/voice.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
 const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
-const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
+const writeOptions = { scope, occurrence, version: z.string().nullish(), was: z.record(z.string(), z.unknown()).nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
 const fields = z.record(z.string(), z.unknown());
 const instant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Enter a valid date and time.');
 const idList = z.array(z.string().min(1).max(64)).max(200);
@@ -519,7 +519,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post('/api/calendar/events/:id/reschedule', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.object({ start_at: instant, end_at: instant.optional(), staff_id: z.string().optional(), room_id: z.string().uuid().nullish(), calendar_id: z.string().uuid().optional(), reason: z.string().max(100).nullish(), rescheduled_by: z.enum(['member', 'staff', 'agency']).nullish(),
-      occurrence, notify: z.boolean().optional(), override_reason: writeOptions.override_reason, version: z.string().nullish() }).parse(request.body);
+      occurrence, notify: z.boolean().optional(), override_reason: writeOptions.override_reason, version: z.string().nullish(), was: writeOptions.was }).parse(request.body);
     const ref = eventRef(request, body.occurrence);
     return withWarnings(reply, () => rescheduleEvent(ctx, ref.id, { ...body, room_id: body.room_id, occurrence: ref.occurrence }));
   });

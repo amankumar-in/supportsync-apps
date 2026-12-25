@@ -18,7 +18,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   const due = record.due_date instanceof Date ? record.due_date.toISOString().slice(0, 10) : String(record.due_date ?? '').slice(0, 10);
   const key = `contract_duty:${record.id}:${due}`;
   if (type !== 'deleted' && !record.done_on) {
-    await createTask(ctx, { subject: `Complete the contract duty: ${String(record.title)}`.slice(0, 240), assignee_id: String(record.owner_id), due_date: due, source: 'Contracts', source_key: key });
+    await createTask(ctx, { subject: `Complete the contract duty: ${String(record.title)}`.slice(0, 240), short: 'Complete a contract duty', about: String(record.title), assignee_id: String(record.owner_id), due_date: due, source: 'Contracts', source_key: key });
     return;
   }
   await closeTask(ctx, key);
@@ -40,7 +40,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   const key = `exclusion:${record.id}:review`;
   if (record.result !== 'possible_match') return closeTask(ctx, key);
   const [who] = await ableTo(ctx.agency.id, 'credentialing.manage', { first: ['agency_admin'], not: String(record.user_id) });
-  if (who) await createTask(ctx, { subject: `Review a possible exclusion list match, screening ${String(record.number)}`, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
+  if (who) await createTask(ctx, { subject: 'Review a possible match on an exclusion list', short: 'Review an exclusion match', lines: [['Screening', String(record.number)]], assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
 });
 
 const manages = (ctx: Ctx) => ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr');

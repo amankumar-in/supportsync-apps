@@ -90,7 +90,7 @@ const KIND: Record<string, string> = { database: 'Database', files: 'Files', ful
 export function DrillsTab() {
   const query = useService(); const may = useMay(); const [make, setMake] = useState(false); const [fix, setFix] = useState<Drill | null>(null); const [show, setShow] = useState<Drill | null>(null);
   return <QueryState query={query}>{(d) => <>
-    {may && <Button className="ss-gap-bottom" icon={<Icon name="plus" />} onClick={() => setMake(true)}>Record drill</Button>}
+    {may && <Button data-saves className="ss-gap-bottom" icon={<Icon name="plus" />} onClick={() => setMake(true)}>Record drill</Button>}
     <DataTable<Drill> cards={['Restored', 'Ready after', 'Data lost', 'Result']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: (x) => (may && !x.met && !x.corrected_at ? setFix(x) : setShow(x)) }} dataSource={d.drills} locale={{ emptyText: 'No restore drills' }} scroll={{ x: 'max-content' }} columns={[
         { title: 'Drill', render: (_, x) => <strong>{formatDateTime(x.started_at)}</strong> }, { title: 'Restored', render: (_, x) => KIND[x.kind] }, { title: 'Ready after', render: (_, x) => `${formatDecimals(x.hours, 1)} hours` }, { title: 'Data lost', render: (_, x) => amount(Math.round(x.lost_minutes), 'minutes') },
         { title: 'Result', render: (_, x) => (x.met ? <Status tone="good">Within targets</Status> : <Status tone={x.corrected_at ? 'none' : 'bad'}>{x.corrected_at ? 'Missed, corrected' : 'Missed'}</Status>) }, { title: 'Corrected by', render: (_, x) => x.owner ?? '' }]} />

@@ -10,7 +10,7 @@ import { query } from '../../db/client.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, date, pick, ref, text, user } from '../../objects/helpers.js';
-import { sysCreate, sysUpdate } from '../clinical/common.js';
+import { sysCreate, sysUpdate, said, type Said } from '../clinical/common.js';
 import { previewText } from '../documents/templates.js';
 import { addBusinessDays } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
@@ -67,11 +67,11 @@ const letter = async (ctx: Ctx, r: RecordRow, use: string, ours: Draft, s: Compl
 /** The one task an open item has: what the person who holds it must do next. */
 async function nextTask(ctx: Ctx, r: RecordRow, to: string | null | undefined): Promise<void> {
   const urgent = r.priority === 'expedited' ? 'urgent' : 'normal'; const w = word(r);
-  const [step, subject, due] = r.status === 'next_level' ? ['level_decision', `Record the outside decision on ${w}`, null]
-    : r.status === 'with_plan' ? ['plan_decision', `Record the health plan’s decision on ${w}`, day(r.resolution_due)]
-    : byPlan(r) ? ['plan', `Send to the health plan: ${w}`, day(r.send_by) ?? (r.priority === 'expedited' ? agencyToday(ctx) : null)]
-    : r.status === 'received' ? ['acknowledge', `Acknowledge ${w}`, day(r.ack_due)] : ['resolve', `Resolve ${w}`, day(r.resolution_due)];
-  await giveTask(ctx, O, r, step!, subject!, to, due ?? null, urgent);
+  const [step, words, due]: [string, Said, string | null] = r.status === 'next_level' ? ['level_decision', [`Record the outside decision on the ${w}`, 'Record the outside decision'], null]
+    : r.status === 'with_plan' ? ['plan_decision', [`Record the health plan’s decision on the ${w}`, 'Record the plan’s decision'], day(r.resolution_due)]
+    : byPlan(r) ? ['plan', [`Send the ${w} to the health plan`, `Send the ${w}`], day(r.send_by) ?? (r.priority === 'expedited' ? agencyToday(ctx) : null)]
+    : r.status === 'received' ? ['acknowledge', [`Tell the member that the ${w} arrived`, 'Confirm it arrived'], day(r.ack_due)] : ['resolve', [`Resolve the ${w}`, `Resolve the ${w}`], day(r.resolution_due)];
+  await giveTask(ctx, O, r, step, words, to, due, urgent);
 }
 
 export const grievanceSteps: Step[] = [
@@ -105,7 +105,7 @@ export const grievanceSteps: Step[] = [
       const levels = levelsOf(r).map((l) => (l.level === 'health_plan' && !l.decided_on ? { ...l, decided_on: String(v.plan_decided_on), outcome: String(v.outcome), note: String(v.resolution), document_id: (v.plan_decision_id as string) ?? null } : l));
       const patch = { ...v, levels, status: 'resolved', resolved_on: v.plan_decided_on, resolved_by: null, ...(await clocks(ctx, { ...r, ...v, status: 'resolved' })) };
       await endAllTasks(ctx, O, r.id);
-      if (r.kind === 'appeal' && lost({ ...r, ...v } as RecordRow)) await giveTask(ctx, O, r, 'level', 'Tell the member about the next level of appeal', r.assigned_to as string, day((patch as Record<string, unknown>).hearing_by));
+      if (r.kind === 'appeal' && lost({ ...r, ...v } as RecordRow)) await giveTask(ctx, O, r, 'level', ['Tell the member about the next level of appeal', 'Explain the next appeal step'], r.assigned_to as string, day((patch as Record<string, unknown>).hearing_by));
       return { patch };
     },
   },

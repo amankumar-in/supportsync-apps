@@ -214,7 +214,7 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
   const owner = r.owner_id && await ownerOpens(ctx, r) ? r.owner_id : ctx.user.id;
   const saved = await updateRecord(ctx, 'referral', id, { status: 'waiting', owner_id: owner, opened_at: r.opened_at ?? now().toISOString() }, { reason: 'Waiting on information' });
   await createRecord(ctx, 'task', {
-    subject: `Get missing referral information${r.referrer_name ? ` from ${String(r.referrer_name)}` : ''}: ${what.slice(0, 120)}`, type: 'follow_up', priority: r.urgency === 'expedited' ? 'high' : 'normal', status: 'open',
+    subject: `Get missing referral information${r.referrer_name ? ` from ${String(r.referrer_name)}` : ''}: ${what.slice(0, 120)}`, short: 'Get the missing details', type: 'follow_up', priority: r.urgency === 'expedited' ? 'high' : 'normal', status: 'open',
     assignee_id: owner, referral_id: id, member_id: r.member_id ?? null, due_date: input.dueDate ?? null,
     description: `Ask ${r.referrer_name ? String(r.referrer_name) : 'the referrer'}${r.referrer_phone ? ` (${String(r.referrer_phone)})` : r.referrer_email ? ` (${String(r.referrer_email)})` : ''} for: ${what}`, source: 'person',
   }, { reason: 'Referral pending information' });
@@ -234,7 +234,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   const who = record.referrer_name ? String(record.referrer_name) : 'the referral source';
   const reach = record.referrer_phone ?? record.referrer_email;
   await createTask(ctx, {
-    subject: record.sensitive_tags ? `Get missing information for referral ${String(record.number)}` : `Get missing referral information from ${who}`, assignee_id: String(record.owner_id), source: 'system', source_key: key,
+    subject: record.sensitive_tags ? `Get missing information for referral ${String(record.number)}` : `Get missing referral information from ${who}`, short: record.sensitive_tags ? null : 'Get the missing details', assignee_id: String(record.owner_id), source: 'system', source_key: key,
     priority: record.urgency === 'expedited' ? 'high' : 'normal', member_id: (record.member_id as string | null) ?? null, links: { referral_id: record.id },
     description: record.sensitive_tags ? null : `Ask ${who}${reach ? ` (${String(reach)})` : ''} for: ${gaps.map((g) => g.label.toLowerCase()).join(', ')}.`,
   });
@@ -492,7 +492,7 @@ defineAction({
     const steward = named?.roles?.length ? (await holdersOf(ctx.agency.id, { ids: named.roles }))[0] : undefined;
     const deciders = await holdersOf(ctx.agency.id, ['supervisor', 'agency_admin']); const supervisor = deciders.find((p) => p.user_id === boss) ?? deciders[0];
     if ((await query(`select 1 from o_task where agency_id = $1 and referral_id = $2 and source_key like $3 and status not in ('done', 'cancelled') and deleted_at is null`, [ctx.agency.id, r.id, `referral:${r.id}:match:%`])).length) return { answered: i.answer };
-    await createRecord(ctx, 'task', { subject: `Check whether referral ${String(r.number)} matches an existing member`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: steward?.user_id ?? supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
+    await createRecord(ctx, 'task', { subject: 'Check whether the referral is for somebody who is already a member', short: 'Check for an existing member', type: 'follow_up', status: 'open', priority: 'normal', assignee_id: steward?.user_id ?? supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
     return { answered: i.answer };
   },
 });

@@ -64,7 +64,7 @@ const done_ = (task: TaskRow) => task.status === 'done';
 
 export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, columns, canComplete = true, onAddBelow, selected, onSelect }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
-  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; /** The member and the assigned person stand in columns of their own (Attio's tasks). */ columns?: boolean; canComplete?: boolean;
+  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; /** The member and the area stand in columns of their own (Attio's tasks). */ columns?: boolean; canComplete?: boolean;
   /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
   /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
 }) {
@@ -98,15 +98,16 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
         onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
-        <span className="tk-subject" title={task.subject}>{task.subject}</span>
+        {/* The few words of the sentence, and which one it is where no member says so. Without them, the sentence. */}
+        <span className="tk-subject" title={task.subject}>{task.short || task.subject}{task.short && task.about && <span className="tk-about">{task.about}</span>}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}
           {phone && waiting && <span className="tk-waiting">Waiting</span>}
           {!phone && <>
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
-          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
-          {from && <span>{from}</span>}
+          {!columns && category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
+          {!columns && from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
           {priority && <span className="tk-priority-inline">{priority.label} priority</span>}
           {columns ? null : showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
@@ -133,7 +134,8 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
       />}
       {columns && !phone && <>
         <span className="tk-col-member">{task.member_id && <Link to={`/o/member/${task.member_id}`}>{labels.member_id ?? 'Member'}</Link>}</span>
-        <span className="tk-col-person">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span>
+        {/* Everything here is the reader's own, so no column says whose it is: the area the task comes from stands there. */}
+        <span className="tk-col-area">{[category?.label, from].filter(Boolean).join(', ')}</span>
       </>}
       {trailing}
     </div>

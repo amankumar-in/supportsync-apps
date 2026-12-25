@@ -21,7 +21,7 @@ describe.skipIf(!url)('compliance registers', () => {
     // The person it is about cannot see it; the task and notice name nothing but the number.
     await expect(engine.getRecord(officer, 'grievance', g.id)).rejects.toThrow();
     const [task] = await db.query<{ subject: string; member_id: string | null }>(`select subject, member_id from o_task where agency_id = $1 and source_key = $2`, [agencyId, `grievance:${g.id}:acknowledge`]);
-    expect(task).toMatchObject({ subject: `Acknowledge grievance ${g.number}`, member_id: null });
+    expect(task).toMatchObject({ subject: 'Tell the member that the grievance arrived', member_id: null });
     await steps(backup, 'grievance', g.id, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail', ack_letter: 'yes', letter: 'Dear Zztest, we received it.', letter_delivery: 'pickup', letter_on: '2026-12-22' });
     const [letter] = await db.query<{ member_id: string | null }>(`select d.member_id from o_document d join doc_link l on l.document_id = d.id where l.object = 'grievance' and l.record_id = $1`, [g.id]);
     expect(letter!.member_id).toBeNull();

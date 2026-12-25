@@ -62,11 +62,11 @@ export async function syncNotices(ctx: Ctx, id: string): Promise<void> {
   if (due !== day(r.notice_due)) r = await sysUpdate(ctx, PI, id, { notice_due: due }, 'Deadline recalculated');
   const who = (r.assigned_to as string | null) ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id);
   const lines = (await outsideLines(ctx, r)).filter((n) => !n.sent_on && n.required && r.practice !== true); const keep = new Set(lines.map((n) => `${PI}:${id}:notify:${n.key}`));
-  for (const n of lines) await giveTask(ctx, PI, r, `notify:${n.key}`, `Notify ${n.key === 'website' ? 'the public' : lineName(n)} about privacy incident`, who, n.due, n.to === 'plan' || n.to === 'owner' ? 'urgent' : 'high');
+  for (const n of lines) await giveTask(ctx, PI, r, `notify:${n.key}`, [`Notify ${n.key === 'website' ? 'the public' : lineName(n)} about the privacy incident`, 'Send an outside notice'], who, n.due, n.to === 'plan' || n.to === 'owner' ? 'urgent' : 'high');
   if (r.decision === 'breach') {
     const open = f.affected.filter((a) => !a.sent_on);
-    if (open.length > ONE_BY_ONE) { await giveTask(ctx, PI, r, 'notices', `Send ${open.length} member notices for`, who, r.notice_due as string | null, 'high'); keep.add(`${PI}:${id}:notices`); }
-    else for (const [i, a] of f.affected.entries()) if (!a.sent_on) { keep.add(`${PI}:${id}:notice:${a.id}`); await giveTask(ctx, PI, r, `notice:${a.id}`, a.safe ? `Arrange safe delivery of member notice ${i + 1} of ${f.affected.length} for` : `Send member notice ${i + 1} of ${f.affected.length} for`, who, r.notice_due as string | null, a.safe ? 'urgent' : 'high'); }
+    if (open.length > ONE_BY_ONE) { await giveTask(ctx, PI, r, 'notices', [`Send ${open.length} member notices about the privacy incident`, `Send ${open.length} member notices`], who, r.notice_due as string | null, 'high'); keep.add(`${PI}:${id}:notices`); }
+    else for (const [i, a] of f.affected.entries()) if (!a.sent_on) { keep.add(`${PI}:${id}:notice:${a.id}`); await giveTask(ctx, PI, r, `notice:${a.id}`, a.safe ? [`Arrange safe delivery of member notice ${i + 1} of ${f.affected.length} about the privacy incident`, 'Deliver a notice safely'] : [`Send member notice ${i + 1} of ${f.affected.length} about the privacy incident`, 'Send a member notice'], who, r.notice_due as string | null, a.safe ? 'urgent' : 'high'); }
   }
   for (const t of await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and deleted_at is null and status not in ('done','cancelled') and (starts_with(source_key, $2) or starts_with(source_key, $3))`, [ctx.agency.id, `${PI}:${id}:notify:`, `${PI}:${id}:notice`])) if (!keep.has(t.source_key)) await endTask(ctx, PI, id, t.source_key.slice(`${PI}:${id}:`.length));
 }

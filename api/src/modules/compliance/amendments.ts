@@ -75,7 +75,7 @@ export const amendmentSteps: Step[] = [
       const sent = await sendLetter(ctx, 'records_request', r, 'Decision on your request for a correction', v);
       const patch: Record<string, unknown> = { ...(await finish(ctx, r, on, refused ? { status: 'denied' } : {})), amendment_decision: decision, amendment_ground: ground, amendment_reason: v.amendment_reason, letters: sent.letters };
       const doc = await fileAmendment(ctx, { ...r, ...patch } as RecordRow);
-      if (!refused) await giveTask(ctx, O, r, 'told', 'Send the correction to those who need it for', (r.assigned_to as string | null) ?? ctx.user.id, null);
+      if (!refused) await giveTask(ctx, O, r, 'told', ['Send the correction to those who need it', 'Send the correction'], (r.assigned_to as string | null) ?? ctx.user.id, null);
       return { patch: { ...patch, amend_document_id: doc }, note: refused ? GROUND_LABEL[ground!] ?? null : `${count(concerned(r).length, 'record')} corrected` };
     },
   },

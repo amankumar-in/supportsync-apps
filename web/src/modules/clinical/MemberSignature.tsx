@@ -36,7 +36,7 @@ export function SignatureLines({ lines, may }: { lines: Line[]; may: boolean }) 
       <span>{l.signed_at ? `Signed ${formatDateTime(l.signed_at)}` : l.status === 'declined' ? 'Declined to sign' : l.wants_paper ? 'Waiting for the signed paper' : 'Waiting for signature'}</span>
       {l.status === 'declined' && l.decline_reason && <span>{l.decline_reason}</span>}
       {l.signed_document_id ? <Link to={`/o/document/${l.signed_document_id}`}>Signed copy</Link> : l.status !== 'declined' && <Link to={`/documents/signing/${l.request_id}`}>Signature request {l.number}</Link>}
-      {may && l.waiting && !l.wants_paper && <Button size="small" loading={busy} onClick={() => void signHere(l.request_id)}>Sign in person</Button>}
+      {may && l.waiting && !l.wants_paper && <Button data-saves size="small" loading={busy} onClick={() => void signHere(l.request_id)}>Sign in person</Button>}
     </div>
   ));
 }
