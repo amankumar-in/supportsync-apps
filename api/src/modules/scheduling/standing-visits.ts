@@ -7,7 +7,7 @@ import { now } from '../../lib/clock.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
 import { careManagerOf, closeTask, createTask, supervisorOf } from '../clinical/common.js';
-import { expandRows, instanceId, loadRows, type Instance } from './events.js';
+import { conflictsFor, expandRows, instanceId, loadRows, type Instance } from './events.js';
 import { eventLink, formatWhen } from './notify.js';
 
 /** Visits still to come that match, a year ahead, and only those on days after `after` when it is given. */
@@ -69,4 +69,18 @@ onRecordEvent(async ({ ctx, object, record, changes }) => {
   if (!end) return closeTask(ctx, `leaving:${userId}:visits`);
   const [boss] = await query<{ id: string }>(`select m.user_id as id from membership m where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and m.user_id <> $3`, [ctx.agency.id, (record.supervisor_id as string | null) ?? '', userId]);
   await visitsOfLeaver(ctx, userId, end, boss?.id ?? ctx.user.id);
+});
+
+/** New working hours: the visits of the next 90 days that now fall outside them. */
+onRecordEvent(async ({ ctx, object, record, changes }) => {
+  if (object !== 'staff_availability' || !record.staff_id || !(changes?.hours !== undefined || changes?.status !== undefined)) return;
+  const staffId = String(record.staff_id); const until = now().getTime() + 90 * 86_400_000;
+  const mine = (await visitsStanding(ctx, 't.staff_id = $1', [staffId], null, staffId)).filter((v) => v.start.getTime() < until).slice(0, 200);
+  const outside: Instance[] = [];
+  for (const v of mine) {
+    const found = await conflictsFor(ctx, [{ staff_ids: [staffId], resource_ids: [], member_ids: [], start: v.start, end: v.end, kind: 'appointment', show_as: 'busy', id: v.row.id, seriesId: v.seriesId }]);
+    if (found.some((w) => w.code === 'outside_working_hours')) outside.push(v);
+  }
+  const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [staffId]);
+  await ask(ctx, outside, { key: `hours:${staffId}:visits`, subject: (n) => `Move ${n} outside ${person?.name ?? 'a colleague'}’s new working hours`, assignee: ctx.user.id });
 });
