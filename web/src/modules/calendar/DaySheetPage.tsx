@@ -40,6 +40,8 @@ function DaySheet() {
   usePrintRecord('day_sheet', date);
   const who = params.get('staff') ?? (boot?.me.is_scheduler ? 'all' : 'me');
   const [group, setGroup] = useState<'time' | 'staff'>('time');
+  // On a phone a pressed row shows its buttons; until one is pressed, the next arrival stands open.
+  const [openRow, setOpenRow] = useState<string | null | undefined>(undefined);
   const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');
   const [q, setQ] = useState('');
   const site = params.get('site');
@@ -150,6 +152,7 @@ function DaySheet() {
             <button type="button" className="ls-view" aria-label={`Day: ${longDate(date)}`}><b>{longDate(date).split(', ').slice(0, 2).map((part, i) => (i ? part.replace(/^(\w{3})\w*/, '$1') : part.slice(0, 3))).join(', ')}</b><Icon name="down" size={12} /></button>
           </Popover>
           <MoreActions items={[
+            who !== 'me' ? { key: 'group', label: group === 'staff' ? 'Group by time' : 'Group by staff', onClick: () => setGroup(group === 'staff' ? 'time' : 'staff') } : null,
             { key: 'refresh', label: 'Refresh', onClick: () => { refresh(); void refetch(); } },
             cover.data?.can_check ? { key: 'check', label: checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility', disabled: starting || checking, onClick: () => void checkAll() } : null,
             !checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 ? { key: 'failed', label: <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link> } : null,
@@ -173,19 +176,29 @@ function DaySheet() {
         </div>
         {closed}
         <p className="ds-said">{said.map(([key, label]) => `${counts[key]} ${counts[key] === 1 ? label.replace(/s$/, '') : label}`).join(', ')}{filter !== 'all' ? `. Showing: ${states.find(([value]) => value === filter)![1].toLowerCase()}` : ''}</p>
-        {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? <p className="ds-none">{all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}</p> : (
-          <ul className="ds-rows">
-            {shown.map((e) => (
-              <li key={e.instance_id} className={isCancelled(e) ? 'is-quiet' : undefined}>
-                <button type="button" className="ds-row" onClick={() => host.showEvent(e)}>
-                  <span className={late(e) ? 'ds-time calf-late' : 'ds-time'}><EventTime event={e} tz={tz} format={format} start /></span>
-                  {e.member_id && !e.is_group ? <Face name={e._labels?.member_id ?? ''} /> : <span className="ds-kind"><Icon name={e.is_group ? 'members' : 'calendar'} size={20} /></span>}
-                  <span className="ds-who"><b><EventWho event={e} link={false} /></b><span className="ds-state"><StatusTag status={e.status} /></span><small>{e.status === 'checked_in' && e.checked_in_at ? `${waitText(minutesSince(e.checked_in_at, now))} · ` : ''}<EventType event={e} /> {where(e)}{who !== 'me' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</small></span>
-                </button>
-                {e === next && <Button className="ds-next" onClick={get(e).primary!.onClick}>{get(e).primary!.label}</Button>}
-              </li>
+        {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? <div className="ds-none"><p>{all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}</p><Button onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></div> : (
+          <>
+            {waitingRoom.length > 0 && date === today && (
+              <p className="ds-waits"><b>Waiting room</b>{waitingRoom.map((e) => <button key={e.instance_id} type="button" onClick={() => setOpenRow(e.instance_id)}>{e._labels?.member_id ?? e.title}, {waitText(minutesSince(e.checked_in_at ?? e.start_at, now))}</button>)}</p>
+            )}
+            {(group === 'staff' && who !== 'me' ? byStaff : [['', shown] as [string, CalEvent[]]]).map(([staffId, list]) => (
+              <section key={staffId || 'all'} aria-label={staffId ? staffById.get(staffId)?.name ?? 'Unassigned' : 'Appointments'}>
+                {staffId && <h2 className="ds-staff">{staffById.get(staffId)?.name ?? 'Unassigned'}<span>{list.length}</span></h2>}
+                <ul className="ds-rows">
+                  {list.map((e) => { const on = openRow === undefined ? e === next : openRow === e.instance_id; return (
+                    <li key={e.instance_id} className={isCancelled(e) ? 'is-quiet' : undefined}>
+                      <button type="button" className="ds-row" aria-expanded={on} onClick={() => setOpenRow(on ? null : e.instance_id)}>
+                        <span className="ds-time"><EventTime event={e} tz={tz} format={format} start /></span>
+                        {e.member_id && !e.is_group ? <Face name={e._labels?.member_id ?? ''} /> : <span className="ds-kind"><Icon name={e.is_group ? 'members' : 'calendar'} size={20} /></span>}
+                        <span className="ds-who"><b><EventWho event={e} link={false} /></b><span className="ds-state"><StatusTag status={e.status} /></span><small>{late(e) && <b className="ds-late">Late</b>}{e.status === 'checked_in' && e.checked_in_at ? `${waitText(minutesSince(e.checked_in_at, now))} · ` : ''}<EventType event={e} /> {where(e)}{who !== 'me' && group !== 'staff' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</small></span>
+                      </button>
+                      {on && <div className="ds-do"><RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} size="middle" /><Button type="text" onClick={() => host.showEvent(e)}>Details</Button></div>}
+                    </li>
+                  ); })}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </>
         )}
         {reschedule.dialog}
       </div>

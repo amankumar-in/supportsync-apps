@@ -201,6 +201,13 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const behind = bare && !busy && (paged?.total ?? 0) > 0 && (paged?.current ?? 1) > 1; const last = Math.max(1, Math.ceil((paged?.total ?? 0) / (paged?.pageSize ?? 10))); const turn = paged?.onChange;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per empty page, not per new function
   useEffect(() => { if (behind) turn?.(last, paged?.pageSize ?? 10); }, [behind, last]);
+  // A phone row says its state only where it differs: when more than half of the rows on the page have the same one, those leave it out, so the line under the name has the room.
+  useEffect(() => {
+    const cells = short ? [...(table.current?.nativeElement.querySelectorAll<HTMLElement>("tbody > tr > td[data-place='right']") ?? [])] : []; const said = new Map<string, number>();
+    for (const c of cells) { const t = c.textContent ?? ''; said.set(t, (said.get(t) ?? 0) + 1); }
+    const usual = cells.length >= 4 ? [...said].find(([t, n]) => t && n > cells.length / 2)?.[0] : undefined;
+    for (const c of cells) c.toggleAttribute('data-usual', c.textContent === usual);
+  });
   if (bare) {
     const words = typeof props.locale?.emptyText === 'function' ? props.locale.emptyText() : props.locale?.emptyText ?? 'None';
     return (
