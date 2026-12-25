@@ -38,7 +38,9 @@ export interface Draft extends Found { id: string; agency_id: string; kind: Draf
 interface Kind { find: (agency: AgencyRow) => Promise<Found[]>; /** Null when the material holds nothing to suggest. */ make: (reader: Ctx, f: Found) => Promise<Made | null>; /** Whether a waiting draft still fits the record. */ still?: (d: Draft) => Promise<boolean> }
 const kinds = new Map<DraftKind, Kind>(); export const draftKind = (key: DraftKind, k: Kind): void => { kinds.set(key, k); };
 
-const PER_RUN = 6; const PER_DAY = 150; const TRIES = 3;
+const PER_RUN = 8; const PER_DAY = 400; const TRIES = 3; /** So that one busy kind never keeps the others waiting. */ const PER_KIND = 2;
+/** Reading matter that stands on one page only: it is no work, so Home does not list it, and nobody but its reader gets it. */
+export const ON_ITS_PAGE: DraftKind[] = ['since'];
 /** One round for one agency. Returns how many drafts are new. */
 export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Promise<number> {
   if (await switchedOff('ai', agency.id, 'drafts')) return 0;
@@ -48,11 +50,11 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
   await query(`update ai_draft set status = 'expired', content = null, title = null where agency_id = $1 and status = 'ready' and made_at < $2::timestamptz - make_interval(days => $3)`, [agency.id, now(), visitSettings(agency).capture.draftDays]);
   const [today] = await query<{ n: number }>(`select count(*)::int as n from ai_draft where agency_id = $1 and created_at > $2::timestamptz - interval '1 day'`, [agency.id, now()]); if ((today?.n ?? 0) >= PER_DAY) return 0;
   for (const [key, kind] of kinds) {
-    if (!on[key] || (only && !only.includes(key))) continue;
+    if (!on[key] || (only && !only.includes(key))) continue; let mine = 0;
     for (const f of await closedToAi(() => kind.find(agency)).catch((e) => { console.error('AI drafts:', key, e); return [] as Found[]; })) {
-      if (left <= 0) return made; const ctx = await ctxForUser(agency.id, f.owner_id); if (!ctx || (await assistantProblem(ctx, 'drafts')) || (await memberPaused(agency.id, f.member_id, 'drafts'))) continue;
+      if (left <= 0) return made; if (!only && mine >= PER_KIND) break; const ctx = await ctxForUser(agency.id, f.owner_id); if (!ctx || (await assistantProblem(ctx, 'drafts')) || (await memberPaused(agency.id, f.member_id, 'drafts'))) continue;
       const [row] = await query<Draft & { tries: number }>(`insert into ai_draft (agency_id, kind, material, owner_id, member_id, record_type, record_id, status, tries, created_at) values ($1,$2,$3,$4,$5,$6,$7,'making',1,$8) on conflict (agency_id, kind, material) do update set status = 'making', tries = ai_draft.tries + 1 where (ai_draft.status = 'failed' or (ai_draft.status = 'making' and ai_draft.created_at < $8::timestamptz - interval '20 minutes')) and ai_draft.tries < ${TRIES} returning *`, [agency.id, key, f.material, f.owner_id, f.member_id, f.record_type, f.record_id, now()]); if (!row) continue;
-      left -= 1;
+      left -= 1; mine += 1;
       try {
         const m = await forDraft('ai_draft', row.id, () => closedToAi(() => { readAbout(f.member_id); return kind.make(readerOf(ctx), f); })); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
         await query(`update ai_draft set status = 'replaced', decided_at = $5 where agency_id = $1 and kind = $2 and record_type = $3 and record_id = $4 and status = 'ready'`, [agency.id, key, f.record_type, f.record_id, now()]);
@@ -87,7 +89,7 @@ defineAction({
       if (d.member_id && paused.has(d.member_id)) continue;
       // A draft is work: whoever cannot change that kind of record has nothing to do with it.
       if (getObject(d.record_type) && !ctx.can(`${d.record_type}.edit`)) continue;
-      if (!on[d.kind]) continue; if (kinds.get(d.kind)?.still && !(await kinds.get(d.kind)!.still!(d))) { await query(`update ai_draft set status = 'replaced', decided_at = $2 where id = $1 and status = 'ready'`, [d.id, now()]); continue; }
+      if (!on[d.kind] || (ON_ITS_PAGE.includes(d.kind) && (!i.record_id || d.owner_id !== ctx.user.id))) continue; if (kinds.get(d.kind)?.still && !(await kinds.get(d.kind)!.still!(d))) { await query(`update ai_draft set status = 'replaced', decided_at = $2 where id = $1 and status = 'ready'`, [d.id, now()]); continue; }
       let member: string | null = null; if (d.member_id) { const m = await getRecord(ctx, 'member', d.member_id).catch(ifMissing(null)); if (!m) continue; member = `${String(m.last_name)}, ${String(m.preferred_name || m.first_name)}`; } out.push(shown(d, member));
     }
     return { drafts: out };

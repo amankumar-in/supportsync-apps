@@ -8,7 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
 import { count } from '../../lib/words.js';
 import { getRecord } from '../../platform/engine.js';
-import { goalFacts, medicineFacts, noteFacts, recordFacts, stayFact, taskFacts } from './facts.js';
+import { goalFacts, medicineFacts, named, noteFacts, recordFacts, stayFact, taskFacts } from './facts.js';
 import { draftKind, type Found } from './drafts.js';
 import { generate } from './generate.js';
 import { memberFor, newNumbers, notesOf, planOf } from './write.js';
@@ -25,7 +25,7 @@ draftKind('stay', {
       where t.agency_id = $1 and t.deleted_at is null and t.discharge_date is not null and t.discharge_date > $2::timestamptz::date - 14 and t.follow_up_done_on is null and m.date_of_death is null and coalesce(t.owner_user_id, m.care_manager_id) is not null order by t.discharge_date desc limit 10`, [agency.id, now()]),
   still: async (d) => (await query(`select 1 from o_transition_event where id::text = $1 and deleted_at is null and follow_up_done_on is null`, [d.record_id])).length > 0,
   make: async (reader, f) => {
-    const t = await getRecord(reader, 'transition_event', f.record_id); const { member, pronouns } = await memberFor(reader, f.member_id); const notes = await notesOf(reader, f.member_id!, { limit: 3 }); const L = (t._labels ?? {}) as Row;
+    const t = await getRecord(reader, 'transition_event', f.record_id); const { member, pronouns } = await memberFor(reader, f.member_id); const notes = await notesOf(reader, f.member_id!, { limit: 3 }); const L = ((await named(reader, 'transition_event', [t]))[0]!._labels ?? {}) as Row;
     const medicines = reader.can('medication.view') ? await query<Row>(`select name, dose, frequency, source, last_verified_on from o_medication where agency_id = $1 and member_id = $2 and deleted_at is null and not coalesce(sensitive, false) and coalesce(status, 'active') = 'active' limit 25`, [reader.agency.id, f.member_id]) : [];
     const data = { member: { first_name: member?.first_name, pronouns: member?.pronouns }, stay: { type: L.type ?? t.type, facility: t.facility, admitted: t.admit_date, discharged: t.discharge_date, reason: t.reason }, medicine_list_in_the_chart: medicines.map(({ name, dose, frequency }) => ({ name, dose, frequency })), care_plan_goals: await goalsOf(reader, f.member_id!), last_notes: notes.map(({ id: _i, ...n }) => n) };
     const r = await generate(reader, { kind: 'draft_stay', material: { data, pronouns }, schema: Stay, task: 'Prepare the follow-up call after this hospital stay. Write what the care manager should ask, each as one short plain question the member can answer, fitted to this member’s stay, goals and notes: how they are, the discharge papers, the follow-up visit, help at home, a way to get there. Then questions about medicines: compare what they take now with the list in the chart, by name. Ask only. Give no advice and suggest no change of a medicine or dose.', form: '{"ask": ["at most six questions"], "medicines": ["at most five questions about medicines"]}', check: (v) => numbers([...v.ask, ...v.medicines].join(' '), data) });

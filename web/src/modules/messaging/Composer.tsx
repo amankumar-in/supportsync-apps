@@ -192,9 +192,10 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           {unavailable.map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}
         </ul>
       )}
-      {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
+      {outside && (option?.simulated || (option?.note && option.holdUntil) || (option?.typed && !template)) && (
         <div className="msg-composer-hints">
           {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one. {can('setup.integrations') && <Link to="/setup/messaging">Set up</Link>}</span></div>}
+          {option?.typed && !template && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.typed}</span></div>}
           {option?.note && option.holdUntil && (
             <div className="msg-hint msg-hint-info">
               <ClockCircleOutlined />
@@ -242,7 +243,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
             <Button type="link" size="small" className="msg-translate" onClick={() => setAiAsk({ title: `Translation to ${otherLanguage === 'spanish' ? 'Spanish' : 'English'}`, name: 'translate_in_conversation', input: { thread_id: threadId, text: (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim(), language: otherLanguage } })}>Translate to {otherLanguage === 'spanish' ? 'Spanish' : 'English'}</Button>)}
           <AiWords ask={aiAsk} onClose={() => setAiAsk(null)} onUse={(t) => write(t)} />
           {!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
-            <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
+            <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" around={() => ({ channel })} value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
             {channel === 'email'
               ? <EmailEditor ref={editor} label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder={secure ? 'Write the email. It is read only on our page.' : 'Write an email. No health details.'} onSend={() => void send()} onFiles={files.add} onPicture={files.picture} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} />
               : <Input.TextArea {...textProps} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"

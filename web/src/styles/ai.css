@@ -54,5 +54,12 @@ h3.ai-title { font-size: 16px; font-weight: 600; }
 .ai-prepared .ai-spark { align-self: center; }
 .ai-prepared .ai-sub { margin: var(--ss-4) 0 0; font-size: inherit; }
 .ai-prepared .ai-go { margin: 0; }
+/* Two of them in a row read as one block. */
+.ai-prepared:has(+ .ai-prepared) { border-bottom: 0; padding-bottom: 0; }
+.ai-prepared .ai-more-link { padding: 0; height: auto; }
 .ai-prepared.is-short .ai-points { color: var(--ant-color-text-secondary); }
 @media (max-width: 600px) { .ai-prepared > header > .ai-note { order: 3; flex: 1 0 100%; } .ai-prepared > header > .ai-title { flex: 1; } }
+
+/* What was done at a visit, over the empty narrative of its note. */
+.ai-done { display: grid; justify-items: start; gap: var(--ss-8); margin: var(--ss-4) 0 var(--ss-8); }
+.ai-done > p { margin: 0; color: var(--ant-color-text-secondary); }

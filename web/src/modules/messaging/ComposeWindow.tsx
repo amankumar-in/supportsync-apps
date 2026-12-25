@@ -11,7 +11,8 @@ import { api } from '../../lib/api';
 import { PicklistInput } from '../../platform/FieldInput';
 import { channelIcon, OBJECT_WORD, PersonPicker, type PersonChoice } from './Bits';
 import { Icon } from '../../ui/Icon';
-import { type Bootstrap, type Channel, type ChannelOption, type Copy, errorText, firstReason, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount } from './data';
+import { WriteWithAi } from '../ai/WriteWithAi';
+import { type Bootstrap, type Channel, type ChannelOption, type Copy, errorText, firstReason, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, useBootstrap } from './data';
 import { SnoozeDialog } from './Dialogs';
 import { EmailEditor } from './EmailEditor';
 import { docOf, picturesIn, wordsOf } from './rich';
@@ -22,11 +23,13 @@ import '../../styles/messaging.css';
 interface Rendered { templateId: string; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[]; language: string | null }
 interface Options { options: ChannelOption[]; care_warning?: string | null; /** For a number or address typed by hand: whose it is. */ people?: PersonChoice[]; person: { name: string; language: string | null; safetyHold: boolean } | null }
 
-interface Props { open: boolean; onClose: () => void; onSent: (threadId: string) => void; boot?: Bootstrap; preset?: PersonChoice | null; /** A new message somebody began earlier. */ draft?: Draft | null }
+interface Props { open: boolean; onClose: () => void; onSent: (threadId: string) => void; boot?: Bootstrap; preset?: PersonChoice | null; /** A new message somebody began earlier. */ draft?: Draft | null; /** Words to start from. */ text?: string }
 /** Each message has a window of its own: what the last one held is gone with it. */
 export function ComposeWindow({ open, ...rest }: Props) { return open ? <Compose key={rest.draft?.id ?? `${rest.preset?.object ?? ''}${rest.preset?.id ?? ''}`} {...rest} /> : null; }
 
-function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'open'>) {
+function Compose({ onClose, onSent, boot: given, preset, draft: begun, text }: Omit<Props, 'open'>) {
+  // A page outside the inbox opens this window without the agency's messaging settings: they are asked for here.
+  const own = useBootstrap(!given); const boot = given ?? own.data;
   const { message, modal } = App.useApp(); const start = begun?.content;
   const [size, setSize] = useState<'normal' | 'min' | 'max'>('normal');
   const [to, setTo] = useState<'person' | 'address'>(start?.address ? 'address' : 'person');
@@ -35,7 +38,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
   const [channel, setChannel] = useState<Channel | null>(start?.channel ?? null);
   const [subject, setSubject] = useState(start?.subject ?? '');
   const [topic, setTopic] = useState(start?.topic ?? '');
-  const [body, setBody] = useState(start?.body ?? ''); const [doc, setDoc] = useState<JSONContent | null>(start?.doc ?? (start?.body ? docOf(start.body) : null));
+  const [body, setBody] = useState(start?.body ?? text ?? ''); const [doc, setDoc] = useState<JSONContent | null>(start?.doc ?? (start?.body ?? text ? docOf(start?.body ?? text!) : null));
   const [cc, setCc] = useState<Copy[]>(start?.cc ?? []); const [bcc, setBcc] = useState<Copy[]>(start?.bcc ?? []); const [copies, setCopies] = useState(Boolean(start?.cc?.length || start?.bcc?.length));
   const [secure, setSecure] = useState<SecureChoice>(null);
   const [purpose, setPurpose] = useState<Purpose>(start?.purpose ?? 'operational');
@@ -55,6 +58,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
   const write = (text: string, tree?: JSONContent | null) => { setBody(text); setDoc(tree === undefined ? (text ? docOf(text) : null) : tree); };
   const pick = (next: Channel | null) => { if (channel === 'email' && next !== 'email' && doc) setBody(wordsOf(doc)); else if (next === 'email' && channel !== 'email') setDoc(body ? docOf(body) : null); setChannel(next); };
 
+  const toMember = to === 'person' && person?.object === 'member' ? person.id : null;
   const recipient = to === 'person' ? (person ? { object: person.object, id: person.id } : null) : address.trim().length >= 5 ? { address: address.trim() } : null;
   const optionsQuery = useQuery({
     queryKey: ['messaging', 'compose-options', recipient],
@@ -160,6 +164,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
             <p className="msg-channel-why"><StopOutlined /> {firstReason(options.find((o) => !o.available)?.reasons)}</p>
           )}
           {outside && option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
+          {channel === 'sms' && option?.typed && !template && !neutral && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.typed}</span></div>}
           {outside && option?.note && option.holdUntil && <div className="msg-hint msg-hint-info"><span>{option.note}</span></div>}
           {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" suffix={<span>{!copies && !secure && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}{!secure && <Button type="link" size="small" onClick={() => { setSecure({ days: 30, password: '' }); setCc([]); setBcc([]); setCopies(false); }}>Secure</Button>}</span>} />}
           {channel === 'email' && !neutral && secure && <SecureFields value={secure} onChange={setSecure} />}
@@ -180,9 +185,11 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
             {neutral
               ? <Alert type="info" title={fixed} />
               : channel === 'email' ? <EmailEditor label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder={secure ? 'Write the email. It is read only on our page.' : 'Write an email. No health details.'} onSend={() => void send()} onFiles={files.add} onPicture={files.picture} />
-              : <Input.TextArea value={body} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} variant="borderless" autoSize={{ minRows: size === 'max' ? 14 : 6, maxRows: size === 'max' ? 30 : 12 }} aria-label="Message"
+              : <WriteWithAi place="message" memberId={toMember} field="body" name="Message" around={() => ({ channel: channel ?? '' })} value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || sensitive || !toMember}>
+                <Input.TextArea value={body} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} variant="borderless" autoSize={{ minRows: size === 'max' ? 14 : 6, maxRows: size === 'max' ? 30 : 12 }} aria-label="Message"
                   onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } }}
-                  placeholder={!recipient ? 'Select a recipient first' : !channel ? (optionsQuery.isFetching ? 'Checking channels…' : 'No channel available') : lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Enter a message'} />}
+                  placeholder={!recipient ? 'Select a recipient first' : !channel ? (optionsQuery.isFetching ? 'Checking channels…' : 'No channel available') : lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Enter a message'} />
+              </WriteWithAi>}
           </div>
           {channel !== 'sms' && <FileChips files={files} inWords={channel === 'email' ? picturesIn(doc) : []} ask={channel === 'email' && aboutMember} />}
           {optionsQuery.data?.care_warning ? <Alert type="warning" showIcon title="Do not write care details" description={optionsQuery.data.care_warning} /> : null}

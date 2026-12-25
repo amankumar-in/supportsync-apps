@@ -3,7 +3,7 @@
 // carries its one button; what the app already knows (the member, the type, the time, the coverage, what would hold the charge) is shown, never asked.
 // The steps are the appointment's own status, its note and its charge: nothing is kept here.
 import { dueWords } from '../../lib/format';
-import { VisitPrepared } from '../ai/Drafts';
+import { MissedPrepared, VisitPrepared } from '../ai/Drafts';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -149,7 +149,10 @@ export function VisitPage() {
         </>
       )}>
         {over ? (
-          <Panel title={STATE[event.status]?.[1] ?? 'Closed'}><p className="vs-words">{event.cancel_reason ? `Reason: ${label('cancel_reason', event.cancel_reason)}. ` : ''}Nothing is left to do for this visit.</p>{memberId && <Link to={`/calendar?new=1&member=${memberId}`}><Button>Book another visit</Button></Link>}</Panel>
+          <>
+          {memberId && ['no_show', 'cancelled_by_member'].includes(event.status) && <MissedPrepared visitId={id} member={{ id: memberId, name: name ?? '' }} />}
+          <Panel title={STATE[event.status]?.[1] ?? 'Closed'}><p className="vs-words">{event.cancel_reason ? `Reason: ${label('appointment_cancel_reason', event.cancel_reason).toLowerCase()}. ` : ''}Nothing is left to do for this visit.</p>{memberId && <Link to={`/calendar?new=1&member=${memberId}`}><Button>Book another visit</Button></Link>}</Panel>
+          </>
         ) : now !== 'prepare' && (
           <Panel tone="next" title={lead[now][0]}>
             {lead[now][1] && <p className="vs-words">{lead[now][1]}</p>}

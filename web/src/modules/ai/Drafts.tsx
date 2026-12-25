@@ -2,7 +2,7 @@
 // Nothing here is in the record until the person accepts it.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, Form, Input, Modal, Tag } from 'antd';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { NotRead } from '../../platform/LeftOut';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -12,8 +12,12 @@ import type { FieldDef } from '../../lib/types';
 import { useMeta } from '../../lib/meta';
 import { Section } from '../../ui/Page';
 import { act } from '../cards/data';
+import { lazy } from '../../lib/ahead';
 import { Spark, useAssistant } from '../assistant/Panel';
 import '../../styles/ai.css';
+
+// Loaded when a message is started: Home reads this file too.
+const ComposeWindow = lazy(() => import('../messaging/ComposeWindow').then((m) => ({ default: m.ComposeWindow })));
 
 export interface Draft<C = Record<string, unknown>> { id: string; kind: string; title: string; member_id: string | null; member: string | null; record_type: string; record_id: string; made_from: string; made_at: string; content: C }
 interface Source { note_id: string; date: string; quote: string }
@@ -33,7 +37,7 @@ export const PROPOSED = 'AI draft, not reviewed';
 export function useDrafts(record?: { type: string; id: string }) { const on = useAssistant().data?.problem === null; return useQuery({ queryKey: ['assistant', 'drafts', record?.type ?? null, record?.id ?? null], queryFn: () => act<{ drafts: Draft[] }>('list_ai_drafts', record ? { record_type: record.type, record_id: record.id } : {}), enabled: on, staleTime: 60_000 }); }
 /** Where a draft is reviewed. A visit summary opens where it stands. */
 export const draftPlace = (d: Draft): string => (d.kind === 'visit' ? `/appointments/${d.record_id}` : PLACE[d.kind]?.(d) ?? '/');
-const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up/${d.record_id}?draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
+const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up/${d.record_id}?draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}`, missed: (d) => `/appointments/${d.record_id}` };
 
 export function DraftsCard() {
   const q = useDrafts(); const navigate = useNavigate(); const [visit, setVisit] = useState<Draft<Visit> | null>(null); const rows = q.data?.drafts ?? []; if (!rows.length) return null;
@@ -145,5 +149,40 @@ export function VisitPrepared({ visitId, memberId, short }: { visitId?: string; 
       {!short && c.ask.length > 0 && <><h4 className="ai-sub">Ask today</h4><ul className="ai-points">{c.ask.map((s) => <li key={s}>{s}</li>)}</ul></>}
       {short ? <p className="ai-go"><Link to={draftPlace(d as unknown as Draft)}>Open the visit</Link></p> : <Sources facts={c.facts} />}
     </section>
+  );
+}
+
+interface Since { since: string | null; changes: Array<{ id: string; at: string; what: string; path: string | null }> }
+/** What others changed on this member since the person last had the page open. The app finds the changes and shows them as lines; where a text was prepared beforehand it stands instead. Both are asked for first, so that nothing changes under the reader's eyes. */
+export function SinceLast({ memberId }: { memberId: string }) {
+  const drafts = useDrafts({ type: 'member', id: memberId }); const q = useQuery({ queryKey: ['since-last-here', memberId], queryFn: () => act<Since>('since_last_here', { member_id: memberId }), staleTime: Infinity }); const [all, setAll] = useState(false);
+  const changes = q.data?.changes ?? []; if (drafts.isLoading || !q.data?.since || !changes.length) return null;
+  const d = drafts.data?.drafts.find((x) => x.kind === 'since') as Draft<{ lines: string[]; facts?: Fact[] }> | undefined; const on = day(q.data.since); const rest = changes.length - 3;
+  return (
+    <section className="ai-prepared is-short" aria-label="Since you were last here">
+      <header><h3 className="ai-title">{d && <span className="ai-spark"><Spark /></span>}Since you were last here</h3><span className="ai-note">{d ? `${PROPOSED} · made from ${d.made_from} since ${on}` : on}</span></header>
+      {d ? <ul className="ai-points">{d.content.lines.map((l) => <li key={l}>{l}</li>)}</ul> : <ul className="ai-points">{(all ? changes : changes.slice(0, 3)).map((c) => <li key={c.id}>{c.path ? <Link to={c.path}>{c.what}</Link> : c.what}</li>)}</ul>}
+      {d ? <Sources facts={d.content.facts} /> : rest > 0 && !all && <p className="ai-go"><Button type="link" className="ai-more-link" onClick={() => setAll(true)}>Show {rest} more</Button></p>}
+    </section>
+  );
+}
+
+/** The message that finds a new time for a visit that did not take place. The person opens it as a message of their own, changes it and sends it. */
+export function MissedPrepared({ visitId, member }: { visitId: string; member: { id: string; name: string } }) {
+  const { message } = App.useApp(); const navigate = useNavigate(); const { can } = useMeta(); const q = useDrafts({ type: 'calendar_event', id: visitId }); const d = q.data?.drafts.find((x) => x.kind === 'missed') as Draft<{ text: string; facts?: Fact[] }> | undefined;
+  const [writing, setWriting] = useState<string | null>(null); const [busy, setBusy] = useState(false); const reject = useReject(d?.id, () => q.refetch());
+  const start = async () => { if (!d) return; setBusy(true); try { await act('use_ai_draft', { id: d.id }); setWriting(d.content.text); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not open it.'); } finally { setBusy(false); } };
+  return (
+    <>
+      {d && can('conversation.create') && (
+        <section className="ai-prepared" aria-label={d.title}>
+          <header><h3 className="ai-title"><span className="ai-spark"><Spark /></span>Message to find a new time</h3><span className="ai-note">{PROPOSED} · made from {d.made_from.charAt(0).toLowerCase() + d.made_from.slice(1)}</span></header>
+          <p className="ai-body">{d.content.text}</p>
+          <div className="ai-review-act"><Button loading={busy} onClick={() => void start()}>Start message with this text</Button><Button type="text" disabled={busy} onClick={reject}>Reject</Button></div>
+          <Sources facts={d.content.facts} />
+        </section>
+      )}
+      {writing !== null && <Suspense fallback={null}><ComposeWindow open text={writing} preset={{ object: 'member', id: member.id, name: member.name }} onClose={() => setWriting(null)} onSent={(id) => { setWriting(null); navigate(`/inbox?c=${id}`); }} /></Suspense>}
+    </>
   );
 }

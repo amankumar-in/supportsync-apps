@@ -1,6 +1,8 @@
 // What a prepared draft rests on, for the list under it (TELE-213): each source with its place and how it is known. Verified: signed or checked by staff, or sent by a payer
 // or hospital. Member-reported: the member's own words or answer. Everything else staff entered is said as such, so that nobody takes it for checked.
+import type { Ctx } from '../../lib/context.js';
 import { count, usDay } from '../../lib/words.js';
+import { picklistOptions, resolveObject } from '../../platform/engine.js';
 
 export type Known = 'verified' | 'member_reported' | 'staff_entered';
 export interface Fact { label: string; path: string | null; known: Known }
@@ -27,3 +29,10 @@ export const recordFacts = (line: Row | null, note: Row | null, auth: Row | null
   ...(note ? [{ label: `Note of ${day(note.service_date)}, ${note.signed_at ? 'signed' : 'not signed'}`, path: `/notes/${note.id}`, known: note.signed_at ? 'verified' as const : 'staff_entered' as const }] : []),
   ...(auth ? [{ label: `Authorization ${auth.plan_reference ?? ''}`.trim(), path: null, known: ['approved', 'partially_approved'].includes(String(auth.status)) ? 'verified' as const : 'staff_entered' as const }] : []),
 ];
+
+/** The names of what a record holds, as they stand on the screen: its people and records, and the label of each value chosen from a list. A stored value like no_show is for no reader. */
+export async function named<T extends Row>(ctx: Ctx, key: string, rows: T[]): Promise<T[]> {
+  const object = await resolveObject(ctx.agency.id, key); const lists = object.fields.filter((f) => f.type === 'picklist' && f.picklist && rows.some((r) => typeof r[f.key] === 'string')); if (!lists.length) return rows;
+  const options = new Map(await Promise.all(lists.map(async (f) => [f.key, new Map((await picklistOptions(ctx.agency.id, f.picklist!)).map((o) => [o.value, o.label]))] as const)));
+  for (const r of rows) { const labels = { ...(r._labels as Row | undefined) }; for (const f of lists) { const l = options.get(f.key)!.get(String(r[f.key] ?? '')); if (l) labels[f.key] = l; } (r as Row)._labels = labels; } return rows;
+}

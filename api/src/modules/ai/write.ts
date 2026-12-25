@@ -7,7 +7,10 @@ import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
 import { ownWords } from './own-words.js';
-import { closedToAi, generate, readerOf, type Material } from './generate.js';
+import { langOf, roomInText } from '../messaging/rules.js';
+import { messagingSettings } from '../messaging/settings.js';
+import { closedToAi, generate, readerOf, type Material, asSent } from './generate.js';
+import { named } from './facts.js';
 import { assertAiOn, readAbout } from './gate.js';
 import { aiMayRead, type ForRecord } from './opened.js';
 import { aiText } from './texts.js';
@@ -19,7 +22,7 @@ export { ownWords };
 export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; readAbout(id); const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
 /** Signed notes of a member, newest first, as far as this person may read them. */
 export async function notesOf(ctx: Ctx, memberId: string, o: { since?: string | null; limit?: number } = {}): Promise<Row[]> {
-  readAbout(memberId); const { listRecords } = await import('../../platform/engine.js'); const rows = (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended'] }, ...(o.since ? [{ field: 'service_date', op: 'gte' as const, value: o.since }] : [])], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: o.limit ?? 8 })).records;
+  readAbout(memberId); const { listRecords } = await import('../../platform/engine.js'); const rows = await named(ctx, 'note', (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended'] }, ...(o.since ? [{ field: 'service_date', op: 'gte' as const, value: o.since }] : [])], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: o.limit ?? 8 })).records);
   return rows.map((n) => ({ id: n.id, number: n.number, service_date: String(n.service_date).slice(0, 10), signed_at: n.signed_at, type: (n._labels as Row)?.type ?? n.type, narrative: n.narrative, member_response: n.member_response, plan: n.plan, template_answers: n.content, amendments: ((n.amendments ?? []) as Row[]).map((a) => a.text) }));
 }
 
@@ -58,7 +61,7 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
     return { m: { pronouns: true, data: { agency: ctx.agency.name, words_of_the_staff_member: i.words, kind_of_message: i.around } }, ask: 'Write reusable message wording in plain language from the staff member’s words, in the language of those words, warm and direct, at most five short sentences. Keep every {{field}} exactly as written and add none. No health details, no advertising, promise nothing that the words do not say.' };
   }
   if (i.place === 'note') {
-    need('note.edit'); const n = await getRecord(ctx, 'note', i.record_id!); if (n.status !== 'draft') throw badRequest('This note is signed. Correct it instead.'); const { member, pronouns } = await memberFor(ctx, n.member_id); const plan = await planOf(ctx, n.member_id, i.goals ?? ((n.goal_links ?? []) as TickedGoal[]));
+    need('note.edit'); const n: Row = (await named(ctx, 'note', [await getRecord(ctx, 'note', i.record_id!)]))[0]!; if (n.status !== 'draft') throw badRequest('This note is signed. Correct it instead.'); const { member, pronouns } = await memberFor(ctx, n.member_id); const plan = await planOf(ctx, n.member_id, i.goals ?? ((n.goal_links ?? []) as TickedGoal[]));
     return { m: { pronouns, data: { member, note: { type: (n._labels as Row)?.type ?? n.type, service_date: n.service_date, contact_method: (n._labels as Row)?.contact_method ?? n.contact_method, participants: n.participants, duration_minutes: n.duration_minutes }, care_plan: plan, other_sections_of_this_note: i.around, words_of_the_staff_member: i.words } }, ask: `Write the section "${i.label}" of a service note. Use care_plan to name goals, objectives and open actions correctly and to say what comes next. Goals ticked on this note come first. Never say that something in the plan was done or discussed unless the staff member’s words or another section say so. ${i.words ? 'Turn the staff member’s own words into clear sentences and keep every fact in them.' : 'They wrote no words for it. Draw it only from the other sections of this note.'} Write only what belongs in this section, from the staff member's side. Name the member by first name. What happened is in the past tense and in simple sentences. ${/plan|next/i.test(i.label) ? 'This section says what will be done next: who does what, and by when if a date is given. ' : ''} If the note says nothing for this section, return an empty text.` };
   }
   if (i.place === 'form') { const { member, pronouns } = await memberFor(ctx, i.member_id); if (!i.words) throw fieldError('words', 'Write or say a few words first.'); return { m: { pronouns, data: { member, words_of_the_staff_member: i.words, other_answers: i.around } }, ask: `Write the answer to "${i.label}" on a form, from the staff member's own words. Keep every fact in them.` }; }
@@ -90,9 +93,18 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
   if (!i.words) throw fieldError('words', 'Write or say a few words first.'); const { member, pronouns } = await memberFor(ctx, i.member_id); return { m: { pronouns, data: { member, agency: ctx.agency.name, words_of_the_staff_member: i.words, letter: i.around } }, ask: `Write "${i.label}" of a letter in plain language that an eighth grader can read, from the staff member's own words.` };
 }
 
-/** Numbers that the text has and the material does not: a date, an amount or a count that nobody gave. */
-export function newNumbers(text: string, given: unknown): string[] { const nums = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, '')); const known = new Set(nums(JSON.stringify(given))); for (const x of [...known]) if (Number(x) >= 13 && Number(x) <= 23) known.add(String(Number(x) - 12)); return [...new Set(nums(text).filter((x) => !known.has(x)))]; }
+const CLOCK = /(?<![\d:-])(\d{1,2}):([0-5]\d)(?::\d\d)?/g; const HOUR = /(?<![\d:-])(\d{1,2})\s*[ap]\.?\s*m\b/gi;
+/** Numbers that the text has and the material does not: a date, an amount, a count or a time of day that nobody gave. A time counts as a whole: 1:00 is not known because a 1 and a 00 stand somewhere.
+ *  The material is compared as the AI was given it, with its times in the agency's own zone. */
+export function newNumbers(text: string, given: unknown): string[] {
+  const nums = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, '')); const all = JSON.stringify(asSent(given)); const known = new Set(nums(all)); for (const x of [...known]) if (Number(x) >= 13 && Number(x) <= 23) known.add(String(Number(x) - 12));
+  const at = (h: string, m: string) => `${Number(h) % 12}:${m}`; const times = new Set([...[...all.matchAll(CLOCK)].map((m) => at(m[1]!, m[2]!)), ...[...all.matchAll(HOUR)].map((m) => at(m[1]!, '00'))]);
+  const wrong = [...text.matchAll(CLOCK)].filter((m) => !times.has(at(m[1]!, m[2]!))).map((m) => m[0]); return [...new Set([...wrong, ...nums(text.replace(CLOCK, ' ')).filter((x) => !known.has(x))])];
+}
 
+/** A curly mark makes a text message count double, so what may go as a text is written with straight ones. */
+export const straight = (t: string) => t.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+export const tooLong = (t: string, room: number): string[] => (t.length > room ? [`It has ${t.length} characters and at most ${room} can be sent. Write it shorter.`] : []);
 const LONG = 8000;
 const recordOf = (i: { place: string; record_id?: string | null }): ForRecord | null => (i.record_id && i.place === 'note' ? { object: 'note', id: i.record_id } : i.record_id && i.place === 'message' ? { object: 'conversation', id: i.record_id } : null);
 defineAction({
@@ -107,8 +119,10 @@ defineAction({
     const reader = readerOf(ctx); const around = Object.fromEntries(Object.entries(i.around ?? {}).filter(([, v]) => v.trim()).slice(0, 25)); if (i.place === 'note' && !i.words.trim() && !Object.keys(around).length) throw fieldError('words', 'Write or say a few words first.');
     const { m, ask } = await material(reader, { ...i, words: i.words.trim(), around }); const data = i.how === 'write' || !i.before ? m.data : { ...m.data, text_written_before: i.before };
     const how = i.how === 'shorter' ? ' Make the text written before about half as long and keep the facts that matter most.' : i.how === 'again' ? ' Write it in another way than the text written before.' : '';
-    const r = await generate(reader, { kind: `write_${i.place}`, about: recordOf(i), task: ask + how, form: '{"text": "the text for the field"}', material: { ...m, data }, schema: z.object({ text: z.string().max(LONG) }), check: (v) => { const bad = newNumbers(v.text, data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
-    if (!r.text.trim()) throw fieldError('words', 'There is not enough to write this from. Write or say a few words first.'); return { text: r.text.trim() };
+    // A text message has only so much room, and what is over it could not be sent.
+    const [w] = i.place === 'message' && i.around?.channel === 'sms' && i.member_id ? await query<{ lang: string | null }>(`select written_language as lang from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, i.member_id]) : [null]; const room = i.place === 'message' && i.around?.channel === 'sms' ? roomInText(messagingSettings(ctx.agency), langOf(w?.lang)) : null;
+    const r = await generate(reader, { kind: `write_${i.place}`, about: recordOf(i), task: ask + how + (room ? ` At most ${room} characters in all.` : ''), form: '{"text": "the text for the field"}', material: { ...m, data }, schema: z.object({ text: z.string().max(LONG) }), check: (v) => { const bad = newNumbers(v.text, data); return [...(bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []), ...(room ? tooLong(v.text, room) : [])]; } });
+    if (!r.text.trim()) throw fieldError('words', 'There is not enough to write this from. Write or say a few words first.'); return { text: room ? straight(r.text.trim()) : r.text.trim() };
   }, recordOf(i)),
 });
 

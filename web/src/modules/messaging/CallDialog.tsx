@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/api';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
 import { DateInput, PicklistInput } from '../../platform/FieldInput';
+import { AiText } from '../ai/AiText';
 import { errorText, type ThreadDetail } from './data';
 
 interface Values { direction: 'out' | 'in'; outcome: string; at: string; minutes?: number | null; number?: string; note?: string; consent_exception?: string }
@@ -31,7 +32,9 @@ export function CallDialog({ open, onClose, detail, onDone }: { open: boolean; o
         <Form.Item name="at" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput showTime /></Form.Item>
         <Form.Item name="number" label="Number"><Input maxLength={40} inputMode="tel" /></Form.Item>
         <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} precision={0} /></Form.Item>
-        <Form.Item name="note" label={declined && member && direction === 'out' ? 'Reason the member gave' : 'Notes'} rules={declined && member && direction === 'out' ? [{ required: true, whitespace: true, message: 'Reason the member gave is required.' }] : []}><Input.TextArea maxLength={4000} autoSize={{ minRows: 3, maxRows: 10 }} /></Form.Item>
+        {declined && member && direction === 'out'
+          ? <Form.Item name="note" label="Reason the member gave" rules={[{ required: true, whitespace: true, message: 'Reason the member gave is required.' }]}><Input.TextArea maxLength={4000} autoSize={{ minRows: 3, maxRows: 10 }} /></Form.Item>
+          : <AiText place="form" memberId={member ? detail.thread.member_id : null} name="note" field="call_note" label="Notes" rows={[3, 10]} max={4000} />}
         {asked && <Form.Item name="consent_exception" label="Why it took place" extra={asked} rules={[{ required: true, whitespace: true, message: 'Why it took place is required.' }]}><Input.TextArea maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>}
       </Form>
     </Modal>

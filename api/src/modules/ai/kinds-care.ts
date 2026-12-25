@@ -13,11 +13,12 @@ import { agencyPicklists, createRecord, getRecord } from '../../platform/engine.
 import { newVersion, updateGoalProgress } from '../clinical/careplans.js';
 import { createTask, sysUpdate } from '../clinical/common.js';
 import { toDay } from '../clinical/rules.js';
+import { langOf, roomInText } from '../messaging/rules.js';
 import { messagingSettings } from '../messaging/settings.js';
 import { goalFacts, noteFacts, taskFacts } from './facts.js';
 import { draftFor, draftKind, settle, type Found } from './drafts.js';
 import { generate } from './generate.js';
-import { memberFor, newNumbers, notesOf, planOf } from './write.js';
+import { memberFor, newNumbers, notesOf, planOf, straight, tooLong } from './write.js';
 
 type Row = Record<string, any>;
 const dayWords = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -117,20 +118,23 @@ draftKind('reply', {
   make: async (reader, f) => {
     const { threadFor } = await import('../messaging/service.js'); const thread = await threadFor(reader, f.record_id, 'view'); if (thread.sensitive) return null; const { member, pronouns } = await memberFor(reader, f.member_id);
     const last = (await query<Row>(`select id::text, direction, channel, body, created_at from msg_message where agency_id = $1 and thread_id = $2 and direction in ('in', 'out') order by created_at desc limit 8`, [reader.agency.id, f.record_id])).reverse(); const theirs = last.at(-1); if (!theirs?.body?.trim()) return null;
+    // “Ok” and “thank you” end a conversation. Nobody has to answer them.
+    if (/^(ok(ay)?|k|thanks?( you)?|thank u|ty|great|got it|perfect|gracias|muchas gracias|est[aá] bien|de acuerdo|listo)[\s.!👍🙏]*$/iu.test(theirs.body.trim())) return null;
     // A reply that no channel could carry is not prepared: the person would have nowhere to send it.
     const { channelOptions, participantsOf } = await import('../messaging/service.js'); const people = await participantsOf(f.record_id); const ways = await channelOptions(reader.agency, thread, people.find((p) => p.kind !== 'staff' && p.is_primary) ?? people.find((p) => p.kind !== 'staff') ?? null);
-    if (!ways.options.some((o) => o.channel !== 'note' && o.available)) return null;
-    // Where texts must use approved wording, nobody could send this one.
-    if (theirs.channel === 'sms' && !messagingSettings(reader.agency).freeTextSms) return null;
+    if (!ways.options.some((o) => o.channel !== 'note' && o.available && !o.typed)) return null;
     const next = await query<Row>(`select title, start_at from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null and start_at > $3 and coalesce(status, 'scheduled') in ('scheduled', 'confirmed') order by start_at limit 2`, [reader.agency.id, f.member_id, now()]);
-    const data = { member, agency: reader.agency.name, staff_first_name: reader.user.name.split(' ')[0], conversation_oldest_first: last.map(({ id: _i, ...m }) => ({ ...m, direction: m.direction === 'in' ? 'from the member' : 'from the agency' })), next_appointments: next };
-    const r = await generate(reader, { kind: 'draft_reply', material: { data, pronouns }, schema: Reply, task: 'Write a reply to the member’s last message for the staff member to start from. Plain and warm, at most five short sentences, in the language of the member’s last message. Repeat no health detail that the member did not write. Promise nothing and confirm nothing that the data does not show. When an answer needs a fact that is not here, leave a gap in square brackets. If the message suggests danger to someone, write only a short reply that asks them to call 911 or 988 now and says that staff will call.', form: '{"text": "the reply"}', check: (x) => { const bad = newNumbers(x.text, data).filter((k) => !['911', '988'].includes(k)); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
-    const at = new Date(theirs.created_at as string).toLocaleString('en-US', { timeZone: reader.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); return { title: 'Reply to a message', made_from: `Message received ${at}`, content: { text: r.text, message: theirs.body, facts: [{ label: `The member’s message, ${at}`, path: null, known: 'member_reported' as const }, ...(next.length ? [{ label: count(next.length, 'next appointment'), path: null, known: 'staff_entered' as const }] : [])] } };
+    const [w] = await query<{ written_language: string | null }>(`select written_language from o_member where agency_id = $1 and id = $2`, [reader.agency.id, f.member_id]);
+    // A text has only so much room, and what is over it could not be sent.
+    const room = theirs.channel === 'sms' ? roomInText(messagingSettings(reader.agency), langOf(w?.written_language)) ?? 1500 : 1500;
+    const data = { today: dayIn(reader.agency.timezone, now()), member, agency: reader.agency.name, staff_first_name: reader.user.name.split(' ')[0], conversation_oldest_first: last.map(({ id: _i, ...m }) => ({ ...m, direction: m.direction === 'in' ? 'from the member' : 'from the agency' })), next_appointments: next };
+    const r = await generate(reader, { kind: 'draft_reply', material: { data, pronouns }, schema: Reply, task: `Write a reply to the member’s last message for the staff member to start from. Plain and warm, at most five short sentences, in the language of the member’s last message. Repeat no health detail that the member did not write. Promise nothing and confirm nothing that the data does not show. When an answer needs a fact that is not here, leave a gap in square brackets. If the message suggests danger to someone, write only a short reply that asks them to call 911 or 988 now and says that staff will call.${room < 1500 ? ` At most ${room} characters in all.` : ''}`, form: '{"text": "the reply"}', check: (x) => { const bad = newNumbers(x.text, data).filter((k) => !['911', '988'].includes(k)); return [...(bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []), ...tooLong(x.text, room)]; } });
+    const at = new Date(theirs.created_at as string).toLocaleString('en-US', { timeZone: reader.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); return { title: 'Reply to a message', made_from: `Message received ${at}`, content: { text: theirs.channel === 'sms' ? straight(r.text) : r.text, message: theirs.body, facts: [{ label: `The member’s message, ${at}`, path: null, known: 'member_reported' as const }, ...(next.length ? [{ label: count(next.length, 'next appointment'), path: null, known: 'staff_entered' as const }] : [])] } };
   },
 });
 defineAction({ name: 'use_ai_draft', title: 'Use an AI draft', effect: 'change', permission: [], description: 'Marks a prepared reply or summary as used. The person sends or files the text themselves.', input: z.object({ id: z.uuid().describe('The draft.') }), run: async (ctx: Ctx, i) => {
   const d = await draftFor(ctx, i.id);
-  if (d.kind === 'reply' && !ctx.can('messaging.spanish_review')) {
+  if (['reply', 'missed'].includes(d.kind) && !ctx.can('messaging.spanish_review')) {
     const [m] = d.member_id ? await query<{ written_language: string | null }>(`select written_language from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, d.member_id]) : [];
     if (isSpanishDraft(String(d.content.text ?? ''), m?.written_language)) throw forbidden('A Spanish draft is used by a reviewer your agency names as qualified in Spanish. Ask one to review it, or write the reply yourself.');
   }

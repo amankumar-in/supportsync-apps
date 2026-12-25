@@ -42,11 +42,14 @@ const RULES = `You write for staff of a California community care agency inside 
 export interface Material { /** What is sent, by name. */ data: Record<string, unknown>; /** False when a member in it has no pronouns on the record. */ pronouns: boolean; /** Used to pick a stable user key for the provider. */ zone?: string }
 const jsonIn = (text: string): unknown => { const a = text.indexOf('{'); const b = text.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('no JSON'); return JSON.parse(text.slice(a, b + 1)); };
 const LIMIT = 60_000;
+const sent = new WeakMap<object, unknown>();
+/** The material as it was sent: times in the agency's zone, and without what never leaves. A check compares with this, not with what the database holds. */
+export const asSent = (given: unknown): unknown => (typeof given === 'object' && given !== null ? sent.get(given) ?? given : given);
 
 /** Asks once, checks the shape and the wording, and sends it back once or twice when something is wrong. `check` names problems in plain words for the model. */
 export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal; /** The record the text is for. */ about?: ForRecord | null }): Promise<T> {
   const scope = scopeNow(); if (scope && tagsOf(scope) !== '' && !tagsForAi().length) throw new Error('An AI place reads its records inside closedToAi()');
-  const feature = featureOf(i.kind); await assertAssistant(ctx, feature); await assertPace(ctx.agency.id, ctx.user.id); await assertAiOn(ctx.agency.id, feature); await assertMembersOn(ctx.agency.id, feature); const zone = ctx.agency.timezone; const data = JSON.stringify(forModel(i.material.data, zone) ?? {}).slice(0, LIMIT);
+  const feature = featureOf(i.kind); await assertAssistant(ctx, feature); await assertPace(ctx.agency.id, ctx.user.id); await assertAiOn(ctx.agency.id, feature); await assertMembersOn(ctx.agency.id, feature); const zone = ctx.agency.timezone; const seen = forModel(i.material.data, zone) ?? {}; sent.set(i.material.data, seen); const data = JSON.stringify(seen).slice(0, LIMIT);
   const messages: ChatMessage[] = [{ role: 'system', content: RULES }, { role: 'user', content: `${i.task}\n\nAnswer in this form:\n${i.form}\n\nData from the app:\n${data}` }];
   const run = await startRun({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key, kind: i.kind, about: i.about, restricted: tagsForAi().length > 0 });
   if (tagsForAi().length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', object: i.about?.object ?? 'agency', recordId: i.about?.id ?? ctx.agency.id, summary: `AI read an opened restricted record: ${tagsForAi().map((t) => SENSITIVE_TAGS[t as keyof typeof SENSITIVE_TAGS] ?? t).join(', ')}`, restricted: true, ip: ctx.ip, userAgent: ctx.userAgent });

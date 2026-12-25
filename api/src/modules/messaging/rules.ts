@@ -270,6 +270,12 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
   return { subject: (options.subject ?? '').trim() || (lang === 'es' ? `Un mensaje de ${name}` : `A message from ${name}`), body: text + footer };
 }
 
+/** How many characters of a person's own words fit in a text of this agency, once the sender's name, the number to call and the way to stop are added. Null without a limit. */
+export function roomInText(agency: { displayName: string; helpPhone: string | null; maxSmsLength: number | null }, lang: Lang): number | null {
+  if (agency.maxSmsLength === null) return null; const added = composeOutside('sms', 'operational', 'x.', { agencyName: agency.displayName, lang }).body.length - 2; const call = agency.helpPhone ? ` Call ${agency.helpPhone}.`.length + (lang === 'es' ? 5 : 0) : 0;
+  return Math.max(60, agency.maxSmsLength - added - call);
+}
+
 // ---------- What a person agreed to ----------
 
 /** What a text can be about. An agreement names these, one by one, for one number. `given`: may also go to a number the person gave for their care, without a written agreement; that list is an

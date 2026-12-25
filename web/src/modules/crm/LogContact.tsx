@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, InputNumber, Select } from 'antd';
 import { useEffect, useState } from 'react';
+import { AiTextItem } from '../ai/AiTextItem';
 import { ApiError, api } from '../../lib/api';
 import { formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -64,7 +65,7 @@ export function LogContact({ object, id, dialed, onClose }: { object: string; id
           {(type === 'call' || IN_PERSON.includes(type)) && <Form.Item name="minutes" label="Minutes"><InputNumber className="ss-full" min={0} max={600} precision={0} /></Form.Item>}
         </div>
         <Form.Item name="subject" label="Subject"><Input maxLength={300} /></Form.Item>
-        <Form.Item name="body" label="Notes" extra={object === 'lead' ? undefined : 'Leave out member details'}><Input.TextArea autoSize={{ minRows: 3, maxRows: 12 }} maxLength={50000} /></Form.Item>
+        <AiTextItem name="body" label="Notes" extra={object === 'lead' ? undefined : 'Leave out member details'} rows={3} maxRows={12} maxLength={50000} />
         {people.length > 0 && <Form.Item name="also" label="Also show on"><Select mode="multiple" placeholder="Select" showSearch={searchBox(people.length)} options={people.map((r) => ({ value: r.id, label: `${r.name}, ${r.kind.toLowerCase()}` }))} /></Form.Item>}
         <Form.Item name="next_on" label="Next follow-up"><DateInput /></Form.Item>
       </Form>

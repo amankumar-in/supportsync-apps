@@ -9,6 +9,7 @@ import { switchedOff } from '../platform-console/switches.js';
 
 export const DRAFT_KINDS = {
   care_plan: 'Care plan updates', visit: 'Visit summaries', reply: 'Replies to messages', renewal: 'Renewal forms', stay: 'Hospital follow-up', denial: 'Denied and rejected claims', closing: 'Closing summaries', report: 'Required reports',
+  since: 'Since you were last here', missed: 'Messages after a missed visit',
 } as const;
 export type DraftKind = keyof typeof DRAFT_KINDS; const KEYS = Object.keys(DRAFT_KINDS) as [DraftKind, ...DraftKind[]];
 export interface AiSettings { drafts: Record<DraftKind, boolean> }

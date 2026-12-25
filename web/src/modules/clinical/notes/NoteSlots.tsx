@@ -13,6 +13,7 @@ import { searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Facts, Status } from '../../../ui/Page';
 import { WriteWithAi } from '../../ai/WriteWithAi';
+import { DoneAtVisit } from './DoneAtVisit';
 import { FormRenderer } from '../FormRenderer';
 import { tr, type FormDefinition, type FormEvaluation, type FormField } from '../forms-eval';
 import { usePickLabel } from '../shared';
@@ -117,9 +118,9 @@ export function writePart(editor: Core, key: string, words: string): void {
 }
 const NAMES: Record<string, string> = { narrative: 'Narrative', member_response: 'Member response', plan: 'Plan' };
 function TextHead({ editor, field, title, help, needed, small }: { editor: Core; field: string; title: string; help?: ReactNode; needed?: string; small?: boolean }) {
-  const { note, writer, edit, marks } = useTools(); const key = partKey(note.id, field); const words = useEditorState({ editor, selector: ({ editor: e }) => { let out = ''; e.state.doc.forEach((n) => { if (n.type.name === 'part' && n.attrs.key === key) out = plainOf((n.toJSON() as { content?: never[] }).content ?? []); }); return out; } });
+  const { note, writer, edit, marks, goals } = useTools(); const key = partKey(note.id, field); const words = useEditorState({ editor, selector: ({ editor: e }) => { let out = ''; e.state.doc.forEach((n) => { if (n.type.name === 'part' && n.attrs.key === key) out = plainOf((n.toJSON() as { content?: never[] }).content ?? []); }); return out; } });
   const name = field.startsWith('content.') ? field.slice(8) : field; const mark = marks[name] ?? (field.startsWith('content.') ? marks.content : undefined); const head = small ? <h3 className="nt-question">{title}</h3> : <h2>{title}</h2>;
-  return <>{edit && writer ? <WriteWithAi {...writer} textOnly field={name} name={title} value={words} onChange={(v) => writePart(editor, key, v)} label={head} className="nt-ai">{null}</WriteWithAi> : head}{help}{edit && mark && <p className="nt-mark">{mark}</p>}{edit && needed && !words && <p className="nt-need"><Icon name="warning" />{needed}</p>}</>;
+  return <>{edit && writer ? <WriteWithAi {...writer} textOnly field={name} name={title} value={words} onChange={(v) => writePart(editor, key, v)} label={head} className="nt-ai">{null}</WriteWithAi> : head}{help}{edit && mark && <p className="nt-mark">{mark}</p>}{edit && field === 'narrative' && <DoneAtVisit noteId={note.id} goals={(note.goal_links ?? []).map((l) => goals?.find((g) => g.id === l.goal_id)?.goal ?? '').filter(Boolean)} empty={!words.trim()} onText={(v) => writePart(editor, key, v)} />}{edit && needed && !words && <p className="nt-need"><Icon name="warning" />{needed}</p>}</>;
 }
 
 function Fields({ keys }: { keys: string[] }) {

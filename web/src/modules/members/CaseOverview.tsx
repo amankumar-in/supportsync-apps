@@ -3,7 +3,7 @@
 // due as one strip, what is coming, the team. Each fact stands once: where the case stands is in the head, what is in the way stands under the head (InTheWay),
 // what happened is the activity beside the page. Everything else of the case has its own part: the case's facts and dates under Case details (CaseFacts),
 // authorizations and plan forms under Coverage and billing, care gaps under Care.
-import { VisitPrepared } from '../ai/Drafts';
+import { SinceLast, VisitPrepared } from '../ai/Drafts';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -125,6 +125,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}
       <dl className="pg-panel ov-now">{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.late ? 'is-late' : undefined}>{f.value}</dd>{f.note && <dd className="ov-note">{f.note}</dd>}</div>)}</dl>
+      <SinceLast memberId={d.member.id} />
       <VisitPrepared memberId={d.member.id} short />
       <Panel title="Coming up" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {coming.length === 0 ? <p className="ov-none">{d.lead ? 'Nothing else is open' : 'No open tasks'}</p> : (
