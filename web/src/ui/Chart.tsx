@@ -58,7 +58,8 @@ export function Chart({ kind, points: all, height, words, short, order, whole = 
   const cats = useMemo(() => { const has = new Set(points.map((p) => p.x)); return order ? [...new Set(order)].filter((x) => has.has(x)) : [...has]; }, [points, order]);
   const series = useMemo(() => (round ? cats : [...new Set(points.map((p) => p.series))]), [points, cats, round]);
   const many = allSeries.length > 1; const legend = many && kind !== 'funnel' && kind !== 'scatter';
-  const colorClass = many && !round && allSeries.every((s) => AGE.test(s)) ? stepColor(allSeries.length) : plainColor;
+  // One series is drawn in the second color of the tokens, the coral of the app; several keep the order of the tokens.
+  const colorClass = many && !round && allSeries.every((s) => AGE.test(s)) ? stepColor(allSeries.length) : many ? plainColor : () => 'is-c2';
   const seriesAt = new Map(allSeries.map((s, i) => [s, i])); const slotAt = new Map(series.map((s, i) => [s, i])); const catAt = new Map(cats.map((c, i) => [c, i]));
   const room = height - (legend ? 28 : 0);
 

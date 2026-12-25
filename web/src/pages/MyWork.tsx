@@ -12,7 +12,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { act } from '../lib/act';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 import { Count, Panel } from '../ui/Page';
 import { Face } from '../ui/Face';
 import { act as ask } from '../modules/cards/data';
@@ -62,7 +62,7 @@ function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; gr
   const most: Partial<Record<When, { own: number; ready: number }>> = {}; const sections: Array<P & { few: B[] }> = []; let left = room ?? 0;
   for (const p of parts) {
     if (room === null) { if (p.own.length || p.ready.length || p.grouped.length) sections.push({ ...p, few: shownOf(p) }); continue; }
-    const own = Math.min(left, p.own.length); left -= own; const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length;
+    const own = p.own.length; left = Math.max(0, left - own); /* a line that stands for a list is never left out: the heading's number is read from them */ const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length;
     most[p.g.key] = { own, ready }; if (own || ready || few.length) sections.push({ ...p, few });
   }
   return { sections, most };
@@ -168,6 +168,10 @@ const apart = (title: string) => {
   return { words: title.replace(found[0], noun && !title.toLowerCase().includes(noun.split(' ').at(-1)!) ? ` ${noun}` : ''), number: found[0].trim() };
 };
 
+/** The sign of a line that has no face, by what it is about. */
+const signOf = (i: Item): IconName => (({ records_request: 'file', privacy_incident: 'shield', grievance: 'chat', compliance_duty: 'flag' } as Record<string, IconName>)[String(i.row.kind)] ?? (i.section === 'clocks' ? 'late' : 'tasks'));
+const signAt = (to: string): IconName => (to.startsWith('/billing') ? 'billing' : to.startsWith('/compliance') ? 'shield' : to.startsWith('/notes') ? 'note' : 'list');
+
 export function MyWork() {
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -181,7 +185,7 @@ export function MyWork() {
   const place = useRef<HTMLDivElement>(null); const landed = useRef(false);
   useEffect(() => { if (onlyLate && !landed.current && place.current) { landed.current = true; place.current.scrollIntoView({ block: 'start' }); } });
   const [openKey, setOpenKey] = useState<string | null>(null); const [bundleKey, setBundleKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
-  const gaps = useGaps();
+  const gaps = useGaps(); const late = useLate();
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
   const { lines, loading } = useLines(); const unread = useUnread(); const { failed } = unread;
   const work = useMyWork();
@@ -244,7 +248,7 @@ export function MyWork() {
   const item = (i: Item, g: When) => (
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
-                  {i.who ? <Face name={i.who} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
+                  {i.who ? <Face name={i.who} size="small" /> : <span className="mw-sign"><Icon name={signOf(i)} size={16} /></span>}
                   <span className="dy-what"><span>{apart(privacy ? hideName(i.title, i.row.first_name, i.row.last_name, i.row.named) : i.title).words}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, apart(i.title).number, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
                   <span className="dy-date">{date(i, g)}</span>
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />
@@ -255,14 +259,14 @@ export function MyWork() {
   /** Each member once, however many pieces of the work are theirs. */
   const names = (list: Item[]) => { const all = [...new Set(list.map((i) => i.who))]; return all.slice(0, 3).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : ''); };
   const date = (i: Item, g: When) => (i.tag ? i.tag : !i.when ? null : g === 'today' ? 'Today' : dayjs(i.when).format(g === 'week' ? 'ddd, MMM D' : 'MMM D'));
-  const total = all.length + lines.length + drafts.length;
+  const inLists = lines.reduce((n, l) => n + l.count, 0); const total = all.length + inLists + drafts.length;
   // Home names the few most pressing lines; the whole list is one press away, at an address of its own.
   const parts = WHEN.filter((g) => !onlyLate || g.key === 'late').map((g) => {
-    const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' || onlyLate ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
+    const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' || onlyLate ? lines.flatMap((l) => { const late = Math.min(l.late, l.count); const n = g.key === 'late' ? late : g.key === 'today' ? l.count - late : 0; return n > 0 ? [{ ...l, n }] : []; }) : [];
     const ready = g.key === 'today' && (kind === 'all' || kind === 'other') ? drafts : [];
     return { g, rows, own, ready, grouped: bundle(rows) };
   });
-  const lateOfLists = lines.reduce((n, l) => n + Math.min(l.late, l.count), 0); const lateCount = all.filter((i) => whenOf(i) === 'late').length + lateOfLists;
+  const lateCount = all.filter((i) => whenOf(i) === 'late').length + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
   const { sections, most } = pick(parts, everything ? null : MOST, (p) => (more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
   const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
   // Nothing to say is said once, under the greeting.
@@ -270,16 +274,17 @@ export function MyWork() {
   return (
     <div ref={place} className="mw-place">
     <Panel
-      title={onlyLate ? 'Late' : 'Waiting for you'} count={failed ? undefined : (onlyLate ? lateCount : kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
+      title={onlyLate ? 'Late' : 'Waiting for you'} count={failed ? undefined : (onlyLate ? lateCount : kind === 'all' ? total : shown.length + (kind === 'other' ? inLists : 0)) || undefined} flush
       extra={!onlyLate && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
     >
       {/* first, so that nobody reads the list as the whole of it */}
+      {onlyLate && late && <p className="hm-kinds">{late.words}</p>}
       {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={unread.retry}>Try again</Button>} /></div>}
       {sections.map(({ g, rows, own, ready, grouped, few }) => {
         return (
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
-            <h3>{g.label}<Count n={rows.length + (g.key === 'late' ? lateOfLists : own.length + ready.length)} tone={g.key === 'late' ? 'late' : undefined} /></h3>
-            {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{!onlyLate && l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{onlyLate ? Math.min(l.late, l.count) : l.count}</span><Icon name="right" size={12} /></Link>)}
+            <h3>{g.label}<Count n={rows.length + own.reduce((n, l) => n + l.n, 0) + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
+            {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name={signAt(l.to)} size={16} /></span><span className="dy-what"><span>{l.label}</span></span><span className="dy-date">{l.n}</span><Icon name="right" size={12} /></Link>)}
             {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {((t) => t.charAt(0).toLowerCase() + t.slice(1))(privacy && d.member ? hideName(d.title, d.member) : d.title)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
             {few.map((l) => {
               if (!isBundle(l)) return item(l, g.key);
@@ -287,10 +292,10 @@ export function MyWork() {
               return (
                 <div key={l.key} className={open ? 'mw-item mw-bundle is-open' : 'mw-item mw-bundle'}>
                   <button type="button" aria-expanded={open} onClick={() => setBundleKey(open ? null : at)}>
-                    {l.member ? <Face name={l.member} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
+                    {l.member ? <Face name={l.member} size="small" /> : <span className="mw-sign"><Icon name={l.members ? 'members' : signOf(l.items[0]!)} size={16} /></span>}
                     <span className="dy-what"><span>{l.member ?? (privacy ? hideName(l.title, ...l.items.flatMap((i) => [i.row.first_name, i.row.last_name, i.row.named])) : l.title)}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name, l.items[0]!.row.named) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
                     {/* where every member's piece is late, the heading says so and the count of members is enough */}
-                    <span className="dy-date">{late > 1 ? (l.members && late === l.items.length ? null : `${late} late`) : date(l.items[0]!, g.key)}</span>
+                    <span className="dy-date">{(() => { const first = l.items.map((i) => i.when).filter(Boolean).sort()[0]; return first ? date({ ...l.items[0]!, when: first, tag: null }, g.key) : date(l.items[0]!, g.key) ?? (late > 1 ? `${late} late` : null); })()}</span>
                     <Icon name={open ? 'up' : 'down'} size={12} />
                   </button>
                   {open && <div className="mw-pieces">{l.items.map((i) => item(i, g.key))}</div>}
