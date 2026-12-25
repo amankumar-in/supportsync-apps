@@ -10,10 +10,13 @@ import { Popover, Typography } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { canDrag } from '../actions';
 import { cv, cx } from '../dyncss';
+import { useAgencyZone } from '../../../lib/meta';
+import { Icon } from '../../../ui/Icon';
 import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
 import type { CalendarInfo, CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
-import { chipDetail, chipTime, eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
+import { EntryCard } from './EntryCard';
+import { chipDetail, visitOpen, visitTime, eventClasses, eventLabel, eventTitle, type LookContext, entryProps, memberName } from './appearance';
 import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
 export interface GridColumn {
@@ -76,6 +79,20 @@ function inColumn(event: CalEvent, column: GridColumn, mode: ColumnMode): boolea
   return true;
 }
 
+// A tap ends before its click. What the tap opens would take that click itself and close again, so it opens with the click.
+function afterTap(run: () => void) {
+  let done = false;
+  const go = (e?: Event) => {
+    if (done) return;
+    done = true; window.removeEventListener('click', go, true); e?.stopPropagation(); e?.preventDefault(); run();
+  };
+  window.addEventListener('click', go, true);
+  window.setTimeout(() => go(), 400);
+}
+
+// A card on hover is for a pointer; a finger taps and gets the panel.
+const canHover = typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
+
 export function TimeGrid(props: Props) {
   const { mode, columns, events, holidays, tasks, workingHours, hoursFor, look, hourHeight, rowsPerHour, secondaryTz, quick, quickContent, onQuickClose, onCreate, onOpen, onMove } = props;
   const { tz, format } = look;
@@ -85,6 +102,8 @@ export function TimeGrid(props: Props) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [allDayOpen, setAllDayOpen] = useState(false);
+  // The day's tasks stand as a count until asked for: the top of the day belongs to the appointments.
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const today = todayIn(tz);
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
@@ -137,7 +156,7 @@ export function TimeGrid(props: Props) {
     }
     const items: BannerItem[] = [
       ...holidays.map((holiday) => ({ kind: 'holiday' as const, holiday })),
-      ...[...events, ...tasks.filter((t) => t.all_day)].filter((e) => !isTimedOnGrid(e)).map((event) => ({ kind: 'event' as const, event })),
+      ...[...events, ...(tasksOpen ? tasks.filter((t) => t.all_day) : [])].filter((e) => !isTimedOnGrid(e)).map((event) => ({ kind: 'event' as const, event })),
     ];
     const range = (item: BannerItem) => {
       if (item.kind === 'holiday') return { first: diffDays(firstDay, item.holiday.start_date), last: diffDays(firstDay, item.holiday.end_date) };
@@ -151,7 +170,9 @@ export function TimeGrid(props: Props) {
       return { first: a < columnDays[0]! ? -1 : first, last: b > columnDays[columnDays.length - 1]! ? columnDays.length : last, clipFirst: first, clipLast: last };
     };
     return packBanners(items, range, columns.length, (x, y) => (x.kind === 'holiday' ? -1 : y.kind === 'holiday' ? 1 : 0));
-  }, [mode, events, tasks, holidays, columns, firstDay, columnDays, tz]);
+  }, [mode, events, tasks, tasksOpen, holidays, columns, firstDay, columnDays, tz]);
+  const taskCounts = useMemo(() => (mode === 'days' ? columns.map((c) => tasks.filter((t) => t.all_day && (t.start_date ?? dayOf(t.start_at, tz)) === c.day).length) : columns.map(() => 0)), [mode, columns, tasks, tz]);
+  const hasTasks = taskCounts.some((n) => n > 0);
   const bannerRows = banners.reduce((max, b) => Math.max(max, b.row + 1), 0);
   const maxCollapsed = 3;
   const collapsed = !allDayOpen && bannerRows > maxCollapsed;
@@ -164,18 +185,23 @@ export function TimeGrid(props: Props) {
 
   // ----- Scrolling: open at the current time (or 7 am) -----
   const scrolledFor = useRef<string>('');
+  const agencyZone = useAgencyZone();
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const key = `${columns.length}:${firstDay}:${hourHeight}`;
     if (scrolledFor.current === key) return;
+    const showsToday = columns.some((c) => c.day === today);
     const keepMinute = scrolledFor.current ? (el.scrollTop + el.clientHeight / 2) / (hourHeight / 60) : null;
     scrolledFor.current = key;
-    const showsToday = columns.some((c) => c.day === today);
-    // Open on the hour before now (or 7 am), so an hour label and the first entries are not cut off.
-    const minute = keepMinute ?? (showsToday ? Math.max(0, Math.floor((minuteOf(Date.now(), tz) - 90) / 60) * 60 - 10) : 7 * 60 - 10);
+    // Open on today at the visit that is going on or comes next, else at the present hour; other days at their earliest visit.
+    const inSight = events.filter((e) => e.kind === 'appointment' && isTimedOnGrid(e) && columns.some((c) => c.day === dayOf(e.start_at, tz)));
+    const ahead = inSight.filter((e) => dayOf(e.start_at, tz) === today && new Date(e.end_at).getTime() > Date.now()).map((e) => minuteOf(e.start_at, tz));
+    const starts = inSight.map((e) => minuteOf(e.start_at, tz));
+    const first = showsToday ? (ahead.length ? Math.min(...ahead) : minuteOf(Date.now(), tz)) : starts.length ? Math.min(...starts) : 8 * 60;
+    const minute = keepMinute ?? Math.max(0, first - 40);
     el.scrollTop = keepMinute !== null ? Math.max(0, minute * (hourHeight / 60) - el.clientHeight / 2) : minute * (hourHeight / 60);
-  }, [columns, firstDay, hourHeight, today, tz]);
+  }, [columns, firstDay, hourHeight, today, tz, events]);
 
   // ----- Geometry -----
   const pointAt = useCallback((clientX: number, clientY: number) => {
@@ -217,23 +243,25 @@ export function TimeGrid(props: Props) {
   const finish = useCallback((cancel: boolean) => {
     stopAutoScroll();
     const d = dragRef.current;
+    const byFinger = start.current?.pointer === 'touch';
     setBoth(null);
     start.current = null;
     if (!d || cancel) return;
+    const act = (run: () => void) => (byFinger && !d.moved ? afterTap(run) : run());
     const column = (i: number) => columns[i]!;
     if (d.kind === 'create') {
       const a = Math.min(d.anchor, d.current); let b = Math.max(d.anchor, d.current);
       if (!d.moved) b = a + 0; // a plain click: the page applies the default length
       const col = column(d.col);
-      onCreate({
+      act(() => onCreate({
         columnKey: col.key, all_day: false,
         start_at: instantAt(col.day, a, tz).toISOString(), end_at: instantAt(col.day, b, tz).toISOString(),
         staff_id: col.staffId ?? undefined, room_id: col.roomId ?? undefined, calendar_id: col.calendarId ?? undefined,
-      });
+      }));
       return;
     }
     if (d.kind === 'move') {
-      if (!d.moved) { onOpen(d.event); return; }
+      if (!d.moved) { act(() => onOpen(d.event)); return; }
       const from = column(d.fromCol); const to = column(d.col);
       const dayShift = mode === 'days' ? diffDays(from.day, to.day) : 0;
       const shift = dayShift * DAY + d.delta;
@@ -256,14 +284,14 @@ export function TimeGrid(props: Props) {
       return;
     }
     if (d.kind === 'resize') {
-      if (!d.moved) { onOpen(d.event); return; }
+      if (!d.moved) { act(() => onOpen(d.event)); return; }
       const col = column(d.col);
       const end = instantAt(col.day, d.end, tz);
       if (end.getTime() !== new Date(d.event.end_at).getTime()) onMove(d.event, { end_at: end.toISOString() }, false);
       return;
     }
     if (d.kind === 'banner') {
-      if (!d.moved) { onOpen(d.event); return; }
+      if (!d.moved) { act(() => onOpen(d.event)); return; }
       const shift = mode === 'days' ? diffDays(column(d.fromDay).day, column(d.toDay).day) : 0;
       const e = d.event;
       const change: Parameters<Props['onMove']>[1] = {};
@@ -295,6 +323,9 @@ export function TimeGrid(props: Props) {
       else if (d.kind === 'move') setBoth({ ...d, col: p.col, delta: snap(p.minute - d.grabMinute), moved: true, copy: ev.altKey });
       else if (d.kind === 'resize') { const startMin = minuteOf(d.event.start_at, tz); const sameDay = dayOf(d.event.start_at, tz) === columns[d.col]!.day; setBoth({ ...d, end: clamp(snap(p.minute), sameDay ? startMin + 15 : 15, DAY), moved: true }); }
     };
+    // An entry picked up by a finger follows it: the page must not scroll under it.
+    const hold = (ev: TouchEvent) => { if (start.current?.pointer === 'touch' && start.current.armed && ev.cancelable) ev.preventDefault(); };
+    window.addEventListener('touchmove', hold, { passive: false });
     const up = () => finish(false);
     const cancel = () => finish(true);
     const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') finish(true); };
@@ -302,7 +333,7 @@ export function TimeGrid(props: Props) {
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
     window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); window.removeEventListener('keydown', key); };
+    return () => { window.removeEventListener('touchmove', hold); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); window.removeEventListener('keydown', key); };
   }, [drag, finish, pointAt, bannerDayAt, tz, columns]);
 
   const begin = (ev: React.PointerEvent, next: Drag) => {
@@ -383,7 +414,7 @@ export function TimeGrid(props: Props) {
   const hh = cv.num('hh', hourHeight);
   const rows = cv.num('rows', rowsPerHour);
   const nowMinute = minuteOf(now, tz);
-  const timeLabel = (minutes: number, zone: string) => (zone === tz ? clock(minutes, format, true) : clock(minuteOf(instantAt(firstDay, minutes, tz), zone), format, true));
+  const timeLabel = (minutes: number, zone: string) => (zone === tz ? clock(minutes, format) : clock(minuteOf(instantAt(firstDay, minutes, tz), zone), format));
 
   const work = (column: GridColumn) => {
     const who = mode === 'staff' ? column.staffId : mode === 'days' ? hoursFor : mode === 'calendars' ? (column.calendar?.type === 'personal' ? column.calendar.staff_id : null) : null;
@@ -439,8 +470,8 @@ export function TimeGrid(props: Props) {
     if (mode === 'days') {
       return (
         <div key={column.key} className={cx('cal-tg-colhead', isToday && 'is-today')} >
-          <span className="cal-tg-dayname">{dayName(column.day, true).toUpperCase()}</span>
           <button type="button" className="cal-tg-daynum" onClick={() => props.onDayClick?.(column.day)} aria-label={`Open ${dayName(column.day)} ${column.day} in Day view`}>{dayNumber(column.day)}</button>
+          <span className="cal-tg-dayname">{dayName(column.day, colWidth < 130)}</span>
           {props.showWeekNumbers && index === 0 && <span className="cal-tg-weeknum">W{weekNumber(column.day)}</span>}
         </div>
       );
@@ -478,26 +509,26 @@ export function TimeGrid(props: Props) {
       <div className="cal-tg-head">
         <div className="cal-tg-corner">
           {secondaryTz && <span className="cal-tg-zone">{zoneLabel(secondaryTz, instantAt(firstDay, 720, tz))}</span>}
-          <span className="cal-tg-zone">{zoneLabel(tz, instantAt(firstDay, 720, tz))}</span>
+          {(secondaryTz || tz !== agencyZone) && <span className="cal-tg-zone">{zoneLabel(tz, instantAt(firstDay, 720, tz))}</span>}
         </div>
         <div className="cal-tg-colheads">{columns.map(header)}</div>
       </div>
 
-      <div className={cx('cal-tg-allday', bannerRows === 0 && 'is-empty')}>
+      <div className={cx('cal-tg-allday', bannerRows === 0 && !hasTasks && 'is-empty')}>
         <div className="cal-tg-corner cal-tg-allday-label">
           {bannerRows > maxCollapsed && (
-            <button type="button" className="cal-tg-expand" onClick={() => setAllDayOpen((v) => !v)} aria-expanded={allDayOpen} aria-label={allDayOpen ? 'Show fewer all-day entries' : 'Show all all-day entries'}>{allDayOpen ? '▴' : '▾'}</button>
+            <button type="button" className="cal-tg-expand" onClick={() => setAllDayOpen((v) => !v)} aria-expanded={allDayOpen} aria-label={allDayOpen ? 'Show fewer all-day entries' : 'Show all all-day entries'}><Icon name={allDayOpen ? 'up' : 'down'} size={12} /></button>
           )}
         </div>
         <div
-          ref={bannerRef} className={cx('cal-tg-banners', cv.num('brows', Math.max(1, collapsed ? maxCollapsed : bannerRows)))}
+          ref={bannerRef} className={cx('cal-tg-banners', cv.num('brows', Math.max(1, (collapsed ? maxCollapsed : bannerRows) + (hasTasks ? 1 : 0))))}
           onDoubleClick={(ev) => {
-            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner')) return;
+            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner, .cal-tg-tasks')) return;
             const c = columns[bannerDayAt(ev.clientX)]!;
             onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, calendar_id: c.calendarId ?? undefined, room_id: c.roomId ?? undefined });
           }}
           onClick={(ev) => {
-            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner, .cal-tg-more')) return;
+            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner, .cal-tg-more, .cal-tg-tasks')) return;
             const c = columns[bannerDayAt(ev.clientX)]!;
             onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, calendar_id: c.calendarId ?? undefined, room_id: c.roomId ?? undefined });
           }}
@@ -529,6 +560,11 @@ export function TimeGrid(props: Props) {
               </div>
             );
           })}
+          {taskCounts.map((n, i) => (n > 0 ? (
+            <button type="button" key={`tasks-${columns[i]!.key}`} className={cx('cal-tg-tasks', cv.col(i + 1), cv.row((collapsed ? maxCollapsed : bannerRows) + 1))} aria-expanded={tasksOpen} onClick={() => setTasksOpen((v) => !v)}>
+              {n} {n === 1 ? 'task' : 'tasks'} <Icon name={tasksOpen ? 'up' : 'down'} size={12} />
+            </button>
+          ) : null))}
           {collapsed && hiddenPerColumn.map((n, i) => (n > 0 ? (
             <button type="button" key={`more-${i}`} className={cx('cal-tg-more', cv.col(i + 1), cv.row(maxCollapsed))} onClick={() => setAllDayOpen(true)}>{n} more</button>
           ) : null))}
@@ -545,7 +581,7 @@ export function TimeGrid(props: Props) {
               </div>
             )}
             <div className="cal-tg-hours">
-              {Array.from({ length: 24 }, (_, h) => <div key={h} className="cal-tg-hour">{h > 0 ? clock(h * 60, format, true) : ''}</div>)}
+              {Array.from({ length: 24 }, (_, h) => <div key={h} className="cal-tg-hour">{h > 0 ? clock(h * 60, format) : ''}</div>)}
             </div>
           </div>
           <div ref={colsRef} className="cal-tg-cols" tabIndex={0} aria-label="Times. Use the arrow keys to choose one." onKeyDown={(ev) => { if (ev.target !== ev.currentTarget || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(ev.key)) return; ev.preventDefault(); ev.stopPropagation(); const col = Math.max(0, columns.findIndex((c) => c.day === today)); goSlot(col, Math.max(0, Math.ceil(minuteOf(Date.now(), tz) / slotStep) * slotStep)); }}>
@@ -571,12 +607,17 @@ export function TimeGrid(props: Props) {
                     const end = resizing ? drag.end : p.end;
                     const length = end - p.start;
                     const pixels = (length * hourHeight) / 60;
-                    const short = pixels < 34;
+                    const short = pixels < 40;
                     const detail = chipDetail(e);
+                    const person = e.access === 'details' ? memberName(e) : null;
+                    const what = person ? e.title || '' : null;
+                    const open = visitOpen(e, now);
+                    const said = [e.status === 'no_show' ? 'No-show' : open, visitTime(e, tz, format)].filter(Boolean).join(' · ');
                     return (
+                      <EntryCard key={`${e.instance_id}-${colIndex}`} event={e} tz={tz} format={format} off={Boolean(drag) || !canHover}>
                       <div
-                        key={`${e.instance_id}-${colIndex}`} id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} {...entryProps(e, look)} data-ev={e.instance_id}
-                        className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', pixels < 60 && 'is-oneline', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
+                        id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} data-entry={e.instance_id} data-ev={e.instance_id}
+                        className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', pixels < 60 && 'is-oneline', open && 'is-open', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
                         onPointerDown={(ev) => {
                           if (!draggable) return;
                           if ((ev.target as HTMLElement).closest('.cal-ev-resize')) return;
@@ -587,9 +628,11 @@ export function TimeGrid(props: Props) {
                         onKeyDown={(ev) => onEventKey(ev, e)}
                         onFocus={() => props.onFocusEvent?.(e)}
                       >
-                        <span className="cal-ev-title">{eventIcon(e)} {eventTitle(e)}{short && <span className="cal-ev-time-inline">, {clock(minuteOf(e.start_at, tz), format, true)}</span>}</span>
-                        {!short && <span className="cal-ev-time">{chipTime(e, tz, format)}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
-                        {!short && pixels >= 64 && detail && <span className="cal-ev-detail">{detail}</span>}
+                        <span className="cal-ev-title">{eventIcon(e)} <b>{person ?? eventTitle(e)}</b>{short && what ? <span className="cal-ev-what"> {what}</span> : null}</span>
+                        {!short && pixels < 76 && <span className="cal-ev-detail">{said}{what ? ` · ${what}` : ''}</span>}
+                        {pixels >= 76 && what && <span className="cal-ev-detail">{what}</span>}
+                        {pixels >= 76 && <span className="cal-ev-time">{said}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
+                        {pixels >= 96 && detail && <span className="cal-ev-detail">{detail}</span>}
                         {draggable && !p.clippedEnd && (
                           <span
                             className="cal-ev-resize" aria-hidden
@@ -597,6 +640,7 @@ export function TimeGrid(props: Props) {
                           />
                         )}
                       </div>
+                      </EntryCard>
                     );
                   })}
                   {segments[colIndex]!.overflow.map((o) => (

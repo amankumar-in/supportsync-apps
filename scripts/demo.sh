@@ -104,6 +104,9 @@ if [ -n "$save" ]; then
 fi
 [ -n "$only_fill" ] && exit 0
 
+for port in "$api_port" "$web_port"; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then echo "Port $port is taken, probably by another copy. Stop that one, or set API_PORT and WEB_PORT." >&2; exit 1; fi
+done
 echo "Building the pages ..."
 (cd "$root/web" && VITE_API_URL=http://localhost:$api_port npx vite build --logLevel error)
 (cd "$root/api" && exec npx tsx src/index.ts > "$dir/api.log" 2>&1) & api=$!
@@ -115,5 +118,5 @@ echo "  App:       http://localhost:$web_port"
 echo "  Sign in:   admin@harbor.example.test   (or supervisor, care_manager, intake, clinician, nurse, prescriber, billing, privacy, safety, director, grants, outreach, trainee, auditor)"
 echo "  Password:  ${DEMO_PASSWORD:-Harbor-demo-lamp-2026}"
 echo "  Logs:      $dir/api.log"
-echo "Ctrl+C stops it."
+echo "Ctrl+C stops it. The database keeps running."
 wait

@@ -91,7 +91,8 @@ export function layoutColumn<T>(items: T[], span: (item: T) => Span, minLength =
       // Like Google Calendar, an entry that is not the last in its row overlaps its right neighbour a
       // little so that titles get more room; the neighbour is drawn above it.
       const rawWidth = (spanLanes / lanes) * 1000;
-      const width = Math.round(lane + spanLanes < lanes ? Math.min(1000 - left, rawWidth * 1.7) : rawWidth);
+      // Side by side, never on top: the words of one entry end where the next one begins.
+      const width = Math.round(rawWidth);
       out.push({ item: row.item, lane, lanes, spanLanes, left, width });
     }
     cluster = [];
