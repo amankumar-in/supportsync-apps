@@ -28,7 +28,7 @@ import { useSensitiveTags } from './SensitiveTags';
 import { ActivityTimeline } from './ActivityTimeline';
 import { ChangeOwner } from './ChangeOwner';
 import { Changes, type HistoryEntry } from './Changes';
-import { FieldValue } from './FieldValue';
+import { FieldValue, recordPath } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
 import { StagePath } from './StagePath';
@@ -68,8 +68,11 @@ export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams(); const [asked] = useSearchParams();
-  // A staff member has one page, addressed by their account. “Audit trail” on it leads back here (?record=1).
-  if ((props.object ?? params.object) === 'staff_profile' && params.id && !['record', 'edit', 'tab', 'field'].some((k) => asked.has(k))) return <StaffPageOf id={params.id}><RecordPageInner {...props} /></StaffPageOf>;
+  // The general address of a record that has a page of its own leads there, also from a notice or an old bookmark. “Audit trail” on that page leads back (?record=1).
+  const plain = Boolean(params.object && params.id) && !['record', 'edit', 'tab', 'field'].some((k) => asked.has(k));
+  if (plain && !recordPath(params.object!, params.id!).startsWith('/o/')) return <Navigate to={recordPath(params.object!, params.id!)} replace />;
+  // A staff member's page is addressed by their account.
+  if (plain && params.object === 'staff_profile') return <StaffPageOf id={params.id!}><RecordPageInner {...props} /></StaffPageOf>;
   // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).

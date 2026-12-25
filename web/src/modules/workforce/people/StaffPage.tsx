@@ -1,6 +1,7 @@
 // Staff › one person. Follows the BambooHR employee profile: who they are on the left, tabs for each part of their
 // record on the right. The first tab is their work in the product (cases, tasks, appointments, visits, notes), as the
 // Salesforce user record shows a person's open work, so a profile is the way in to everything assigned to them.
+import { filesItem, historyItem } from '../../../platform/FieldValue';
 import { Avatar, Button, Skeleton, Tabs, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -192,7 +193,7 @@ export function StaffPage() {
   const more = [...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
   return (
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
-      actions={<>{(more.length > 0 || person.profile_id) && <MoreActions items={[...more, ...(person.profile_id && can('staff_profile.view') ? [{ key: 'record', label: <Link to={`/o/staff_profile/${person.profile_id}?record=1`}>Audit trail</Link> }] : [])]} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
+      actions={<>{(more.length > 0 || person.profile_id) && <MoreActions items={[...more, ...(person.profile_id && can('staff_profile.view') ? [filesItem('staff_profile', person.profile_id), historyItem('staff_profile', person.profile_id)] : [])]} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
       {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
         <div className="wf-alerts">
           {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}
