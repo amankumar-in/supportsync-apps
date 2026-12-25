@@ -31,7 +31,7 @@ const blank = (today: string, type?: string | null): Draft => ({
 const STEPS = ['Form', 'Review with signer', 'Choices', 'Signature', 'Review'];
 
 export function ConsentWizard({ open, onClose, panel, presetType }: { open: boolean; onClose: () => void; panel: ConsentPanel; presetType?: string | null }) {
-  const { picklist, personName } = useMeta();
+  const { picklist, personName, meta } = useMeta(); /** Whoever records the consent is not its witness. */ const witnesses = meta.people.filter((p) => p.id !== meta.user.id).map((p) => p.id);
   const { message } = App.useApp();
   const label = usePickLabel();
   const today = useToday();
@@ -348,7 +348,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 )}
                 <div className="clc-form-grid">
                   <Form.Item label="Date received" htmlFor="clc-received-on"><DateInput id="clc-received-on" value={draft.received_on ?? undefined} onChange={(v) => set({ received_on: v })} /></Form.Item>
-                  <Form.Item label="Witness" htmlFor="clc-witness"><Input id="clc-witness" autoComplete="off" maxLength={200} value={draft.witness} onChange={(e) => set({ witness: e.target.value })} /></Form.Item>
+                  <Form.Item label="Witness" htmlFor="clc-witness">{draft.method === 'verbal' ? <UserInput id="clc-witness" only={witnesses} placeholder="Search staff" value={meta.people.find((p) => p.name === draft.witness)?.id} onChange={(v) => set({ witness: v ? personName(String(v)) : '' })} /> : <Input id="clc-witness" autoComplete="off" maxLength={200} value={draft.witness} onChange={(e) => set({ witness: e.target.value })} />}</Form.Item>
                   {draft.method === 'verbal' && <Form.Item label="Recording reference" htmlFor="clc-recording"><Input id="clc-recording" maxLength={250} value={draft.recording_ref} onChange={(e) => set({ recording_ref: e.target.value })} /></Form.Item>}
                   {draft.method === 'verbal' && draft.recording_ref.trim() && <Form.Item><Checkbox checked={draft.recording_agreed} onChange={(e) => set({ recording_agreed: e.target.checked })}>Everyone on the call agreed to the recording</Checkbox></Form.Item>}
                 </div>

@@ -1,6 +1,7 @@
 // Everything that changes the calendar: create, move, edit one / following / all of a repeating
 // entry, duplicate, cancel, reschedule, check-in to completion, notes, RSVP, bulk reassignment, undo.
 // Saves go through the record engine so validation, the audit trail and record events all apply.
+import { noteTypeFor } from './note-type.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { openTags } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -924,7 +925,7 @@ export async function noteFacts(ctx: Ctx, row: EventRow, memberId: string): Prom
   const staffNames = (await query<{ name: string }>(`select name from "user" where id = any($1::text[])`, [(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no' && a.user_id !== row.staff_id && a.user_id !== ctx.user.id).map((a) => a.user_id)])).map((u) => u.name);
   // Created as the signed-in person, so their own permission to write notes applies.
   const written = {
-    member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: type?.note_type ?? (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'care_coordination'),
+    member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: noteTypeFor({ note_type: type?.note_type, is_group: row.is_group, location_type: row.location_type }),
     service_date: localDate(row.start_at, tz),
     contact_method: NOTE_CONTACT[row.location_type ?? ''] ?? null, place_of_service: placeOfService, site_id: row.site_id, service_code: row.service_code ?? type?.service_code ?? null,
     authorization_id: row.authorization_id, ...(row.billable === false ? { billable: false } : {}), participants: staffNames.join(', ') || null,
@@ -953,6 +954,8 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
     const [note] = await query(`select id, number, status, type, service_date from o_note where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, existingId]);
     if (note) return { note, created: false, event: (await presentAll(ctx, [asInstance(row)]))[0] ?? null };
   }
+  // A group is completed for everybody else when one person has not agreed to telehealth; that person's note waits for the consent.
+  if (row.is_group) { const { groupWithoutConsent } = await import('../visits/group.js'); if ((await groupWithoutConsent(ctx.agency, row.id)).has(memberId)) throw conflict('This member has not agreed to telehealth visits. Record the consent on the visit first, then write the note.'); }
   const { written, template } = await noteFacts(ctx, row, memberId);
   // The type's note template, when it has a published one, opens with the note.
   const note = template ? await (await import('../clinical/notes.js')).createNote(ctx, { ...written, template_form_id: template }).then((r) => r.note) : await createRecord(ctx, 'note', written);

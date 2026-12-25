@@ -10,16 +10,20 @@ import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { CalHost, useCalHost } from '../calendar/host';
 import { act } from '../cards/data';
 import '../../styles/visits.css';
 import { getQueue, getSessions, openVisitFor, placeWord, type QueueVisit } from './api';
 import { Ask, errorText } from './Ask';
 import { SessionList } from './HistoryPage';
 
+/** Visits in person stand on the calendar and the day sheet, not here. */
+const NAME = 'Video and phone visits';
 type Tab = 'today' | 'finish' | 'past';
 const since = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000)); return m < 1 ? 'less than 1 min' : `${m} min`; };
 
-export function VisitQueuePage() {
+export function VisitQueuePage() { return <CalHost><Queue /></CalHost>; }
+function Queue() {
   const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const { can } = useMeta(); const [link, setLink] = useState(false);
   const tab = (['finish', 'past'].includes(params.get('tab') ?? '') ? params.get('tab') : 'today') as Tab;
   const q = useQuery({ queryKey: ['visit-queue'], queryFn: getQueue, refetchInterval: 5000 }); const finish = useQuery({ queryKey: ['visit-history', 'finish=1'], queryFn: () => getSessions('finish=1') });
@@ -40,7 +44,7 @@ export function VisitQueuePage() {
   ];
   return (
     <Page>
-      <Head title="Visits" tab={waiting ? `(${waiting}) Visits` : 'Visits'} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{can('note.create') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/dictations')}>Dictations</Button>}</>} />
+      <Head title={NAME} tab={waiting ? `(${waiting}) ${NAME}` : NAME} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{can('note.create') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/dictations')}>Dictations</Button>}</>} />
       <Tabs activeKey={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} items={[
         { key: 'today', label: <>Today <Count n={mine.length} /></> }, { key: 'finish', label: <>Incomplete{finish.data ? <> <Count n={finish.data.sessions.length} /></> : null}</> }, { key: 'past', label: 'All sessions' },
       ]} />
@@ -60,6 +64,11 @@ function StateOf({ v, now }: { v: QueueVisit; now: number }): ReactNode {
   const words = at.own ?? option('appointment_status', at.status)?.label ?? 'Scheduled'; const late = ['scheduled', 'confirmed', 'checked_in'].includes(at.status) && new Date(v.start).getTime() < now;
   return <><Status tone={at.status === 'completed' ? 'good' : at.status === 'no_show' ? 'bad' : 'none'}>{words}</Status>{late && <>{' '}<Status tone="bad">Not started</Status></>}</>;
 }
+/** Nothing today: the way to the next one, with the kind of visit filled in. */
+function NoVisits() {
+  const { can } = useMeta(); const host = useCalHost();
+  return <Nothing title="No video or phone visits today" action={can('calendar_event.create') && <Button onClick={() => host.newEntry({ kind: 'appointment', location_type: 'telehealth' })}>Schedule a video visit</Button>} />;
+}
 function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; now: number; pending: boolean; error: unknown; retry: () => void }) {
   const navigate = useNavigate(); const { message } = App.useApp(); const [scope, setScope] = useState<'mine' | 'all'>('mine'); const [opening, setOpening] = useState<string | null>(null);
   // Whoever waits stands first.
@@ -67,10 +76,11 @@ function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; n
   const open = async (v: QueueVisit) => { setOpening(v.eventRef); try { navigate(`/visits/${v.visitId ?? (await openVisitFor(v.eventRef)).id}`); } catch (e) { void message.error(errorText(e, 'The visit could not be opened.')); setOpening(null); } };
   if (error && !visits.length) return <Nothing title="The visits could not be loaded" action={<Button onClick={retry}>Try again</Button>}>{errorText(error)}</Nothing>;
   if (pending) return <Skeleton active />;
+  if (!rows.length && !others) return <NoVisits />;
   return (
     <>
       {others && <div className="vv-tools"><Choose label="Staff" options={[{ value: 'mine', label: 'My visits' }, { value: 'all', label: 'All' }]} value={scope} onChange={setScope} /></div>}
-      <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }} rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Time', 'Type', 'Wait time']} locale={{ emptyText: 'No visits today' }} columns={[
+      <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }} rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Time', 'Type', 'Wait time']} locale={{ emptyText: 'No video or phone visits today' }} columns={[
         { title: 'Member', key: 'member', render: (_, v) => <strong>{v.memberName ?? v.title}</strong> },
         { title: 'Time', key: 'time', render: (_, v) => `${formatClock(v.start)} to ${formatClock(v.end)}` },
         { title: 'Type', key: 'type', render: (_, v) => placeWord[v.place] },

@@ -30,6 +30,7 @@ interface Props {
   /** The agency's background pictures. */ backgrounds?: Array<{ url: string; name: string }>;
   room: Room; media: LocalMedia; t: VisitStrings; lang: Lang; features: Features; /** The seat's own pass, for sending files. */ ticket: string;
   staff?: boolean; visitId?: string; member?: { id: string; name: string } | null; tabs?: SideTab[]; header?: ReactNode; quickReplies?: string[];
+  /** Who took part without having agreed to this kind of visit. Named to the host before the end. */ noConsent?: string[];
   /** What to do when this device cannot reach another person's device at all. */ unreachable?: (peer: RoomPeer) => Trouble; dropped?: Trouble | null;
   /** The recording that is made on this device. */ recorder?: { level: number | null; quiet: boolean; saving: boolean; problem: string | null; retry: () => void }; onLeave: () => void;
 }
@@ -60,7 +61,7 @@ function Question({ icon, title, children, actions }: { icon: IconName; title: s
 }
 
 type Dialog = { kind: 'leave' | 'devices' | 'share' | 'react' | 'captions' | 'view' } | { kind: 'rename' | 'remove' | 'task'; peer: RoomPeer } | { kind: 'message' | 'refuse'; peer: WaitingPerson } | null;
-export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickReplies = [], unreachable, dropped, recorder, onLeave, backgrounds }: Props) {
+export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickReplies = [], unreachable, dropped, recorder, onLeave, backgrounds, noConsent = [] }: Props) {
   const { message } = App.useApp(); const { actions } = room; const size = useSize(); const small = size === 'phone'; const host = room.me.role === 'host'; const i = lang === 'es' ? 1 : 0;
   const [paper, setPaper] = useState<{ url: string; title: string } | null>(null);
   const [chosen, setView] = useState<'gallery' | 'speaker' | null>(null); // With one other person, that person is large and the own picture small.
@@ -140,7 +141,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
         {room.peers.filter((p) => !room.hideList || p.role === 'host' || p.role === 'staff').sort((a, b) => (a.hand ?? Infinity) - (b.hand ?? Infinity)).map((p) => <div key={p.id} className="vv-person"><div><b>{p.name}</b><small>{[roleLabel(p), p.hand !== null && t.raiseHand, p.audioOnly && t.audioOnly, p.sharing && t.sharing].filter(Boolean).join(', ')}</small></div>{marks(p.mic, p.cam)}<Dropdown menu={personMenu(p)} trigger={['click']}><Button size="small" type="text" icon={<Icon name="more" />} aria-label={`${t.more}: ${p.name}`} /></Dropdown></div>)}</section>
     </div>
   );
-  const allTabs: SideTab[] = [{ key: 'people', label: t.people, icon: 'group', badge: host ? room.waiting.length : 0, content: people, inBar: true }, ...(features.chat ? [{ key: 'chat', label: t.chat, icon: 'chat' as const, badge: room.unread, content: <Chat room={room} t={t} ticket={ticket} files={features.files} />, inBar: true }] : []), ...tabs, ...(host && features.breakouts ? [{ key: 'breakout', label: 'Breakout rooms', icon: 'columns' as const, content: <Breakouts room={room} /> }] : [])];
+  const allTabs: SideTab[] = [{ key: 'people', label: t.people, icon: 'group', badge: host ? room.waiting.length : 0, content: people, inBar: true }, ...(features.chat ? [{ key: 'chat', label: t.chat, icon: 'chat' as const, badge: room.unread, content: <Chat room={room} t={t} lang={lang} ticket={ticket} files={features.files} />, inBar: true }] : []), ...tabs, ...(host && features.breakouts ? [{ key: 'breakout', label: 'Breakout rooms', icon: 'columns' as const, content: <Breakouts room={room} /> }] : [])];
   const open = allTabs.find((x) => x.key === panel); const inRow = allTabs.filter((x) => x.inBar && (!small || ['people', 'chat'].includes(x.key))); const canShare = features.screenShare && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
   const lines: Array<{ key: string; icon: IconName; bad?: boolean; title: ReactNode; text?: ReactNode; actions?: ReactNode }> = [
@@ -194,7 +195,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
           {room.board.open ? <><div className="vv-stage-main"><Whiteboard t={t} board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} onFile={host && visitId && member ? fileBoard : undefined} /></div><div className="vv-strip">{shown.map((p) => tile(p))}{selfTile}</div></>
             : focused ? <><div className="vv-stage-main">{focusScreen ? screenTile(focusScreen) : tile(focusPeer!, true)}</div><div className="vv-strip">{shown.map((p) => tile(p))}{selfTile}</div></> : <>{shown.map((p) => tile(p))}{selfTile}</>}
           <div hidden>{away.map((p) => <Video key={p.id} stream={p.media?.camera ?? null} speakerId={media.speakerId} />)}</div>
-          {question}
+          {!(small && open) && question}
         </div>
         {pages > 1 && <nav className="vv-pages" aria-label={t.people}><button type="button" disabled={at === 0} aria-label={t.pageBefore} onClick={() => setPage(at - 1)}><Icon name="left" size={20} /></button><span aria-live="polite">{t.pageOf(at + 1, pages)}</span><button type="button" disabled={at >= pages - 1} aria-label={t.pageAfter} onClick={() => setPage(at + 1)}><Icon name="right" size={20} /></button></nav>}
         {room.captions.on && room.captions.mine && <div className="vv-captions" aria-live="polite">{room.captions.test && <small>{t.captionsTest}</small>}{room.captions.lines.map((l) => <p key={l.id} lang={l.language ?? undefined}>{l.name && <b>{l.name}</b>}{l.text}{l.translated && <small>{t.translated}</small>}</p>)}</div>}
@@ -207,8 +208,10 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
         </div>
       </div>
       {open && <aside className="vv-panel" aria-label={open.label}><header><h2>{open.label}</h2><Button type="text" icon={<Icon name="close" />} aria-label={t.close} onClick={() => setPanel(null)} /></header><div>{open.content}</div></aside>}
+      {/* On a phone the panel covers the picture, so a question stands above the panel. */}
+      {small && open && question && <div className="vv-over">{question}</div>}
 
-      {dialog?.kind === 'leave' && <Modal open title={t.leaveSure} onCancel={close} footer={<div className="vv-leave"><Button onClick={close}>{t.cancel}</Button><Button type={host ? 'default' : 'primary'} onClick={() => { close(); actions.leave(); onLeave(); }}>{t.leave}</Button>{host && <Button type="primary" danger onClick={() => { close(); actions.end(); onLeave(); }}>End for everyone</Button>}</div>}>{host ? <p>If you leave, the visit continues. If you end it, no one can rejoin.</p> : null}</Modal>}
+      {dialog?.kind === 'leave' && <Modal open title={t.leaveSure} onCancel={close} footer={<div className="vv-leave"><Button onClick={close}>{t.cancel}</Button><Button type={host ? 'default' : 'primary'} onClick={() => { close(); actions.leave(); onLeave(); }}>{t.leave}</Button>{host && <Button type="primary" danger onClick={() => { close(); actions.end(); onLeave(); }}>End for everyone</Button>}</div>}>{host ? <><p>If you leave, the visit continues. If you end it, no one can rejoin.</p>{noConsent.length > 0 && <p className="vv-late">{noConsent.join(', ')} {noConsent.length === 1 ? 'has' : 'have'} not agreed to this kind of visit yet. Record the verbal consent before you end the visit, or it stays open for them.</p>}</> : null}</Modal>}
       {dialog?.kind === 'devices' && <Modal open title={staff ? 'Camera and audio' : t.effects} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><DeviceChooser media={media} t={t} backgrounds={backgrounds} /></Modal>}
       {dialog?.kind === 'react' && <Modal open title={t.react} width={480} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><div className="vv-picks">{REACTIONS.map((r) => <Button key={r.kind} icon={<Icon name={r.icon} />} onClick={() => { actions.react(r.kind); close(); }}>{r.label[i]}</Button>)}</div></Modal>}
       {dialog?.kind === 'captions' && <Modal open title={t.captions} width={480} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><Choose label={t.captions} options={[{ value: 'off', label: t.capOff }, { value: 'spoken', label: t.capSpoken }, { value: 'en', label: t.capEn, note: t.translated }, { value: 'es', label: t.capEs, note: t.translated }]} value={room.captions.mine ?? 'off'} onChange={(k: 'off' | CaptionLang) => { captions(k); close(); }} /></Modal>}
@@ -240,14 +243,14 @@ function GiveTask({ visitId, seat, name, onClose }: { visitId: string; seat: str
 
 const sizeWord = (n: number) => (n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`);
 /** Messages and files between the people in the room. A file is read by the server before anyone can open it. */
-function Chat({ room, t, ticket, files }: { room: Room; t: VisitStrings; ticket: string; files: boolean }) {
+function Chat({ room, t, lang, ticket, files }: { lang: Lang; room: Room; t: VisitStrings; ticket: string; files: boolean }) {
   const { message } = App.useApp(); const [draft, setDraft] = useState(''); const [busy, setBusy] = useState(false); const end = useRef<HTMLDivElement>(null); const pick = useRef<HTMLInputElement>(null); const n = room.chat.length; useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [n]);
   const call = async (path: string, init: RequestInit = {}) => { const r = await fetch(`${API_URL}/api/visits/seat/files${path}`, { ...init, headers: { 'x-visit-ticket': ticket, ...(init.headers ?? {}) } }); if (!r.ok) throw new Error((await r.json().catch(() => null) as { message?: string } | null)?.message ?? ''); return r; };
   const send = async (file: File) => { setBusy(true); try { await call(`?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }); } catch (e) { void message.error((e as Error).message || t.fileBad); } finally { setBusy(false); } };
   const open = async (f: NonNullable<ChatLine['file']>) => { try { const r = await call(`/${f.id}`); await saveBytes(await r.arrayBuffer(), f.mime, f.name); } catch (e) { void message.error((e as Error).message || t.fileOpenBad); } };
   return (
     <div className="vv-chat"><p className="vv-quiet">{room.savesChat ? t.chatSaved : t.chatNote}</p>
-      <div className="vv-chat-lines" aria-live="polite">{!n && <p className="vv-quiet">{t.chatEmpty}</p>}{room.chat.map((c) => <div key={c.id} className={`vv-chat-line${c.mine ? ' is-mine' : ''}`}><small>{c.mine ? t.you : c.name}, {formatClock(c.at)}</small>{c.file ? <button type="button" className="vv-chat-file" onClick={() => void open(c.file!)}><Icon name="file" size={20} /><span><b>{c.file.name}</b><small>{sizeWord(c.file.size)}</small></span><Icon name="download" /></button> : <p>{c.text}</p>}</div>)}<div ref={end} /></div>
+      <div className="vv-chat-lines" aria-live="polite">{!n && <p className="vv-quiet">{t.chatEmpty}</p>}{room.chat.map((c) => <div key={c.id} className={`vv-chat-line${c.mine ? ' is-mine' : ''}`}><small>{c.mine ? t.you : c.name}, {formatClock(c.at, lang)}</small>{c.file ? <button type="button" className="vv-chat-file" onClick={() => void open(c.file!)}><Icon name="file" size={20} /><span><b>{c.file.name}</b><small>{sizeWord(c.file.size)}</small></span><Icon name="download" /></button> : <p>{c.text}</p>}</div>)}<div ref={end} /></div>
       <form onSubmit={(e) => { e.preventDefault(); const text = draft.trim(); if (text) { room.actions.sendChat(text); setDraft(''); } }}>{files && <><input ref={pick} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.heic,.webp,.gif,.txt,.doc,.docx,.xls,.xlsx" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f); }} /><Button type="text" loading={busy} icon={<Icon name="attach" />} aria-label={t.sendFile} onClick={() => pick.current?.click()} /></>}<Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.chatPlaceholder} maxLength={2000} aria-label={t.chatPlaceholder} /><Button htmlType="submit" disabled={!draft.trim()}>{t.send}</Button></form>
     </div>
   );
