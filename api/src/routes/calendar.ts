@@ -23,6 +23,7 @@ import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, openSql, updateRecord } from '../platform/engine.js';
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
 import { visitSettings } from '../modules/visits/settings.js';
+import { lockStaffHere } from '../modules/documents/handover.js';
 import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
 import { feedbackPage, giveFeedback } from '../modules/scheduling/feedback.js';
 import { checkedRules, keyedStatuses, renameStatuses } from '../modules/scheduling/status-config.js';
@@ -786,7 +787,12 @@ export async function calendarRoutes(app: FastifyInstance) {
     limit(request, 'booking-code', 6, 10 * 60_000);
     return publicBookingCode(request.params.agency, request.params.slug, z.object({ email: z.string().max(200).optional(), phone: z.string().max(30).optional(), ok_text: z.boolean().optional(), language: z.string().max(20).optional(), website: z.string().max(200).optional() }).parse(request.body));
   });
-  app.get<{ Params: { token: string } }>('/api/public/check-in/:token', async (request) => { limit(request, 'check-in-read', 60, 60_000); return checkInPage(request.params.token); });
+  app.get<{ Params: { token: string } }>('/api/public/check-in/:token', async (request) => { limit(request, 'check-in-read', 60, 60_000);
+    const { agency_id, ...page } = await checkInPage(request.params.token);
+    // A front desk tablet on which staff are signed in: their sign-in does nothing from here on until the password is entered again, as with a handed-over form.
+    await lockStaffHere(request, agency_id);
+    return page;
+  });
   app.post<{ Params: { token: string } }>('/api/public/check-in/:token', async (request) => {
     limit(request, 'check-in', 40, 10 * 60_000);
     return checkInHere(request.params.token, z.object({ last_name: z.string().min(1).max(80), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.body), request.ip);

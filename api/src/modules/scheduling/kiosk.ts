@@ -34,7 +34,7 @@ async function pointOf(token: string): Promise<{ point: Point; agency: AgencyRow
 
 export async function checkInPage(token: string) {
   const { agency } = await pointOf(token);
-  return { agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} } };
+  return { agency_id: agency.id, agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} } };
 }
 
 /** Marks the member's visits of today at this site as arrived. The same words come back for "no such person" and "no visit today". */

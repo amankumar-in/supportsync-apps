@@ -20,7 +20,7 @@ export function handedBack(): void {
 }
 
 /** The pages a device is handed over with. A locked staff sign-in never takes somebody away from them. */
-export const handedKind = (pathname: string): boolean => /^\/(?:form|sign)\//.test(pathname);
+export const handedKind = (pathname: string): boolean => /^\/(?:form|sign|check-in)\//.test(pathname);
 
 /** Where a refused request of the locked staff sign-in leads: back to the handed page, or to the unlock page when no turn is going on. Null: stay. */
 export function whenLocked(pathname: string): string | null {
