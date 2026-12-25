@@ -1,4 +1,4 @@
-import { wrongNumberIn } from './wrong-numbers';
+import { heldBack } from './wrong-numbers';
 import { API_URL } from '../config';
 import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
@@ -53,9 +53,9 @@ const OWN_401 = ['wrong_password', 'password_needed', 'identity_required'];
 type Init = RequestInit & { json?: unknown };
 export function api<T>(path: string, init: Init = {}): Promise<T> {
   const method = (init.method ?? (init.json !== undefined ? 'POST' : 'GET')).toUpperCase();
-  // A number box that holds something its field does not allow: nothing that carries that number leaves (ui/number.tsx).
-  const wrong = method === 'GET' || onlyAsks(path) ? null : wrongNumberIn(init.json);
-  if (wrong) return Promise.reject(new ApiError(400, 'number_not_allowed', wrong));
+  // A box that holds something its field does not take: what would save it, or save without it, does not leave (lib/wrong-numbers.ts).
+  const wrong = method === 'GET' || onlyAsks(path) ? null : heldBack(init.json);
+  if (wrong) return Promise.reject(new ApiError(400, 'field_not_taken', wrong));
   if (method === 'GET' || init.body !== undefined || init.signal || init.keepalive || onlyAsks(path)) return send<T>(path, init);
   return once(`${method} ${path} ${activeAgency.get() ?? ''} ${JSON.stringify(init.headers ?? null)} ${JSON.stringify(init.json ?? null)}`, (key) => send<T>(path, init, key));
 }
