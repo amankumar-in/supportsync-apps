@@ -10,6 +10,7 @@ import { useSearchParams } from 'react-router';
 import { act } from '../../../lib/act';
 import { formatDate, formatPhone, fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { useRecords } from '../../../lib/records';
 import { AddStaffDialog } from './AddStaffDialog';
 import { PersonCell, StaffPageFrame, StatusTag, caseloadText, statusOf, useWorkforce, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
@@ -34,7 +35,7 @@ export function DirectoryPage() {
   const filter = (key: (typeof FILTERS)[number]) => (v?: string) => { setChosen(undefined); put({ [key]: v }); };
   const q = params.get('q') ?? ''; const role = params.get('role') ?? undefined; const status = params.get('status') ?? 'current'; const language = params.get('language') ?? undefined; const site = params.get('site') ?? undefined; const program = params.get('program') ?? undefined; const tag = params.get('tag') ?? undefined;
   const views = useQuery({ queryKey: ['views', 'staff_profile'], queryFn: () => api<{ views: SavedView[] }>('/api/o/staff_profile/views') }); const view = views.data?.views.find((v) => v.id === chosen);
-  const programs = useQuery({ queryKey: ['staff-programs'], queryFn: () => api<{ rows: Array<{ id: string; name: string }> }>('/api/o/program/query', { json: { limit: 100, columns: ['name'] } }) });
+  const programs = useRecords('program', { pageSize: 100, sort: [{ field: 'name', dir: 'asc' }] }, can('program.view'));
   const dir = useWorkforce<{ people: Person[] }>('directory');
   const people = useMemo(() => dir.data?.people ?? [], [dir.data]);
   const roles = useMemo(() => [...new Set(people.flatMap((p) => [p.role_name, ...(p.more_roles ?? [])]))].sort().map((value) => ({ value, label: value })), [people]);
@@ -79,7 +80,7 @@ export function DirectoryPage() {
   const chosenCount = [role, program, language, site, tag].filter(Boolean).length + (status === 'current' ? 0 : 1);
   const choices = <>
     <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={filter('role')} options={roles} />
-    <Select allowClear placeholder="Program" aria-label="Program" value={program} onChange={filter('program')} popupMatchSelectWidth={false} options={(programs.data?.rows ?? []).map((p) => ({ value: p.id, label: p.name }))} />
+    {can('program.view') && <Select allowClear placeholder="Program" aria-label="Program" value={program} onChange={filter('program')} popupMatchSelectWidth={false} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
     <Select allowClear placeholder="Language" aria-label="Language" value={language} onChange={filter('language')} options={languages} />
     {sites.length > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={site} onChange={filter('site')} options={sites} />}
     {seesTags && <Select allowClear placeholder="Sensitive tag" aria-label="Sensitive tag" value={tag} onChange={filter('tag')} popupMatchSelectWidth={false} options={tagNames} />}

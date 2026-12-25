@@ -166,6 +166,7 @@ export async function platformRoutes(app: FastifyInstance) {
       notCleared: ctx.notCleared ?? null,
       /** Times in which staff worked on paper: what took place then and was saved later says so. */
       outages: await recentOutages(ctx.agency.id),
+      ...(ctx.auditor ? { auditor: true } : {}),
       ...(waiting ? { auditorWaiting: true } : {}),
       /** An outside auditor or our own support only reads: no screen offers them a step that changes. */
       ...(ctx.auditor || ctx.support ? { readsOnly: true } : {}),

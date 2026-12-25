@@ -68,7 +68,7 @@ export function InboxPage() {
     queryFn: () => api<Inbox>(`/api/intake/referrals?view=${['status', 'email', 'restricted'].includes(view) ? 'open' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
     refetchInterval: 60_000,
   });
-  const programs = useQuery({ queryKey: ['intake', 'programs'], queryFn: () => listRecords('program', { pageSize: 100 }) as unknown as Promise<{ records: Array<{ id: string; name: string }> }> });
+  const programs = useQuery({ queryKey: ['intake', 'programs'], enabled: can('program.view'), queryFn: () => listRecords('program', { pageSize: 100 }) as unknown as Promise<{ records: Array<{ id: string; name: string }> }> });
   const refresh = () => client.invalidateQueries({ queryKey: ['intake'] });
   const editable = can('referral.edit');
 
@@ -147,7 +147,7 @@ export function InboxPage() {
               { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', sorter: (a, b) => a.age_hours - b.age_hours, render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
               { title: 'Referring organization', dataIndex: 'source_name', width: 180, sorter: (a, b) => (a.source_name ?? '').localeCompare(b.source_name ?? ''), render: (v: string | null) => v ?? <Typography.Text type="secondary">Not set</Typography.Text> },
               { title: 'Origin', dataIndex: 'origin', width: 150, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
-              { title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') },
+              ...(!can('program.view') ? [] : [{ title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') }]),
               { title: 'Owner', dataIndex: 'owner_id', width: 170, render: (v: string | null) => person(v, 'Owner') },
               { title: 'Backup', dataIndex: 'backup_owner_id', width: 150, render: (v: string | null) => person(v, 'Backup') },
               { title: 'Acknowledge by', dataIndex: 'acknowledge_by', width: 130, render: (v: string | null, r) => (r.acknowledged_at ? <Typography.Text type="secondary">Done</Typography.Text> : v ? <span className={r.ack_late ? 'ri-late' : ''}>{formatDate(v)}</span> : <Tooltip title="No acknowledgment deadline set for this payer"><Typography.Text type="secondary">Not set</Typography.Text></Tooltip>) },

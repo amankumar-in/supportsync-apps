@@ -54,7 +54,7 @@ export function InboxFilters({ rows, programs, filters, set, end }: { /** A phon
     <div className="ri-filters">
       {phone && <Button aria-expanded onClick={() => setOpen(false)}>Hide filters</Button>}
       {phone && end}
-      {pick('program_id', 'Program', programs.map((p) => ({ value: p.id, label: p.name })))}
+      {programs.length > 0 && pick('program_id', 'Program', programs.map((p) => ({ value: p.id, label: p.name })))}
       {pick('status', 'Status', listed('referral_status'))}
       {pick('urgency', 'Urgency', listed('referral_urgency'))}
       {pick('origin', 'Origin', origins)}
