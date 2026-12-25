@@ -1,5 +1,6 @@
 // Appointment requests from booking pages and the member website, in one queue: accept, propose another time, or decline.
 // Precedent: the appointment request inbox in Epic MyChart and athenaOne's patient self-scheduling requests.
+import { formatPhone } from '../../lib/format';
 import { MoreOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Select, Skeleton, Space, Tag, Typography } from 'antd';
@@ -52,7 +53,7 @@ export function AppointmentRequests() {
       <div className="ss-list ss-list-embedded"><DataTable opens={{ run: open }}
         rowKey="id" dataSource={list.data.requests} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 1060 }}
         columns={phoneCells<AppointmentRequest>([
-          { title: 'Member', key: 'w', render: (_, r: AppointmentRequest) => <Space orientation="vertical" size={0}>{r.name ? <strong>{r.name}</strong> : r.event ? <EventWho event={r.event} link={false} /> : null}{r.contact && <Typography.Text type="secondary">{r.contact}</Typography.Text>}</Space> },
+          { title: 'Member', key: 'w', render: (_, r: AppointmentRequest) => <Space orientation="vertical" size={0}>{r.name ? <strong>{r.name}</strong> : r.event ? <EventWho event={r.event} link={false} /> : null}{r.contact && <Typography.Text type="secondary">{r.contact.includes('@') ? r.contact : formatPhone(r.contact)}</Typography.Text>}</Space> },
           { title: 'Requested time', key: 't', render: (_, r: AppointmentRequest) => (
             <Space orientation="vertical" size={0}>
               {r.event ? <EventTime event={r.event} tz={tz} format={format} withDate /> : r.preferred ? <span>{r.preferred}</span> : <Typography.Text type="secondary">No preference</Typography.Text>}
