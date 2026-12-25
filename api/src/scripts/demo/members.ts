@@ -155,6 +155,7 @@ const MEMBER_WORDS: Record<string, string> = {
   social: 'I want to see my family more.', medications: 'I want to understand what I take and why.', transportation: 'I want to get to my appointments without asking my neighbor.', income: 'I want my benefits to come through.',
 };
 
+let returned = false;
 async function carePlan(m: Member) {
   const p = await act(m.cm, 'propose_care_plan', { episode_id: m.episode, from: 'assessment' });
   // An ECM goal is in the member's own words and answers something the assessment found: the finding it was proposed from.
@@ -163,8 +164,12 @@ async function carePlan(m: Member) {
   const goals = (p.goals ?? []).map((all: any) => { const { key: _k, sources: _s, others: _o, ...g } = all; const found = answered(all); return { ...g, ...(found.length || finding ? { found_in: found.length ? found : finding } : {}) }; });
   const made = await act(m.cm, 'start_care_plan', { episode_id: m.episode, goals, no_need: (p.no_need ?? []).map((q: any) => q.domain), started_from: p.made_from });
   for (const g of await find(m.cm, 'care_plan_goal', 'care_plan_id', made.care_plan_id)) await patch(m.cm, 'care_plan_goal', g.id, { member_words: MEMBER_WORDS[g.domain] ?? 'I want to feel steadier day to day.' });
+  const { now } = await import('../../lib/clock.js');
+  await patch(m.cm, 'care_plan', made.care_plan_id, { member_participated: true, participation_method: 'in_person', participation_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(now()) });
   await ok(m.cm, 'POST', `/api/clinical/care-plans/${made.care_plan_id}/submit`, { reviewerId: who.supervisor!.id });
   if (m.stage === 'plan_review') return;
-  await ok('supervisor', 'POST', `/api/clinical/care-plans/${made.care_plan_id}/review`, { decision: 'approved' });
+  // One goes back to its author, as happens.
+  const back = !returned; returned = true;
+  await ok('supervisor', 'POST', `/api/clinical/care-plans/${made.care_plan_id}/review`, back ? { decision: 'returned', comment: 'Please add a target date the member agrees with to the housing goal.' } : { decision: 'approved' });
   void phoneShown;
 }

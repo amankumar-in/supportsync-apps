@@ -31,7 +31,7 @@ defineAction({
     const [open] = await query<{ id: string; number: string }>(`select id, number from o_note where agency_id = $1 and corrects_id = $2 and deleted_at is null and status in ('draft', 'pending_cosign') limit 1`, [ctx.agency.id, note.id]); if (open) return { id: open.id, number: open.number, existing: true };
     // The person who makes the correction writes and signs the new note, and stands on it as its author.
     const copy = Object.fromEntries(signedNoteFields.filter((k) => !['template_version', 'copied_from_note_id', 'group_session_id'].includes(k)).map((k) => [k, note[k] ?? null]));
-    const made = await createRecord(ctx, 'note', { ...copy, sensitive: note.sensitive ?? false, status: 'draft', author_id: ctx.user.id, corrects_id: note.id, correction_reason: i.reason, template_version: note.template_version ?? null, calendar_event_id: note.calendar_event_id ?? null }, { system: true, reason: `Correction of ${String(note.number)}: ${i.reason}` });
+    const made = await createRecord(ctx, 'note', { ...copy, sensitive: note.sensitive ?? false, status: 'draft', author_id: ctx.user.id, corrects_id: note.id, correction_reason: i.reason, template_version: note.template_version ?? null, appointment_id: note.appointment_id ?? null }, { system: true, reason: `Correction of ${String(note.number)}: ${i.reason}` });
     await copyWords(ctx, 'note', note.id, made.id, new Map());
     await logEvent(ctx, 'note', note, 'correct', `Correction ${String(made.number)} started`, i.reason); return { id: made.id, number: made.number, existing: false };
   },

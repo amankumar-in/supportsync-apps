@@ -26,6 +26,11 @@
 .pg-more .ant-popover-container { padding: var(--ss-4); }
 .pg-more .ant-btn { display: flex; justify-content: flex-start; width: 100%; border: 0; box-shadow: none; background: none; font-weight: 400; }
 .pg-more .ant-menu { border: 0 !important; background: none; }
+/* Every line of that menu is one kind of line, whether it is an action of the head or a choice of the menu: same edge, sign, gap and color. */
+.pg-more .ant-btn { height: var(--ss-touch); padding-inline: var(--ss-16); gap: var(--ss-12); color: var(--ss-ink); }
+.pg-more .ant-btn .ant-btn-icon :is(svg, .ss-icon) { width: var(--ss-16); height: var(--ss-16); }
+.pg-more .ant-menu-item { width: 100%; height: var(--ss-touch); margin: 0; padding-inline: var(--ss-16) !important; color: var(--ss-ink); line-height: var(--ss-touch); }
+.ant-popover.pg-more .ant-menu .ant-menu-item > :is(svg, .ss-icon, .anticon) + .ant-menu-title-content { margin-inline-start: var(--ss-12); }
 .pg-actions .pg-actions { display: contents; }
 .pg-actions .ant-btn[aria-label='More actions'] { order: -1; }
 
@@ -147,7 +152,8 @@
 .pg-notice-do { display: flex; flex: none; flex-wrap: wrap; gap: var(--ss-8); }
 .pg-notice-more { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-touch); margin-inline-start: 28px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
 .pg-notice-details { margin: 0 0 var(--ss-4) 28px; overflow-wrap: anywhere; font-size: var(--ss-text-small); }
-@media (max-width: 600px) { .pg-notice li { flex-wrap: wrap; } .pg-notice-do { width: 100%; padding-inline-start: 28px; } }
+/* On a phone what a line offers stands under its words, on their left edge. */
+@media (max-width: 600px) { .pg-notice li { display: grid; grid-template-columns: auto minmax(0, 1fr); } .pg-notice-do { grid-column: 2; justify-content: flex-start; } }
 /* One of a few */
 .pg-choose.is-noted { display: grid; gap: var(--ss-8); }
 .pg-choose.is-noted .ant-radio-wrapper { align-items: flex-start; }
@@ -218,10 +224,6 @@
 .ss-both legend { margin: 0 0 var(--ss-4); padding: 0; border: 0; color: var(--ant-color-text-secondary); font-size: inherit; }
 .ss-drawer-footer.is-leaving { flex-wrap: wrap; align-items: center; }
 .ss-drawer-footer.is-leaving > b { margin-inline-end: auto; }
-.ss-steps { display: grid; grid-template-columns: 1fr auto; gap: var(--ss-4) var(--ss-8); margin-bottom: var(--ss-16); }
-.ss-steps > span { grid-column: 2; grid-row: 1; color: var(--ant-color-text-secondary); }
-.ss-steps > b { grid-row: 1; }
-.ss-steps > .ant-progress { grid-column: 1 / -1; }
 
 /* Two panes with a line between them that is dragged (ui/Split.tsx). */
 .ss-split { display: grid; grid-template-columns: minmax(0, 1fr) 13px var(--ss-pane, 420px); align-items: start; }
@@ -343,6 +345,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .mh-mark.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); font-weight: 600; }
 .mh-mark.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; }
 .mh-case b { color: var(--ss-ink); font-weight: 600; }
+/* On a phone the head is short: the date of birth leaves the line with the age and stands among the facts that slide (finish.css). */
+.mh-born-apart { display: none; }
 .mh p.mh-marks:empty { display: none; }
 .cs-case-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 /* Even steps down a record: nothing empty takes room, and the parts of the facts column stand one line apart. */
@@ -380,7 +384,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice li { align-items: flex-start; }
   .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
   .pg-notice li > div:first-of-type { flex: 1 1 0; }
-  .pg-notice li > .pg-notice-do { flex: 1 1 100%; margin: var(--ss-4) 0 var(--ss-8) calc(var(--ss-16) + var(--ss-8)); }
+  .pg-notice li > .pg-notice-do { margin: var(--ss-4) 0 var(--ss-8); }
   /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
   .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
@@ -410,7 +414,9 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .ss-record.pg-open > .pg-head > .pg-actions { position: absolute; inset: 0 calc(var(--ss-8) * -1) auto auto; width: auto; gap: 0; }
   .ss-record.pg-open > .pg-head > .pg-actions .pg-grow { flex: none; order: 0; }
   .ss-record.pg-open > .pg-head > .pg-actions .ant-btn { flex: none; width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
-  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn:has(> .ant-btn-icon) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* An action without a sign keeps its word: without it nothing would show. */
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn:not(:has(> .ant-btn-icon)) { width: auto; padding-inline: var(--ss-12); font-weight: 600; }
   .ss-record.pg-open > .pg-head > .pg-actions .ant-btn .ss-icon, .ss-record.pg-open > .pg-head > .pg-actions .ant-btn svg { width: 20px; height: 20px; }
   .mh .mh-more { display: none; }
 }
@@ -437,3 +443,9 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > span { flex: none; white-space: nowrap; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
 .ss-record.pg-open > .rc-notices .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+
+/* A tab that does not fit is not shown cut: it stands under "…" (ui/whole-tabs.ts). */
+.rc-tabs .ant-tabs-tab.is-cut { visibility: hidden; }
+
+/* A next step that is late says so in the late color, like the rows under it. */
+.pg-lead-words .is-late { color: var(--ss-bad); font-weight: 600; }

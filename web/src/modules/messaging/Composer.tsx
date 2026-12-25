@@ -162,7 +162,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   if (detail.thread.merged_into_id) return <Alert type="info" showIcon className="msg-composer-off" title="Merged into another conversation. Reply there." />;
 
   // On a phone the messages have the screen; the reply box opens when it is asked for.
-  if (phone && !open) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); typeHere(60); }}>{!empty ? `Draft: ${body.trim().slice(0, 60) || files.files[0]?.name}` : channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}<Icon name="edit" /></button></div>;
+  if (phone && !open) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); typeHere(60); }}>{!empty ? `Draft: ${body.trim().slice(0, 60) || files.files[0]?.name}` : channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}</button></div>;
 
   const previewBlocked = Boolean(preview && (preview.checks.some((c) => !c.passed && c.effect === 'block') || preview.reasons.length > preview.checks.filter((c) => !c.passed).length));
   const onKey = (e: React.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } };
@@ -191,6 +191,11 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         <ul className="msg-channel-why">
           {unavailable.map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}
         </ul>
+      )}
+      {outside && !noWay && !template && option?.ownWords && !(channel === 'email' && secure) && (
+        <div className="msg-composer-hints">
+          <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {detail.person?.object === 'member' && <Link to={`/o/member/${detail.person.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
+        </div>
       )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
         <div className="msg-composer-hints">

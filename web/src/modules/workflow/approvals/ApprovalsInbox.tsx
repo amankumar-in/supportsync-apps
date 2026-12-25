@@ -1,4 +1,5 @@
 // Approvals: everything that waits for a decision, in one place. Requests about records come from the agency's approval processes; scheduling requests and report releases have a tab of their own.
+import { Said } from '../../../ui/ListBar';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Drawer, Dropdown, Skeleton, Tabs } from 'antd';
 import { lazy, Suspense } from 'react';
@@ -51,7 +52,7 @@ function Requests({ tab, query, open, actions }: { tab: 'to_me' | 'mine' | 'hist
       { title: 'Record', key: 'record', width: '26%', render: (_, r) => <><b>{r.record_label ?? 'Record'}</b><br /><span className="wfb-quiet">{getObject(r.object)?.label}</span></> },
       { title: 'Approval', key: 'process', render: (_, r) => <>{r.process_name}{r.steps.length > 1 && r.status === 'pending' && <><br /><span className="wfb-quiet">Step {r.current_step + 1} of {r.steps.length}: {currentStep(r)?.label}</span></>}</> },
       { title: 'Asked by', key: 'by', render: (_, r) => r.submitted_by_name },
-      { title: tab === 'history' ? 'Finished' : 'Asked', key: 'date', render: (_, r) => <span title={formatDateTime(tab === 'history' ? r.completed_at : r.submitted_at)}>{formatDate(tab === 'history' ? r.completed_at : r.submitted_at)}</span> },
+      { title: tab === 'history' ? 'Finished' : 'Asked', key: 'date', render: (_, r) => <Said words={formatDateTime(tab === 'history' ? r.completed_at : r.submitted_at)}>{formatDate(tab === 'history' ? r.completed_at : r.submitted_at)}</Said> },
       tab === 'to_me' ? { title: 'Comment', key: 'status', render: (_, r) => r.comment ?? <span className="wfb-quiet">None</span> } : { title: tab === 'mine' ? 'Waits for' : 'Result', key: 'status', render: (_, r) => (tab === 'mine' ? waitingOn(r).map((id) => personName(id)).join(', ') : <RequestStatus status={r.status} />) },
       ...(tab === 'history' ? [] : [{ title: <span className="ss-sr-only">Actions</span>, key: 'actions', render: (_: unknown, r: ApprovalRequest) => <DecideButtons request={r} actions={actions} /> }]),
     ]} />

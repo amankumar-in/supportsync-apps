@@ -278,15 +278,6 @@ function TraineeMark({ name, children }: { name: string | null; children: ReactN
 
 /** The assistant's round button on a phone. It steps aside while the page moves down, so that it never lies on the line being read, and is back when the page moves up or stands at its end. */
 function AskRound({ onClick }: { onClick: () => void }) {
-  const [away, setAway] = useState(false);
-  useEffect(() => {
-    const last = new WeakMap<object, number>();
-    const moved = (e: Event) => {
-      const t = e.target; const box = t instanceof HTMLElement ? t : document.scrollingElement; if (!box || (t instanceof HTMLElement && t.closest('.ant-drawer, .ant-modal, .ant-dropdown, .ant-select-dropdown'))) return;
-      const y = box.scrollTop; const was = last.get(box) ?? 0; last.set(box, y); if (Math.abs(y - was) < 4) return;
-      setAway(y > was && y + box.clientHeight < box.scrollHeight - 8);
-    };
-    window.addEventListener('scroll', moved, { capture: true, passive: true }); return () => window.removeEventListener('scroll', moved, { capture: true });
-  }, []);
-  return <Button shape="circle" icon={<Spark on />} aria-label="Ask the assistant" className={away ? 'fr-ask is-away' : 'fr-ask'} tabIndex={away ? -1 : 0} onClick={onClick} />;
+  // It stays while the page scrolls: the menu leaves it its own place, so it covers no line.
+  return <Button shape="circle" icon={<Spark on />} aria-label="Ask the assistant" className="fr-ask" onClick={onClick} />;
 }

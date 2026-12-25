@@ -27,7 +27,8 @@ const monthStart = () => { const d = now(); return new Date(Date.UTC(d.getUTCFul
 
 // ---------- The monthly limit ----------
 
-const ALL = Object.keys(AI_FEATURES) as AiFeature[];
+/** Reading messages for danger never stops at a limit. */
+const ALL = (Object.keys(AI_FEATURES) as AiFeature[]).filter((f) => f !== 'danger');
 /** As the month's use nears the limit, what nobody asked for stops first and what people ask for last (PLAT-270). “Why?” is written by people and never stops. */
 export const STAGES: Array<{ at: number; stops: AiFeature[] }> = [{ at: 0.8, stops: [] }, { at: 0.9, stops: ['drafts'] }, { at: 0.95, stops: ['drafts', 'writing'] }, { at: 1, stops: ALL }];
 export const stageOf = (used: number, limit: number) => STAGES.findLast((s) => used >= s.at * limit) ?? null;
@@ -43,14 +44,14 @@ export async function tellBudget(agency: { id: string; settings: Record<string, 
 /** Why the assistant cannot be used here, or null. Checked before every call to the provider. */
 export async function assistantProblem(ctx: Ctx, feature: AiFeature = 'assistant'): Promise<string | null> {
   const s = assistantSettings(ctx.agency);
-  if (!providerReady()) return 'The assistant is off.'; if (!s.on) return 'Your agency has turned the assistant off.'; if (s.roles_off.includes(ctx.role.key)) return 'The assistant is off for your role.';
+  if (!providerReady()) return 'The assistant is off.'; if (!s.on) return 'Your agency has turned the assistant off.'; if (feature !== 'danger' && s.roles_off.includes(ctx.role.key)) return 'The assistant is off for your role.';
   // Real member data goes only to a provider with an agreement for it. Every other agency holds fictional records.
   if (!processor().approvedForMemberData && !isFictionalOnly(ctx.agency)) return 'The assistant is off until it is approved for member data. Ask your administrator.';
   const register = await processorProblem(ctx.agency, 'ai', processor().name.toLowerCase()); if (register) return `The assistant is off. ${register}`;
   // Real members meet only a version that was evaluated and approved (PLAT-278).
   if (!isFictionalOnly(ctx.agency)) { const v = await versionProblem(); if (v) return v; }
   const stage = stageOf(await usedTokens(ctx.agency.id, monthStart()), s.monthly_tokens); if (stage?.stops.includes(feature)) return stage.at >= 1 ? 'Your agency has reached its monthly limit for the assistant. An administrator can raise it.' : `${AI_FEATURES[feature][0]} stopped for this month, because ${Math.round(stage.at * 100)}% of the limit is used. An administrator can raise the limit.`;
-  if (await usedTokens(ctx.agency.id, new Date(now().getTime() - 86_400_000), ctx.user.id) >= DAILY_TOKENS_PER_PERSON) return 'You have reached today’s limit for the assistant.';
+  if (feature !== 'danger' && await usedTokens(ctx.agency.id, new Date(now().getTime() - 86_400_000), ctx.user.id) >= DAILY_TOKENS_PER_PERSON) return 'You have reached today’s limit for the assistant.';
   return null;
 }
 export async function assertAssistant(ctx: Ctx, feature: AiFeature = 'assistant'): Promise<void> { const why = await assistantProblem(ctx, feature); if (why) throw new HttpError(403, 'assistant_off', why); }

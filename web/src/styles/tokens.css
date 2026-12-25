@@ -24,6 +24,8 @@
   --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-greeting: 30px; --ss-line-greeting: 38px; --ss-text-title: 26px; --ss-line-title: 34px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
   /* Spaces */
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
+  /* A dialog stands this far under the top of the window and never reaches further down than the same distance from its foot. */
+  --ss-dialog-top: min(100px, 8dvh);
   /* The page frame, the same on every screen: the title never moves */
   --ss-menu: 244px; --ss-bar: 60px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 32px; --ss-pad-top: 24px; --ss-side: 336px; --ss-col: 24px; --ss-page: 1520px; --ss-page-read: 1200px; --ss-sheet: 28px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
   --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
@@ -68,7 +70,7 @@
   /* Room around a row of pills (tabs, a switch between kinds): the words of the pill you are on line up with what stands under the row, so the pill itself stands
      12px nearer the edge, and it has as much room above and below as it has to that edge (Linear sets its row of views the same on all three sides). What stands under it brings 8px of its own, so the row gives that much less below.
      Measured by e2e/pills.mjs on every page. */
-  --ss-pill-pad: 12px; --ss-pill-room: max(var(--ss-8), calc(var(--ss-pad) - var(--ss-pill-pad))); --ss-pill-under: max(var(--ss-8), calc(var(--ss-pill-room) - var(--ss-8))); --ss-pill-gap: 2px; --ss-button-row: 38px; --ss-text-place: 20px; --ss-title-quiet: 15px;
+  --ss-pill-pad: 12px; --ss-pill-room: max(var(--ss-8), calc(var(--ss-pad) - var(--ss-pill-pad))); --ss-pill-under: max(var(--ss-8), calc(var(--ss-pill-room) - var(--ss-8))); --ss-pill-gap: 2px; --ss-button-row: 38px; --ss-text-place: 20px; --ss-title-quiet: 15px; --ss-panel-form: 600px;
 }
 :root[data-finish='soft'][data-theme='dark'] {
   --ss-ink: #f2f2f4; --ss-canvas: #0e0e10; --ss-surface: #17171a; --ss-surface-sunken: #202024; --ss-surface-raised: #202024; --ss-hover: #1f1f23; --ss-selected: #2a2a2f; --ss-line: #26262a; --ss-rule: #34343a; --ss-edge: #3a3a40;

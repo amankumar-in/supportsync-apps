@@ -325,6 +325,13 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
   .ss-notices .ant-notification-notice-actions { flex: none; margin: 0; }
   /* Several reminders are a count and the way to them; the first one's words have no room here. An error keeps all its words. */
   .ss-notices .fr-many .ant-notification-notice-description { display: none; }
+  /* On a phone the line is a quiet strip inside the page's side margins, not a band from edge to edge: only an error keeps its color. */
+  .ss-notices { padding: 0 var(--ss-pad); }
+  .ss-notices .ant-notification-notice { margin: var(--ss-4) 0 !important; padding: var(--ss-4) var(--ss-32) var(--ss-4) var(--ss-12); border: 0; border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+  .ss-notices :is(.ant-notification-notice-title, .ant-notification-notice-description) { font-size: var(--ss-text-small); }
+  .ss-notices .ant-notification-notice-title { font-weight: 500; }
+  .ss-notices .ant-notification-notice-actions .ant-btn { height: var(--ss-32); padding-inline: var(--ss-8); border: 0; background: none; box-shadow: none; font-size: var(--ss-text-small); font-weight: 600; }
+  .ss-notices .ant-notification-notice-close { inset: 0 var(--ss-4) 0 auto; margin: auto; }
 }
 /* Whose task the running queue shows, and a service notice that stays low on a phone: two rows of words until pressed, the close mark at the right. */
 .tk-run-who { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

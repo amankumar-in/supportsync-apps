@@ -1,7 +1,7 @@
 // The rest of a working agency: eligibility each month, claims and payments, this week's appointments, messages,
 // tasks, partners, compliance and the other lists that would otherwise be empty.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { act, at, attempt, call, day, find, goTo, make, ok, patch, state, who, workday } from './lib.js';
+import { act, at, attempt, call, day, find, goTo, make, ok, patch, Refused, state, who, workday } from './lib.js';
 import { book, members, on } from './members.js';
 import { CARE_MANAGERS, things } from './setup.js';
 
@@ -115,21 +115,37 @@ function appointments() {
 
 // ---------- Messages, tasks and the rest ----------
 
+const TALK: Array<[string, string, string]> = [
+  ['Your visit on Thursday', 'Hello, just confirming our visit. Does 10 in the morning still work for you?', 'Yes, 10 is good. Thank you.'],
+  ['Ride to the clinic', 'I booked your ride for the clinic visit. The driver will call when they arrive.', 'Thank you so much. What time should I be ready?'],
+  ['Housing papers', 'Could you send me a photo of your ID for the housing application?', 'I will find it tonight.'],
+  ['Pharmacy refill', 'The pharmacy says your refill is ready for pickup.', 'I can go tomorrow afternoon.'],
+];
+/** How many days ago each conversation began, and the hour. */
+export const talkDay = (k: number) => workday(-12 + k);
+export const CONVERSATIONS = 14;
+const hasAccess = new Set<string>();
+
+/** A secure message is read on the member website, so the member first gets access: set up in person by the care manager, finished on the member's own phone. */
+async function giveAccess(m: { id?: string; cm: string; first: string; last: string }) {
+  if (hasAccess.has(m.id!)) return;
+  const invite = await ok(m.cm, 'POST', `/api/members/${m.id}/portal/invites`, { kind: 'assisted', identity_method: 'known_to_staff' });
+  const answer = await state.app.inject({ method: 'POST', url: `/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]}`, payload: { email: `${m.first}.${m.last}@example.test`.toLowerCase().replace(/[^a-z0-9.@-]/g, ''), password: state.password, accept_terms: true } });
+  if (answer.statusCode >= 300) throw new Refused(`member website set-up: ${answer.statusCode} ${answer.body.slice(0, 300)}`);
+  hasAccess.add(m.id!);
+}
+
+export async function converse(m: { id?: string; cm: string; first: string; last: string }, k: number) {
+  const [subject, out, back] = TALK[k % TALK.length]!;
+  await giveAccess(m);
+  const thread = await ok(m.cm, 'POST', '/api/messaging/threads', { memberId: m.id, subject, person: { object: 'member', id: m.id }, message: { channel: 'secure', body: out } });
+  // The app answers 200 and keeps no conversation when its rules refuse the first message.
+  if (!thread.id) throw new Refused(`message refused: ${JSON.stringify(thread.result?.reasons)}`);
+  if (k % 3 !== 2) await ok(m.cm, 'POST', '/api/messaging/dev/inbound', { threadId: thread.id, body: back, channel: 'secure' });
+}
+
 function messages() {
-  const TALK: Array<[string, string, string]> = [
-    ['Your visit on Thursday', 'Hello, just confirming our visit. Does 10 in the morning still work for you?', 'Yes, 10 is good. Thank you.'],
-    ['Ride to the clinic', 'I booked your ride for the clinic visit. The driver will call when they arrive.', 'Thank you so much. What time should I be ready?'],
-    ['Housing papers', 'Could you send me a photo of your ID for the housing application?', 'I will find it tonight.'],
-    ['Pharmacy refill', 'The pharmacy says your refill is ready for pickup.', 'I can go tomorrow afternoon.'],
-  ];
-  for (let k = 0; k < 14; k++) {
-    const offset = workday(-12 + k);
-    step(offset, 12, 'message', async () => {
-      const m = active()[(k * 5 + 1) % active().length]!; const [subject, out, back] = TALK[k % TALK.length]!;
-      const thread = await ok(m.cm, 'POST', '/api/messaging/threads', { memberId: m.id, subject, person: { object: 'member', id: m.id }, message: { channel: 'secure', body: out } });
-      if (k % 3 !== 2) await call(m.cm, 'POST', '/api/messaging/dev/inbound', { threadId: thread.id ?? thread.thread?.id, body: back, channel: 'secure' });
-    }, k);
-  }
+  for (let k = 0; k < CONVERSATIONS; k++) step(talkDay(k), 12, 'message', () => converse(active()[(k * 5 + 1) % active().length]!, k), k);
 }
 
 function tasks() {

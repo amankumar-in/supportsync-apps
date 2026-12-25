@@ -296,6 +296,10 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 @media (max-width: 767px) {
   .msg-conv-head { flex-wrap: nowrap; padding: var(--ss-8) var(--ss-pad); }
   .msg-conv-title { min-width: 0; }
+  /* The head takes as little of the screen as it can: the facts run on beside each other, and a title that only repeats the name is left out. */
+  .msg-conv-who .pg-who { display: contents; }
+  .msg-conv-who { font-size: var(--ss-text-small); }
+  .msg-conv-title .msg-conv-subject.is-default { display: none; }
   .msg-compose-row { flex-wrap: wrap; }
   .msg-compose-row > .ant-radio-group { margin-inline-start: 38px; }
   .msg-compose .msg-compose-field { flex-basis: calc(100% - 38px); }
@@ -373,8 +377,8 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
 .msg-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .msg-address { display: flex; gap: var(--ss-8); }
-.msg-dns { display: inline-flex; align-items: flex-start; gap: var(--ss-4); max-width: var(--ss-panel); }
-.msg-dns code { overflow-wrap: anywhere; white-space: normal; }
+.msg-dns-record { display: inline-flex; align-items: flex-start; gap: var(--ss-4); max-width: var(--ss-panel); }
+.msg-dns-record code { overflow-wrap: anywhere; white-space: normal; }
 .msg-found { max-width: var(--ss-card); overflow-wrap: anywhere; color: var(--ant-color-text-secondary); }
 .msg-hours { display: grid; gap: var(--ss-8); }
 .msg-hours-day { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: var(--ss-4) var(--ss-12); min-height: 34px; }
@@ -489,4 +493,4 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-conversation > .pg-notice { flex: none; margin: 0; padding: var(--ss-4) var(--ss-16) var(--ss-8); border-radius: 0; }
 .msg-conversation > .pg-notice li { flex-wrap: wrap; }
 .msg-conversation > .pg-notice li > div:first-of-type { flex: 1 1 calc(100% - 28px); }
-.msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; }
+@media (min-width: 601px) { .msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; } }

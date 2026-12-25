@@ -90,8 +90,12 @@ export function ruleWords(rule: Length, say: Say): string {
   return `${rule.amount} ${rule.amount === 1 ? words[0] : words[1]} ${rule.direction ?? 'after'} ${anchorWords(rule.anchor, say)}`;
 }
 
-/** What finishes a step, in words. */
-export function completionWords(step: StepDef, { body: _body, options, words, subject }: Say): string {
+/** What finishes a step, in words, and which later record proves it when its own is missing. */
+export function completionWords(step: StepDef, say: Say): string {
+  const later = step.completion.proof ? say.words.conditions(say.subject, step.completion.proof.when) : '';
+  return `${ownRecord(step, say)}${later ? `, or a later record proves it: ${later}` : ''}`;
+}
+function ownRecord(step: StepDef, { options, words, subject }: Say): string {
   const c = step.completion;
   switch (c.mode) {
     case 'manual': return 'Marked done by staff';

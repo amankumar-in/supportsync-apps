@@ -49,13 +49,15 @@ export function FieldValue({ field, record, compact, plain }: { field: FieldDef;
 
   switch (field.type) {
     case 'picklist': {
-      const opt = option(field.picklist, value);
-      // A tag marks how something stands. A plain fact (a county, a language, a normal priority) is words.
-      if (plain || value === 'normal' || ((!opt?.color || opt.color === 'default') && !STANDS.test(field.key))) return <>{opt?.label ?? String(value)}</>;
+      // Where the agency has its own name for the value, that is the one people read.
+      const own = field.ownIn && !record._masked?.includes(field.ownIn.field) ? record[field.ownIn.field] : null;
+      const opt = (own ? option(field.ownIn!.list, own) : undefined) ?? option(field.picklist, value);
+      // A mark is only for how something stands and can move on (a status, a stage, a decision). Every other choice (a county, a US state, a count, a normal priority) is plain words.
+      if (plain || value === 'normal' || !STANDS.test(field.key) || field.picklist === 'us_state') return <>{opt?.label ?? String(value)}</>;
       return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
     }
     case 'multipicklist':
-      return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v} variant="filled">{option(field.picklist, v)?.label ?? v}</Tag>)}</span>;
+      return <>{(value as string[]).map((v) => option(field.picklist, v)?.label ?? v).join(', ')}</>;
     case 'tags':
       return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
     case 'lookup': {
