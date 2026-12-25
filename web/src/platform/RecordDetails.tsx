@@ -90,8 +90,9 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner, beside
   const { can } = useMeta(); const [all = false, setAll] = usePreference<boolean>('show_empty_fields');
   const given = sectionsOf(def, record, can).map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) }));
   // In the narrow column, how to reach it comes first: address, phone, email, website. The other facts follow in their groups; a group named like the record itself needs no title.
-  const reach = (f: FieldDef) => ['phone', 'email', 'url'].includes(f.type) || WRITTEN.includes(f.key);
-  const left = beside ? [{ key: 'reach', label: 'Contact', columns: 1, fields: given.flatMap((s) => s.fields.filter(reach)).sort((a, b) => Number(!WRITTEN.includes(a.key)) - Number(!WRITTEN.includes(b.key))) }, ...given.map((s) => ({ ...s, label: s.label === def.label ? '' : s.label, fields: s.fields.filter((f) => !reach(f)) }))] as typeof given : given;
+  const reach = (f: FieldDef) => ['phone', 'email', 'url'].includes(f.type) || WRITTEN.includes(f.key) || f.key === 'county';
+  const place = (f: FieldDef) => (WRITTEN.includes(f.key) ? 0 : f.key === 'county' ? 1 : 2);
+  const left = beside ? [{ key: 'reach', label: 'Contact', columns: 1, fields: given.flatMap((s) => s.fields.filter(reach)).sort((a, b) => place(a) - place(b)) }, ...given.map((s) => ({ ...s, label: s.label === def.label ? '' : s.label, fields: s.fields.filter((f) => !reach(f)) }))] as typeof given : given;
   const empty = left.reduce((n, s) => n + s.fields.filter((f) => !isFilled(record, f, def.kept)).length, 0);
   const sections = left.map((s) => (all && !def.kept ? s : { ...s, fields: s.fields.filter((f) => isFilled(record, f, def.kept)) })).filter((s) => s.fields.length);
   const may = canEdit ? editableFields(def, false) : new Map<string, FieldDef>();

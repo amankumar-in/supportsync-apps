@@ -8,7 +8,8 @@ import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDate, formatDateTime, nearDays } from '../lib/format';
+import { Face } from '../ui/Face';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
 import { sortOf } from '../lib/trail';
@@ -193,13 +194,25 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
     ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
     { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
   ];
+  // A tab of the page's own that lists a kind of record carries its count, like the general ones.
+  items.forEach((item, at) => { const kind = Object.keys(OWN_TAB).find((k) => OWN_TAB[k] === item.key); const rel = kind ? def.related?.find((r) => r.object === kind) : undefined; const n = rel ? counts.data?.counts[`${rel.object}.${rel.field}`] : 0; if (n) items[at] = { ...item, label: <span>{item.label}<Count n={n} /></span> }; });
+  // Under the name: the ways to reach this person or place that work for it, never a dead one.
+  const filled = (type: string) => def.fields.find((f) => f.type === type && !/fax/.test(f.key) && typeof record[f.key] === 'string' && record[f.key] && !record._masked?.includes(f.key));
+  const reachable = def.fields.some((f) => f.type === 'phone' || f.type === 'email'); const callField = filled('phone'); const mailField = filled('email'); const talk = items.some((i) => i.key === 'messages');
+  const reach = whole && !own && (callField || mailField || talk) ? (
+    <span className="rc-reach">
+      {callField && <Button shape="circle" href={`tel:${String(record[callField.key]).replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />} aria-label="Call" title="Call" />}
+      {mailField && <Button shape="circle" href={`mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label="Email" title="Email" />}
+      {talk && <Button shape="circle" onClick={() => setTab('messages', null)} icon={<Icon name="chat" />} aria-label="Message" title="Message" />}
+    </span>
+  ) : null;
   // What is looked at seldom (history, who opened the record) opens from the menu of the head and has no tab until it is open.
   const seldom = (layout ?? []).filter((g) => g.menu).flatMap((g) => g.tabs.filter((k) => items.some((i) => i.key === k)).map((k) => ({ key: `tab-${k}`, icon: <Icon name="list" />, label: g.labels?.[k] ?? items.find((i) => i.key === k)!.label, onClick: () => setTab(g.key, k) })));
   return (
     <div className={`ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
       <Head
-        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo} status={own?.status ?? <>{statusField && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
-        about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : typeField ? <><FieldValue field={typeField} record={record} plain />, {def.label.toLowerCase()}</> : def.label)}
+        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
+        about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : <>{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
         actions={(
           <>
             <MoreActions
@@ -276,24 +289,47 @@ const pane = (children: ReactNode) => <div className="pg-panel rc-pane"><div cla
 /** One row of tabs. A record type with a layout has a few groups; a group with several parts shows them under each other (Parts). Old links that name a single part (?tab=chart-notes) open the group that holds it. */
 /** What stands around a record, as short lists with their counts: the newest three of each kind, and the way to all of them. A kind with nothing takes no room. */
 function Around({ def, id, of, counts, tabs, onTab }: { def: ObjectDef; id: string; of: string; counts?: Record<string, number>; tabs: string[]; onTab: (key: string) => void }) {
-  const { can, object: getObject } = useMeta();
+  const { can, object: getObject } = useMeta(); const [adding, setAdding] = useState<{ object: string; field: string } | null>(null);
   const first = ['contact', 'referral_out', 'referral', 'partner_agreement'];
-  const kinds = [...(def.related ?? [])].sort((a, b) => (first.indexOf(a.object) + 1 || 9) - (first.indexOf(b.object) + 1 || 9)).filter((rel) => rel.object !== 'document' && rel.object !== 'task' && rel.object !== 'calendar_event' && can(`${rel.object}.view`) && getObject(rel.object) && (counts?.[`${rel.object}.${rel.field}`] ?? 0) > 0);
+  const n = (rel: { object: string; field: string }) => counts?.[`${rel.object}.${rel.field}`] ?? 0;
+  // People and what was sent there are named also while there are none, for whoever may add one: an empty page then says what to do next.
+  const offered = (rel: { object: string }) => first.indexOf(rel.object) > -1 && first.indexOf(rel.object) < 2 && can(`${rel.object}.create`);
+  const kinds = [...(def.related ?? [])].sort((a, b) => (first.indexOf(a.object) + 1 || 9) - (first.indexOf(b.object) + 1 || 9)).filter((rel) => rel.object !== 'document' && rel.object !== 'task' && rel.object !== 'calendar_event' && can(`${rel.object}.view`) && getObject(rel.object) && (n(rel) > 0 || (counts && offered(rel))));
   if (!kinds.length) return null;
-  return <div className="rc-around">{kinds.map((rel) => <AroundList key={`${rel.object}.${rel.field}`} rel={rel} id={id} of={of} n={counts![`${rel.object}.${rel.field}`]!} onAll={(() => { const key = [`rel-${rel.object}-${rel.field}`, OWN_TAB[rel.object] ?? ''].find((k) => tabs.includes(k)); return key ? () => onTab(key) : undefined; })()} />)}</div>;
+  return (
+    <div className="rc-around">
+      {kinds.map((rel) => { const other = getObject(rel.object)!; const title = rel.label ?? other.plural; const key = [`rel-${rel.object}-${rel.field}`, OWN_TAB[rel.object] ?? ''].find((k) => tabs.includes(k));
+        return n(rel) > 0
+          ? <AroundList key={`${rel.object}.${rel.field}`} rel={rel} id={id} of={of} n={n(rel)} onAll={key ? () => onTab(key) : undefined} />
+          : <Panel key={`${rel.object}.${rel.field}`} title={title} extra={<Button size="small" onClick={() => setAdding(rel)}>Add {other.label.toLowerCase()}</Button>}><p className="rc-none">No {title.toLowerCase()} yet</p></Panel>; })}
+      {adding && <RecordForm object={adding.object} open defaults={{ [adding.field]: id }} defaultLabels={{ [adding.field]: of }} onClose={() => setAdding(null)} />}
+    </div>
+  );
 }
 /** The page's own tab that lists a kind of record, where it has one. */
 const OWN_TAB: Record<string, string> = { contact: 'people', referral_out: 'referrals', partner_agreement: 'agreements' };
+const SHORT = 3;
 function AroundList({ rel, id, of, n, onAll }: { rel: { object: string; field: string; label?: string }; id: string; /** The name of the record itself, which a line does not repeat. */ of: string; n: number; onAll?: () => void }) {
   const { object: getObject } = useMeta(); const other = getObject(rel.object)!;
-  const { data } = useRecords(rel.object, { filters: [{ field: rel.field, op: 'eq', value: id }], pageSize: 3 });
-  // The one fact beside the name: the first column of its list that is not the name.
-  const facts = other.listColumns.map((k) => other.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && f!.key !== other.nameField && f!.key !== rel.field && f!.type !== 'user' && !['first_name', 'last_name', 'number'].includes(f!.key) && !(other.nameTemplate ?? '').includes(`{${f!.key}}`));
+  const { data } = useRecords(rel.object, { filters: [{ field: rel.field, op: 'eq', value: id }], pageSize: SHORT });
+  const rows = data?.records ?? []; const tells = (r: RecordRow, f: FieldDef) => isFilled(r, f) && String(r[f.key]) !== of;
+  // The facts beside the name stand in the same places in every line: the first columns of its list that say something here.
+  const facts = other.listColumns.map((k) => other.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && f!.key !== other.nameField && f!.key !== rel.field && f!.type !== 'user' && !['first_name', 'last_name', 'number'].includes(f!.key) && !(other.nameTemplate ?? '').includes(`{${f!.key}}`)).filter((f) => rows.filter((r) => tells(r, f)).length * 2 > rows.length).slice(0, 3);
   return (
-    <Panel title={rel.label ?? other.plural} count={n} extra={onAll ? <Button type="link" onClick={onAll}>All {n}</Button> : undefined}>
-      <ul className="rc-short">{(data?.records ?? []).map((r) => { const said = facts.filter((f) => isFilled(r, f) && String(r[f.key]) !== of).slice(0, 3); return <li key={r.id}><div><Link to={`/o/${rel.object}/${r.id}`}>{String(r._name ?? other.label).replace(/^[A-Z]{1,5}-\d+:? (?=\S)/, '')}</Link>{said.slice(0, 1).map((f) => <span key={f.key}><FieldValue field={f} record={r} compact /></span>)}</div>{said.length > 1 && <div>{said.slice(1).map((f) => <span key={f.key}><FieldValue field={f} record={r} compact /></span>)}</div>}</li>; })}</ul>
+    <Panel title={rel.label ?? other.plural} count={n} extra={onAll && n > SHORT ? <Button type="link" onClick={onAll}>All {n}</Button> : undefined}>
+      <ul className={`rc-short is-${facts.length + 1}${facts.some((f) => f.type === 'email') ? ' has-long' : ''}`}>{rows.map((r) => (
+        <li key={r.id}><Link to={`/o/${rel.object}/${r.id}`}>{String(r._name ?? other.label).replace(/^[A-Z]{1,5}-\d+:? (?=\S)/, '')}</Link>{facts.map((f) => <span key={f.key}>{tells(r, f) ? f.type === 'date' ? nearDays(formatDate(String(r[f.key]))) : <FieldValue field={f} record={r} compact /> : null}</span>)}</li>
+      ))}</ul>
     </Panel>
   );
+}
+/** Who to ask for there: the contact marked as the main one, or the only one. */
+function MainContact({ def, id }: { def: ObjectDef; id: string }) {
+  const { can } = useMeta(); const rel = (def.related ?? []).find((r) => r.object === 'contact'); const may = Boolean(rel) && can('contact.view');
+  const { data } = useRecords(may ? 'contact' : '__none__', { filters: [{ field: rel?.field ?? 'id', op: 'eq', value: id }], pageSize: SHORT });
+  const rows = may ? data?.records ?? [] : []; const main = rows.find((r) => r.is_primary === true) ?? (rows.length === 1 && data?.total === 1 ? rows[0] : undefined);
+  if (!main) return null;
+  return <span><Link to={`/o/contact/${main.id}`}>{String(main._name ?? '')}</Link>{typeof main.job_title === 'string' && main.job_title ? `, ${main.job_title}` : ''}</span>;
 }
 function GroupedTabs({ record, object, tabKey, subKey, onChange, items, after }: { record: RecordRow; object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[]; /** What happened, under a page that leads its tab: there it is part of the story, not a column beside it. */ after?: ReactNode }) {
   const groups = layoutFor(object); useWholeTabs('.rc-tabs');
