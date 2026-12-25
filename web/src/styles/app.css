@@ -870,10 +870,14 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .ss-page .ant-table-tbody .ls-name, .ss-page .ant-table-tbody .ls-next { display: flex; align-items: baseline; gap: var(--ss-12); }
   .ss-page .ant-table-tbody .ls-next > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .ss-page .ant-table-tbody .ls-next > small { flex: none; }
+  /* The next step is read whole: beside the columns that stay, it takes a second line. */
+  .ss-page .ant-table-tbody > tr > td.ls-wraps .ls-next > span { white-space: normal; }
+  /* Such a list has two-line rows: the number stands under the name, and the room goes to the next step. */
+  .ss-page .ant-table-wrapper:has(td.ls-wraps) .ant-table-tbody .ls-name { display: grid; gap: 0; }
   td.ls-wide { width: 100%; max-width: 0; }
   th.ls-wide { min-width: 16rem; }
 }
-@media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } }
+@media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } th.ls-wide.ls-wraps { min-width: 18rem; } }
 /* On a queue beside several figures the wide column gives way before a figure is cut off. */
 @media (min-width: 768px) and (max-width: 1279px) { .ss-list th.ls-wide { min-width: 10rem; } }
 /* The work queues follow the same row: 49 px high, a second fact beside the first in gray, a long text cut with dots. */
