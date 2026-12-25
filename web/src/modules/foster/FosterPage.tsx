@@ -19,7 +19,7 @@ interface Home { id: string; number: string; name: string; status: string; home_
 interface Due { key: string; kind: string; what: string; about: string; due_on: string | null; overdue: boolean; worker: string | null; path: string }
 
 function Homes() {
-  const { can, option } = useMeta(); const navigate = useNavigate(); const [show, setShow] = useState('current'); const [text, setText] = useState(''); const [open, setOpen] = useState(false); const today = agencyToday();
+  const { can, option } = useMeta(); const navigate = useNavigate(); const [show, setShow] = useState('current'); const [text, setText] = useState(''); const [open, setOpen] = useState(useSearchParams()[0].get('new') === '1' && can('foster_home.create')); const today = agencyToday();
   const q = useQuery({ queryKey: ['foster', 'homes'], queryFn: () => api<{ homes: Home[] }>('/api/foster/homes') }); const all = q.data?.homes ?? [];
   const applies = (h: Home) => ['applicant', 'submitted'].includes(h.status); const current = (h: Home) => ['applicant', 'submitted', 'approved', 'inactive'].includes(h.status); const views: Record<string, (h: Home) => boolean> = { current, beds: (h) => h.open_beds > 0 && !(h.on_hold_until && h.on_hold_until >= today), applicant: applies, ended: (h) => !current(h) };
   const rows = all.filter(views[show]!).filter((h) => !text || [h.name, h.number, h.city].some((v) => v?.toLowerCase().includes(text.toLowerCase())));
