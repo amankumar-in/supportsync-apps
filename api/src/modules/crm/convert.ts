@@ -73,7 +73,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   const memberId = body.existingMemberId ?? (await createRecord(ctx, 'member', {
     ...(await mappedValues(ctx, 'member', lead)), first_name: lead.first_name, last_name: lastName, date_of_birth: dob, cin: opt(lead.cin), plan_member_id: opt(lead.plan_member_id), phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), best_time: opt(lead.best_time),
     ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), written_language: opt(lead.language), status: 'prospect',
-  })).id;
+  }, { decided: true })).id;
   if (body.existingMemberId) await fillOwn(ctx, 'member', memberId, lead);
   // What keeps the person safe goes along, also to someone already on file: it is added, never put in place of what is there.
   const careful = [lead.do_not_contact === true ? 'Asked not to be contacted.' : null, opt(lead.contact_instructions)].filter(Boolean).join(' ');
@@ -108,7 +108,7 @@ async function toPartner(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record
   assertCan(ctx, 'organization.create'); assertCan(ctx, 'contact.create');
   const name = body.organizationName?.trim() || (lead.company as string | null); const lastName = body.lastName?.trim() || (lead.last_name as string | null);
   needs([...(!body.existingOrganizationId && !name ? ['the organization name'] : []), ...(!lastName ? ['the last name'] : [])]);
-  const organizationId = body.existingOrganizationId ?? (await createRecord(ctx, 'organization', { ...(await mappedValues(ctx, 'organization', lead)), name, phone: opt(lead.phone), email: opt(lead.email), street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), relationships: ['prospect'], owner_id: opt(lead.owner_id) })).id;
+  const organizationId = body.existingOrganizationId ?? (await createRecord(ctx, 'organization', { ...(await mappedValues(ctx, 'organization', lead)), name, phone: opt(lead.phone), email: opt(lead.email), street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), relationships: ['prospect'], owner_id: opt(lead.owner_id) }, { decided: true })).id;
   if (body.existingOrganizationId) await fillOwn(ctx, 'organization', organizationId, lead);
   const person = { first_name: lead.first_name, last_name: lastName, job_title: opt(lead.job_title), phone: lead.phone, email: lead.email };
   const known = await knownPerson(ctx, 'contact', person, { business: true }); const agreed = { sms_ok: lead.sms_ok ?? null, consent_to_contact: lead.consent_to_contact ?? null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, consent_method: lead.consent_method ?? null, consent_on: lead.consent_on ?? null, consent_by: lead.consent_by ?? null, do_not_contact: lead.do_not_contact === true ? true : null, best_time: opt(lead.best_time), contact_instructions: opt(lead.contact_instructions) };
