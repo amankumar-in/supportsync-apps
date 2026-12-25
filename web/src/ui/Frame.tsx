@@ -168,6 +168,23 @@ export interface FrameProps {
   mainId: string; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
 }
 
+/** A word of the way to a page is never cut. When the bar has no room for it all, the search field first becomes its sign, then the path keeps the way back as an arrow and its last word (styles/frame.css). */
+function useUncut(bar: { current: HTMLElement | null }) {
+  useLayoutEffect(() => {
+    const el = bar.current; if (!el) return undefined;
+    const cramped = () => {
+      const search = el.querySelector<HTMLElement>('.fr-search'); const acts = el.querySelector<HTMLElement>('.fr-acts');
+      return el.scrollWidth > el.clientWidth + 1 || Boolean(acts && acts.scrollWidth > acts.clientWidth + 1) || Boolean(search && search.offsetWidth > 0 && search.offsetWidth < 180)
+        || [...el.querySelectorAll<HTMLElement>('.fr-back, .fr-back span, .fr-crumbs, .fr-crumbs li')].some((w) => w.offsetWidth > 0 && w.scrollWidth > w.clientWidth + 1);
+    };
+    let frame = 0;
+    const fit = () => { frame = 0; delete el.dataset.tight; if (window.innerWidth <= 600 || !el.querySelector('.fr-back, .fr-crumbs')) return; if (cramped()) { el.dataset.tight = '1'; if (cramped()) el.dataset.tight = '2'; } };
+    const soon = () => { if (!frame) frame = requestAnimationFrame(fit); };
+    const size = new ResizeObserver(soon); size.observe(el); const words = new MutationObserver(soon); words.observe(el, { childList: true, subtree: true, characterData: true }); fit();
+    return () => { cancelAnimationFrame(frame); size.disconnect(); words.disconnect(); };
+  }, [bar]);
+}
+
 /** Everything that can stand above a page, as one line: the passing notices and the lines that stay while work goes on. The others wait behind "and 2 more". */
 function OneLine({ going }: { going: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -184,7 +201,8 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   // A page's actions stand in the bar while the bar is wide: a desktop, with the menu and the assistant as they are. Narrower, they stand in the page.
   const bar = useRef<HTMLElement>(null); const [wide, setWide] = useState(0);
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
-  const acts = useMemo(() => ({ el: wide >= 1040 ? actsSlot : null, width: wide }), [wide, actsSlot]);
+  useUncut(bar);
+  const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide }), [wide, actsSlot]);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [more, setMore] = useState(false); const [looking, setLooking] = useState(false);
   useEffect(() => { setMore(false); setLooking(false); }, [pathname]);

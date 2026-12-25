@@ -27,7 +27,7 @@
 .elig-checks li + li { border-top: 1px solid var(--ss-line); }
 .elig-checks li > * { display: grid; gap: 2px; width: 100%; padding: var(--ss-12) 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; }
 .elig-checks button { cursor: pointer; }
-.elig-checks button:hover b { text-decoration: underline; }
+@media (hover: hover) { .elig-checks button:hover b { text-decoration: underline; } }
 .elig-checks li > * > span:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-4) var(--ss-8); }
 .elig-checks small { color: var(--ant-color-text-secondary); }
 

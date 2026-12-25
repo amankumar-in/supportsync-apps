@@ -20,6 +20,8 @@
 :root[data-finish='soft'] .fr-tabs :is(a, button) { height: var(--ss-tab); padding: 0 var(--ss-pill-pad); border: 0; border-radius: var(--ss-radius-pill); }
 :root[data-finish='soft'] .fr-tabs :is(a, button):hover { background: var(--ss-hover); }
 :root[data-finish='soft'] .fr-tabs a[aria-current='page'] { background: var(--ss-selected); color: var(--ss-ink); }
+/* On the narrowest phones the pills stand closer, so that the last one is never cut. */
+@media (max-width: 374px) { :root[data-finish='soft'] .fr-tabs { --ss-pill-pad: var(--ss-8); } }
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav::before { border-color: transparent; }
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-ink-bar { display: none; }
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav { margin: 0 0 var(--ss-12); padding-block-start: var(--ss-4); }

@@ -9,6 +9,7 @@ import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { act } from '../documents/api';
 import { useMeta } from '../../lib/meta';
@@ -61,9 +62,9 @@ function useSubtasks(): Record<string, [number, number]> {
 
 const done_ = (task: TaskRow) => task.status === 'done';
 
-export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true, onAddBelow, selected, onSelect }: {
+export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, columns, canComplete = true, onAddBelow, selected, onSelect }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
-  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
+  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; /** The member and the area stand in columns of their own (Attio's tasks). */ columns?: boolean; canComplete?: boolean;
   /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
   /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
 }) {
@@ -99,18 +100,19 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
         onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
-        <span className="tk-subject" title={task.subject}>{phone ? task.short || task.subject : task.subject}{phone && task.short && which && <span className="tk-about">{which}</span>}</span>
+        {/* The few words of the sentence, and which one it is where no member says so. Without them, the sentence. */}
+        <span className="tk-subject" title={task.subject}>{task.short || task.subject}{task.short && which && <span className="tk-about">{which}</span>}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id ? <span className="tk-whose">{labels.member_id ?? 'Member'}</span> : task.short && task.about && <span className="tk-whose">{task.about}</span>)}
           {phone && waiting && <span className="tk-waiting">Waiting</span>}
           {!phone && <>
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
-          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
-          {from && <span>{from}</span>}
+          {!columns && category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
+          {!columns && from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
           {priority && <span className="tk-priority-inline">{priority.label} priority</span>}
-          {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
+          {columns ? null : showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
           {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
@@ -127,11 +129,16 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
       </span>
       {/* No clear button on the row: one stray click must not wipe a deadline. A date is removed in the task's panel. */}
       {!phone && <DatePicker
-        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false} suffix={null}
+        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format={[(d: dayjs.Dayjs) => (d.format('YYYY-MM-DD') === today ? 'Today' : d.format('MMM D')), 'MM/DD/YYYY']} placeholder="No date" allowClear={false} suffix={null}
         value={task.due_date ? dayjs(task.due_date) : null}
         onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}
       />}
+      {columns && !phone && <>
+        <span className="tk-col-member">{task.member_id && <Link to={`/o/member/${task.member_id}`}>{labels.member_id ?? 'Member'}</Link>}</span>
+        {/* Everything here is the reader's own, so no column says whose it is: the area the task comes from stands there. */}
+        <span className="tk-col-area">{[category?.label, from].filter(Boolean).join(', ')}</span>
+      </>}
       {trailing}
     </div>
   );

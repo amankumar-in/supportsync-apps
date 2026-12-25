@@ -202,7 +202,7 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-row-reveal { justify-self: start; padding: 0; border: 0; background: none; color: var(--ant-color-link); font-size: var(--ss-text-small); cursor: pointer; }
 .ls-name small, .ls-next small { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); line-height: 18px; }
 .ls-next, .ls-next:hover, .ss-list td a:is([href^='tel:'], [href^='mailto:']) { color: var(--ant-color-text); }
-.ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; } }
 th.ls-wide, td.ls-wide { min-width: 14rem; }
 th.ls-own, td.ls-own { min-width: 9rem; }
 .ss-list :not(.ss-stack) td.ls-text { min-width: 10rem; }
@@ -314,7 +314,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .at-list > li > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }
 .at-list > li.is-pinned { padding: var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 .at-what, .at-what a { color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
-.at-what a:hover { color: var(--ant-color-link); text-decoration: underline; }
+@media (hover: hover) { .at-what a:hover { color: var(--ant-color-link); text-decoration: underline; } }
 .at-group { display: inline-flex; align-items: center; gap: var(--ss-8); padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
 .at-group:hover { color: var(--ant-color-link); }
 .at-copies { display: grid; gap: var(--ss-4); margin: var(--ss-8) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
@@ -402,7 +402,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* In a dialog or a drawer a table stands on their color, which in the dark look is lighter than the page. */
 :is(.ant-modal, .ant-drawer) .ant-table-wrapper :is(.ant-table, .ant-table-thead > tr > :is(th, td)) { background: transparent; }
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
-.ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; } }
 
 /* The first column starts at the edge of the page, under its title, and the last one ends at the other edge. */
 .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):first-child { padding-inline-start: 0; }
@@ -700,7 +700,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-next-btn, .ant-picker-header-super-prev-btn, .ant-picker-header-super-next-btn)::after { font-size: 16px; line-height: 1; }
 .ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-super-prev-btn)::after { content: '←'; }
 .ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-next-btn, .ant-picker-header-super-next-btn)::after { content: '→'; }
-.ant-picker-dropdown .ant-picker-header-view button:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ant-picker-dropdown .ant-picker-header-view button:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; } }
 
 @keyframes ss-picker-wait { from { pointer-events: none; } to { pointer-events: auto; } }
 /* Phones: date pickers open as a sheet from the bottom of the screen, always fully visible. */
@@ -866,7 +866,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* A list (platform/ObjectListPage.tsx): its view is one control, and a row is one line high where its words fit. */
 .ls-view { display: inline-flex; align-items: baseline; gap: var(--ss-8); min-width: 0; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
 .ls-view > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
-.ls-view:hover > b { text-decoration: underline; text-underline-offset: 4px; }
+@media (hover: hover) { .ls-view:hover > b { text-decoration: underline; text-underline-offset: 4px; } }
 .ls-view:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 4px; border-radius: var(--ant-border-radius-sm); }
 .ls-view > small, .ls-view-line > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ls-view-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-24); }
@@ -906,7 +906,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-sort-slot { display: contents; }
 .ss-short tbody > tr.ant-table-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--ss-12); min-height: 72px; padding: var(--ss-12) 0; }
 .ss-short tbody > tr > td[data-place='first'] { grid-area: 1 / 1; min-height: 0 !important; padding-inline-end: 0 !important; }
-.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2; justify-self: end; font-size: var(--ss-text-small); }
+.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2; justify-self: end; font-size: var(--ss-text-small); width: auto !important; min-width: 0 !important; }
 .ss-short tbody > tr > td[data-place='under'] { grid-area: 2 / 1 / 3 / 3; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; }
 .ss-short tbody > tr > td:is([data-place='more'], [data-place='act']) { display: none; }
 .ss-short tbody > tr > td[data-place='act']:not(.ss-cell-actions):has(.ant-btn:not(.ant-btn-icon-only)) { position: static; display: block; grid-area: 3 / 1 / 4 / 3; margin: var(--ss-4) 0 0; }
@@ -917,8 +917,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
 .ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
-/* The next step is read whole: two lines when one is not enough, broken between words. */
-.ss-short tbody > tr > td[data-place='under'] .ls-next > span { white-space: normal !important; text-wrap: pretty; }
+/* A row has two lines: the next step is its short words on one. On the narrowest phones the day stands closer, so that they fit. */
+@media (max-width: 374px) { .ss-short tbody > tr > td[data-place='under'] .ls-next { gap: var(--ss-4); } }
 .ls-harm { flex: none; align-self: center; margin-inline-start: calc(var(--ss-4) * -1); color: var(--ss-bad); vertical-align: -3px; }
 .ss-short tbody > tr > td[data-place='first'] .ls-name { align-items: center; }
 /* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
@@ -1015,6 +1015,9 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* The status tabs take the whole row, and what to do leaves room for the due day and the payer. */
 .ls-led > .ss-list-toolbar:has(> .ls-choices) > .ss-toolbar-spacer { display: none; }
 .bl-claims th.ls-wide { min-width: 12rem; }
+.bl-charges th.ls-wide.ls-wraps { min-width: 11rem; }
+.bl-charges .ant-table-tbody > tr > td.ls-wraps { white-space: normal; }
+.bl-charges .ant-table-tbody > tr > td.ls-wraps .ls-cut { white-space: normal; }
 /* A short text with more behind it (ui/ListBar.tsx, Said): underlined with dots. */
 .ls-more { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .ls-said { max-width: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1028,3 +1031,29 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right { mask-image: linear-gradient(to right, var(--ant-color-text) 70%, transparent); }
 .ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right::after { display: none; }
 .ss-list.ls-led > .ls-about { margin-top: var(--ss-8); }
+/* A row on a phone is one thing: a tap anywhere opens its own record, not what a word inside it names (a program, a payer, a member). */
+.ss-short tbody > tr.ss-opens a:not(.ant-btn, [href^='tel:'], [href^='mailto:']) { pointer-events: none; text-decoration: none; color: inherit; }
+/* Choosing rows by finger (platform/DataTable.tsx), as in a phone's mail app: the bar on top gives way to how many are chosen and the way out, so that no row moves under the finger. */
+.ss-choose-line { position: fixed; inset: 0 0 auto 0; z-index: 101; box-sizing: content-box; display: flex; align-items: center; gap: var(--ss-8); height: var(--ss-bar); padding: env(safe-area-inset-top) var(--ss-16) 0; background: var(--ss-surface); }
+.ss-choose-line > b { flex: 1; }
+/* The check takes the face's place. */
+:root[data-finish] .ss-stack.ss-choosing tbody > tr.ant-table-row .ls-who > .ss-face { visibility: hidden; }
+:root[data-finish] .ss-short.ss-choosing tbody > tr:has(.ls-who) > .ant-table-selection-column { width: var(--ss-face); padding-inline: 0; text-align: center; }
+/* While choosing on a phone (Mail, Photos): the steps take the menu's place at the foot, one bar of one row, and how many are chosen stands in the bar on top. */
+@media (max-width: 600px) {
+  body:has(.ss-choose-line):has(.ss-bulk-bar) :is(.fr-bottom, .fr-ask, .cal-fab) { display: none; }
+  body:has(.ss-choose-line) .ss-bulk-bar { inset-block-end: 0; z-index: 102; flex-wrap: nowrap; padding-block-end: max(var(--ss-8), env(safe-area-inset-bottom, 0px)); }
+  body:has(.ss-choose-line) .ss-bulk-bar > :first-child { position: fixed; inset: env(safe-area-inset-top, 0px) auto auto var(--ss-16); height: var(--ss-bar); display: flex; align-items: center; font-weight: 600; white-space: nowrap; }
+  body:has(.ss-choose-line) .ss-bulk-bar :is(.ss-clear, .ss-toolbar-spacer) { display: none; }
+  /* "Select all" first takes what is on the page; where the list holds more, the same place then offers all of them. */
+  body:has(.ss-choose-line) .ss-bulk-bar .ss-all { position: fixed; inset: env(safe-area-inset-top, 0px) 88px auto auto; height: var(--ss-bar); background: var(--ss-surface); white-space: nowrap; }
+  body:has(.ss-bulk-bar .ss-all) .ss-choose-all { display: none; }
+}
+.ss-sort-line { display: flex; justify-content: space-between; gap: var(--ss-16); }
+.ss-sort-line > small { color: var(--ant-color-text-secondary); }
+/* The filters of a list on a phone stand across the screen above the menu, never beside their button, where the left edge cut them. */
+@media (max-width: 600px) {
+  .ant-popover:has(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) { position: fixed !important; inset: auto var(--ss-8) calc(var(--ss-bottom) + var(--ss-8)) !important; transform: none !important; }
+  .ant-popover:has(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) > .ant-popover-arrow { display: none; }
+  .ant-popover :is(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) { width: auto; max-height: 60dvh; overflow-y: auto; }
+}

@@ -29,7 +29,7 @@ export function PlanFileAuthorizations({ find }: { find: string }) {
   if (q.error) return <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   return (
     <>
-      {picked.length > 0 && <div className="ss-bulk-bar"><span>{picked.length} selected</span><Button type="primary" size="small" onClick={() => { form.resetFields(); setConfirming(true); }}>Confirm</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button></div>}
+      {picked.length > 0 && <div className="ss-bulk-bar"><span>{picked.length} selected</span><Button type="primary" size="small" onClick={() => { form.resetFields(); setConfirming(true); }}>Confirm</Button><span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setPicked([])}>Clear</Button></div>}
       <DataTable<Proposed> rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} cards={['In the plan’s file', 'Type', 'Plan']} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No authorizations to confirm' }}
         rowSelection={q.data?.may_edit ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined}
         columns={[

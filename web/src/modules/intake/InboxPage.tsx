@@ -126,10 +126,11 @@ export function InboxPage() {
             { title: 'Status', dataIndex: 'status', render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
           ]} /> : view === 'status' ? <StatusWork /> : <>
           {selected.length > 0 && editable && (
-            <Space className="ri-bulk ss-gap-bottom">
+            <Space className="ss-bulk-bar">
               <Typography.Text>{selected.length} selected</Typography.Text>
               <Button onClick={() => void claim(selected)}>Claim</Button>
               <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
+              <Button className="ss-clear" type="text" onClick={() => setSelected([])}>Clear</Button>
             </Space>
           )}
           {timing && inbox.data && <Timing now={inbox.data.settings} onClose={(changed) => { setTiming(false); if (changed) void refresh(); }} />}
@@ -137,7 +138,7 @@ export function InboxPage() {
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
           <DataTable<InboxRow> opens={{ to: (r) => `/referrals/${r.id}` }}
             rowKey="id" size="middle" cards={['Received']} loading={inbox.isLoading} dataSource={lateFirst(filterRows(inbox.data?.rows ?? [], filters))} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1560 }}
-            rowSelection={editable && view !== 'decided' ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
+            what="referrals" rowSelection={editable && view !== 'decided' ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
             rowClassName={(r) => `${r.late ? 'ri-row-late' : ''}${!r.opened_at && r.status === 'new' ? ' ri-row-unread' : ''}`.trim()}
             locale={{ emptyText: view === 'open' ? 'No open referrals' : view === 'new' ? 'No unassigned referrals' : view === 'mine' ? 'No referrals assigned to you' : view === 'late' ? 'No late referrals' : 'No referrals' }}
             columns={[

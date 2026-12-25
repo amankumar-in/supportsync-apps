@@ -33,7 +33,7 @@ const errorText = (e: unknown, otherwise: string) => (e instanceof Error ? e.mes
 export const words = (def: ObjectDef, n: number) => `${formatNumber(n)} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
 /** Whether tasks can be about records of this type. */
 const useTaskable = (object: string) => { const { object: get, can } = useMeta(); return can('task.create') && Boolean(get('task')?.fields.some((f) => f.ref === object && f.key === `${object}_id`)); };
-export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || GROUPED.includes(def.key); }
+export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || (GROUPED.includes(def.key) && can(`${def.key}.edit`)); }
 
 /** The first of the chosen records by name, and how many more. */
 function Which({ names, total }: { names: string[]; total: number }) {
@@ -124,22 +124,24 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     bulk && canEdit && { key: 'edit', label: 'Edit field', icon: <Icon name="edit" />, onClick: () => setOpen('edit') },
     bulk && canEdit && { key: 'owner', label: 'Change owner', icon: <Icon name="swap" />, onClick: () => setOpen('owner') },
     tasks && { key: 'tasks', label: 'Create tasks', icon: <Icon name="tasks" />, onClick: () => setOpen('tasks') },
-    GROUPED.includes(object) && { key: 'group', label: 'Add to group', icon: <Icon name="members" />, onClick: () => setOpen('group') },
+    GROUPED.includes(object) && can(`${object}.edit`) && { key: 'group', label: 'Add to group', icon: <Icon name="members" />, onClick: () => setOpen('group') },
     REACHED.includes(object) && can('broadcast.create') && { key: 'message', label: 'Send broadcast', icon: <Icon name="mail" />, onClick: () => void go('/messages/broadcasts?new=1', { state: { people: { object, ids } } }) },
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
   const shown = items.filter((x) => x !== false); const files = can(`data.export&${def.key}.export`) ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
   // One line: the few daily steps in words; the rest, the files and Delete under the dots.
-  const front = shown.filter((x) => !x.danger).slice(0, phone ? 1 : 3); const rest = shown.filter((x) => !front.includes(x));
+  // On a phone the daily step leads, and what else chooses or changes rows is under the dots.
+  const daily = phone ? [...shown.filter((x) => x.key === 'tasks'), ...shown.filter((x) => x.key !== 'tasks')] : shown;
+  const front = daily.filter((x) => !x.danger).slice(0, phone ? 2 : 3); const rest = [...daily.filter((x) => !front.includes(x))];
   return (
     <>
       <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
         <b aria-live="polite">{formatNumber(ids.length)} selected{away ? <small> {away}</small> : null}</b>
-        <Button size="small" type="text" onClick={clear}>Clear</Button>
-        {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
+        <Button className="ss-clear" size="small" type="text" onClick={clear}>Clear</Button>
+        {all && <Button className="ss-all" size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
         {front.map((x) => <Button key={x.key} size="small" type="text" icon={x.icon} onClick={x.onClick}>{x.label}</Button>)}
         {!phone && own}
-        {(rest.length > 0 || files.length > 0) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...rest.filter((x) => !x.danger), ...files, ...rest.filter((x) => x.danger)] }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label="More steps" /></Dropdown>}
+        {(rest.length > 0 || files.length > 0 || (phone && own)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...rest.filter((x) => !x.danger), ...(phone && own ? [{ key: 'own', label: own }] : []), ...files, ...rest.filter((x) => x.danger)] }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label="More steps" /></Dropdown>}
       </div>
       {open === 'edit' && <BulkEdit def={def} ids={ids} names={names} run={(patch) => run('update', patch)} onClose={() => setOpen(null)} />}
       {open === 'owner' && <OwnerDialog def={def} ids={ids} names={names} run={(patch) => run('update', patch)} onClose={() => setOpen(null)} />}
