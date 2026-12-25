@@ -3,14 +3,15 @@
 #   scripts/demo.sh            start it with the saved, filled agency (fills one only when there is no saved copy)
 #   scripts/demo.sh --fresh    fill it again around today, then start
 #   scripts/demo.sh --fill     get the data ready only, start nothing
+#   scripts/demo.sh --tidy     move the agency to an ordinary working day: plans approved, late work and claims moved on
 #   scripts/demo.sh --save     also put this computer's data in the saved copy, keeping the one it replaces
 # Without --save nothing is ever written to the saved copy.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${DEMO_DIR:-/var/tmp/supportsync-demo-$(id -u)}
 api_port=${API_PORT:-4310}; web_port=${WEB_PORT:-5183}; pg_port=${PG_PORT:-5439}
-fresh=; only_fill=; save=
-for a in "$@"; do case $a in --fresh) fresh=1 ;; --fill) only_fill=1 ;; --save) save=1 ;; *) echo "Unknown option $a" >&2; exit 1 ;; esac; done
+fresh=; only_fill=; save=; tidy=
+for a in "$@"; do case $a in --fresh) fresh=1 ;; --fill) only_fill=1 ;; --save) save=1 ;; --tidy) tidy=1 ;; *) echo "Unknown option $a" >&2; exit 1 ;; esac; done
 mkdir -p "$dir"; chmod 711 "$dir"
 
 [ -d "$root/api/node_modules" ] || (cd "$root/api" && npm ci --no-audit --no-fund)
@@ -47,10 +48,19 @@ unset ZEPTOMAIL_TOKEN ZEPTOMAIL_API_URL MAIL_FROM MAIL_TEST_RECIPIENTS RESEND_AP
 today=$(TZ=America/Los_Angeles date +%F)
 # A saved copy of a filled agency, restored in about a minute. It is loaded whenever there is one, also after the filling code
 # changed or days went by: its dates are those of the day it was filled. Only --fresh fills again, around today.
-copy=${DEMO_COPY:-}; [ -z "$copy" ] && [ -d /mnt/project-files/one-app ] && copy=/mnt/project-files/one-app/copy
+copy=${DEMO_COPY:-}; [ -z "$copy" ] && [ -d /mnt/project-files/one-app ] && copy=/mnt/project-files/one-app/demo-copy
+# Only a copy that matches its checksums is loaded. When it does not, the newest kept one that does is loaded instead.
+intact() { [ -f "$1/SHA256" ] && [ -f "$1/filled-on" ] && (cd "$1" && sha256sum --status -c SHA256 2>/dev/null); }
+from=$copy
+if [ -n "$copy" ] && [ -d "$copy" ] && ! intact "$copy"; then
+  from=
+  for kept in $(ls -1d "$copy"-kept/*/ 2>/dev/null | sort -r); do if intact "${kept%/}"; then from=${kept%/}; break; fi; done
+  echo "The saved copy in $copy does not match its checksums. ${from:+Loading $from instead.}" >&2
+  [ -n "$from" ] || { [ -n "$fresh" ] || { echo "No kept copy is intact either. Use --fresh to fill again." >&2; exit 1; }; }
+fi
 version=$(cat "$root"/api/src/scripts/demo-agency.ts "$root"/api/src/scripts/demo/*.ts | cksum | cut -d' ' -f1)
 stamp="$today $version"
-saved=; [ -z "$fresh" ] && [ -n "$own" ] && [ -n "$copy" ] && saved=$(cat "$copy/filled-on" 2>/dev/null || true)
+saved=; [ -z "$fresh" ] && [ -n "$own" ] && [ -n "$copy" ] && saved=$(cat "$from/filled-on" 2>/dev/null || true)
 dump_tool() { if [ -n "$own" ]; then "$bin/$1" -h 127.0.0.1 -p "$pg_port" -U demo "${@:2}"; else "$1" "${@:2}"; fi; }
 had=$(cat "$dir/filled-on" 2>/dev/null || true)
 if [ -n "$save" ]; then
@@ -64,14 +74,15 @@ if [ -n "$fresh${need:-}" ]; then
   if [ -n "$saved" ]; then
     stamp=$saved; echo "Restoring the saved copy, filled for ${stamp%% *} ..."
     for role in "${db}_app" "${db}_app_system"; do run_sql "select 1 from pg_roles where rolname = '$role'" | grep -q 1 || run_sql "create role $role"; done
-    dump_tool pg_restore -d "$db" --exit-on-error "$copy/database.dump"
-    tar -C "$dir" -xzf "$copy/files.tar.gz"
+    dump_tool pg_restore -d "$db" --exit-on-error "$from/database.dump"
+    tar -C "$dir" -xzf "$from/files.tar.gz"
   else
     echo "Filling the demonstration agency (about 10 minutes) ..."
     (cd "$root/api" && npx tsx src/scripts/demo-agency.ts)
   fi
   echo "$stamp" > "$dir/filled-on"
 fi
+if [ -n "$tidy" ]; then (cd "$root/api" && DEMO_TIDY=1 npx tsx src/scripts/demo-agency.ts); fi
 if [ -n "$save" ]; then
   now=$(date -u +%FT%H%M%SZ)
   # A new stamp, so that other computers load this copy although the filling code and day may be the same.
@@ -81,12 +92,14 @@ if [ -n "$save" ]; then
   mkdir -p "$copy"
   if [ -f "$copy/database.dump" ]; then
     old=$copy/replaced-$now; mkdir "$old"
-    for f in filled-on database.dump files.tar.gz saved-by; do [ ! -e "$copy/$f" ] || mv "$copy/$f" "$old/"; done
+    for f in filled-on database.dump files.tar.gz saved-by SHA256; do [ ! -e "$copy/$f" ] || mv "$copy/$f" "$old/"; done
     echo "The copy that was there is in $old"
   fi
   cp "$dir/database.dump" "$dir/files.tar.gz" "$copy/"
   echo "branch $(git -C "$root" rev-parse --abbrev-ref HEAD), commit $(git -C "$root" rev-parse --short HEAD), saved $now" > "$copy/saved-by"
   echo "$stamp" > "$copy/filled-on"; echo "$stamp" > "$dir/filled-on"
+  (cd "$copy" && sha256sum database.dump files.tar.gz filled-on > SHA256)
+  mkdir -p "$copy-kept/$now" && cp "$copy"/{database.dump,files.tar.gz,filled-on,saved-by,SHA256} "$copy-kept/$now/"
   echo "Saved to $copy"
 fi
 [ -n "$only_fill" ] && exit 0
