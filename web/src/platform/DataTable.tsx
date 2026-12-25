@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom';
 import type React from 'react';
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { TableRef } from 'antd/es/table';
-import { useNavigate } from 'react-router';
+import { useNavigate, useLocation } from 'react-router';
 import { Icon } from '../ui/Icon';
 import { HeadCell, type Widths } from './list/widths';
 import { useSize } from '../ui/size';
@@ -29,7 +29,7 @@ export interface RowOpens<T> {
   /** False for a row that opens nothing. */
   when?: (record: T) => boolean;
 }
-export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** On a phone, a date at the end of the line under the name, so that two rows of one person can be told apart. It is never cut. */ when?: (record: T) => ReactNode; /** The titles of the columns that do not fit now, for a list's own column panel. */ onAway?: (titles: string[]) => void; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
+export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** What the rows are, for the bar while choosing: "members". */ what?: string; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** On a phone, a date at the end of the line under the name, so that two rows of one person can be told apart. It is never cut. */ when?: (record: T) => ReactNode; /** The titles of the columns that do not fit now, for a list's own column panel. */ onAway?: (titles: string[]) => void; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
 
 /** Things inside a row that act for themselves. A click on one of these is never a click on the row. */
 const OWN_ACTION = 'a, button, input, textarea, select, label, summary, [role="button"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .ant-select, .ant-picker, .ant-dropdown-trigger, .ant-table-selection-column, .ant-table-row-expand-icon-cell, [data-own-action]';
@@ -124,7 +124,7 @@ const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, ...props }: DataTableProps<T>) {
+export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, what, ...props }: DataTableProps<T>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone' || Boolean(aside);
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
@@ -151,6 +151,10 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const table = useRef<TableRef>(null);
   const me = useRef({}).current; const offers = Boolean(short && pick?.onChange && props.dataSource?.length);
   const clear = useRef(() => {}); clear.current = () => { setChoosing(false); if (chosen) pick?.onChange?.([], [], { type: 'all' }); };
+  // Going to another tab or view ends the choosing.
+  const spot = useLocation(); const asked = new URLSearchParams(spot.search); const where = `${spot.pathname} ${asked.get('tab') ?? ''} ${asked.get('view') ?? ''}`; const stood = useRef(where);
+  useEffect(() => { if (stood.current === where) return; stood.current = where; if (selecting) clear.current(); }, [where, selecting]);
+  const chooseAll = () => { const rows = (props.dataSource ?? []).filter((r) => mayPick(r as T)) as T[]; const keys = [...new Set([...(pick!.selectedRowKeys ?? []), ...rows.map(keyOf)])]; pick!.onChange!(keys, keys.map((k) => known.current.get(k) as T), { type: 'all' }); };
   useEffect(() => (offers ? offerChoosing(me, { on: selecting, start: () => setChoosing(true), stop: () => clear.current() }) : undefined), [offers, selecting, me]);
   // Two rows of one name (two authorizations of one member) are told apart by their number, which a phone row otherwise leaves out.
   useLayoutEffect(() => {
@@ -239,7 +243,8 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined}>{sorted ? <b>1</b> : null}</Button></Dropdown>, slot)
         : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
       {selecting && createPortal(<div className="ss-choose-line" role="status">
-        <b>{chosen ? 'Selecting' : 'Tap rows to select'}</b>
+        <b>{chosen ? '' : `Select ${what ?? 'rows'}`}</b>
+        <Button type="link" onClick={chooseAll}>Select all</Button>
         {chosen === 1 && ownActions()}
         <Button type="link" onClick={() => clear.current()}>Done</Button>
       </div>, document.body)}

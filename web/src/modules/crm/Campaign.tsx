@@ -80,7 +80,7 @@ export function CampaignPeople({ campaign }: { campaign: RecordRow }) {
             <div className="ss-bulk-bar" role="region" aria-label="Actions for selected people">
               <b>{picked.length} selected</b>
               <Dropdown trigger={['click']} menu={{ items: statuses.map((s) => ({ key: s.value, label: s.label, onClick: () => void change(s.value) })) }}><Button size="small">Change status <Icon name="down" /></Button></Dropdown>
-              <Button size="small" danger onClick={remove}>Remove</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button>
+              <Button size="small" danger onClick={remove}>Remove</Button><span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setPicked([])}>Clear</Button>
             </div>
           )}
           <DataTable<Person> rowKey="id" size="small" dataSource={d.people} opens={{ to: (p) => recordPath(p.object, p.record_id) }} pagination={{ current: page, pageSize: 50, total: d.found, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No people found" /> }}

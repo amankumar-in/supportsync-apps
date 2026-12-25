@@ -196,7 +196,7 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-row-reveal { justify-self: start; padding: 0; border: 0; background: none; color: var(--ant-color-link); font-size: var(--ss-text-small); cursor: pointer; }
 .ls-name small, .ls-next small { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); line-height: 18px; }
 .ls-next, .ls-next:hover, .ss-list td a:is([href^='tel:'], [href^='mailto:']) { color: var(--ant-color-text); }
-.ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; } }
 th.ls-wide, td.ls-wide { min-width: 14rem; }
 th.ls-own, td.ls-own { min-width: 9rem; }
 .ss-list :not(.ss-stack) td.ls-text { min-width: 10rem; }
@@ -308,7 +308,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .at-list > li > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }
 .at-list > li.is-pinned { padding: var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 .at-what, .at-what a { color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
-.at-what a:hover { color: var(--ant-color-link); text-decoration: underline; }
+@media (hover: hover) { .at-what a:hover { color: var(--ant-color-link); text-decoration: underline; } }
 .at-group { display: inline-flex; align-items: center; gap: var(--ss-8); padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
 .at-group:hover { color: var(--ant-color-link); }
 .at-copies { display: grid; gap: var(--ss-4); margin: var(--ss-8) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
@@ -396,7 +396,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* In a dialog or a drawer a table stands on their color, which in the dark look is lighter than the page. */
 :is(.ant-modal, .ant-drawer) .ant-table-wrapper :is(.ant-table, .ant-table-thead > tr > :is(th, td)) { background: transparent; }
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
-.ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; } }
 
 /* The first column starts at the edge of the page, under its title, and the last one ends at the other edge. */
 .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):first-child { padding-inline-start: 0; }
@@ -694,7 +694,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-next-btn, .ant-picker-header-super-prev-btn, .ant-picker-header-super-next-btn)::after { font-size: 16px; line-height: 1; }
 .ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-super-prev-btn)::after { content: '←'; }
 .ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-next-btn, .ant-picker-header-super-next-btn)::after { content: '→'; }
-.ant-picker-dropdown .ant-picker-header-view button:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ant-picker-dropdown .ant-picker-header-view button:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; } }
 
 @keyframes ss-picker-wait { from { pointer-events: none; } to { pointer-events: auto; } }
 /* Phones: date pickers open as a sheet from the bottom of the screen, always fully visible. */
@@ -860,7 +860,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* A list (platform/ObjectListPage.tsx): its view is one control, and a row is one line high where its words fit. */
 .ls-view { display: inline-flex; align-items: baseline; gap: var(--ss-8); min-width: 0; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
 .ls-view > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
-.ls-view:hover > b { text-decoration: underline; text-underline-offset: 4px; }
+@media (hover: hover) { .ls-view:hover > b { text-decoration: underline; text-underline-offset: 4px; } }
 .ls-view:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 4px; border-radius: var(--ant-border-radius-sm); }
 .ls-view > small, .ls-view-line > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ls-view-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-24); }
@@ -1031,3 +1031,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* The check takes the face's place. */
 :root[data-finish] .ss-stack.ss-choosing tbody > tr.ant-table-row .ls-who > .ss-face { visibility: hidden; }
 :root[data-finish] .ss-short.ss-choosing tbody > tr:has(.ls-who) > .ant-table-selection-column { width: var(--ss-face); padding-inline: 0; text-align: center; }
+/* While choosing on a phone (Mail, Photos): the steps take the menu's place at the foot, one bar of one row, and how many are chosen stands in the bar on top. */
+@media (max-width: 600px) {
+  body:has(.ss-choose-line):has(.ss-bulk-bar) :is(.fr-bottom, .fr-ask, .cal-fab) { display: none; }
+  body:has(.ss-choose-line) .ss-bulk-bar { inset-block-end: 0; z-index: 102; flex-wrap: nowrap; padding-block-end: max(var(--ss-8), env(safe-area-inset-bottom, 0px)); }
+  body:has(.ss-choose-line) .ss-bulk-bar > :first-child { position: fixed; inset: env(safe-area-inset-top, 0px) auto auto var(--ss-16); height: var(--ss-bar); display: flex; align-items: center; font-weight: 600; white-space: nowrap; }
+  body:has(.ss-choose-line) .ss-bulk-bar :is(.ss-clear, .ss-toolbar-spacer) { display: none; }
+}

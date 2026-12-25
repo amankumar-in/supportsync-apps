@@ -13,7 +13,7 @@
 .dx-main { min-width: 0; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px; }
 .dx-crumbs { margin-bottom: 10px; }
 .dx-crumb { padding: 0; border: 0; background: none; font: inherit; color: var(--ant-color-link); cursor: pointer; }
-.dx-crumb:hover { text-decoration: underline; }
+@media (hover: hover) { .dx-crumb:hover { text-decoration: underline; } }
 
 .dx-browser { position: relative; min-width: 0; }
 .dx-browser.is-over { outline: 2px dashed var(--ant-color-primary); outline-offset: 4px; border-radius: var(--ant-border-radius-lg); }
@@ -25,7 +25,7 @@
 .dx-table .ant-table-cell { vertical-align: middle; }
 .dx-name-cell { display: grid; gap: 2px; min-width: 0; }
 .dx-name { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--ant-color-text); text-align: left; cursor: pointer; }
-.dx-name:hover .dx-name-text { text-decoration: underline; }
+@media (hover: hover) { .dx-name:hover .dx-name-text { text-decoration: underline; } }
 .dx-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dx-mark { font-size: 12px; color: var(--ant-color-text-tertiary); }
 .dx-star { color: #d48806; }

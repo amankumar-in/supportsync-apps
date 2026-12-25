@@ -8,7 +8,7 @@
 .dy-what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dy-what > :first-child { color: var(--ss-ink); font-weight: 600; }
 .dy-what small a { display: inline-block; padding-block: 4px; margin-block: -4px; color: inherit; }
-.dy-what a:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .dy-what a:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; } }
 .dy-line.is-done :is(.dy-time, .dy-what > :first-child) { color: var(--ant-color-text-secondary); font-weight: 500; }
 .dy-end { display: flex; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
 .dy-date { color: var(--ant-color-text-secondary); white-space: nowrap; }

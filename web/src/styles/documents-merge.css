@@ -10,7 +10,7 @@
 .dm-chip { display: inline; padding: 1px 6px; border-radius: 4px; background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-body); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .dm-chip.is-part { background: var(--ss-warn-bg); }
 .dm-chip button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: start; }
-.dm-chip button:hover { text-decoration: underline; }
+@media (hover: hover) { .dm-chip button:hover { text-decoration: underline; } }
 .dm-chip.is-picked { box-shadow: 0 0 0 2px var(--ant-color-primary); }
 @media (max-width: 600px) { .dm .dc-paper { padding: 0; } .dm-chip { line-height: 2; } }
 /* Words without a layout, such as the subject of a task: looks like the other fields of a form. */

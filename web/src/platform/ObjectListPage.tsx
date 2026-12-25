@@ -468,7 +468,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
-        <DataTable<RecordRow>
+        <DataTable<RecordRow> what={itemsOf(def)}
           rowKey="id"
           size={rowSize}
           loading={isLoading || (isFetching && !data)}

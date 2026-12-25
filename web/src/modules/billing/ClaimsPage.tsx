@@ -215,12 +215,12 @@ function ClaimList() {
           {canSubmit && toBatch.length > 0 && <Button size="small" loading={busy === 'batch'} onClick={() => void makeBatches(toBatch)}>Create {new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}{toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}</Button>}
           {unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Recheck{part(unsent.length)}</Button>}
           {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Check status{part(answered.length)}</Button>}
-          <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'worked'}>More steps<Icon name="down" size={12} /></Button></Dropdown>
-          <span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
+          <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'worked'} aria-label="More steps">{phone ? <Icon name="more" /> : <>More steps<Icon name="down" size={12} /></>}</Button></Dropdown>
+          <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
-        <DataTable<Claim> className="bl-claims" rowKey="id" loading={list.isLoading} dataSource={rows} columns={phone ? phoneColumns : columns} scroll={{ x: 'max-content' }} onChange={(_, __, by, extra) => { if (extra.action !== 'sort' || Array.isArray(by)) return; setOrder(by.order ? { field: String(by.columnKey), dir: by.order === 'descend' ? 'desc' : 'asc' } : null); setPage(1); }} opens={{ to: (r) => paths.claim(r.id) }}
+        <DataTable<Claim> what="claims" className="bl-claims" rowKey="id" loading={list.isLoading} dataSource={rows} columns={phone ? phoneColumns : columns} scroll={{ x: 'max-content' }} onChange={(_, __, by, extra) => { if (extra.action !== 'sort' || Array.isArray(by)) return; setOrder(by.order ? { field: String(by.columnKey), dir: by.order === 'descend' ? 'desc' : 'asc' } : null); setPage(1); }} opens={{ to: (r) => paths.claim(r.id) }}
           cards={['Due date', 'Amount']}
           rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
           locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}

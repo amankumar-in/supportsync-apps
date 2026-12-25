@@ -270,7 +270,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .sh-found { display: grid; margin: 0; padding: 0; list-style: none; }
 .sh-found li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .sh-found a { color: var(--ss-ink); font-weight: 600; }
-.sh-found a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .sh-found a:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .sh-found span { color: var(--ant-color-text-secondary); }
 
 /* Replies and reactions under a note */
@@ -430,7 +430,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .mh-danger { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-8); width: fit-content; max-width: 100%; margin-top: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ss-bad); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 .mh-danger > .ss-icon { align-self: center; flex: none; }
 .mh-danger > span:not(:last-child)::after { content: '·'; margin-inline-start: var(--ss-8); font-weight: 400; }
-.mh-danger:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .mh-danger:hover > span { text-decoration: underline; text-underline-offset: 3px; } }
 .mh-danger:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: var(--ant-border-radius-sm); }
 .mh-harm { display: grid; gap: var(--ss-8); max-width: 22rem; }
 .mh-harm ul { display: grid; gap: var(--ss-8); margin: 0; padding: 0; list-style: none; }
