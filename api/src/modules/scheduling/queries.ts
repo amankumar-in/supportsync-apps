@@ -3,7 +3,7 @@
 import { HEALTH_TYPES } from '../workforce/objects-people.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
-import { getRecord, resolveObject } from '../../platform/engine.js';
+import { getRecord, resolveObject, visitStatus } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { addDays } from '../../lib/agency-date.js';
@@ -11,6 +11,8 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isDvService } from '../programs/services-list.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { addressLine } from './day-route.js';
+import { visitThread } from './one-visit.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
@@ -158,6 +160,25 @@ async function chargeOf(ctx: Ctx, row: EventRow) {
   return line ?? null;
 }
 
+/** Where a home visit goes when nobody typed an address on it: the member's own, unless it is confidential. */
+async function homeOf(ctx: Ctx, row: EventRow) {
+  if (row.location_type !== 'member_home' || (row as { address?: string | null }).address?.trim()) return null;
+  const [m] = await query<Record<string, unknown>>(`select street, unit, city, state, zip, confidential_address from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, row.member_id]);
+  if (!m) return null;
+  return m.confidential_address === true ? { address: null, confidential: true } : { address: addressLine(m), confidential: false };
+}
+
+/** The authorization this visit is booked against: its number, dates and what is left. */
+async function authorizationOf(ctx: Ctx, row: EventRow) {
+  if (!row.authorization_id || !ctx.can('authorization.view')) return null;
+  const { authUse } = await import('../casework/auth-use.js');
+  const read = await Promise.all([getRecord(ctx, 'authorization', row.authorization_id), authUse(ctx, row.authorization_id)]).catch(ifMissing(null));
+  if (!read) return null;
+  const [a, use] = read;
+  const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : null);
+  return { id: row.authorization_id, number: String(a.number ?? ''), status: String(a.status ?? ''), start: day(a.start_date), end: day(a.end_date), approved: use.units.approved, left: use.units.left };
+}
+
 async function careFacts(ctx: Ctx, row: EventRow) {
   if (row.kind !== 'appointment' || !row.member_id) return null;
   const { visibleIds } = await import('../../platform/engine.js');
@@ -171,6 +192,8 @@ async function careFacts(ctx: Ctx, row: EventRow) {
   return {
     coverage: ctx.can('eligibility_check.view') ? (check ? { check_id: check.id, status: check.status, active: check.active, headline: check.headline, payer: check.payer, checked_at: (check.run_at ?? check.created_at).toISOString() } : { check_id: null, status: null, active: null, headline: null, payer: null, checked_at: null }) : null,
     can_check: ctx.can('eligibility.run'), consent, needs: await visitNeeds(ctx, row, row.member_id), missed: await missedVisits(ctx.agency, row.member_id), missed_fee: await missedFee(ctx, row), charge: await chargeOf(ctx, row),
+    home: await homeOf(ctx, row), authorization: await authorizationOf(ctx, row),
+    /** Where the visit stands and when it took place: one answer for the appointment, its note and its charge. */ visit: await visitThread(ctx, row),
   };
 }
 
@@ -195,14 +218,14 @@ export async function agenda(ctx: Ctx, date: string, days: number, staffIds: str
 }
 
 /** A printable list for one day: CSV text with one row per entry. */
-export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz: string, h24 = false): string {
+export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz: string, words: (list: string, value: unknown) => string, h24 = false): string {
   const cell = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const time = (iso: unknown) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: h24 ? '2-digit' : 'numeric', minute: '2-digit', ...(h24 ? { hourCycle: 'h23' as const } : {}) }).format(new Date(String(iso)));
   const lines = [['Date', 'Start', 'End', 'Title', 'Member', 'Staff', 'Type', 'Status', 'Where', 'Room'].join(',')];
   for (const day of days) {
     for (const e of day.events as Array<Record<string, unknown>>) {
       const labels = (e._labels ?? {}) as Record<string, unknown>;
-      lines.push([day.date, e.all_day ? 'All day' : time(e.start_at), e.all_day ? '' : time(e.end_at), e.title, labels.member_id, labels.staff_id, labels.appointment_type_id, String(e.status ?? '').replace(/_/g, ' '), labels.site_id ?? String(e.location_type ?? '').replace(/_/g, ' '), labels.room_id].map(cell).join(','));
+      lines.push([day.date, e.all_day ? 'All day' : time(e.start_at), e.all_day ? '' : time(e.end_at), e.title, labels.member_id, labels.staff_id, labels.appointment_type_id, visitStatus(words, { status: e.status, agency_status: e.agency_status }), labels.site_id ?? words('event_location_type', e.location_type), labels.room_id].map(cell).join(','));
     }
   }
   return lines.join('\r\n') + '\r\n';

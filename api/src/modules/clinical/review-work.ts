@@ -14,7 +14,8 @@ import { changeLines, type ChangeLine } from '../../platform/readable.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closedToAi } from '../ai/generate.js';
 import { assistantScope } from '../assistant/scope.js';
-import { assertMaySee, openReview, sysUpdate } from './common.js';
+import { opensRecord } from '../../platform/opens.js';
+import { assertMaySee, openReview, quietCase, sysUpdate } from './common.js';
 import { compareWithReviewed } from './careplans.js';
 import { allFields, displayValue, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { publishedForm, readableAnswers } from './forms.js';
@@ -106,6 +107,17 @@ defineAction({
 defineAction({
   name: 'list_review_kinds', title: 'List the agency’s own kinds of review', effect: 'read', permission: ['review_item.view'], description: 'The kinds of review the agency added itself. A person can send any record for one of them.', input: z.object({}),
   run: async (ctx) => ({ kinds: ((await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'review_item_type')?.options ?? []).filter((o) => o.active !== false && !OWN_KINDS.includes(o.value)).map((o) => ({ value: o.value, label: o.label })) }),
+});
+/** Who may review or co-sign something of a case: whoever holds the right and can open the case. The list to choose from and the check on sending are the same question. */
+export async function reviewersFor(ctx: Ctx, episodeId: string | null): Promise<Array<{ id: string; name: string }>> {
+  const people = await query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'notes.cosign' = any(held_permissions(m.agency_id, m.user_id)) order by u.name`, [ctx.agency.id, ctx.user.id]);
+  // In a restricted case the approval for its tags decides, when the reviewer opens it.
+  if (!episodeId || (await quietCase(ctx.agency.id, episodeId))) return people;
+  const may = await Promise.all(people.map((p) => opensRecord(ctx.agency.id, p.id, 'episode', episodeId))); return people.filter((_p, i) => may[i]);
+}
+defineAction({
+  name: 'list_reviewers', title: 'List who can review', effect: 'read', permission: [], description: 'The people who may review, approve or co-sign something of a case: they hold the right and can open the case. Never the person who asks.', input: z.object({ episode_id: z.uuid().nullish().describe('The case. Empty for work without a case.') }),
+  run: async (ctx, i) => { if (i.episode_id) await getRecord(ctx, 'episode', i.episode_id, { audit: false }); return { people: await reviewersFor(ctx, i.episode_id ?? null) }; },
 });
 defineAction({
   name: 'send_for_review', title: 'Send for review', effect: 'change', permission: ['review_item.view'], description: 'Sends one record to a reviewer for a kind of review the agency added itself. Assessments, care plans and notes are sent on their own pages.',

@@ -44,5 +44,15 @@ describe('foster care rules', () => {
     expect(pickRate([rate('a'), rate('b')], p, '2026-12-01')).toBe('several'); expect(pickRate([rate('a'), rate('b', { level_of_care: 'basic' })], p, '2026-12-01')).toMatchObject({ id: 'b' });
     expect(pickRate([rate('a', { effective_to: '2026-06-30' })], p, '2026-12-01')).toBeNull(); expect(pickRate([rate('a'), rate('b')], { ...p, rate_id: 'b' }, '2026-12-01')).toMatchObject({ id: 'b' });
   });
+  it('bills a chosen rate only on the days it is in effect', () => {
+    const rate = (id: string, x: Partial<RateRow> = {}): RateRow => ({ id, home_type: null, placing_agency_id: null, level_of_care: null, effective_from: '2026-01-01', effective_to: null, confirmed_on: null, unit: 'day', ...x }); const p = { home_type: 'resource_family', placing_agency_id: 'org', level_of_care: 'high' };
+    const old = rate('old', { name: 'Specialized', level_of_care: 'high', effective_to: '2026-06-30' }); const on = { ...p, rate_id: 'old' };
+    expect(pickRate([old], on, '2026-06-30')).toBe(old); expect(pickRate([old], on, '2026-07-01')).toBe('outside');
+    // A rate for another level never stands in by itself; the one that took its place does, both ways.
+    expect(pickRate([old, rate('plain')], on, '2026-07-01')).toBe('outside');
+    const next = rate('new', { name: 'Specialized 2027', level_of_care: 'High', effective_from: '2026-07-01' });
+    expect(pickRate([old, next], on, '2026-07-01')).toBe(next); expect(pickRate([old, next], { ...p, rate_id: 'new' }, '2026-06-01')).toBe(old);
+    expect(pickRate([rate('a', { name: 'Emergency', effective_to: '2026-06-30' }), rate('b', { name: 'Standard' })], { ...p, rate_id: 'a' }, '2026-07-01')).toBe('outside');
+  });
   it('opens the update 60 days before and closes it 30 days after', () => { expect(updateWindow('2026-12-31')).toEqual({ opens: '2026-11-01', closes: '2027-01-30' }); expect(ageOn('2017-12-23', '2026-12-22')).toBe(8); });
 });

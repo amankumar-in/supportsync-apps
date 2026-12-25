@@ -212,3 +212,6 @@
   .cl-grid-wrap { overflow: visible; }
   .cl-grid thead th { position: sticky; top: var(--cl-grid-top, 0px); z-index: 2; background: var(--ant-color-bg-layout); }
 }
+/* The sentence that gives the questions their meaning ("Over the last 2 weeks, ..."). Whoever fills the form in keeps it in view. */
+.cl-form-lead { margin: 0 0 var(--ss-16); font-weight: 600; }
+.cl-fill .cl-form:not(.cl-form-read) > .cl-form-lead { position: sticky; top: var(--cl-fill-top, 0px); z-index: 3; margin-inline: calc(-1 * var(--ss-4)); padding: var(--ss-8) var(--ss-4); background: var(--ss-surface); }

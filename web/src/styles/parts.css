@@ -26,6 +26,11 @@
 .pg-more .ant-popover-container { padding: var(--ss-4); }
 .pg-more .ant-btn { display: flex; justify-content: flex-start; width: 100%; border: 0; box-shadow: none; background: none; font-weight: 400; }
 .pg-more .ant-menu { border: 0 !important; background: none; }
+/* Every line of that menu is one kind of line, whether it is an action of the head or a choice of the menu: same edge, sign, gap and color. */
+.pg-more .ant-btn { height: var(--ss-touch); padding-inline: var(--ss-16); gap: var(--ss-12); color: var(--ss-ink); }
+.pg-more .ant-btn .ant-btn-icon :is(svg, .ss-icon) { width: var(--ss-16); height: var(--ss-16); }
+.pg-more .ant-menu-item { width: 100%; height: var(--ss-touch); margin: 0; padding-inline: var(--ss-16) !important; color: var(--ss-ink); line-height: var(--ss-touch); }
+.ant-popover.pg-more .ant-menu .ant-menu-item > :is(svg, .ss-icon, .anticon) + .ant-menu-title-content { margin-inline-start: var(--ss-12); }
 .pg-actions .pg-actions { display: contents; }
 .pg-actions .ant-btn[aria-label='More actions'] { order: -1; }
 
@@ -218,10 +223,6 @@
 .ss-both legend { margin: 0 0 var(--ss-4); padding: 0; border: 0; color: var(--ant-color-text-secondary); font-size: inherit; }
 .ss-drawer-footer.is-leaving { flex-wrap: wrap; align-items: center; }
 .ss-drawer-footer.is-leaving > b { margin-inline-end: auto; }
-.ss-steps { display: grid; grid-template-columns: 1fr auto; gap: var(--ss-4) var(--ss-8); margin-bottom: var(--ss-16); }
-.ss-steps > span { grid-column: 2; grid-row: 1; color: var(--ant-color-text-secondary); }
-.ss-steps > b { grid-row: 1; }
-.ss-steps > .ant-progress { grid-column: 1 / -1; }
 
 /* Two panes with a line between them that is dragged (ui/Split.tsx). */
 .ss-split { display: grid; grid-template-columns: minmax(0, 1fr) 13px var(--ss-pane, 420px); align-items: start; }
@@ -343,6 +344,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .mh-mark.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); font-weight: 600; }
 .mh-mark.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; }
 .mh-case b { color: var(--ss-ink); font-weight: 600; }
+/* On a phone the head is short: the date of birth leaves the line with the age and stands among the facts that slide (finish.css). */
+.mh-born-apart { display: none; }
 .mh p.mh-marks:empty { display: none; }
 .cs-case-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 /* Even steps down a record: nothing empty takes room, and the parts of the facts column stand one line apart. */
@@ -410,7 +413,9 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .ss-record.pg-open > .pg-head > .pg-actions { position: absolute; inset: 0 calc(var(--ss-8) * -1) auto auto; width: auto; gap: 0; }
   .ss-record.pg-open > .pg-head > .pg-actions .pg-grow { flex: none; order: 0; }
   .ss-record.pg-open > .pg-head > .pg-actions .ant-btn { flex: none; width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
-  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn:has(> .ant-btn-icon) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* An action without a sign keeps its word: without it nothing would show. */
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn:not(:has(> .ant-btn-icon)) { width: auto; padding-inline: var(--ss-12); font-weight: 600; }
   .ss-record.pg-open > .pg-head > .pg-actions .ant-btn .ss-icon, .ss-record.pg-open > .pg-head > .pg-actions .ant-btn svg { width: 20px; height: 20px; }
   .mh .mh-more { display: none; }
 }

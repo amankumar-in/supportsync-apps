@@ -31,8 +31,11 @@ export function dueGroup(due: string | null, today: string): string {
 }
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
-/** Due date, then priority (urgent first, not alphabetical), then time, then title. */
+/** Somebody may be in danger (crisis/rule.ts on the server). It stands above everything else, whatever the dates. */
+export const isSafety = (t: { source?: unknown }) => t.source === 'Safety check';
+/** Danger first, then due date, then priority (urgent first, not alphabetical), then time, then title. */
 export function compareTasks(a: TaskRow, b: TaskRow): number {
+  if (isSafety(a) !== isSafety(b)) return isSafety(a) ? -1 : 1;
   const due = (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999');
   if (due) return due;
   const p = (PRIORITY_RANK[a.priority ?? 'normal'] ?? 2) - (PRIORITY_RANK[b.priority ?? 'normal'] ?? 2);

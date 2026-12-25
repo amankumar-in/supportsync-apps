@@ -2,6 +2,7 @@
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
 import { messagingSettings } from '../messaging/settings.js';
+import { wroteHere } from '../crisis/door.js';
 import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { optOutIn } from '../messaging/rules.js';
 import { callFacts, memberName } from '../messaging/call-instead.js';
@@ -16,7 +17,7 @@ import { enterAgency, enterTagsBy, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, logFailure } from '../../lib/errors.js';
-import { createRecord, mayPutMembers, updateRecord } from '../../platform/engine.js';
+import { createRecord, mayPutMembers, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { ensurePersonalCalendar, titleOutside, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
@@ -325,6 +326,7 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
     const said = labelled.map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`).join('\n');
     ({ leadId } = await takeInquiry(ctx, { ownerId: owner, title: `Contact request: ${page.name}`, text: said, tell: false, facts: { first_name: firstName, last_name: lastName, company: organization, email, phone, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: said, program_id: page.program_id ?? undefined } }));
   }
+  wroteHere({ name: [firstName, lastName].filter(Boolean).join(' '), phone, email, where: 'Contact request on your booking page', link: { open: 'Open lead', to: `/o/lead/${leadId}` }, links: { lead_id: leadId }, staffId: owner, closed: await isRestricted(agency.id, 'lead', leadId) });
   // About a program with a tag the approved person hears of it as the lead is saved, without a name (intake/restricted.ts).
   if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
@@ -408,6 +410,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   });
 
   const row = (await freshRow(agency.id, result.eventId))!;
+  wroteHere({ memberId: link?.member_id ?? null, name: [firstName, lastName].filter(Boolean).join(' '), phone, email, where: 'Online booking', link: { open: 'Open appointment', to: eventLink(row, agency.timezone) }, staffId: result.staffId, ...(result.leadId ? { links: { lead_id: result.leadId } } : {}) });
   if (result.leadId && visitorHandler?.fits(agency)) await visitorHandler.after(systemCtx(agency, 'Online booking', ip, result.staffId), result.leadId, row.id, 'booked', row.start_at);
   // The booker reads the time in the zone they picked on the page, with the zone named.
   const bookerTz = isValidTimeZone(input.time_zone) ? input.time_zone! : tz;
@@ -544,7 +547,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
   const view = await publicAppointment(agency, row, page, language);
   const who = row.member_id ? 'member' : 'guest';
   const ctx = systemCtx(agency, row.member_id ? 'Member (appointment link)' : 'Guest (appointment link)', ip, row.staff_id ?? row.organizer_id ?? row.created_by);
-  const at = now();
+  const at = now(); wroteHere({ memberId: row.member_id, where: 'Appointment link', link: { open: 'Open appointment', to: eventLink(row, agency.timezone) }, staffId: row.staff_id });
   if (action === 'accept' || action === 'decline') {
     const { answerProposal } = await import('./requests.js');
     await answerProposal(ctx, row, action === 'accept', 'link');
@@ -644,7 +647,7 @@ export async function offerSlot(ctx: Ctx, entryIds: string[], slot: OfferSlot, c
     const pseudo = { id: null, start_at: start, end_at: end, all_day: false, confirm_token: null, location_type: slot.location_type ?? null, address: null } as unknown as EventRow;
     // A member who has an account signs in before the time is shown (PORT-141).
     const [account] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and kind = 'member' and status = 'active'`, [ctx.agency.id, entry.member_id]);
-    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: account ? memberLink(ctx.agency, '/appointments') : `${publicBaseUrl()}/offer/${token}`, notAfter: start });
+    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: account ? memberLink(ctx.agency, '/appointments') : `${publicBaseUrl()}/offer/${token}`, notAfter: start, offer: token });
     if (!sent.queued) { results.push({ waitlist_entry_id: entry.id, offered: false, reason: sent.reason }); continue; }
     await query(`insert into calendar_slot_offer (agency_id, token, waitlist_entry_id, member_id, slot_key, start_at, end_at, staff_id, appointment_type_id, calendar_id, details, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [ctx.agency.id, token, entry.id, entry.member_id, slotKey, start, end, slot.staff_id, slot.appointment_type_id ?? null, slot.calendar_id ?? null, JSON.stringify({ site_id: slot.site_id ?? null, location_type: slot.location_type ?? null }), ctx.user.id, now()]);
@@ -716,6 +719,37 @@ export async function publicAcceptOffer(token: string, ip: string) {
   const [fresh] = await query<OfferRow>(`select * from calendar_slot_offer where id = $1`, [offer.id]);
   return offerView(fresh!, agency);
 }
+
+/** Takes back the text or email of an offer that is still waiting to leave. */
+const takeBackOffer = async (offer: OfferRow) => (await query(`update outbox_message set status = 'cancelled' where agency_id = $1 and kind = 'member_slot_offer' and meta ->> 'offer' = $2 and status = 'queued' returning id`, [offer.agency_id, offer.token])).length > 0;
+
+// An offer is only good while the time is free. What staff book closes it, and a message still waiting does not leave.
+onRecordEvent(async ({ type, ctx, object, record, changes }) => {
+  // Staff booked from the list, or took the member off it: nothing is left to accept.
+  if (object === 'waitlist_entry' && changes.status && ['booked', 'removed'].includes(String(record.status))) {
+    await ensureSchedulingTables();
+    const open = await query<OfferRow>(`update calendar_slot_offer set status = 'withdrawn', answered_at = $3 where agency_id = $1 and waitlist_entry_id = $2 and status = 'offered' returning *`, [ctx.agency.id, record.id, now()]);
+    for (const offer of open) await takeBackOffer(offer);
+    return;
+  }
+  if (object !== 'calendar_event' || record.kind !== 'appointment' || !record.start_at || !record.end_at) return;
+  if (type !== 'created' && !(type === 'updated' && (changes.start_at || changes.end_at || changes.staff_id || changes.member_id))) return;
+  // Accepting an offer settles the others itself.
+  if (record.confirmed_via === 'waitlist offer' || String(record.status).startsWith('cancelled')) return;
+  await ensureSchedulingTables();
+  const start = new Date(String(record.start_at)); const end = new Date(String(record.end_at));
+  const open = await query<OfferRow>(`select * from calendar_slot_offer where agency_id = $1 and status = 'offered' and start_at < $2 and end_at > $3 and (member_id = $4 or staff_id = $5)`, [ctx.agency.id, end, start, record.member_id ?? null, record.staff_id ?? null]);
+  for (const offer of open) {
+    const theirs = offer.member_id === record.member_id;
+    // Their own appointment at that very time: the offer page tells them they have it.
+    const has = theirs && offer.start_at.getTime() === start.getTime();
+    await query(`update calendar_slot_offer set status = $2, answered_at = $3, event_id = $4 where id = $1`, [offer.id, has ? 'accepted' : theirs ? 'withdrawn' : 'filled', now(), has ? record.id : null]);
+    const waiting = await takeBackOffer(offer);
+    await updateRecord(ctx, 'waitlist_entry', offer.waitlist_entry_id, has ? { status: 'booked', booked_event_id: record.id } : { status: 'waiting' }, { system: true }).catch(logFailure('Updating the waitlist after a booking'));
+    // Somebody else got the time and this member has already read the offer.
+    if (!theirs && !waiting) await messageMember(ctx.agency, (await freshRow(ctx.agency.id, record.id))!, offer.member_id, 'slot_filled', { start: offer.start_at, notAfter: offer.start_at });
+  }
+});
 
 /** Asks the member to confirm an appointment, by text or email, with their personal link. */
 export async function requestConfirmation(ctx: Ctx, row: EventRow, channel?: 'sms' | 'email') {

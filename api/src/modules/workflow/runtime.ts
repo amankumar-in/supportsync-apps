@@ -5,7 +5,7 @@ import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
 import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
-import { UNVERIFIED } from '../tasks/defaults.js';
+import { targetDate, UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { An, count, usDay } from '../../lib/words.js';
@@ -23,7 +23,8 @@ import { opensRecord } from '../../platform/opens.js';
 import { getObject } from '../../platform/registry.js';
 import type { Filter, RecordRow } from '../../platform/types.js';
 import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } from './actions.js';
-import { askingLine, caseNames, oldSubjects, taskSubject } from './task-names.js';
+import { getTemplate } from './templates/index.js';
+import { askingLine, caseNames, nobodyYet, oldSubjects, planInWords, renamedNobody, taskSubject } from './task-names.js';
 import { fieldName, valueName } from './words.js';
 import { rulesOn } from '../programs/rules.js';
 import { addCalendarDays, calendarDaysBetween, dateInZone, WEEKENDS_ONLY } from './calendar.js';
@@ -81,7 +82,7 @@ const isOpen = (row: StepRow) => OPEN.includes(row.status);
 
 // ---------- Definition versions (published versions never change, so they are cached) ----------
 
-interface LoadedVersion { id: string; name: string; version: number; status: string; body: WorkflowBody; steps: Map<string, StepDef>; phases: Map<string, PhaseDef>; aliases: Set<string>; dateTriggers: boolean }
+interface LoadedVersion { id: string; name: string; /** The health plan its texts were written for. */ writtenFor: string | null; version: number; status: string; body: WorkflowBody; steps: Map<string, StepDef>; phases: Map<string, PhaseDef>; aliases: Set<string>; dateTriggers: boolean }
 const versionCache = new Map<string, LoadedVersion>();
 
 /** The bodies on file were changed at the start of the server. */
@@ -90,14 +91,14 @@ export const forgetVersions = (): void => versionCache.clear();
 export async function loadVersion(versionId: string): Promise<LoadedVersion> {
   const hit = versionCache.get(versionId);
   if (hit) return hit;
-  const [row] = await query<{ id: string; name: string; version: number; status: string; body: WorkflowBody }>(`select v.id, d.name, v.version, v.status, v.body from wf_definition_version v join wf_definition d on d.id = v.definition_id where v.id = $1`, [versionId]);
+  const [row] = await query<{ id: string; name: string; template: string | null; version: number; status: string; body: WorkflowBody }>(`select v.id, d.name, d.template_key as template, v.version, v.status, v.body from wf_definition_version v join wf_definition d on d.id = v.definition_id where v.id = $1`, [versionId]);
   if (!row) throw notFound('Workflow version');
   const text = JSON.stringify(row.body);
   // Which related records the definition actually reads ("authorization.status"), so only those are loaded.
   const aliases = new Set([...text.matchAll(/"(?:\{\{\s*)?([a-z][a-z0-9_]*)\.[a-z0-9_.]+(?:\s*\}\})?"/g)].map((m) => m[1]!));
   for (const m of text.matchAll(/\{\{\s*([a-z][a-z0-9_]*)\./g)) aliases.add(m[1]!);
   const loaded: LoadedVersion = {
-    id: row.id, name: row.name, version: row.version, status: row.status, body: row.body, steps: new Map(row.body.steps.map((s) => [s.key, s])), phases: new Map(row.body.phases.map((p) => [p.key, p])), aliases,
+    id: row.id, name: row.name, writtenFor: row.template ? getTemplate(row.template)?.payerName ?? null : null, version: row.version, status: row.status, body: row.body, steps: new Map(row.body.steps.map((s) => [s.key, s])), phases: new Map(row.body.phases.map((p) => [p.key, p])), aliases,
     dateTriggers: row.body.phases.some((p) => p.startTriggers?.some((t) => t.type === 'date_field')),
   };
   if (row.status !== 'draft') versionCache.set(versionId, loaded);
@@ -178,6 +179,12 @@ export class Run {
 
   /** The subject record, when it has been read in this run. */
   subjectRecord(): Record<string, unknown> | null { return this.loaded?.subject ?? null; }
+
+  /** A related record as last loaded, for views (after `context()`). */
+  related(alias: string): Record<string, unknown> | null { return this.loaded?.scope.related?.[alias] ?? null; }
+  /** The plan of the case, for views (after `forView()`). */
+  planName: string | null = null;
+  async forView(): Promise<this> { const { subject } = await this.context(); if (this.def.writtenFor) this.planName = (await caseNames(subject)).plan; return this; }
 
   async context(): Promise<Loaded> {
     if (this.loaded) return this.loaded;
@@ -320,7 +327,7 @@ export class Run {
         case 'responsibility': {
           const inner = await this.resolveRole(resolver.role, seen);
           const other = this.body.responsibilities.find((r) => r.key === resolver.role)?.label ?? 'next in line';
-          if (inner.userId) return { userId: inner.userId, via: 'fallback', note: `No one is named as ${role.label} yet, so this went to the ${other.toLowerCase()}.` };
+          if (inner.userId) return { userId: inner.userId, via: 'fallback', note: nobodyYet(role.label, other) };
           break;
         }
       }
@@ -462,7 +469,7 @@ export class Run {
   }
 
   private async open(row: StepRow, def: StepDef, fromKey: string | null): Promise<void> {
-    row.status = 'available'; row.available_at = now(); row.blocked_reason = null; if (this.reviewOf(def)) row.work = null;
+    row.status = 'available'; row.available_at = now(); row.blocked_reason = null; if (this.reviewOf(def)) row.work = null; if (def.task?.wasSent && row.work) { row.work = null; await query(`update wf_step set work = null where id = $1`, [row.id]); }
     await this.save(row);
     if (def.onEnter?.length) await this.runActions(def.onEnter, def, 'enter');
     await this.applyDeadline(row, def, fromKey);
@@ -529,23 +536,30 @@ export class Run {
     return !rehearsing() && !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
   }
 
+  /** A text of the workflow with the plan of this case in it: the template was written for one plan, and other plans' cases follow it too. */
+  async planWords(): Promise<(text: string) => string> { if (!this.def.writtenFor) return (text) => text; const { subject } = await this.context(); const { plan } = await caseNames(subject); return (text) => planInWords(text, this.def.writtenFor!, plan); }
+
   /** What a person reads: the subject of the step's task, with the plan and the program of this case. */
-  async taskName(def: StepDef, row?: StepRow): Promise<string> { const { scope, options } = await this.context(); return render((row?.work === 'to_send' && def.task?.unsent) || taskSubject(def), scope, options).replace(/\s+/g, ' ').trim().slice(0, 255); }
+  async taskName(def: StepDef, row?: StepRow): Promise<string> { const { scope, options } = await this.context(); return (await this.planWords())(render((row?.work === 'to_send' && def.task?.unsent) || (row?.work === 'was_sent' && def.task?.wasSent) || taskSubject(def), scope, options)).replace(/\s+/g, ' ').trim().slice(0, 255); }
 
   /** The name is kept beside the title, for lists and notices that are asked without opening the workflow. */
   private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def, row); await query(`update wf_step set task_name = $2 where id = $1 and task_name is distinct from $2`, [row.id, named === def.title ? null : named]); return named; }
 
   /** Open tasks that still have the name an earlier edition gave them, and with `answers` how their question is answered. What somebody wrote stays. */
   async renameTasks(answers = true): Promise<void> {
+    const say = await this.planWords();
     for (const row of this.rows.values()) {
       const def = this.def.steps.get(row.step_key); if (!def || !isOpen(row)) continue;
+      const nobody = renamedNobody(row.owner_note ?? ''); if (row.owner_note && nobody !== row.owner_note) { row.owner_note = nobody; await query(`update wf_step set owner_note = $2 where id = $1`, [row.id, nobody]); }
       const named = await this.keepName(row, def); if (!row.task_id) continue;
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task || ['done', 'cancelled'].includes(String(task.status))) continue;
       const was = (text: string) => oldSubjects(def).find((o) => text === o.slice(0, 255) || text.startsWith(`${o}: `) || text.startsWith(`${o}\n`)); const patch: Record<string, unknown> = {};
       const subject = String(task.subject ?? ''); const old = was(subject); if (old && named !== old) patch.subject = `${named}${subject.slice(old.length)}`.slice(0, 255);
       // A task of a restricted case keeps the name of its work in the details.
       const about = String(task.description ?? ''); const inside = subject.startsWith('Complete a task on ') ? was(about) : undefined; let text = inside ? `${named}${about.slice(inside.length)}` : about;
-      const ask = answers ? askingLine(def) : null; if (ask) text = text.replace(/^Select an outcome on the workflow: .*$/m, () => ask); if (text !== about) patch.description = text;
+      const ask = answers ? askingLine(def) : null; if (ask) text = text.replace(/^Select an outcome on the workflow: .*$/m, () => say(ask));
+      // The template's own texts name the plan it was written for; what a person wrote stays as it is.
+      for (const own of [def.description, ask]) if (own && say(own) !== own) text = text.replace(own, () => say(own)); text = renamedNobody(text); if (text !== about) patch.description = text;
       if (Object.keys(patch).length) await updateRecord(this.ctx, 'task', row.task_id, patch, { system: true, quiet: true, reason: 'The task says what to do instead of naming the step' });
     }
   }
@@ -556,9 +570,9 @@ export class Run {
     // A step without a deadline only notes which step led to it: that is no deadline, and nothing about it is unverified.
     const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
-    const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = await this.taskName(def, row);
-    const lines = [quiet ? named : null, def.description];
-    if (row.work !== 'to_send') lines.push(askingLine(def));
+    const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = await this.taskName(def, row); const say = await this.planWords();
+    const lines = [quiet ? named : null, def.description ? say(def.description) : null];
+    if (row.work !== 'to_send') { const ask = askingLine(def); lines.push(ask && say(ask)); }
     if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
@@ -578,6 +592,7 @@ export class Run {
       // A rule may have asked for the same work already. Its task becomes the step's own, with its person and the earlier date.
       const work = workOfStep(def); if (work) await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const there = this.inst.subject_object === 'episode' ? await taskToAdopt(this.inst.agency_id, work, this.inst.subject_id) : null;
       if (there) { const waits = /: \d[\d,]* charges? on hold$/.exec(there.subject)?.[0] ?? ''; const due = earlier(row.due_date, there.due); delete values.status; Object.assign(values, { due_date: due, subject: `${String(values.subject)}${waits}`.slice(0, 255), assignee_id: there.assignee_id ?? values.assignee_id, description: [values.description, there.about].filter(Boolean).join('\n\n') }); row.due_date = due; }
+      if (!row.due_date && !values.due_date && def.task?.noLaterThan) { const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); const target = last ? await targetDate(query, this.inst.agency_id, values.priority) : null; if (last && last < target!.due_date) Object.assign(values, { due_date: last, due_date_basis: OF_THE_CASE }); }
       const task = there ? await updateRecord(this.ctx, 'task', there.id, values, { system: true, reason: 'The workflow asks for the same work' }) : await createRecord(this.ctx, 'task', values, { system: true });
       row.task_id = task.id;
       await this.save(row);
@@ -628,7 +643,7 @@ export class Run {
     const completion = def.completion;
     let met = false;
     if (completion.mode === 'auto') met = true;
-    else if (completion.mode === 'field_value') met = Boolean(completion.field?.conditions.length) && evaluate(completion.field, scope, options);
+    else if (completion.mode === 'field_value') { const field = (row.iteration > 1 && completion.fieldAgain) || completion.field; met = Boolean(field?.conditions.length) && evaluate(field, scope, options); }
     else if (completion.mode === 'record_event') {
       // On a loop back, only a record made after the step opened again counts: the earlier one was used by the last round.
       // (A step keeps one row across rounds, so the last round's completion comes from the workflow's event log.)
@@ -648,6 +663,8 @@ export class Run {
     else if (completion.mode === 'form_signed') met = Boolean(event && completion.form && this.isSignedForm(completion.form, event));
     else if (completion.mode === 'timer') { const due = row.due_at ?? (row.deadline?.at ? new Date(row.deadline.at) : null); const date = row.due_date ?? row.deadline?.date ?? null; met = due ? due.getTime() <= now().getTime() : Boolean(date && date <= options.today!); }
 
+    const proof = met ? null : await this.proofOf(row, def, scope, options);
+    if (proof) { await this.complete(row, def, { via: 'record', actor: completion.proof!.pass ? systemActor : this.actorOfField(completion.proof!.when, event), at: proof.at, note: proof.words, ...(completion.proof!.pass ? { skip: `Not needed anymore. ${proof.words}`, follow: [{ to: completion.proof!.pass, kind: 'flow' }] } : {}) }); return true; }
     const choosing = def.kind === 'decision' || def.exclusive;
     if (choosing) {
       // A decision completes by itself only when its outcome can be read from the records.
@@ -664,15 +681,65 @@ export class Run {
     return true;
   }
 
-  /** Which records answered a question, so that a person can see it and correct the record: "Authorization: Status, Approved". The case and the member are said without their values. */
-  private async answeredBy(group: ConditionGroup, scope: Scope): Promise<string | null> {
-    const fields = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? fields(c) : [c.field])); const said: string[] = []; const related = Object.fromEntries(this.body.context.map((c) => [c.alias, c.object]));
-    for (const path of new Set(fields(group))) {
-      const value = readPath(scope, path); const name = await fieldName(this.inst.agency_id, this.inst.subject_object, path, related);
-      if (value === null || value === undefined || value === '') continue;
-      said.push(path.startsWith('member.') ? name : `${name}, ${path.startsWith('plan_rules.') ? (value === 'no' ? 'No' : value === 'yes' ? 'Yes' : String(value)) : await valueName(this.inst.agency_id, this.inst.subject_object, path, value, related)}`);
+  /**
+   * A later record that could not be there without this step's work, with the words and the day it stands under. A person who opened the step again knows better than the proof, so it does not close
+   * the step a second time. In a later round only a record made since the round began counts; what is true of the case or the member now needs no such check.
+   */
+  private async proofOf(row: StepRow, def: StepDef, scope: Scope, options: EvalOptions): Promise<{ words: string; at: Date | null } | null> {
+    const proof = def.completion.proof; if (!proof?.when.conditions.length || !evaluate(proof.when, scope, options)) return null;
+    const [last] = await query<{ type: string; actor_id: string | null; at: Date }>(`select type, actor_id, at from wf_event where instance_id = $1 and step_key = $2 and type in ('step_completed', 'step_skipped', 'step_reopened') order by at desc, id desc limit 1`, [this.inst.id, row.step_key]);
+    if (last?.type === 'step_reopened' && last.actor_id && last.actor_id !== SYSTEM_USER_ID) return null;
+    if (row.iteration > 1) {
+      const fields = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? fields(c) : [c.field])); const started = this.phaseState(row.phase_key).startedAt; const since = Math.max(last ? new Date(last.at).getTime() : 0, started ? new Date(started).getTime() : 0);
+      const others = [...new Set(fields(proof.when).map((f) => f.split('.')[0]!))].filter((h) => !['subject', 'record', 'member', 'plan_rules'].includes(h));
+      if (others.some((h) => { const made = scope.related?.[h]?.created_at; return !made || new Date(made instanceof Date ? made : String(made)).getTime() < since; }) && last) return null;
     }
-    return said.length ? `Answered from the records. ${said.join('. ')}.`.slice(0, 1000) : 'Answered from the records.';
+    const on = proof.on ? dayOf(readPath(scope, proof.on)) : null; const at = on ? new Date(Math.min(startOfDayInZone(on, this.ctx.agency.timezone).getTime() + 12 * 3600_000, now().getTime())) : null;
+    return { words: (await this.answeredBy(proof.when, scope)) ?? 'The records of the case.', at };
+  }
+
+  /** Nothing on file proves this sending, and its date has passed. The person is asked once whether it was sent; until they answer, nobody is told to send it again. */
+  async askIfSent(row: StepRow, def: StepDef): Promise<void> {
+    if (!def.task?.wasSent || row.work || !isOpen(row) || row.status === 'blocked') return;
+    const today = dateInZone(now(), this.ctx.agency.timezone); const [task] = row.task_id ? await query<{ due: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where id = $1`, [row.task_id]) : []; const due = row.due_date ?? task?.due; if (!due || due >= today) return;
+    await this.renameAs(row, def, 'was_sent');
+  }
+  /** The task of a step follows the date of the case ("Care plan due"): the agency's own target never stands past it, also after the date of the case moved. */
+  private async keepWithin(row: StepRow, def: StepDef): Promise<void> {
+    if (!def.task?.noLaterThan || !row.task_id || row.due_date || !isOpen(row)) return; const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); if (!last) return;
+    const [task] = await query<{ due: string | null; basis: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due, due_date_basis as basis from o_task where id = $1 and status not in ('done', 'cancelled')`, [row.task_id]);
+    // A date that a person set has no basis and stays.
+    if (task && task.due !== last && ((task.basis === OF_THE_CASE) || (task.basis?.startsWith('Agency target') && (!task.due || task.due > last)))) await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE });
+  }
+  private async renameAs(row: StepRow, def: StepDef, work: 'was_sent' | 'not_sent'): Promise<void> {
+    const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
+    const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task) return;
+    // In a restricted case the subject stays neutral and the name stands in the details.
+    const patch: Record<string, unknown> = {}; if (task.subject === before) patch.subject = named; const about = String(task.description ?? ''); if (about.startsWith(before)) patch.description = `${named}${about.slice(before.length)}`;
+    if (Object.keys(patch).length) await this.syncTask(row, patch);
+  }
+  /** The answer to “Was this sent?”. Yes finishes the step under the day it was sent, with the name of who said so. Not yet leaves it open as work, and it is not asked again. */
+  async answerSent(ctx: Ctx, stepKey: string, input: { sent: boolean; on?: string | null; confirmation?: string | null }): Promise<void> {
+    const { row, def } = this.step(stepKey);
+    if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
+    if (!def.task?.wasSent || !isOpen(row) || row.status === 'blocked') throw badRequest('This step does not wait for this answer.');
+    if (!input.sent) { await this.renameAs(row, def, 'not_sent'); await this.log('step_answered', stepKey, { title: def.title, outcome: 'Not sent yet' }, actorOf(ctx)); return; }
+    const today = dateInZone(now(), this.ctx.agency.timezone); if (!input.on) throw badRequest('Date sent is required.'); if (input.on > today) throw badRequest('The date sent cannot be in the future.');
+    const said = `Sent on ${usDay(input.on)}`; const given = input.confirmation?.trim() || null; const first = def.evidence?.find((e) => e.type === 'text')?.key;
+    await this.complete(row, def, { via: 'manual', evidence: first ? { [first]: given ?? said } : null, note: `${said}, as answered by ${ctx.user.name}.${given ? '' : ' No confirmation number was given.'}`, actor: actorOf(ctx), at: new Date(Math.min(startOfDayInZone(input.on, this.ctx.agency.timezone).getTime() + 12 * 3600_000, now().getTime())) });
+  }
+
+  /** Which records answered a question, so that a person can see it and correct the record: "Authorization: Status, Approved (Dec 22, 2026)". The case and the member are said without their values. */
+  private async answeredBy(group: ConditionGroup, scope: Scope): Promise<string | null> {
+    const fields = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? fields(c) : [c.field])); const said: string[] = []; const without: string[] = []; const related = Object.fromEntries(this.body.context.map((c) => [c.alias, c.object]));
+    for (const path of new Set(fields(group))) {
+      const value = readPath(scope, path); const head = path.split('.')[0]!; const told = await fieldName(this.inst.agency_id, this.inst.subject_object, path, related); const kind = related[head] === 'review_item' ? scope.related?.[head]?.type : null;
+      const name = kind ? told.replace(/^[^:]+/, `Review (${(await valueName(this.inst.agency_id, this.inst.subject_object, `${head}.type`, kind, related)).toLowerCase()})`) : told;
+      if (value === null || value === undefined || value === '') { without.push(name); continue; }
+      const from = scope.related?.[head]; const on = from && /^(subject|record|member|plan_rules)\./.test(path) === false ? DECIDED.map((k) => from[k]).find(Boolean) : null;
+      said.push(path.startsWith('member.') ? name : `${name}, ${path.startsWith('plan_rules.') ? (value === 'no' ? 'No' : value === 'yes' ? 'Yes' : String(value)) : await valueName(this.inst.agency_id, this.inst.subject_object, path, value, related)}${on ? ` (${usDay(typeof on === 'string' && on.length === 10 ? on : dateInZone(new Date(on instanceof Date ? on : String(on)), this.ctx.agency.timezone))})` : ''}`);
+    }
+    return (said.length ? `${said.join('. ')}.` : without.length ? `${without.map((name) => `${name}: nothing on file`).join('. ')}.` : 'The records of the case.').slice(0, 1000);
   }
 
   /** A record of an earlier round does not answer this one: it must have changed since the step was last answered, or since the phase started. */
@@ -952,6 +1019,7 @@ export class Run {
       if (!(await this.tryComplete(row, def, event)) && approval) await this.settleApproval(row, def, event);
     }
     await this.followRecords(event);
+    for (const row of this.rows.values()) { const def = this.def.steps.get(row.step_key); if (!def) continue; await this.askIfSent(row, def); await this.keepWithin(row, def); }
   }
 
   private async checkPhaseTriggers(event: WorkflowEvent): Promise<void> {
@@ -1132,7 +1200,7 @@ export class Run {
       if (sameState([old.completion.field, old.completion.event], [def.completion.field, def.completion.event])) continue;
       if (def.completion.field ? evaluate(def.completion.field, scope, options) : !def.completion.event || (await this.earlierRecord(def.completion.event, null))) continue;
       const phase = this.def.phases.get(def.phase)!;
-      if (phase.mode !== 'once') continue;
+      if (phase.mode === 'ongoing' || (phase.mode === 'repeatable' && this.phaseState(phase.key).status !== 'active')) continue;
       this.phaseState(phase.key).status = 'active'; delete this.phaseState(phase.key).completedAt;
       await this.saveInstance();
       Object.assign(row, { outcome: null, completed_at: null, completed_by: null, completed_via: null, evidence: null, note: null, task_id: null, reminders_sent: [], escalated_at: null } satisfies Partial<StepRow>);
@@ -1193,6 +1261,7 @@ export class Run {
  *  to a record completes from that record and nothing else. */
 export function canTick(def: StepDef): boolean {
   if (def.completion.mode === 'manual') return def.completion.allowManual ?? true;
+  if (def.completion.orByPerson) return true;
   if (['auto', 'timer'].includes(def.completion.mode)) return false;
   return Boolean(def.completion.allowManual) && Boolean(def.evidence?.some((e) => e.required));
 }
@@ -1389,9 +1458,29 @@ const waitingFor = (def: StepDef, openLabel?: string | null, manual = false): st
   return null;
 };
 
+/** The review whose decision answers this step, by the name the workflow gives it (`care_plan_review`). */
+function reviewAlias(body: WorkflowBody, def: StepDef): string | null {
+  const heads = (g: ConditionGroup | undefined): string[] => (g?.conditions ?? []).flatMap((c) => ('conditions' in c ? heads(c) : [c.field.split('.')[0]!]));
+  const reviews = new Set(body.context.filter((c) => c.object === 'review_item').map((c) => c.alias)); return def.next.flatMap((b) => heads(b.when)).find((h) => reviews.has(h)) ?? null;
+}
+/** The page on which a reviewer approves or returns what was sent. */
+function reviewLink(item: Record<string, unknown>): { label: string; path: string } {
+  const id = String(item.record_id);
+  if (item.object === 'care_plan') return { label: 'Open the care plan', path: `/care-plans/${id}` };
+  if (item.object === 'form_response') return { label: 'Open the assessment', path: `/forms/responses/${id}` };
+  if (item.object === 'plan_form') return { label: 'Open the form', path: `/plan-forms/${id}` };
+  return { label: 'Open the review', path: `/supervision?item=${String(item.id)}` };
+}
+/** Every answer is read from a record: there is nothing for a person to choose here. */
+const byRecord = (def: StepDef): boolean => { const ways = def.next.filter((b) => b.kind !== 'reference' && b.label); return (def.kind === 'decision' || Boolean(def.exclusive)) && ways.length > 0 && ways.every((b) => b.when?.conditions.length) && !def.asks && !def.evidence?.length; };
+
 /** Where the step's work is done, with this case's own member, episode and referral filled in. */
 function openLink(run: Run, def: StepDef): { label: string; path: string } | null {
-  const open = def.guidance?.open as { label: string; path: string } | undefined;
+  // An approval opens what waits for it. Before it was sent there is nothing to approve: then it opens where the work is written and sent.
+  const review = reviewAlias(run.body, def); const sent = review ? run.related(review) : null;
+  if (review && sent?.status === 'pending' && sent.object !== 'case_closing') return reviewLink(sent);
+  const back = review && sent?.status !== 'pending' ? def.next.find((b) => b.kind === 'loop_back') : null;
+  const open = ((back && run.def.steps.get(back.to)?.guidance?.open) || def.guidance?.open) as { label: string; path: string } | undefined;
   if (!open) return null;
   const subject = run.subjectRecord();
   const ids: Record<string, unknown> = { episode: run.inst.subject_object === 'episode' ? run.inst.subject_id : subject?.episode_id, member: run.inst.member_id ?? subject?.member_id, referral: run.inst.subject_object === 'referral' ? run.inst.subject_id : subject?.referral_id };
@@ -1399,6 +1488,15 @@ function openLink(run: Run, def: StepDef): { label: string; path: string } | nul
   const path = open.path.replace(/\{(member|episode|referral)\}/g, (_m, key: string) => { if (!ids[key]) missing = true; return String(ids[key] ?? ''); });
   return missing ? null : { label: open.label, path };
 }
+
+/** The help of a step with the plan of the case. What a plan published keeps the name of that plan. */
+const inEveryWord = <T,>(value: T, say: (text: string) => string): T => (typeof value === 'string' ? say(value) : Array.isArray(value) ? value.map((v) => inEveryWord(v, say)) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'originalTitle').map(([k, v]) => [k, k === 'open' ? v : inEveryWord(v, say)])) : value) as T;
+/** Fields that hold when something was decided. */
+const DECIDED = ['decided_at', 'decision_on', 'decided_on'];
+
+const OF_THE_CASE = 'Due date of the case';
+/** The day of a date or a moment kept with a record. */
+const dayOf = (v: unknown): string | null => (v ? /^\d{4}-\d{2}-\d{2}/.exec(v instanceof Date ? v.toISOString() : String(v))?.[0] ?? null : null);
 
 interface TaskTarget { date: string; basis: string | null }
 /** The due date on each step's open task: an agency target where the step itself has no deadline. */
@@ -1414,24 +1512,27 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
   const role = run.body.responsibilities.find((r) => r.key === def.role);
   const deadline = row.deadline && (row.deadline.date || row.deadline.clock) ? row.deadline : null;
   const person = (id: string | null) => (id ? { id, name: names.get(id) ?? (id === SYSTEM_USER_ID ? SYSTEM_USER_NAME : 'Someone') } : null);
-  const target = !row.due_date && row.task_id ? targets?.get(row.task_id) ?? null : null;
+  const target = !row.due_date && row.task_id ? targets?.get(row.task_id) ?? null : null; const say = (text: string) => (run.def.writtenFor && run.planName ? planInWords(text, run.def.writtenFor, run.planName) : text); const running = `${run.def.name}, version ${run.def.version}`;
   return {
     target: target && { ...target, daysLeft: calendarDaysBetween(today, target.date), overdue: target.date < today },
-    id: row.id, key: def.key, phase: def.phase, title: def.title, kind: def.kind, lane: def.lane, laneName: lane?.name ?? def.lane, laneType: lane?.type ?? 'agency',
+    id: row.id, key: def.key, phase: def.phase,
+    // While a step is open it has one name everywhere, the one of its task. Finished or ahead it reads as on the chart.
+    title: isOpen(row) && row.task_name ? row.task_name : say(def.title), kind: def.kind, lane: def.lane, laneName: say(lane?.name ?? def.lane), laneType: lane?.type ?? 'agency',
     role: def.role ?? null, roleLabel: def.roleLabel ?? role?.label ?? null, status: row.status, iteration: row.iteration, outcome: row.outcome,
     outcomes: def.kind === 'decision' || def.exclusive ? def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label!) : [],
     owner: person(row.owner_id), ownerNote: row.owner_note === 'manual' ? null : row.owner_note, dueDate: row.due_date, dueAt: row.due_at,
     // A plan's or the state's own deadline passing is not a staff member running late (TASK-141).
     overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today && (row.deadline?.party ?? 'agency') === 'agency'), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
-    ruleVersion: deadline?.version ?? `${run.def.name}, version ${run.def.version}`,
+    // The version the case runs. A deadline keeps the one it was set under, and says so when the case has moved on.
+    ruleVersion: deadline?.version && deadline.version !== running ? `${running}. The deadline was set under version ${/(\d+)$/.exec(deadline.version)?.[1] ?? deadline.version}` : running,
     deadline: deadline ? { planHolidays: deadline.planHolidays ?? null, version: deadline.version ?? null, anchor: deadline.anchor ?? null, was: deadline.was ?? [], sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
       state: clockState({ status: row.status, dueDate: row.due_date ?? deadline.date, confirmed: deadline.confirmed, warnDays: deadline.warnDays, doneOn: row.completed_at ? dateInZone(new Date(row.completed_at), run.ctx.agency.timezone) : null }, today),
       clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
-    bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: canTick(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: waitingFor(def, openLink(run, def)?.label ?? null, canTick(def)),
-    availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.note,
-    next: def.next.map((b) => ({ to: b.to, title: run.def.steps.get(b.to)?.title ?? null, label: b.label ?? null, kind: b.kind })), phaseTitle: run.def.phases.get(def.phase)?.title ?? null, memberId: run.inst.member_id, layout: def.layout ?? null,
-    ...(full ? { description: def.description, source: def.source, guidance: def.guidance ?? null, alsoInvolves: def.alsoInvolves ?? [], entryConditions: def.entryConditions ?? null, completion: def.completion, deadlineRule: def.deadline ?? null, onEnter: def.onEnter ?? [], onComplete: def.onComplete ?? [], clock: def.clock ?? null } : {}),
+    bestPractice: def.source.bestPractice ? say(def.source.bestPractice) : null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, asksSent: isOpen(row) && row.work === 'was_sent' ? row.task_name ?? null : null, allowManual: canTick(def), byRecord: byRecord(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: ((text) => text && say(text))(waitingFor(def, openLink(run, def)?.label ?? null, canTick(def))),
+    availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.completed_via === 'record' ? row.note?.replace(/^Answered from the records\.\s*/, '') || (row.note ? 'The records of the case.' : null) : row.note,
+    next: def.next.map((b) => ({ to: b.to, title: ((text) => (text ? say(text) : null))(run.def.steps.get(b.to)?.title), label: b.label ?? null, kind: b.kind })), phaseTitle: ((text) => (text ? say(text) : null))(run.def.phases.get(def.phase)?.title), memberId: run.inst.member_id, layout: def.layout ?? null,
+    ...(full ? { description: def.description && say(def.description), source: { ...def.source, bestPractice: def.source.bestPractice ? say(def.source.bestPractice) : def.source.bestPractice, openItems: def.source.openItems?.map(say) }, guidance: inEveryWord(def.guidance ?? null, say), alsoInvolves: def.alsoInvolves ?? [], entryConditions: def.entryConditions ?? null, completion: def.completion, deadlineRule: def.deadline ?? null, onEnter: def.onEnter ?? [], onComplete: def.onComplete ?? [], clock: def.clock ?? null } : {}),
   };
 }
 
@@ -1444,6 +1545,7 @@ export async function userNames(ids: Array<string | null | undefined>): Promise<
 
 /** The timeline for a record's page: phases with how far along each is, what is open now, and the dates coming up. */
 export async function progress(run: Run, definition: { name: string; published_version: number | null }) {
+  await run.forView(); const say = (text: string) => (run.def.writtenFor && run.planName ? planInWords(text, run.def.writtenFor, run.planName) : text);
   const { scope, options } = await run.context();
   const today = options.today!;
   const rows = [...run.rows.values()];
@@ -1456,7 +1558,7 @@ export async function progress(run: Run, definition: { name: string; published_v
     const state = run.phaseState(phase.key);
     const open = counted.filter((s) => OPEN.includes(s.status));
     return {
-      key: phase.key, n: phase.n, title: phase.title, summary: phase.summary ?? null, mode: phase.mode, status: state.status, run: state.run, startedAt: state.startedAt ?? null, completedAt: state.completedAt ?? null,
+      key: phase.key, n: phase.n, title: say(phase.title), summary: phase.summary ? say(phase.summary) : null, mode: phase.mode, status: state.status, run: state.run, startedAt: state.startedAt ?? null, completedAt: state.completedAt ?? null,
       counts: { total: counted.length, done: counted.filter((s) => s.status === 'done').length, skipped: counted.filter((s) => s.status === 'skipped').length, open: open.length, overdue: open.filter((s) => s.overdue).length },
       canStart: run.inst.status === 'active' && phase.mode === 'repeatable' && !(state.status === 'active' && open.length > 0), leadsTo: phase.leadsTo ?? [], steps,
     };
@@ -1473,7 +1575,7 @@ export async function progress(run: Run, definition: { name: string; published_v
     },
     phases, current, overdue: current.filter((s) => s.overdue), upcoming: dated.filter((d) => d.confirmed), notConfirmed: dated.filter((d) => !d.confirmed),
     // Where each deadline of this case stands now: the step still running on it, else the last one that finished on it.
-    clocks: run.body.clocks.map((c) => ({ state: (current.find((s) => s.deadline?.clock === c.key && s.deadline.state) ?? [...all].reverse().find((s) => s.deadline?.clock === c.key && s.deadline.state))?.deadline?.state ?? null, from: countedFrom(c.anchor, run.body), sourceWords: clockLabelWords(c.label, c.confirmed), key: c.key, name: c.name, label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),
+    clocks: run.body.clocks.map((c) => ({ state: (current.find((s) => s.deadline?.clock === c.key && s.deadline.state) ?? [...all].reverse().find((s) => s.deadline?.clock === c.key && s.deadline.state))?.deadline?.state ?? null, from: countedFrom(c.anchor, run.body), sourceWords: clockLabelWords(c.label, c.confirmed), key: c.key, name: say(c.name), label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),
     lanes: run.body.lanes, responsibilities: run.body.responsibilities.map((r) => ({ key: r.key, label: r.label, needsSetup: Boolean(r.needsSetup && r.resolve.every((x) => x.type !== 'users' || !x.userIds.length)) })),
     labelDefinitions: run.body.labelDefinitions ?? {}, notes: run.body.notes ?? [], holidayListSetUp: run.setup.hasHolidayList,
   };
@@ -1501,10 +1603,10 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
   const result = { timers: 0, reminders: 0, escalations: 0, phaseChecks: 0 };
   const scope = agencyId ? 'and s.agency_id = $1' : '';
   const params = agencyId ? [agencyId] : [];
-  const open = await query<StepRow & { timezone: string; subject_object: string; subject_id: string }>(
-    `select s.*, a.timezone, i.subject_object, i.subject_id from wf_step s join wf_instance i on i.id = s.instance_id join agency a on a.id = s.agency_id
-      where i.status = 'active' and s.status in ('available', 'in_progress') and not s.routine and (s.due_date is not null or s.wait_mode = 'timer') ${scope}`,
-    params,
+  const open = await query<StepRow & { timezone: string; subject_object: string; subject_id: string; version_id: string }>(
+    `select s.*, a.timezone, i.subject_object, i.subject_id, i.version_id from wf_step s join wf_instance i on i.id = s.instance_id join agency a on a.id = s.agency_id
+      where i.status = 'active' and s.status in ('available', 'in_progress') and not s.routine and (s.due_date is not null or s.wait_mode = 'timer' or (s.work is null and exists (select 1 from o_task t where t.id = s.task_id and t.due_date < agency_day(s.agency_id, $${params.length + 1})))) ${scope}`,
+    [...params, now()],
   );
   const labels = await Promise.all([...new Set(open.map((r) => r.agency_id))].map(async (id) => [id, await subjectLabels(id, open.filter((r) => r.agency_id === id).map((r) => ({ object: r.subject_object, id: r.subject_id })))] as const));
   const labelsByAgency = new Map(labels);
@@ -1521,6 +1623,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
         }
         return;
       }
+      if (!row.work && (await loadVersion(row.version_id)).steps.get(row.step_key)?.task?.wasSent) await withInstance(row.instance_id, systemActor, async (run) => { const at = run.step(row.step_key); await run.askIfSent(at.row, at.def); if (at.row.work) { const [named] = await query<{ task_name: string | null }>(`select task_name from wf_step where id = $1`, [row.id]); row.task_name = named?.task_name ?? row.task_name; } });
       if (!row.due_date || !row.deadline) return;
       const link = `/o/${row.subject_object}/${row.subject_id}`;
       // Notices name the step and the record number only: no member name and no health detail.

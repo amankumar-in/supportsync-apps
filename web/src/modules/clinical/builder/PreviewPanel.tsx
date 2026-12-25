@@ -57,7 +57,6 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
             {fieldCount === 0 ? <Nothing title="No questions" /> : (
               <>
                 <Typography.Title level={4} className="clb-device-title">{tr(def.title, lang)}</Typography.Title>
-                {def.instructions && <Typography.Paragraph type="secondary">{tr(def.instructions, lang)}</Typography.Paragraph>}
                 {paged && reachable.length > 1 && <Progress percent={Math.round(((Math.min(pageIndex, reachable.length - 1) + 1) / reachable.length) * 100)} showInfo={false} size="small" aria-label="Page progress" />}
                 {evaluation?.stop
                   ? <Notice of={[{ tone: 'bad', title: 'Form stopped', why: evaluation.stop.message }]} />

@@ -126,6 +126,7 @@ defineAction({
   },
 });
 
+const KIND_WORDS: Record<string, string> = { recommendation: 'recommendation', chw_plan: 'plan of care', doula_additional: 'more postpartum visits', asthma_exception: 'exception to the remediation limit' };
 const PLAN = ['condition', 'other_providers', 'objectives', 'services', 'frequency', 'duration'] as const;
 const PLAN_LABEL: Record<(typeof PLAN)[number], string> = { condition: 'Condition', other_providers: 'Other providers involved', objectives: 'Measurable objectives', services: 'Services', frequency: 'Frequency', duration: 'Duration' };
 defineAction({
@@ -145,7 +146,7 @@ defineAction({
     const preg = i.benefit === 'doula' ? pregnancyOn(await pregnancies(ctx.agency.id, i.member_id), i.starts_on) : null; if (i.kind === 'doula_additional' && !preg) throw badRequest('Record the pregnancy first. A recommendation covers one pregnancy.');
     const [row] = await query<{ id: string }>(`insert into benefit_evidence (agency_id, member_id, benefit, kind, pregnancy_id, basis, provider_name, provider_license, starts_on, ends_on, content, document_id, created_by, created_by_name, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
       [ctx.agency.id, i.member_id, i.benefit, i.kind, preg, i.basis, i.provider_name ?? null, i.provider_license ?? null, i.starts_on, i.ends_on ?? null, JSON.stringify(i.kind === 'chw_plan' ? Object.fromEntries(PLAN.map((k) => [k, i.content![k]!.trim()])) : i.kind === 'asthma_exception' ? { change: i.content!.change!.trim() } : {}), i.document_id ?? null, ctx.user.id, ctx.user.name, now()]);
-    await note(ctx, i.member_id, `Recorded for ${LABEL[i.benefit].toLowerCase()}: ${i.kind.replace(/_/g, ' ')}`); if (i.kind === 'chw_plan') await closeTask(ctx, `benefit:${i.member_id}:chw_plan`); await recheck(ctx, i.member_id, i.benefit); return { id: row!.id };
+    await note(ctx, i.member_id, `Recorded for ${LABEL[i.benefit].toLowerCase()}: ${KIND_WORDS[i.kind]}`); if (i.kind === 'chw_plan') await closeTask(ctx, `benefit:${i.member_id}:chw_plan`); await recheck(ctx, i.member_id, i.benefit); return { id: row!.id };
   },
 });
 defineAction({
@@ -153,7 +154,7 @@ defineAction({
   input: z.object({ id: z.uuid().describe('The recommendation or plan of care.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why it ends.') }),
   run: async (ctx, i) => {
     const [row] = await query<Row>(`select * from benefit_evidence where agency_id = $1 and id = $2`, [ctx.agency.id, i.id]); if (!row) throw notFound('Recommendation'); await getRecord(ctx, 'member', row.member_id); if (row.ended_at) return { ok: true };
-    await query(`update benefit_evidence set ended_at = $2, ended_by_name = $3, ended_reason = $4 where id = $1`, [i.id, now(), ctx.user.name, i.reason]); await note(ctx, row.member_id, `Ended for ${LABEL[row.benefit as Benefit].toLowerCase()}: ${String(row.kind).replace(/_/g, ' ')}. ${i.reason}`); await recheck(ctx, row.member_id, row.benefit); return { ok: true };
+    await query(`update benefit_evidence set ended_at = $2, ended_by_name = $3, ended_reason = $4 where id = $1`, [i.id, now(), ctx.user.name, i.reason]); await note(ctx, row.member_id, `Ended for ${LABEL[row.benefit as Benefit].toLowerCase()}: ${KIND_WORDS[row.kind as string] ?? 'entry'}. ${i.reason}`); await recheck(ctx, row.member_id, row.benefit); return { ok: true };
   },
 });
 defineAction({

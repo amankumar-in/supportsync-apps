@@ -50,8 +50,10 @@ export function GroupDialog({ group, of: given, memberIds, onClose, onSaved }: {
   const [form] = Form.useForm(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const kind = (Form.useWatch('kind', form) as string | undefined) ?? String(group?.kind ?? 'picked'); const of = (Form.useWatch('of', form) as string | undefined) ?? start;
   const [filters, setFilters] = useState<Filter[]>((group?.filters as Filter[] | null) ?? []); const [match, setMatch] = useState<'and' | 'or'>((group?.match as 'and' | 'or' | null) ?? 'and');
+  const [tried, setTried] = useState(false);
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
+    if ((v.kind ?? kind) === 'rules' && !filters.every(filterIsComplete)) { setTried(true); return; }
     try { const r = await act<{ group: { id: string } }>('save_member_group', { ...(group ? { group_id: group.id } : { of }), name: v.name, description: v.description || null, kind: v.kind ?? kind, shared: v.shared === true, match, ...(kind === 'rules' ? { filters: filters.filter(filterIsComplete) } : {}), ...(memberIds ? { member_ids: memberIds } : {}) }); void client.invalidateQueries({ queryKey: ['member-groups'] }); onSaved(r.group.id); }
     catch (e) { setError(errorText(e)); setBusy(false); }
   };
@@ -62,7 +64,7 @@ export function GroupDialog({ group, of: given, memberIds, onClose, onSaved }: {
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item>
         {!group && !given && mine.length > 1 && <Form.Item name="of" label="Group of" required><Select options={mine.map((o) => ({ value: o, label: object(o)?.plural }))} onChange={() => setFilters([])} /></Form.Item>}
         {!group && !memberIds && <Form.Item name="kind" label="Records are added" required><Choose options={[{ value: 'picked', label: 'By hand' }, { value: 'rules', label: 'By rules' }]} /></Form.Item>}
-        {kind === 'rules' && <Form.Item label="Rules" required><div className="ss-filters-inline"><FilterBuilder key={of} object={of} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} /></div></Form.Item>}
+        {kind === 'rules' && <Form.Item label="Rules" required><div className="ss-filters-inline"><FilterBuilder mustFill={tried} key={of} object={of} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} /></div></Form.Item>}
         <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
         <Form.Item name="shared" label="Shared with all staff" valuePropName="checked"><Switch /></Form.Item>
       </Form>

@@ -514,7 +514,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const { status } = z.object({ status: z.string().optional() }).parse(request.query);
     const [broadcast] = await query(`select b.*, t.name as template_name, c.name as campaign_name, u.name as created_by_name from o_broadcast b left join "user" u on u.id = b.created_by left join o_message_template t on t.id = b.template_id left join o_campaign c on c.id = b.campaign_id and c.deleted_at is null where b.id = $1 and b.agency_id = $2 and b.deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!broadcast) throw notFound('Broadcast');
-    const all = await query<{ person_object: string; person_id: string }>(`select id, person_object, person_id, name, address, language, status, reasons, body, send_at, sent_at from msg_broadcast_recipient where broadcast_id = $1 ${status ? 'and status = $2' : ''} order by name nulls last limit 5000`, status ? [request.params.id, status] : [request.params.id]);
+    const all = await query<{ person_object: string; person_id: string }>(`select id, person_object, person_id, name, address, language, status, reasons, body, send_at, sent_at from msg_broadcast_recipient where broadcast_id = $1 ${status === 'pending' ? `and status in ($2, 'queued')` : status ? 'and status = $2' : ''} order by name nulls last limit 5000`, status ? [request.params.id, status] : [request.params.id]);
     const reasons = await query(`select r as reason, count(*)::int as count from msg_broadcast_recipient, jsonb_array_elements_text(reasons) r where broadcast_id = $1 and status in ('skipped','failed') group by 1 order by 2 desc`, [request.params.id]);
     // Whoever this person may not open is counted, never named.
     const seen = new Set<string>(); for (const object of new Set(all.map((r) => r.person_object))) for (const id of await visibleIds(ctx, object, all.filter((r) => r.person_object === object).map((r) => r.person_id))) seen.add(`${object}:${id}`);
@@ -630,7 +630,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const s = await userSetting(ctx.agency.id, ctx.user.id);
     return {
-      events: notificationEvents().map((e) => ({ key: e.key, label: e.label, group: e.group, ...prefFor(s.notify.events, e.key) })),
+      events: notificationEvents().filter((e) => !e.always).map((e) => ({ key: e.key, label: e.label, group: e.group, ...prefFor(s.notify.events, e.key) })),
       digestHour: s.notify.digestHour, quietStart: s.notify.quietStart, quietEnd: s.notify.quietEnd, pausedUntil: s.notify.pausedUntil,
       push: { configured: pushConfigured(), publicKey: vapid().publicKey, subscriptions: s.push_subscriptions.length }, email: await channelOf(ctx.agency.id, 'email'), text: { connected: (await channelOf(ctx.agency.id, 'sms')).connected, phone: s.notify.phone?.confirmed_at ? s.notify.phone.number : null, waiting: Boolean(s.notify.phone && !s.notify.phone.confirmed_at) },
     };

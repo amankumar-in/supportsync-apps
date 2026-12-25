@@ -452,7 +452,11 @@ export async function reportRoutes(app: FastifyInstance) {
     await ensureLibrary(ctx);
     const board = await homeDashboard(ctx); const chosen = Boolean(board && ((board as { rank?: number }).rank === 0 || ![ctx.role.key, ctx.role.based_on].some((key) => key && shippedFor(board.library_key, key))));
     // Home shows only what the person may see, and not their tasks again: those stand above it. It is changed under Reports, where all of it is shown.
-    const seen = board ? await forReader(ctx, board.definition as DashboardDefinition) : null; const widgets = closeUp(seen?.widgets ?? [], (w) => w.kind !== 'tasks' && w.definition?.object !== 'task');
+    const seen = board ? await forReader(ctx, board.definition as DashboardDefinition) : null;
+    // A biller's charges stand above as lines of the list (the billing queues), so their counts are not said a second time.
+    const queued = board?.library_key === 'home_biller' && ctx.can('claim.view') && [ctx.role.key, ctx.role.based_on].includes('billing_specialist');
+    const again = queued ? new Set((await query<{ id: string }>(`select id::text from report where agency_id = $1 and library_key = 'unbilled_charges'`, [ctx.agency.id])).map((r) => r.id)) : null;
+    const widgets = closeUp(seen?.widgets ?? [], (w) => w.kind !== 'tasks' && w.definition?.object !== 'task' && !(again && (again.has(w.reportId ?? '') || ['Charges ready to bill', 'Charges on hold'].includes(w.title ?? ''))));
     return { dashboard: board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false, run_as_name: await nameOf(ctx, board.run_as) } : null, chosen, canBuild: ctx.can('reports.build') };
   });
   app.post('/api/dashboards/home', async (request) => {

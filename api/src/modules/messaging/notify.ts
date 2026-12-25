@@ -19,7 +19,7 @@ import { queueOutbox } from '../scheduling/tables.js';
 import { badRequest } from '../../lib/errors.js';
 import type { Ctx } from '../../lib/context.js';
 
-export interface NotificationEvent { key: string; label: string; group: string; description?: string; /** Comes through quiet hours unless the agency decides otherwise. */ urgent?: boolean; defaults: EventPref }
+export interface NotificationEvent { key: string; label: string; group: string; description?: string; /** Comes through quiet hours unless the agency decides otherwise. */ urgent?: boolean; /** Nobody can turn it off or let it wait: every way they have is used. */ always?: boolean; defaults: EventPref }
 const catalog = new Map<string, NotificationEvent>();
 
 /** Modules add their own kinds of notification here so people can choose how to hear about them. */
@@ -40,6 +40,7 @@ const SUMMARY: Record<string, [one: string, many: string]> = {
   'chat.direct': ['direct message', 'direct messages'], 'chat.mention': ['mention of you in staff chat', 'mentions of you in staff chat'], 'chat.reply': ['reply in your chat threads', 'replies in your chat threads'], 'broadcast.finished': ['broadcast of yours finished', 'broadcasts of yours finished'],
   'approval.waiting': ['approval waiting for you', 'approvals waiting for you'], 'approval.decided': ['answer to your approval request', 'answers to your approval requests'], 'automation.notice': ['notice from an automation', 'notices from automations'], 'automation.failed': ['automation failed or was stopped', 'automations failed or were stopped'],
   'visit.draft': ['visit note draft to finish', 'visit note drafts to finish'], 'record.reply': ['reply to your note', 'replies to your notes'], 'record.mention': ['mention of you in a note', 'mentions of you in notes'], 'import.finished': ['import of yours finished', 'imports of yours finished'], 'visit.waiting': ['time someone waited for your video visit', 'times someone waited for your video visits'],
+  'safety.crisis': ['person who wrote to us may be in danger', 'people who wrote to us may be in danger'],
   general: ['other notification', 'other notifications'],
 };
 export const summaryWords = (event: string, n: number, label: string): string => SUMMARY[event]?.[n === 1 ? 0 : 1] ?? label;
@@ -78,7 +79,7 @@ export interface NotifyInput {
 export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; text: boolean; id: string | null }
 
 export function prefFor(events: Record<string, Partial<EventPref>>, event: string): EventPref {
-  const base = catalog.get(event)?.defaults ?? catalog.get('general')!.defaults;
+  const own = catalog.get(event); const base = own?.defaults ?? catalog.get('general')!.defaults; if (own?.always) return base;
   return { ...base, ...(events[event] ?? (catalog.has(event) ? {} : events.general) ?? {}) };
 }
 
@@ -101,7 +102,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
     const paused = Boolean(setting.notify.pausedUntil && new Date(setting.notify.pausedUntil) > at);
     // Do not disturb and being out of office both hold back email and browser notices; the list in the app still fills.
     const away = async () => (await (await import('../tasks/away.js')).outNow(agencyId, member[0]!.timezone, [userId])).length > 0;
-    const urgent = member[0].urgent_events?.[event] ?? input.urgent ?? catalog.get(event)?.urgent ?? false;
+    const urgent = catalog.get(event)?.always || (member[0].urgent_events?.[event] ?? input.urgent ?? catalog.get(event)?.urgent ?? false);
     const dnd = !urgent && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet || await away());
     let id: string | null = null;
     if (pref.in_app) {
@@ -112,14 +113,15 @@ export async function notify(agencyId: string, userId: string | null | undefined
     }
     if (pref.email === 'instant' && !dnd) {
       // Words that only count, such as the end of an import, may stand in the email. Everything else may name a person, so it is left out.
-      await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `${member[0].agency}: you have a new notification`, input.countsOnly
+      if (catalog.get(event)?.always) await queueStaffEmail(agencyId, userId, member[0].email, `Urgent: open SupportSync now (${member[0].agency})`, mailIn('en', 'Act now', `Someone who wrote to ${member[0].agency} may be in danger. You have an urgent task.`, button('Open the task', `${appUrl()}${input.link ?? '/tasks'}`)), 'notification');
+      else await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `${member[0].agency}: you have a new notification`, input.countsOnly
         ? mailIn('en', input.title, input.body, button('Open', `${appUrl()}${input.link ?? '/notifications'}`), { kind: 'link', before: '', label: 'Choose which emails you get', url: `${appUrl()}/notifications` })
         : mailIn('en', 'You have a new notification', `There is something new for you at ${member[0].agency}.`, button('View notification', `${appUrl()}${input.link ?? '/notifications'}`), privately()), 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;
     if (pref.push && !dnd && setting.push_subscriptions.length) pushed = (await Promise.all(setting.push_subscriptions.map((s) => sendPush(s.endpoint)))).some(Boolean);
-    const texted = pref.text === 'instant' && !dnd && await textStaff(agencyId, userId, setting.notify.phone, member[0].agency);
+    const texted = pref.text === 'instant' && !dnd && await textStaff(agencyId, userId, setting.notify.phone, member[0].agency, catalog.get(event)?.always === true);
     return { inApp: pref.in_app, email: pref.email, push: pushed, text: texted, id };
   } catch {
     return nothing;
@@ -140,12 +142,12 @@ async function queueStaffEmail(agencyId: string, userId: string, to: string, sub
 /** At most one text in ten minutes, however much happens: the text only says that something waits. */
 const TEXT_GAP = 10 * 60_000;
 /** A text to the person's own confirmed number. It never says what the notification is about. A number that answered STOP gets nothing. */
-async function textStaff(agencyId: string, userId: string, phone: NoticePhone | null | undefined, agency: string): Promise<boolean> {
+async function textStaff(agencyId: string, userId: string, phone: NoticePhone | null | undefined, agency: string, /** Somebody may be in danger: it goes whatever was texted before. */ rightAway = false): Promise<boolean> {
   if (!phone?.confirmed_at) return false; const at = now();
   if ((await query(`select 1 from msg_optout where agency_id = $1 and channel = 'sms' and address = $2`, [agencyId, phone.number])).length) return false;
-  const [mine] = await query(`insert into msg_user_setting (agency_id, user_id, texted_at, updated_at) values ($1,$2,$3,$3) on conflict (agency_id, user_id) do update set texted_at = excluded.texted_at where msg_user_setting.texted_at is null or msg_user_setting.texted_at <= $4 returning user_id`, [agencyId, userId, at, new Date(at.getTime() - TEXT_GAP)]);
+  const [mine] = await query(`insert into msg_user_setting (agency_id, user_id, texted_at, updated_at) values ($1,$2,$3,$3) on conflict (agency_id, user_id) do update set texted_at = excluded.texted_at where msg_user_setting.texted_at is null or msg_user_setting.texted_at <= $4 returning user_id`, [agencyId, userId, at, new Date(at.getTime() - (rightAway ? 0 : TEXT_GAP))]);
   if (!mine) return false;
-  await queueOutbox({ agencyId, channel: 'sms', to: phone.number, body: `${agency}: you have a new notification in SupportSync.`, kind: 'notification', userId, meta: { staff: true }, at }); return true;
+  await queueOutbox({ agencyId, channel: 'sms', to: phone.number, body: rightAway ? `${agency}: URGENT. Open SupportSync now.` : `${agency}: you have a new notification in SupportSync.`, kind: 'notification', userId, meta: { staff: true }, at }); return true;
 }
 
 type Period = 'hourly' | 'daily' | 'weekly';

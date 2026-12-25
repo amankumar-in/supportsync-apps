@@ -192,6 +192,11 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           {unavailable.map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}
         </ul>
       )}
+      {outside && !noWay && !template && option?.ownWords && !(channel === 'email' && secure) && (
+        <div className="msg-composer-hints">
+          <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {detail.person?.object === 'member' && <Link to={`/o/member/${detail.person.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
+        </div>
+      )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
         <div className="msg-composer-hints">
           {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one. {can('setup.integrations') && <Link to="/setup/messaging">Set up</Link>}</span></div>}
