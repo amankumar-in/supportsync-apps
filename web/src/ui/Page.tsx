@@ -2,11 +2,12 @@
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
 import { w } from '../lib/own-words';
 import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { named } from '../lib/trail';
-import { Back } from './Frame';
+import { ActsSlot, Back, Kept } from './Frame';
 import { useHeadingLevel } from './heading';
 import { Icon, type IconName } from './Icon';
 import { useSize } from './size';
@@ -27,15 +28,27 @@ export function Panel({ title, count, extra, children, className, flush, tone }:
 /** What the agency app puts beside the title of a page: the star that makes it a favorite. */
 export const TitleMark = createContext<((title: string) => ReactNode) | null>(null);
 
-/** The head: title and status, one line about it, and the actions at the right edge. More actions stands first, the one solid button last.
+/** The head: title and status, one line about it, and the actions. More actions stands first, the one solid button last.
+ *  While the top bar has room (a desktop), the actions stand there, before the app's own tools, and stay while the page scrolls; without room they stand at the right edge of the head.
+ *  Once the head has scrolled away, the bar names the page. A head inside a drawer or dialog keeps its actions.
  *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person). */
 export function Head({ title: given, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const mark = useContext(TitleMark);
+  const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(false);
+  useLayoutEffect(() => { setOwn(Boolean(self.current?.closest('.ant-drawer, .ant-modal'))); }, []);
+  useEffect(() => { setTight(false); }, [bar.width]);
+  const up = Boolean(actions && bar.el && !own && !tight);
+  // Long labels that do not fit beside the search go back to the page, until the bar changes its width.
+  useLayoutEffect(() => {
+    const el = bar.el; if (!up || !el) return undefined;
+    const see = () => { if (el.scrollWidth > el.clientWidth + 1) setTight(true); }; see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect();
+  }, [up, bar.el]);
   const { pathname } = useLocation(); useEffect(() => { if (typeof title === 'string' && title) named(pathname, title); }, [pathname, title]);
   return (
-    <header className="ss-page-head pg-head">
+    <header ref={self} className="ss-page-head pg-head">
       {back && <Back {...back} />}
+      {typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}
       <div className="pg-head-main">
         {photo}
         <div className="pg-head-words">
@@ -43,7 +56,7 @@ export function Head({ title: given, status, about, actions, back, photo, tab }:
           {about && <div className="pg-about">{about}</div>}
         </div>
       </div>
-      {actions && <div className="pg-actions">{actions}</div>}
+      {actions && (up ? createPortal(<div className="pg-actions is-bar">{actions}</div>, bar.el!) : <div className="pg-actions">{actions}</div>)}
     </header>
   );
 }

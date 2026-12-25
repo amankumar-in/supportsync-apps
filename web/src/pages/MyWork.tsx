@@ -92,7 +92,7 @@ export function MyWork() {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const [privacy] = usePrivacy();
-  const { option } = useMeta();
+  const { option, can } = useMeta();
   /** How to reach this member, as far as it is recorded. */
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
@@ -185,6 +185,7 @@ export function MyWork() {
           </section>
         );
       })}
+      {can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>}
       {total === 0 && <Nothing title="Nothing is waiting for you">Tasks, deadlines and members to contact show here as they come up.</Nothing>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
     </Panel>

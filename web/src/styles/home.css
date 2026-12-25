@@ -89,3 +89,4 @@
 .hm-visit.is-next { border-radius: var(--ss-radius); }
 .hm-hello .hm-switch { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 0; border: 0; font-size: var(--ss-text-small); }
 @media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; } }
+.mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }

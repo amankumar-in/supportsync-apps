@@ -352,11 +352,14 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ss-record.pg-open .pg-side > .pg-section { margin-top: 0; }
 
 /* Separators never hang at the end of a line: each stands before its words, and the one that would begin a line is cut off. */
+.mh-id > span { position: relative; padding-inline-start: var(--ss-16); }
+.mh-id > span::before { content: '·'; position: absolute; inset-inline-start: 0; width: var(--ss-16); text-align: center; color: var(--ant-color-text-quaternary); }
+.mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: none; }
 .mh { overflow-x: clip; }
 .mh p.mh-id { margin-inline-start: calc(var(--ss-16) * -1); }
-.mh-id > span::before { content: '·'; display: inline-block; width: var(--ss-16); text-align: center; color: var(--ant-color-text-quaternary); }
-.mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: none; }
-.mh-id > .mh-case > b { margin: 0; }
+/* The head keeps its words on their lines: when the actions do not fit beside them, they go under. */
+.ss-record.pg-open > .pg-head > .pg-head-main { flex-basis: 360px; }
+@media (max-width: 1100px) { .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; } .ss-record.pg-open > .pg-head .pg-word { display: none; } }
 /* Several notices are one line on a phone until it is opened; wider screens show each. */
 .pg-notice-fold { display: none; }
 @media (max-width: 600px) {

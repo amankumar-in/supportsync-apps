@@ -40,13 +40,14 @@ export function ageWords(born: string, today: string, years: number | null) {
 /** A flag a form sets is a short code such as fall_risk. */
 const words = (code: string) => { const t = code.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
-/** The member in one line while the page is scrolled: name, age, language, plan and program, and flags that say nothing about health or a sensitive case. */
+/** The member in the top bar while the page is scrolled: name, age and date of birth, allergies, a safety hold, language, plan and program. Nothing of a sensitive case. */
 function KeptMember({ member }: { member: RecordRow }) {
-  const { option } = useMeta(); const born = member.date_of_birth ? String(member.date_of_birth) : null; const name = [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' ') || String(member._name ?? '');
+  const { option, can } = useMeta(); const allergies = useChart(can('allergy.view') ? member.id : undefined).data?.allergies; const born = member.date_of_birth ? String(member.date_of_birth) : null; const name = [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' ') || String(member._name ?? '');
   const language = member.spoken_language ? option('language', member.spoken_language)?.label ?? null : null; const plan = [member.primary_payer, member.programs].filter(Boolean).join(', ');
   return (
     <Kept>
-      <strong>{name}</strong>{born && <span>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}</span>}
+      <strong>{name}</strong>{born && <span>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born {formatDate(born)}</span>}
+      {allergies && (allergies.list.length > 0 ? <span className="is-alert">Allergies: {allergies.list.slice(0, 3).map((x) => String(x.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span> : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Boolean(member.safety_hold) && <span className="is-alert">Safety hold</span>}
       {Boolean(language || member.interpreter_needed) && <span>{[language, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ')}</span>}
       {plan && <span className="is-last">{plan}</span>}
