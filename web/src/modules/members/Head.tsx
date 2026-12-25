@@ -2,7 +2,7 @@
 // interpreter, alerts from screenings, a recent hospital stay). Beside it: tasks, a contact, a note. Everything else is in the menu.
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Tooltip } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { phoneNotes } from '../../lib/phone-note';
@@ -67,6 +67,11 @@ function OtherWarnings({ flags }: { flags: Warning[] | undefined }) {
   return <>{all.slice(0, 2).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className="is-warn" tabIndex={0}><Icon name="warning" />{warningWords(f)}</span></Tooltip>)}{rest.length > 0 && <Tooltip title={rest.map(warningWords).join(', ')}><span className="is-warn" tabIndex={0} aria-label={`More warnings: ${rest.map(warningWords).join(', ')}`}>+{rest.length}</span></Tooltip>}</>;
 }
 
+/** Who put a safety warning on the member and when, on the warning itself (pointer, focus or a tap). */
+function Recorded({ at, children }: { at?: { by: string | null; on: string }; children: ReactElement }) {
+  return <Tooltip trigger={['hover', 'focus', 'click']} title={at ? `Recorded ${formatDate(at.on)}${at.by ? ` by ${at.by}` : ''}` : undefined}>{children}</Tooltip>;
+}
+
 function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
@@ -82,14 +87,14 @@ function About({ member }: { member: RecordRow }) {
   return (
     <span className="pg-who" role="group" aria-label="Member summary">
       <KeptMember member={member} />
-      {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
-      {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? flagWords(f)}</span>)}
+      {Boolean(member.safety_hold) && <Recorded at={chart?.warnings?.hold}><span className="is-alert" tabIndex={0}><Icon name="shield" />Safety hold</span></Recorded>}
+      {safety.map((f) => <Recorded key={f} at={chart?.warnings?.[f]}><span className="is-alert" tabIndex={0}><Icon name="warning" />{label('safety_flag', f) ?? flagWords(f)}</span></Recorded>)}
       <Dangers flags={chart?.flags} />
       {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${ageWords(String(member.date_of_birth), agencyToday(), age)}`}</span> : <span>No date of birth</span>}
       {Boolean(member.number) && <span>{String(member.number)}</span>}
       {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
       {allergies && (allergies.list.length > 0
-        ? <Tooltip title={allergies.list.map((a) => `${allergyName(a)}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergyWords(allergies.list)}</span></Tooltip>
+        ? <Tooltip title={allergies.list.map((a) => `${allergyName(a)}${a.reaction ? ` (${a.reaction})` : ''}${a.created_at ? `, recorded ${formatDate(String(a.created_at).slice(0, 10))}${a._labels?.created_by ? ` by ${a._labels.created_by}` : ''}` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergyWords(allergies.list)}</span></Tooltip>
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Number(member.contact_overdue_days) > 0 && <span className="is-alert">Contact {count(Number(member.contact_overdue_days), 'day')} overdue</span>}
       {current?.alerts?.map((a) => <span key={a.text} className="is-warn"><Icon name="warning" /><Link to={a.path}>{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link></span>)}
