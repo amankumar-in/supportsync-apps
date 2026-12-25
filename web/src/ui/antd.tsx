@@ -184,12 +184,29 @@ function useFocusBack(open: boolean | undefined) {
   const back = useRef(from); useEffect(() => { back.current = from; });
   useEffect(() => () => { const e = back.current; window.setTimeout(() => { if (e instanceof HTMLElement && e.isConnected && (!document.activeElement || document.activeElement === document.body)) e.focus({ preventScroll: true }); }, 0); }, []);
 }
+/* A window that a key press opens takes the focus while that press is still going on, and the rest of the press would then press whatever holds the focus: the
+ * cross, Cancel or OK. A window could so be opened and closed, or confirmed, by one Enter. The press ends where it was made. */
+let pressing: KeyboardEvent | null = null; let byKey = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => { pressing = e; byKey = true; }, true);
+  window.addEventListener('pointerdown', () => { byKey = false; }, true);
+  window.addEventListener('focusin', (e) => {
+    const key = pressing; if (!key?.eventPhase || (key.key !== 'Enter' && key.key !== ' ')) return;
+    const into = (e.target as Element).closest?.('[role=dialog]'); if (into && !into.contains(key.target as Node)) key.preventDefault();
+  }, true);
+}
+const FIRST_FIELD = ['input:not([type=hidden])', 'textarea', '[contenteditable=true]'].map((f) => `.ant-modal-body ${f}:not([disabled]):not([readonly])`).join(', ');
+
 /** These keep what is typed by themselves, or ask in their own way. */
 const OWN_WAY = /ss-asks/;
 function OneModal(props: ModalProps): ReactElement {
   const { note, ask } = useTyped(props.open); const { children, onCancel, afterOpenChange } = props; useFocusBack(props.open);
-  // Not the cross: whoever presses Enter after opening it would close it again.
-  const opened = (open: boolean) => { const at = document.activeElement; const box = at?.closest<HTMLElement>('[role=dialog]'); if (open && box && at?.classList.contains('ant-modal-close')) { box.tabIndex = -1; box.focus({ preventScroll: true }); } afterOpenChange?.(open); };
+  // Never the cross: whoever presses Enter after opening it would close it again. With the keyboard the first field takes the focus; a finger gets no keyboard unasked.
+  const opened = (open: boolean) => {
+    const at = document.activeElement; const box = at?.closest<HTMLElement>('[role=dialog]');
+    if (open && box && (at === box || at?.classList.contains('ant-modal-close'))) { const field = byKey ? box.querySelector<HTMLElement>(FIRST_FIELD) : null; if (field) field.focus({ preventScroll: true }); else { box.tabIndex = -1; box.focus({ preventScroll: true }); } }
+    afterOpenChange?.(open);
+  };
   // The button "Cancel" says what it does; Escape, the cross and a press beside the dialog happen by mistake.
   const cancel: ModalProps['onCancel'] = onCancel && ((e) => { const button = (e.target as HTMLElement | null)?.closest?.('.ant-modal-footer'); if (button || OWN_WAY.test(props.className ?? '')) onCancel(e); else ask(() => onCancel(e)); });
   return <Box {...props} afterOpenChange={opened} onCancel={cancel}><div className="ss-contents" onInputCapture={note}>{children}</div></Box>;
