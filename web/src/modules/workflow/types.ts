@@ -64,6 +64,8 @@ export interface DeadlineView { planHolidays?: boolean | null; state?: 'running'
 export interface StepView {
   id: string; key: string; phase: string; title: string; kind: StepDef['kind']; lane: string; laneName: string; laneType: Lane['type']; role: string | null; roleLabel: string | null; status: StepStatus; iteration: number;
   outcome: string | null; outcomes: string[]; owner: { id: string; name: string } | null; ownerNote: string | null; dueDate: string | null; target?: { date: string; basis: string | null; daysLeft: number; overdue: boolean } | null; dueAt: string | null; overdue: boolean; daysLeft: number | null; deadline: DeadlineView | null;
+  /** Its answers are read from the records: nobody chooses one here. */
+  byRecord?: boolean;
   ruleVersion?: string | null; taskId: string | null; routine: boolean; informational: boolean; labels: SourceLabel[]; confirmed: boolean; humanSignature: boolean; bestPractice: string | null; evidence: EvidenceDef[]; evidenceGiven: Record<string, unknown> | null;
   allowManual: boolean; open?: { label: string; path: string } | null; completionMode: Completion['mode']; waitingFor: string | null; availableAt: string | null; startedAt: string | null; completedAt: string | null; completedBy: { id: string; name: string } | null; completedVia: string | null;
   skipReason: string | null; blockedReason: string | null; note: string | null; next: Array<{ to: string; title: string | null; label?: string | null; kind: Branch['kind'] }>; phaseTitle: string | null; memberId: string | null; layout?: { col: number; row: number };

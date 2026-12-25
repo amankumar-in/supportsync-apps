@@ -188,7 +188,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     let rows = await steps(instance.id);
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);
     const pofTask = await engine.getRecord(admin, 'task', rows.get('b_pof')!.task_id!, { system: true });
-    expect(String(pofTask.description)).toContain('No one is named as Qualified reviewer yet');
+    expect(String(pofTask.description)).toContain('Nobody has the responsibility “Qualified reviewer” yet');
     // No task text shows a missing value as "undefined" (review 21 Dec).
     const texts = await db.query<{ description: string | null }>(`select description from o_task where agency_id = $1 and description like '%undefined%'`, [admin.agency.id]);
     expect(texts).toEqual([]);
@@ -302,7 +302,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('e_req')!.status).toBe('done');
     expect(rows.get('e_rec')!.status).toBe('done');
     // An approval answers "Pended for info?" too, and the step says which record told it.
-    expect(rows.get('e_d1')).toMatchObject({ status: 'done', outcome: 'No', note: 'Answered from the records. Authorization: Status, Approved.' });
+    expect(rows.get('e_d1')).toMatchObject({ status: 'done', outcome: 'No', note: 'Authorization: Status, Approved (Dec 1, 2026).' });
     expect(rows.get('c_plan')!.status).toBe('available');
     expect(rows.get('d_choice')!.status).toBe('not_started');
     expect(rows.get('f_assess')!.status).toBe('available');
