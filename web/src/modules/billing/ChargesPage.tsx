@@ -13,7 +13,7 @@ import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
-import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { Service, useServiceName } from './Service';
@@ -143,7 +143,7 @@ function ChargeList() {
       <ListHead title="Charges" view={views} actions={<>
         <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('data.import') && can('service_line.create') && can('service_line.import') ? [{ key: 'import', label: 'Import charges', onClick: () => setImporting(true) }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
           ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Recheck held charges', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
-        {canBuild && <Button type="primary" className="ls-compact" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
+        {canBuild && <NewButton words="Create claims" loading={busy === 'build'} disabled={!ready} onClick={buildAll} />}
       </>}>
         {tab !== 'missing' && tab !== 'non_billable' && <>
             <ListSearch what="charges" value={text} onChange={setText} />
