@@ -27,7 +27,7 @@ const REACHED = ['contact', 'organization'];
 const PART = 200;
 interface Result { id: string; ok: boolean; message?: string; name?: string }
 type Act = 'delete' | 'update';
-export interface ChosenProps { def: ObjectDef; ids: string[]; /** The first names, to show before anything runs. */ names: string[]; columns: string[]; sort: Sort[]; canEdit: boolean; canDelete: boolean; onIds: (ids: string[]) => void; /** Choose all of the list, when it holds more than the page. */ all?: { total: number; busy: boolean; run: () => void } }
+export interface ChosenProps { def: ObjectDef; ids: string[]; /** The first names, to show before anything runs. */ names: string[]; columns: string[]; sort: Sort[]; canEdit: boolean; canDelete: boolean; onIds: (ids: string[]) => void; /** Said beside the count when chosen rows are not in sight. */ away?: string; /** Choose all of the list, when it holds more than the page. */ all?: { total: number; busy: boolean; run: () => void } }
 
 const errorText = (e: unknown, otherwise: string) => (e instanceof Error ? e.message : otherwise);
 export const words = (def: ObjectDef, n: number) => `${formatNumber(n)} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
@@ -98,7 +98,7 @@ export function TasksDialog({ total, names = [], owner, save, onClose }: { total
   );
 }
 
-export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onIds, all }: ChosenProps) {
+export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onIds, all, away }: ChosenProps) {
   const { can } = useMeta(); const { message, modal } = App.useApp(); const undo = useUndo(); const client = useQueryClient(); const go = useNavigate(); const invalidate = useInvalidateRecords(); const phone = useSize() === 'phone'; const object = def.key; const tasks = useTaskable(object); const bulk = can('data.bulk_edit');
   const [open, setOpen] = useState<'owner' | 'edit' | 'group' | 'tasks' | null>(null); const [failed, setFailed] = useState<{ act: Act; done: number; list: Result[] } | null>(null); const clear = () => onIds([]);
 
@@ -129,17 +129,17 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
   const shown = items.filter((x) => x !== false); const files = can(`data.export&${def.key}.export`) ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
-  const front = phone ? shown.slice(0, 1) : shown;
+  // One line: the few daily steps in words; the rest, the files and Delete under the dots.
+  const front = shown.filter((x) => !x.danger).slice(0, phone ? 1 : 3); const rest = shown.filter((x) => !front.includes(x));
   return (
     <>
       <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
-        <b aria-live="polite">{formatNumber(ids.length)} selected</b>
-        {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
-        {front.map((x) => <Button key={x.key} size="small" icon={x.icon} danger={x.danger} onClick={x.onClick}>{x.label}</Button>)}
-        {!phone && own}
-        {(files.length > 0 || (phone && shown.length > 1)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...(phone ? shown.slice(1) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}
-        <span className="ss-toolbar-spacer" />
+        <b aria-live="polite">{formatNumber(ids.length)} selected{away ? <small> {away}</small> : null}</b>
         <Button size="small" type="text" onClick={clear}>Clear</Button>
+        {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
+        {front.map((x) => <Button key={x.key} size="small" type="text" icon={x.icon} onClick={x.onClick}>{x.label}</Button>)}
+        {!phone && own}
+        {(rest.length > 0 || files.length > 0) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...rest.filter((x) => !x.danger), ...files, ...rest.filter((x) => x.danger)] }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label="More steps" /></Dropdown>}
       </div>
       {open === 'edit' && <BulkEdit def={def} ids={ids} names={names} run={(patch) => run('update', patch)} onClose={() => setOpen(null)} />}
       {open === 'owner' && <OwnerDialog def={def} ids={ids} names={names} run={(patch) => run('update', patch)} onClose={() => setOpen(null)} />}
