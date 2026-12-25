@@ -172,6 +172,24 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const saveComment = async (id: string, note: { rich: string; mentions: string[] }) => {
     notTold((await api<{ not_told?: string[] }>(`/api/activity/${id}`, { method: 'PATCH', json: { rich: note.rich, mentions: note.mentions } })).not_told); setEditingComment(null); void activity.refetch();
   };
+  // Somebody left for good: what is still booked or to do is shown first, and canceled together, with no message to them.
+  const cancelLeft = async (id: string) => {
+    try {
+      const open = await act<{ visits: string[]; tasks: string[] }>('get_left_open', { task_id: id });
+      if (!open.visits.length && !open.tasks.length) { void message.info('No booked visits or open tasks are left'); return; }
+      modal.confirm({
+        title: 'Cancel these visits and tasks?', okText: 'Cancel them', cancelText: 'Keep them', okButtonProps: { danger: true },
+        content: <><ul>{[...open.visits.map((v) => `Visit: ${v}`), ...open.tasks.map((x) => `Task: ${x}`)].map((line, i) => <li key={i}>{line}</li>)}</ul><p>No message goes to the member or family.</p></>,
+        onOk: async () => {
+          const done = await act<{ visits: number; tasks: number; kept: string[] }>('cancel_left_open', { task_id: id });
+          if (done.kept.length) modal.warning({ title: 'Some could not be canceled', content: <ul>{done.kept.map((k) => <li key={k}>{k}</li>)}</ul> });
+          else void message.success(`Canceled ${done.visits} visit${done.visits === 1 ? '' : 's'} and ${done.tasks} task${done.tasks === 1 ? '' : 's'}`);
+          void task.refetch();
+        },
+      });
+    } catch (e) { void message.error((e as Error).message); }
+  };
+
   const deleteComment = (id: string) => modal.confirm({
     title: 'Delete this comment?', content: 'Its replies and reactions go with it.', okText: 'Delete comment', okButtonProps: { danger: true },
     onOk: async () => { try { await api(`/api/activity/${id}`, { method: 'DELETE' }); void activity.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not delete.'); } },
@@ -227,6 +245,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Input.TextArea variant="borderless" className="tk-detail-title" value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={() => subject.trim() && subject !== t.subject && void save({ subject: subject.trim() })} autoSize maxLength={255} aria-label="Task title" disabled={!editable} />
           <Notice of={[
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open task</Button> },
+            !done && t.status !== 'cancelled' && /^(episode:[0-9a-f-]{36}:(death|left)|member:[0-9a-f-]{36}:left)$/.test(t.source_key ?? '') && can('task.edit') ? { tone: 'warn' as const, title: 'Visits and tasks may still be open', action: <Button size="small" onClick={() => void cancelLeft(t.id)}>Cancel visits and tasks</Button> } : null,
             fromNote ? { tone: 'info' as const, title: 'Next step from a note', action: <Link to={`/notes/${fromNote}`}><Button size="small">Open note</Button></Link> } : null,
             fromWorkflow && step.data?.stepId ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
             complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,

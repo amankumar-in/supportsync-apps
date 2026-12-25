@@ -28,7 +28,7 @@ list('appointment_status', 'Appointment status', [
 ], true);
 /** Filled from the calendar settings of the agency (`buildSetup` in platform/engine.ts). */
 list('appointment_agency_status', 'Agency appointment status', [], true);
-list('appointment_cancel_reason', 'Cancellation reason', ['Member request', 'Member is sick', 'No transportation', 'Member could not be reached', { value: 'staff_is_out', label: 'Staff member is out' }, 'Weather or emergency', 'Scheduling mistake', 'Member no longer in the program', 'Booking request declined', 'Other']);
+list('appointment_cancel_reason', 'Cancellation reason', ['Member request', 'Member is sick', 'No transportation', 'Member could not be reached', { value: 'staff_is_out', label: 'Staff member is out' }, 'Weather or emergency', 'Scheduling mistake', 'Member no longer in the program', { value: 'deceased', label: 'Deceased' }, 'Booking request declined', 'Other']);
 list('appointment_no_show_reason', 'No-show reason', ['Did not arrive', 'Not home at visit time', 'Did not answer the call', 'Did not join the video visit', 'Arrived too late to be seen', 'Other']);
 list('appointment_reschedule_reason', 'Reschedule reason', ['Member request', 'Staff request', { value: 'staff_is_out', label: 'Staff member is out' }, 'Room not available', 'Interpreter not available', 'Transportation', 'Weather or emergency', 'Other']);
 list('appointment_rescheduled_by', 'Rescheduled by', [c('member', 'Member'), c('staff', 'Staff'), c('agency', 'Agency')]);

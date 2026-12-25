@@ -14,7 +14,7 @@ export const contactDaysSql = (e: string): string => `coalesce((select nullif(ca
 /** When a person last spoke with or saw the member: proven by a signed note or an attempt that reached them, or the day a prior system gave. */
 const lastSql = (e: string): string => `greatest(${provenContactSql(e)}, ${e}.prior_contact_on)`;
 /** The next contact: a day that a person chose and that still lies after the last contact, else the program's number of days after it. Nobody is due for a contact on a closed case; reopened, it has its date again. */
-const nextSql = (e: string): string => `case when ${e}.stage = 'closed' then null when ${e}.next_contact_set > coalesce(${lastSql(e)}, '-infinity'::date) then ${e}.next_contact_set else ${lastSql(e)} + ${contactDaysSql(e)} end`;
+const nextSql = (e: string): string => `case when ${e}.stage = 'closed' or exists (select 1 from o_member gone where gone.id = ${e}.member_id and gone.agency_id = ${e}.agency_id and gone.date_of_death is not null) then null when ${e}.next_contact_set > coalesce(${lastSql(e)}, '-infinity'::date) then ${e}.next_contact_set else ${lastSql(e)} + ${contactDaysSql(e)} end`;
 const open = (e: string) => `coalesce(${e}.stage, 'referral') <> 'closed'`;
 
 /** Whether a signed form of the agency still needs a reviewer: one was asked or returned it, the agency named who reviews assessments, or somebody in training signed it. Without any of these a signed form is finished ("Review status: Not needed"). */
@@ -47,6 +47,7 @@ export const CONTACT = 'case_contact', OUTREACH = 'case_outreach', ANSWERS = 'ca
 defineCopy({
   key: CONTACT, reason: 'Contacts on file', object: 'episode', first: keepByHand, sets: { last_contact_on: lastSql, next_contact_due: nextSql }, byHand: { next_contact_due: 'next_contact_set' },
   follows: { episode: own('stage', 'acuity', 'program_id', 'next_contact_due', 'next_contact_set', 'prior_contact_on'), note: (c) => both(c, 'episode_id'), outreach_attempt: (c) => both(c, 'episode_id'),
+    member: (c) => (c.changes.date_of_death ? casesOf(c, c.record.id) : []),
     program: (c) => (Object.keys(c.changes).some((k) => k.startsWith('contact_days_')) ? casesIn(c, c.record.id) : []) },
 });
 defineCopy({

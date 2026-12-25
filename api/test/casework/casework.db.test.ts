@@ -219,6 +219,24 @@ describe.skipIf(!url)('case engine', () => {
     expect(await db.query(`select 1 from o_task where source_key = $1 and status = 'open'`, [`episode:${two.e.id}:death`])).toHaveLength(1);
   });
 
+  it('lists what is still booked and open after a death, and cancels it with one step', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const { ensurePersonalCalendar } = await import('../../src/modules/scheduling/access.js');
+    const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM left', type: 'ecm' }, { system: true });
+    const m = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Booked', date_of_birth: '1980-02-02' }, { system: true });
+    const e = await engine.createRecord(admin, 'episode', { member_id: m.id, program_id: program.id, stage: 'outreach', care_manager_id: admin.user.id }, { system: true });
+    const calendar = await ensurePersonalCalendar(admin, admin.user.id);
+    const visit = await engine.createRecord(admin, 'calendar_event', { calendar_id: calendar.id, kind: 'appointment', title: 'ZZTEST visit', member_id: m.id, staff_id: admin.user.id, status: 'scheduled', start_at: '2027-03-05T18:00:00Z', end_at: '2027-03-05T19:00:00Z' }, { system: true });
+    await engine.createRecord(admin, 'task', { subject: 'Ask the member about the care plan step', member_id: m.id, assignee_id: admin.user.id, status: 'open' }, { system: true });
+    await engine.updateRecord(admin, 'member', m.id, { date_of_death: '2027-02-27', death_source: 'family' });
+    await expect.poll(async () => (await db.query(`select 1 from o_task where source_key = $1`, [`episode:${e.id}:death`])).length).toBe(1);
+    const [task] = await db.query<{ id: string; description_rich: string }>(`select id, description_rich from o_task where source_key = $1`, [`episode:${e.id}:death`]);
+    expect(task!.description_rich).toContain('Booked visit'); expect(task!.description_rich).toContain('care plan step');
+    expect((await get('calendar_event', visit.id)).status).toBe('scheduled');
+    expect(await runAction(admin, 'cancel_left_open', { task_id: task!.id })).toMatchObject({ visits: 1, tasks: 1, kept: [] });
+    expect(await get('calendar_event', visit.id)).toMatchObject({ status: 'cancelled_by_agency', cancel_reason: 'deceased' });
+    await expect.poll(async () => (await get('episode', e.id)).next_contact_due ?? null).toBeNull();
+  });
+
   it('keeps a logged attempt as it was, keeps the staff type of the day, and ends the calls after a decline', async () => {
     const { logContact, proposeUnableToReach } = await import('../../src/modules/casework/contact.js');
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM log', type: 'ecm' }, { system: true });
