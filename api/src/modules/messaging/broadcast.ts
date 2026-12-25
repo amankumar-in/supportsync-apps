@@ -87,7 +87,8 @@ export async function previewBroadcast(ctx: Ctx, input: BroadcastInput) {
     const e = await evaluateOne(ctx.agency, templates, p.object, p.id, { channel: input.channel, templateId: input.templateId, total: Math.max(2, people.length) }, { name: ctx.user.name, title: ctx.membership.title });
     if (e.outcome === 'send') send += 1; else if (e.outcome === 'hold') hold += 1; else skip += 1;
     if (e.fallback) fallback += 1;
-    if (e.outcome !== 'send') for (const r of e.reasons) reasons.set(r, (reasons.get(r) ?? 0) + 1);
+    // Each person once, under the reason the table shows.
+    if (e.outcome !== 'send' && e.reasons[0]) reasons.set(e.reasons[0], (reasons.get(e.reasons[0]) ?? 0) + 1);
     if (sample.length < 25 || (e.outcome === 'skip' && sample.filter((s) => s.outcome === 'skip').length < 10)) sample.push({ personId: e.personId, name: p.name || e.name, address: maskAddress(e.address), language: e.language, outcome: e.outcome, reasons: e.reasons, body: e.body, subject: e.subject, sendAt: e.sendAt, fallback: e.fallback });
   }
   const link = await channelOf(ctx.agency.id, input.channel);
