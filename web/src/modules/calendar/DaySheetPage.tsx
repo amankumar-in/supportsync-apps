@@ -81,9 +81,9 @@ function DaySheet() {
     );
   };
   const day = data?.days[0];
-  const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event').sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
+  const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event' || e.restricted === true).sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
   const counts = {
-    total: all.filter((e) => isAppointment(e) && !isCancelled(e)).length,
+    total: all.filter((e) => (isAppointment(e) || (e.restricted && e.title === 'Restricted appointment')) && !isCancelled(e)).length,
     waiting: all.filter((e) => e.status === 'checked_in').length,
     in_session: all.filter((e) => e.status === 'in_session').length,
     not_arrived: all.filter((e) => ['scheduled', 'confirmed', 'requested'].includes(e.status) && e.kind === 'appointment').length,
