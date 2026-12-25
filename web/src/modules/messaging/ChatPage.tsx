@@ -45,7 +45,7 @@ function ChatText({ text, records }: { text: string; records: Records }) {
 
 function usePeople() {
   const { meta } = useMeta();
-  return useMemo(() => [...meta.people.filter((p) => p.status === 'active'), { id: 'everyone', name: 'everyone', status: 'active' }], [meta.people]) as typeof meta.people;
+  return useMemo(() => [...meta.people.filter((p) => p.status === 'active' && !p.outside_auditor), { id: 'everyone', name: 'everyone', status: 'active' }], [meta.people]) as typeof meta.people;
 }
 
 function useChannels() {
@@ -207,6 +207,11 @@ function Stream({ channel, parentId, around, me, onThread, onLatest }: { channel
 }
 
 export function ChatPage() {
+  const { can } = useMeta();
+  return can('feature.chat') ? <StaffChat /> : <Stopped kind="refused" />;
+}
+
+function StaffChat() {
   const { message, modal } = App.useApp();
   const { meta, personName, can } = useMeta();
   const screens = Grid.useBreakpoint();
@@ -254,7 +259,7 @@ export function ChatPage() {
   };
   const keeper = current ? current.created_by === me || can('setup.users') : false;
   // You are in every conversation you start, so your own name is not offered.
-  const colleagues = meta.people.map((p) => p.id).filter((id) => id !== me);
+  const colleagues = meta.people.filter((p) => !p.outside_auditor).map((p) => p.id).filter((id) => id !== me);
 
   const row = (c: Channel) => (
     <li key={c.id}><button type="button" className={`msg-view ${c.id === openId ? 'msg-view-active' : ''} ${c.unread && !c.muted ? 'chat-unread' : ''}`} onClick={() => open(c.id)} aria-current={c.id === openId ? 'page' : undefined}>

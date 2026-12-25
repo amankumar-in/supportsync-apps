@@ -165,7 +165,6 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         d.signature_status && ['Signature', option('signature_status', d.signature_status)?.label ?? d.signature_status],
         ['SHA-256 hash', <Typography.Text code copyable className="dx-hash">{d.sha256}</Typography.Text>],
       ]} /></div>
-      {!d.deleted_at && can('signature_request.create') && isPdf && !locked && <div className="dx-row-end"><StartSigningButton documentId={id} memberId={d.member_id} /></div>}
     </>
   );
 
@@ -244,6 +243,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
       extra={d && (
         <span className="dx-actions">
           <MoreActions folded={offers.menu} items={(phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools) ?? []} />
+          {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} memberId={d.member_id} />}
           {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
           {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>

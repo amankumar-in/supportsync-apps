@@ -28,6 +28,9 @@ import { systemCtxFor } from '../workflow/store.js';
 import { teamRole } from './team.js';
 import { allowed, assertAllowed, episodeItem, episodeRules, displayName, followUp, logEvent, NEUTRAL, portalCtx, type View } from './service.js';
 
+/** A task for staff: its sentence and its short words. Written as a call, because two words side by side in this file are English and Spanish. */
+const staffTask = (sentence: string, short: string): Said => [sentence, short];
+
 const neutral = () => new HttpError(403, 'nothing_to_show', NEUTRAL);
 const has = (view: View, module: string) => agencyHas(view.agency, module);
 const actor = (view: View) => (view.self ? 'member' as const : 'helper' as const);
@@ -236,11 +239,11 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   }
   // A ride or an interpreter for this visit (PORT-219): one task per visit and need, which opens the appointment.
   if (ask === 'ride' || ask === 'interpreter') {
-    await followUp(view, ask === 'ride' ? ['Arrange transportation for an appointment', 'Arrange a ride'] : ['Arrange an interpreter for an appointment', 'Arrange an interpreter'], `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
+    await followUp(view, ask === 'ride' ? staffTask('Arrange transportation for an appointment', 'Arrange a ride') : staffTask('Arrange an interpreter for an appointment', 'Arrange an interpreter'), `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
     return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
-  const words: Said = ask === 'cancel' ? ['Cancel an appointment: the member asked for it', 'Cancel the appointment'] : ask === 'change' ? ['Change an appointment: the member asked for it', 'Change the appointment'] : ['Call the member about an appointment', 'Call about the appointment'];
+  const words: Said = ask === 'cancel' ? staffTask('Cancel an appointment: the member asked for it', 'Cancel the appointment') : ask === 'change' ? staffTask('Change an appointment: the member asked for it', 'Change the appointment') : staffTask('Call the member about an appointment', 'Call about the appointment');
   await followUp(view, words, `Appointment: ${when}${note?.trim() ? `\nTheir note: ${note.trim().slice(0, 1000)}` : ''}\nThe calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up', `visit_ask:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
@@ -365,7 +368,7 @@ export async function callMeAboutForm(view: View, id: string) {
   // Staff read the task, so it names the form as they know it.
   const form = (await listForms({ ...view, lang: 'en' })).find((f) => f.id === id);
   if (!form) throw neutral();
-  await followUp(view, [`Call the member about the form “${form.title}”`, 'Call about the form'], 'The member asked for help with this form.', 'call', `form_help:${form.id}`);
+  await followUp(view, staffTask(`Call the member about the form “${form.title}”`, 'Call about the form'), 'The member asked for help with this form.', 'call', `form_help:${form.id}`);
   return { ok: true };
 }
 
@@ -374,7 +377,7 @@ export async function callMeAboutSign(view: View, id: string) {
   noPreview(view);
   const item = (await listToSign(view)).find((s) => s.id === id);
   if (!item) throw neutral();
-  await followUp(view, [`Call the member about signing “${item.title}”`, 'Call about signing'], 'The member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
+  await followUp(view, staffTask(`Call the member about signing “${item.title}”`, 'Call about signing'), 'The member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
   return { ok: true };
 }
 
@@ -518,7 +521,7 @@ export async function reportStepDone(view: View, id: string) {
   const step = plan.goals?.flatMap((g) => g.actions).find((a) => a.id === id && a.who === 'you');
   if (!step) throw neutral();
   if (step.told) return { ok: true };
-  const task = await followUp(view, ['Confirm a care plan step the member reports as done', 'Confirm a finished step'], `Step: ${step.what}`, 'follow_up', stepKey(id));
+  const task = await followUp(view, staffTask('Confirm a care plan step the member reports as done', 'Confirm a finished step'), `Step: ${step.what}`, 'follow_up', stepKey(id));
   if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'plan_step_reported', detail: { step: id } });
   return { ok: true };

@@ -1,5 +1,6 @@
 // What the prescribing screens read: the work queue, one prescription with what stands in its way, the choices of the
 // prescription form, and a member's side of it.
+import { allergyLine } from '../meds/safety.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
@@ -55,7 +56,7 @@ export async function detail(ctx: Ctx, id: string) {
   const linked = async (x: unknown, object: string) => (x && (await visibleIds(ctx, object, [String(x)])).has(String(x)) ? (await query(`select id, number, status from o_${object} where agency_id = $1 and id = $2`, [A, x]))[0] ?? null : null);
   const mine = ctx.can('rx.prescribe') && r.prescriber_id === ctx.user.id;
   return {
-    record: r, member, pharmacy: pharmacy ?? null, location: site?.name ?? null, ...state,
+    record: r, member, pharmacy: pharmacy ?? null, allergies: await allergyLine(ctx, String(r.member_id), String(r.name)), location: site?.name ?? null, ...state,
     prescriber: who.get(String(r.prescriber_id)) ?? '', prepared_by: who.get(String(r.prepared_by)) ?? null, approved_by: who.get(String(r.approved_by)) ?? null, pdmp_checked_by: who.get(String(r.pdmp_checked_by)) ?? null,
     warnings: open ? (prepares(ctx) ? await rxWarnings(ctx, s, r as unknown as Parameters<typeof rxWarnings>[2]) : (r.warnings as unknown[] | null) ?? []) : [...((r.warnings as unknown[] | null) ?? []), ...(prepares(ctx) ? (await continuedMatches(A, id)).map((m) => ({ kind: 'restricted', severity: null, text: RESTRICTED_MATCH, reason: m.reason })) : [])],
     blocked: open ? (await prescriberProblem(ctx, String(r.prescriber_id))) ?? (controlled ? await controlledProblem(ctx, r) : null) : null,
@@ -71,17 +72,19 @@ export async function detail(ctx: Ctx, id: string) {
 }
 
 /** Everything the prescription form offers. */
-export async function form(ctx: Ctx, input: { member_id?: string | null }) {
+export async function form(ctx: Ctx, input: { member_id?: string | null; name?: string | null }) {
   if (!prepares(ctx)) throw forbidden('Your role does not allow you to prepare prescriptions.');
   const A = ctx.agency.id; const s = await rxSettings(A); const member = input.member_id ? await getRecord(ctx, 'member', input.member_id) : null;
   const medications = member && ctx.can('medication.view') ? (await listRecords(ctx, 'medication', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'status', op: 'in', value: ['active', 'on_hold'] }], pageSize: 200 })).records : [];
   const prescribers = await staffWith(A, 'rx.prescribe');
+  // What the chart says against the medication being written, told while it is typed.
+  const warnings = member && input.name?.trim() ? await rxWarnings(ctx, s, { member_id: member.id, name: input.name.trim() }) : [];
   return {
     ...(await status(ctx)), prescribers, weight_days: s.weight_days,
     sites: await query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [A]),
     pharmacies: await query<Record<string, unknown>>(`select id, name, city, zip, phone, fax, open_24_hours, mail_order, specialty from o_rx_pharmacy where agency_id = $1 and deleted_at is null and active is not false order by name limit 2000`, [A]),
     preferred: member ? await query<{ pharmacy_id: string; is_primary: boolean }>(`select pharmacy_id, is_primary from o_rx_member_pharmacy where agency_id = $1 and member_id = $2 and deleted_at is null order by is_primary desc nulls last`, [A, member.id]) : [],
-    medications, weight: member ? await latestWeight(A, member.id) : null,
+    medications, warnings, allergies: member ? await allergyLine(ctx, member.id, input.name?.trim() || undefined) : null, weight: member ? await latestWeight(A, member.id) : null,
     favorites: (await listRecords(ctx, 'rx_favorite', { sort: [{ field: 'name', dir: 'asc' }], pageSize: 500 })).records,
     drug_database: network().connected,
   };

@@ -97,7 +97,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'document', taggable: true, label: 'Document', plural: 'Documents', group: 'documents', icon: 'file', numberPrefix: 'DOC', phi: true, route: '/documents',
+  key: 'document', taggable: true, label: 'Document', kept: true, plural: 'Documents', group: 'documents', icon: 'file', numberPrefix: 'DOC', phi: true, route: '/documents',
   description: 'Agency documents',
   nameField: 'name',
   fields: [
@@ -230,7 +230,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'signature_request', taggable: true, unsealed: ['keys', 'related_object', 'related_id', 'source_sha256', 'signed_sha256', 'progress'], label: 'Signature request', plural: 'Signature requests', group: 'documents', icon: 'signature', numberPrefix: 'SIG', phi: true, route: '/documents/signing',
+  key: 'signature_request', taggable: true, kept: true, unsealed: ['keys', 'related_object', 'related_id', 'source_sha256', 'signed_sha256', 'progress'], label: 'Signature request', plural: 'Signature requests', group: 'documents', icon: 'signature', numberPrefix: 'SIG', phi: true, route: '/documents/signing',
   description: 'Signature requests',
   nameField: 'title', stageField: 'status',
   fields: [

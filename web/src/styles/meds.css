@@ -13,6 +13,9 @@
 .md-bad { color: var(--ss-bad); font-weight: 600; }
 .md-quiet { color: var(--ant-color-text-secondary); margin: var(--ss-8) 0; }
 .md-next { margin: 0; }
+.md-line { margin: 0 0 var(--ss-16); }
+.md-line .md-quiet { margin: var(--ss-4) 0 0; }
+.md-ask { color: var(--ss-warn); font-weight: 600; }
 .md-above { margin: 0 0 var(--ss-16); }
 .md-above b { margin-inline-end: var(--ss-8); }
 .md-plain { list-style: none; margin: 0; padding: 0; }

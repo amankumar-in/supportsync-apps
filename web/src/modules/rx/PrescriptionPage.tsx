@@ -1,5 +1,6 @@
 // One prescription as a record: how it stands, what is in the way, what was written, and the one next step. The prescriber
 // approves and signs here; a controlled substance also asks for the code from their authenticator app.
+import { AllergyLine } from '../meds/AllergyLine';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
@@ -46,10 +47,11 @@ export function PrescriptionPage() {
     <Page>
       <Head title={name} tab="Prescription" back={back} status={<RxStatus value={r.status} />} about={<span className="pg-who"><Link to={`/o/member/${d.member.id}?tab=chart-health`}>{who}</Link><MemberFacts id={d.member.id} /></span>}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={main.run}>{main.label}</Button>}</>} />
+      {waiting && (!d.allergies.asked || d.allergies.by_hand) && <div className="md-line"><AllergyLine a={d.allergies} memberId={d.member.id} /></div>}
       <Notice of={[
         r.status === 'error' && { tone: 'bad', title: 'The pharmacy did not receive this prescription.', why: String(r.transmission_error ?? '') },
         d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
-        ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text} · ${w.severity}` : w.text, why: w.reason ?? r.override_reason ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
+        ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: w.reason ?? r.override_reason ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
         r.status === 'signed' && { tone: 'warn', title: 'Not sent to the pharmacy yet.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },
@@ -105,6 +107,8 @@ function ApproveDialog({ d, onClose, onDone }: { d: Detail; onClose: () => void;
   return (
     <Modal open width={480} title="Approve prescription" okText="Approve" okButtonProps={{ loading: busy, disabled: Boolean(d.blocked) }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <p className="rx-sig"><strong>{[r.name, r.strength].filter(Boolean).join(' ')}</strong><br />{String(r.directions ?? '')}</p>
+      <div className="md-line"><AllergyLine a={d.allergies} memberId={d.member.id} away /></div>
+      {d.warnings.length > 0 && <Notice of={d.warnings.map((w) => ({ tone: 'warn' as const, title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text }))} />}
       <Form form={form} layout="vertical" onFinish={(v) => void save(v as Record<string, unknown>)}>
         <Form.Item name="route" label="Send by" rules={[{ required: true, message: 'Send by is required.' }]}><Choose options={[{ value: 'electronic', label: 'Electronic', disabled: !d.network_connected || !d.pharmacy, note: !d.network_connected ? 'Not connected' : !d.pharmacy ? 'No pharmacy' : undefined }, { value: 'print', label: 'Print' }, { value: 'fax', label: 'Fax', disabled: !d.pharmacy?.fax, note: d.pharmacy?.fax ? undefined : 'No pharmacy fax number' }, { value: 'chart', label: 'Add to chart without sending' }]} /></Form.Item>
         {!d.network_connected && <p className="rx-unchecked"><Icon name="info" />Drug interactions, conditions and dose range are not checked here.</p>}

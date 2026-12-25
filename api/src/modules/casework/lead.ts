@@ -1,4 +1,5 @@
 // The one line that leads a member's page, the members list and the assistant's answer: the work that is late, else the work that is due first. The order:
+//   An open task about somebody's safety comes before everything, late or not. After it:
 //   1. what is late: an urgent or important task, then what the case itself waits for (next-step.ts, read from the records), then other work, and the earliest day first,
 //   2. what is due first, a step of the case or a task. A step without a day is work for now: it stands behind what is due today and before what is due later.
 // A task that only asks to record something ("Was the referral sent?") holds nobody up, and a charge on hold (billing/blockers.ts) waits in billing, not in the care of the member: both come after the work, and `late` counts them.
@@ -6,6 +7,7 @@
 // Precedent: the "next best action" of a Salesforce care plan.
 import { usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { CRISIS } from '../crisis/rule.js';
 import type { Ctx } from '../../lib/context.js';
 import { ifMissing } from '../../lib/errors.js';
 import { listRecords } from '../../platform/engine.js';
@@ -55,12 +57,18 @@ async function fromStep(ctx: Ctx, step: NextStep, episode: RecordRow, own: OwnTa
   if (due && !detail?.startsWith('Due ')) detail = [`Due ${usDays(due)}.`, detail].filter(Boolean).join(' ');
   return { ...step, detail, due, tone: due && due < today ? 'bad' : due && step.tone === 'bad' && !(last && last < today) ? 'warn' : step.tone, who, task_id: own?.id ?? null };
 }
+/** An open task about somebody's safety comes before everything else, late or not. */
+async function fromSafety(ctx: Ctx, x: Ranked, today: string): Promise<Omit<Lead, 'late'>> {
+  const t = x.task; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
+  return { ...await fromTask(ctx, x, today), key: 'safety_task', tone: 'bad', detail: `${x.due ? `Urgent. Due ${usDays(x.due)}` : 'Urgent'}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` };
+}
 
 /** What leads this member. `episode` is the open case, when there is one. */
 export async function leadFor(ctx: Ctx, memberId: string, episode: RecordRow | null, work: CaseWork | null, today: string): Promise<Lead | null> {
   const step = episode && work ? await nextStep(ctx, episode, today, work) : null; const own = step ? await tasksOf(ctx.agency.id, String(episode!.id), step.key) : []; const same = new Set(own.map((t) => t.id));
   const tasks = (await openTasks(ctx, memberId)).filter((x) => !same.has(String(x.task.id))); const lead = step ? await fromStep(ctx, step, episode!, own[0], today) : null;
   const late = tasks.filter((x) => x.due && x.due < today); const first = (weight: number) => late.find((x) => x.weight === weight); const told = (l: Omit<Lead, 'late'>, x?: Ranked): Lead => ({ ...l, late: late.length - (x && late.includes(x) ? 1 : 0) });
+  const safety = tasks.find((x) => x.task.source === CRISIS); if (safety) return told(await fromSafety(ctx, safety, today), safety);
   const isLate = Boolean(lead?.due && lead.due < today); const overdue = first(0) ?? (isLate ? null : first(1)); if (overdue) return told(await fromTask(ctx, overdue, today), overdue); if (lead && isLate) return told(lead);
   const next = tasks.find((x) => x.weight < 2 && x.due); if (lead && !(next && (lead.due ? next.due! < lead.due : next.due! <= today))) return told(lead);
   const other = next ?? first(2) ?? tasks.find((x) => x.due) ?? tasks[0]; return other ? told(await fromTask(ctx, other, today), other) : null;

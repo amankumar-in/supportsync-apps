@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { auditorClause } from '../../platform/auditor-scope.js';
 import { withinClause } from '../../platform/within.js';
 import { withWords } from '../../platform/audit-words.js';
 import { An, an } from '../../lib/words.js';
@@ -18,7 +19,7 @@ import { HttpError, badRequest, forbidden, ifMissing, logFailure, notFound } fro
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
-import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
+import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames, partnerLeadSql } from '../../platform/engine.js';
 import { chosenMember, maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
@@ -80,6 +81,10 @@ export function mayName(ctx: Ctx, p: (v: unknown) => string): string {
   return where.length ? `(d.id is null or (${where.join(' and ')}))` : 'true';
 }
 
+/** A file that hangs on somebody who asked for help and is not yet a member: on their lead, or on an appointment, task or request about them. */
+const aboutProspectSql = (document: string): string => `exists (select 1 from doc_link al where al.document_id = ${document} and ((al.object = 'lead' and not ${partnerLeadSql('al.record_id')})
+  or ${['calendar_event', 'task', 'crm_request'].map((o) => `(al.object = '${o}' and exists (select 1 from o_${o} ar where ar.id = al.record_id and ar.lead_id is not null and not ${partnerLeadSql('ar.lead_id')}))`).join(' or ')}))`;
+
 /** Work that waits in a queue: it names its member to people who may not open that member. */
 const NAMES_ONLY = ['task', 'lead'];
 interface Via { object: string; recordId: string }
@@ -105,7 +110,7 @@ const CASE_RECORDS = ['episode', 'note', 'care_plan', 'form_response'];
  * list and once more for every thumbnail on it. The server ran out of memory (2026-12-24).
  */
 export async function closedByLinks(ctx: Ctx, documentId?: string): Promise<string[]> {
-  if (reachOf(ctx, 'document') === 'all') return [];
+  if (reachOf(ctx, 'document') === 'all' && !ctx.auditor) return [];
   const kinds = await query<{ object: string }>(`select distinct cl.object from doc_link cl where cl.agency_id = $1 and cl.object = any($2::text[])${documentId ? ' and cl.document_id = $3' : ''}`, [ctx.agency.id, CASE_RECORDS, ...(documentId ? [documentId] : [])]);
   const closed = new Set<string>();
   for (const { object } of kinds) {
@@ -123,10 +128,12 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   // Built only where it is used: a value bound but not read is refused by the database.
   const sharedFile = () => fileGrantSql(ctx, 'd', (v) => params.p(v));
   const where = [`d.agency_id = ${params.p(ctx.agency.id)}`];
+  // An outside auditor: files about an approved member only, added within the approved days, wherever a file is reached from.
+  if (ctx.auditor) where.push(auditorClause(getObject('document')!, ctx.auditor, (v) => params.p(v), 'd'));
   if (!canSeeSensitive(ctx)) where.push(`(coalesce(d.sensitive, false) = false${orOpened('d')})`);
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
-  if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); }
+  if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not ${aboutProspectSql('d.id')})`); }
   // What waits in the unfiled queue may be about anyone: only the people who file, and whoever added it.
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
@@ -134,7 +141,9 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   if (options.via && options.via.object !== 'member' && reachOf(ctx, 'document') !== 'all') where.push(memberFileSql(ctx, params, options.via));
   // A file on a case, a note, a care plan or an assessment opens to the people of that case, also in the member's list of files (PROG-038): `closedByLinks` found the others.
   if (options.closed?.length) { const me = params.p(ctx.user.id); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or d.id <> all(${params.p(options.closed)}::uuid[]))`); }
-  if (!options.viaRecord && reachOf(ctx, 'document') !== 'all') {
+  // An outside auditor reads the files of the approved members and days, and nothing of the agency's own: a file about nobody is outside every approval.
+  if (ctx.auditor) where.push(auditorClause(getObject('document'), ctx.auditor, (v) => params.p(v), 'd'));
+  else if (!options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
     const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id))`;
@@ -345,7 +354,7 @@ async function closeFile(ctx: Ctx, id: string, tags: string[]): Promise<void> {
 }
 
 /** The member a record is about, so a file linked to an episode or referral also shows on the member. */
-async function memberOf(ctx: Ctx, object: string, recordId: string): Promise<string | null> {
+export async function memberOfRecord(ctx: Ctx, object: string, recordId: string): Promise<string | null> {
   if (object === 'member') return recordId;
   if (COMPLIANCE_RECORDS.includes(object)) return null;
   const def = getObject(object);
@@ -369,7 +378,7 @@ export async function assertSubject(ctx: Ctx, s: { memberId?: string | null; epi
 export async function createDocument(ctx: Ctx, input: NewDocument): Promise<DocumentRow> {
   const name = cleanName(input.name);
   let memberId = input.memberId ?? null;
-  for (const link of input.links ?? []) memberId ??= await memberOf(ctx, link.object, link.recordId);
+  for (const link of input.links ?? []) memberId ??= await memberOfRecord(ctx, link.object, link.recordId);
   const record = await createRecord(ctx, 'document', internal({
     name, folder_id: input.folderId ?? null, category: input.category ?? null, description: input.description ?? null, tags: input.tags ?? [],
     sensitive: Boolean(input.sensitive), expires_on: input.expiresOn ?? null, document_date: input.documentDate ?? null, member_id: memberId,
@@ -537,7 +546,7 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
   // A file on a tagged record is as closed as the record, also when it was filed first.
   const had = (doc.sensitive_tags as string[] | null | undefined) ?? []; const tags = new Set([...had, ...(await tagsOfLinks(ctx, [{ object, recordId }]))]); if (tags.size > had.length) await closeFile(ctx, id, [...tags]);
-  const memberId = await memberOf(ctx, object, recordId);
+  const memberId = await memberOfRecord(ctx, object, recordId);
   if (memberId && !doc.member_id) await openTags('inherit', () => query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]));
   await logAccess(ctx, doc, 'link', `Attached to ${an(getObject(object)!.label.toLowerCase())}`);
 }

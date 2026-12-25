@@ -31,9 +31,17 @@ export const isAuditor = (role: { key: string; based_on?: string | null }): bool
 /** The person's own sign-in, notices and settings. */
 const OWN = /^\/api\/(meta|session|me\/|notifications|client-errors|auth\/|help)/;
 const FILE = '/api/documents/:id/content';
+/** The scope of an auditor nobody has approved, or whose approval is over. */
+export const NONE = 'not-approved';
 function mayAsk(request: FastifyRequest): boolean {
-  const route = request.routeOptions.url ?? ''; if (OWN.test(route)) return true; if (request.headers.upgrade) return false;
+  const route = request.routeOptions.url ?? ''; if (OWN.test(route)) return true;
+  // Staff talk among themselves: nothing of it is part of an audit.
+  if (/^\/api\/chat(\/|$)/.test(route)) return false; if (request.headers.upgrade) return false;
   if (route === FILE && request.method === 'GET') { const q = (request.query ?? {}) as Record<string, unknown>; return !['true', '1'].includes(String(q.download)) && !['true', '1'].includes(String(q.print)); }
+  // The list of files has its own address; what it gives is narrowed to the approval like every list.
+  if (request.method === 'POST' && /^\/api\/o\/document\/(query|lookup)$/.test(route)) return true;
+  // How the agency runs its staff and its money is outside every approval. The register of licenses is in the auditor's role to read.
+  if (/^\/api\/(workforce|time|funding)(\/|$)/.test(route) && route !== '/api/workforce/credentials') return false;
   return supportMay(request.method, route, (request.params ?? {}) as Record<string, string>, ['*']);
 }
 
@@ -41,6 +49,8 @@ function mayAsk(request: FastifyRequest): boolean {
 export async function auditorScope(request: FastifyRequest, ctx: Pick<Ctx, 'agency' | 'user' | 'role'>): Promise<AuditorScope> {
   const today = dayIn(ctx.agency.timezone, now());
   const [a] = await query<AuditorAccess>(`select ${COLUMNS} from auditor_access a where a.agency_id = $1 and a.user_id = $2 and a.ended_at is null and a.starts_on <= $3::date and a.ends_on >= $3::date order by a.approved_at desc limit 1`, [ctx.agency.id, ctx.user.id, today]);
+  // Without an approval their own pages still answer, so that the app can say that nothing is open yet. No record does.
+  if (!a && OWN.test(request.routeOptions.url ?? '')) { request.staff!.auditor = NONE; return { id: NONE, programs: [], from: '1900-01-01', to: '1900-01-01', ends: '', part2: false, members: [], episodes: [] }; }
   if (!a) throw new HttpError(403, 'access_ended', 'Your access as an auditor is not approved, has not started or has ended. The agency’s privacy officer approves it.');
   if (!mayAsk(request)) throw new HttpError(403, 'auditor_read_only', 'An auditor reads records here. Changes, exports, reports and downloads are closed.');
   request.staff!.auditor = a.id;
