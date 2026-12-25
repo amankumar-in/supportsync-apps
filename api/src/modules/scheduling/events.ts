@@ -404,7 +404,7 @@ export interface Candidate {
   start: Date; end: Date; all_day?: boolean; kind: string; show_as?: string | null;
   staff_ids: string[]; resource_ids: string[]; member_ids: string[];
   appointment_type_id?: string | null; authorization_id?: string | null; occurrence?: string | null;
-  program_id?: string | null; site_id?: string | null; room_id?: string | null; service_code?: string | null;
+  program_id?: string | null; site_id?: string | null; room_id?: string | null; service_code?: string | null; travel_minutes_before?: number; travel_minutes_after?: number;
 }
 
 export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_id' | 'resource_ids' | 'member_id' | 'member_ids' | 'roster'>): { staff_ids: string[]; resource_ids: string[]; member_ids: string[] } {
@@ -413,6 +413,22 @@ export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_i
     resource_ids: [...new Set([...(row.room_id ? [row.room_id] : []), ...(row.resource_ids ?? [])])],
     member_ids: [...new Set([...(row.member_id ? [row.member_id] : []), ...(row.member_ids ?? []), ...(row.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
   };
+}
+
+/** Whoever books for the same person, room or member waits here for the one before, whichever page, link or offer it comes from, so that the second one sees the first. It holds until the changes around it are kept. */
+export async function oneBookingAtATime(agencyId: string, ids: string[]): Promise<void> { for (const id of [...new Set(ids)].sort()) await query(`select pg_advisory_xact_lock(hashtext($1))`, [`staff:${agencyId}:${id}`]); }
+
+/** What the record of a member says about this day: a slip in the date or the member is noticed before somebody drives there. Only for whoever may open the member. */
+async function memberOnDay(agencyId: string, memberId: string, name: string, day: string, today: string): Promise<string[]> {
+  const [m] = await query<{ status: string | null; died: string | null }>(`select status, date_of_death::text as died from o_member where agency_id = $1 and id = $2`, [agencyId, memberId]);
+  if (m?.status === 'deceased' || (m?.died && m.died < day)) return [`${name} died${m.died ? ` on ${readableDay(m.died)}` : ''}.`];
+  const out: string[] = []; const covers = await query<{ from: string | null; to: string | null }>(`select effective_date::text as from, end_date::text as to from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and (coalesce(status, 'active') = 'active' or end_date is not null)`, [agencyId, memberId]);
+  const last = covers.map((c) => c.to ?? '9999').sort().at(-1); if (last && last < day) out.push(`The coverage of ${name} ${last < today ? 'ended' : 'ends'} on ${readableDay(last)}.`);
+  // A stay with a tag stays hidden here; the others say no place, because the visit may be meant for it.
+  const [stay] = await query<{ since: string }>(`select admit_date::text as since from o_transition_event where agency_id = $1 and member_id = $2 and deleted_at is null and admit_date <= $3::date and closed_on is null and (discharge_date is null or discharge_date > $3::date)
+    union all select booked_on::text from o_custody_stay where agency_id = $1 and member_id = $2 and deleted_at is null and booked_on <= $3::date and (released_on is null or released_on > $3::date) limit 1`, [agencyId, memberId, day]);
+  if (stay) out.push(`${name} has a stay on file since ${readableDay(stay.since)} without a release or discharge before this day. Check the place of the visit.`);
+  return out;
 }
 
 /** Warnings for putting something at a time: double bookings, outside working hours, time off, holidays, limits and authorization problems. */
@@ -451,12 +467,17 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     if (member && !g?.restricted && !(g?.private && !g.owners.includes(ctx.user.id)) && !other.title.includes(shortName(member).split(' ')[0]!)) other.title = `${shortName(member)} · ${other.title}`;
   }
   const working = await workingFor(agencyId, staffIds, from, to, tz);
-  const holidays = (await holidaysBetween(agencyId, localDate(from, tz), localDate(to, tz))).filter((h) => h.closed);
   const schedules = await loadSchedules(agencyId, staffIds, tz);
+  // A limit per day or week counts the whole day and the whole week (Sunday to Saturday), not only what is near this time.
+  const counted = staffIds.filter((id) => schedules.get(id)?.schedules.some((s) => s.max_per_day || s.max_per_week)); const weekOf = (at: Date) => { const d = parseDate(localDate(at, tz)); return fromLocal(addDays(d, -weekdayOf(d.y, d.m, d.d)), tz).getTime(); };
+  const weekly = counted.length && list.some((c) => c.kind === 'appointment')
+    ? (await busyFor(agencyId, tz, { staffIds: counted }, new Date(Math.min(...list.map((c) => weekOf(c.start)))), new Date(Math.max(...list.map((c) => weekOf(c.start))) + 7 * 86_400_000), { excludeIds: first.id ? [first.id] : [], excludeSeriesId: first.seriesId ?? null })).filter((o) => o.kind === 'appointment') : [];
+  const holidays = (await holidaysBetween(agencyId, localDate(from, tz), localDate(to, tz))).filter((h) => h.closed);
   const names: Record<string, string> = {};
   for (const [id, name] of (await loadLabels(agencyId, [], staffIds)).users) names[id] = name;
   if (resourceIds.length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, resourceIds])) names[r.id] = r.name;
-  for (const id of memberIds) if (open.has(id)) names[id] = open.get(id)!;
+  // "Marcus Bell" in a sentence, not "Bell, Marcus".
+  for (const id of memberIds) if (open.has(id)) names[id] = open.get(id)!.split(', ').reverse().join(' ');
 
   const typeId = first.appointment_type_id ?? null;
   const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null; service_code: string | null; max_advance_days: number | null }>(
@@ -469,13 +490,16 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   const capped = Boolean(auth && [auth.max_per_day, auth.max_per_week, auth.max_per_month].some((x) => x !== null));
   if (auth && (auth.units_authorized !== null || capped)) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, first.service_code ?? null, list.map((c) => c.id).filter((id) => Boolean(id) && id !== first.replaces?.id) as string[], tz, first.replaces);
 
-  const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
   // A colleague who can't open the member would find no address, phone or coverage on the day. It is asked about, never refused: the booking may be what comes first.
   const { opensRecord } = await import('../../platform/opens.js'); const asked = new Set<string>();
   for (const c of list.filter((x) => x.kind === 'appointment')) for (const staff of c.staff_ids) for (const member of c.member_ids) {
     if (staff === ctx.user.id || asked.has(`${staff}:${member}`)) continue; asked.add(`${staff}:${member}`);
     if (!(await opensRecord(agencyId, staff, 'member', member))) out.push({ code: 'cannot_open', ask: true, subject_id: staff, subject_name: names[staff], message: `${names[staff] ?? 'This person'} can’t open this member. Add them to the care team on the member’s page, or choose somebody else.` });
+  }
+  const said = new Set<string>();
+  for (const c of list.filter((x) => x.kind === 'appointment' && !x.id)) for (const member of c.member_ids.length <= 3 ? c.member_ids : []) if (open.has(member)) for (const message of await memberOnDay(agencyId, member, names[member] ?? 'The member', localDate(c.start, tz), localDate(now(), tz))) {
+    if (said.has(message)) continue; said.add(message); out.push({ code: 'member_record', ask: true, subject_id: member, subject_name: names[member], message, ...(c.occurrence ? { occurrence: c.occurrence } : {}) });
   }
   // Working-hours blocks kept for certain appointment types, programs or health plans: names for the messages, and the
   // member's own plan (their active primary coverage on the day).
@@ -505,12 +529,13 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
       for (const staff of c.staff_ids) {
         const s = schedules.get(staff)?.schedules.filter((x) => (!x.effective_from || x.effective_from <= day) && (!x.effective_to || x.effective_to >= day)).sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''))[0];
         if (!s?.max_per_day && !s?.max_per_week) continue;
-        const mine = appointments.filter((o) => o.staff_ids.includes(staff));
+        // The dates of this same series before it count as well.
+        const mine = [...weekly.filter((o) => o.staff_ids.includes(staff)), ...list.slice(0, list.indexOf(c)).filter((o) => o.staff_ids.includes(staff)).map((o) => ({ start: o.start.getTime() }))];
         limits[staff] = { perDay: s.max_per_day, perWeek: s.max_per_week, dayCount: mine.filter((o) => localDate(o.start, tz) === day).length, weekCount: mine.filter((o) => o.start >= weekStart && o.start < weekStart + 7 * 86_400_000).length };
       }
     }
     const found = detectConflicts({
-      candidate: { id: c.id ?? null, start: c.start.getTime(), end: c.end.getTime(), staff_ids: c.staff_ids, resource_ids: c.resource_ids.filter((id) => !shareable.has(id)), member_ids: c.member_ids, all_day: c.all_day, buffer_before_min: Number(type?.buffer_before ?? 0), buffer_after_min: Number(type?.buffer_after ?? 0) },
+      candidate: { id: c.id ?? null, start: c.start.getTime(), end: c.end.getTime(), staff_ids: c.staff_ids, resource_ids: c.resource_ids.filter((id) => !shareable.has(id)), member_ids: c.member_ids, all_day: c.all_day, buffer_before_min: Number(type?.buffer_before ?? 0), buffer_after_min: Number(type?.buffer_after ?? 0), travel_before_min: Number(c.travel_minutes_before ?? 0), travel_after_min: Number(c.travel_minutes_after ?? 0) },
       others, working: Object.fromEntries(Object.entries(working).map(([id, blocks]) => [id, blocks as Interval[] | null])), holidays, tz, names, limits,
     });
     if (auth && c.kind === 'appointment') {

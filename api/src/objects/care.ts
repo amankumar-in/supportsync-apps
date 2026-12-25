@@ -663,7 +663,7 @@ defineObject({
       // Complex Care Management is decided by a person, never by a referral or an import (PROG-200).
       if (next.stage === 'enrolled' && existing?.stage !== 'enrolled' && !ctx.system && next.program_id !== null) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); if (p?.type === 'ccm') Object.assign(next, { enrollment_decided_by: ctx.userId, enrollment_decided_on: await todayAt(ctx.query, ctx.agencyId) }); }
       if (next.populations_confirmed !== undefined) await confirmPopulations(ctx, next, existing);
-      if (!existing || next.program_id !== undefined || (next.stage === 'enrolled' && existing.stage !== 'enrolled')) await refuseSecondCareManagement(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, (existing?.id as string | undefined) ?? null);
+      if (!existing || next.program_id !== undefined || (next.stage === 'enrolled' && existing.stage !== 'enrolled') || (existing.stage === 'closed' && next.stage && next.stage !== 'closed')) await refuseSecondCareManagement(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, (existing?.id as string | undefined) ?? null);
       const stage = (next.stage ?? existing?.stage) as string;
       // An enrolled member always has a lead care manager: it is changed to somebody, not emptied (MEMB-156).
       if (!ctx.system && next.care_manager_id === null && existing?.care_manager_id && (stage === 'enrolled' || stage === 'closing')) throw fieldError('care_manager_id', 'This member is enrolled. Choose the new lead care manager instead of leaving it empty.');

@@ -7,7 +7,7 @@ import { openTags } from '../../db/scope.js';
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
@@ -19,7 +19,7 @@ import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
-import { INACTIVE_STATUSES, asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
+import { INACTIVE_STATUSES, asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, oneBookingAtATime, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailBooker, emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { titleOutside } from './access.js';
 import { assertGroupService, groupLimit } from '../programs/groups.js';
@@ -197,6 +197,9 @@ function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOp
   if (!canOverrideConflicts(ctx)) throw forbidden('Your role does not allow scheduling over these warnings. Pick another time or ask a supervisor.');
 }
 
+/** Everybody and every room this entry takes time of. */
+const takenBy = (row: EventRow): string[] => { const p = partiesOf(row); return [...p.staff_ids, ...p.resource_ids, ...p.member_ids]; };
+
 /** A visit that keeps the length it had was asked about when it got it, so it is not asked again. */
 function keptLength(warnings: ConflictWarning[], after: EventRow, before: EventRow): ConflictWarning[] {
   const length = (e: EventRow) => e.end_at.getTime() - e.start_at.getTime();
@@ -213,7 +216,7 @@ function movesIt(row: EventRow, patch: Record<string, unknown>): boolean {
 
 /** The times a stored or proposed entry would take up, for the conflict check (a repeating entry gives its next occurrences). */
 function candidatesOf(ctx: Ctx, row: EventRow, options: { excludeId?: string | null; seriesId?: string | null; skip?: string[]; /** The series whose visits from this moment on these dates stand in place of. */ replaces?: { id: string; from: Date } } = {}): Candidate[] {
-  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, service_code: (row as { service_code?: string | null }).service_code ?? null, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
+  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, service_code: (row as { service_code?: string | null }).service_code ?? null, travel_minutes_before: Number(row.travel_minutes_before ?? 0), travel_minutes_after: Number(row.travel_minutes_after ?? 0), id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
   if (!row.rrule) return [{ ...base, start: row.start_at, end: row.end_at }];
   const tz = tzOf(row, ctx.agency.timezone);
   const duration = row.end_at.getTime() - row.start_at.getTime();
@@ -376,12 +379,16 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   const probe = merged(ctx, null, data).row;
   await assertVisitBilling(ctx, probe);
   if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), probe.start_at, probe.end_at);
-  const warnings = options.check_conflicts === false ? [] : await conflictsFor(ctx, candidatesOf(ctx, probe));
-  enforceWarnings(ctx, warnings, options);
-  const over = warnings.filter((w) => !w.ask);
-  if (over.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
-
-  const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: over.length ? `Scheduled over ${over.length === 1 ? 'a warning' : `${count(over.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined });
+  const { saved, warnings } = await atOnce(async () => {
+    // Two people who save at the same moment: the second one waits here, and then sees the first visit.
+    await oneBookingAtATime(ctx.agency.id, takenBy(probe));
+    const warnings = options.check_conflicts === false ? [] : await conflictsFor(ctx, candidatesOf(ctx, probe));
+    enforceWarnings(ctx, warnings, options);
+    const over = warnings.filter((w) => !w.ask);
+    if (over.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+    const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: over.length ? `Scheduled over ${over.length === 1 ? 'a warning' : `${count(over.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined });
+    return { saved, warnings };
+  });
   const undo = new UndoLog(ctx);
   undo.created(saved.id); await logAll(ctx, chosen, saved.id);
   const row = (await freshRow(ctx.agency.id, saved.id))!;
@@ -467,18 +474,24 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
     if (stops) { data.rrule = stops.rrule; after = merged(ctx, row, data).row; }
   }
   if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), after.start_at, after.end_at);
-  let warnings: ConflictWarning[] = [];
-  if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data)) {
-    const series = row.rrule ? { replaces: { id: row.id, from: after.start_at < row.start_at ? after.start_at : row.start_at }, skip: [...await keptDays(ctx, row.id, row, after), ...(options.skip_occurrences ?? [])] } : {};
-    warnings = await conflictsFor(ctx, candidatesOf(ctx, row.rrule ? { ...after, exdates: [] } : after, { excludeId: row.id, seriesId: conflictOptions.seriesId ?? (row.rrule ? row.id : null), ...series }));
-    warnings = keptLength(warnings, after, row);
-    enforceWarnings(ctx, warnings, options);
-    // The note on the entry describes the current time and people: an earlier override no longer applies once nothing conflicts.
-    if (warnings.some((w) => !w.ask)) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
-    else if (row.conflict_override_reason) Object.assign(data, { conflict_override_reason: null, conflict_override_by: null });
-  }
-  await undo.touch(row.id);
-  await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined, options.version);
+  const checked = options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data);
+  const write = async (): Promise<ConflictWarning[]> => {
+    let warnings: ConflictWarning[] = [];
+    if (checked) {
+      await oneBookingAtATime(ctx.agency.id, takenBy(after));
+      const series = row.rrule ? { replaces: { id: row.id, from: after.start_at < row.start_at ? after.start_at : row.start_at }, skip: [...await keptDays(ctx, row.id, row, after), ...(options.skip_occurrences ?? [])] } : {};
+      warnings = await conflictsFor(ctx, candidatesOf(ctx, row.rrule ? { ...after, exdates: [] } : after, { excludeId: row.id, seriesId: conflictOptions.seriesId ?? (row.rrule ? row.id : null), ...series }));
+      warnings = keptLength(warnings, after, row);
+      enforceWarnings(ctx, warnings, options);
+      // The note on the entry describes the current time and people: an earlier override no longer applies once nothing conflicts.
+      if (warnings.some((w) => !w.ask)) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+      else if (row.conflict_override_reason) Object.assign(data, { conflict_override_reason: null, conflict_override_by: null });
+    }
+    await undo.touch(row.id);
+    await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined, options.version);
+    return warnings;
+  };
+  const warnings = checked ? await atOnce(write) : await write();
   return { row: (await freshRow(ctx.agency.id, row.id))!, warnings };
 }
 
@@ -837,14 +850,19 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
   if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
   if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, cancelled_by_party: null, late_cancel: false, no_show_reason: null });
-  // A visit brought back takes its time again: somebody or something may have taken it in between.
-  if (action === 'reopen' && INACTIVE_STATUSES.includes(row.status)) {
-    const taken = (await conflictsFor(ctx, candidatesOf(ctx, { ...row, status: 'scheduled' }, { excludeId: row.id }))).filter((w) => TAKEN.has(w.code));
-    enforceWarnings(ctx, taken, { override_reason: input.override_reason });
-    if (taken.length) Object.assign(patch, { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
-  }
-  await undo.touch(row.id);
-  await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
+  const write = async () => {
+    // A visit brought back takes its time again: somebody or something may have taken it in between.
+    if (action === 'reopen' && INACTIVE_STATUSES.includes(row.status)) {
+      await oneBookingAtATime(ctx.agency.id, takenBy(row));
+      const taken = (await conflictsFor(ctx, candidatesOf(ctx, { ...row, status: 'scheduled' }, { excludeId: row.id }))).filter((w) => TAKEN.has(w.code));
+      enforceWarnings(ctx, taken, { override_reason: input.override_reason });
+      if (taken.length) Object.assign(patch, { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+    }
+    await undo.touch(row.id);
+    await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
+  };
+  // Bringing a visit back books its time again, so it waits in the same line as a booking.
+  if (action === 'reopen') await atOnce(write); else await write();
   // The front desk confirmed the details for the member: the same two steps of their check-in, marked as done by staff (PORT-243).
   if (action === 'check_in' && input.contact_confirmed && row.member_id) for (const part of ['details', 'coverage']) {
     await (await import('../portal/service.js')).logEvent({ agencyId: ctx.agency.id, memberId: row.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'visit_checkin', detail: { visit: id, step: part, ok: true } });
@@ -953,10 +971,14 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   // A booking made online keeps what the visitor gave and their own link: it opens the new time, and reminders go on.
   if (old.booked_online) Object.assign(data, { booking_answers: old.booking_answers ?? null, confirm_token: old.confirm_token ?? null });
   const probe = merged(ctx, null, data).row;
-  const warnings = keptLength(await conflictsFor(ctx, candidatesOf(ctx, probe, { excludeId: old.id })), probe, old);
-  enforceWarnings(ctx, warnings, { override_reason: input.override_reason });
-  if (warnings.some((w) => !w.ask)) Object.assign(data, { conflict_override_reason: fits(input.override_reason!.trim(), 500, 'override_reason'), conflict_override_by: ctx.user.id });
-  const created = await createRecord(ctx, 'calendar_event', data, { system: true, reason: input.reason ? `Rescheduled: ${input.reason}` : 'Rescheduled' });
+  const { created, warnings } = await atOnce(async () => {
+    await oneBookingAtATime(ctx.agency.id, takenBy(probe));
+    const warnings = keptLength(await conflictsFor(ctx, candidatesOf(ctx, probe, { excludeId: old.id })), probe, old);
+    enforceWarnings(ctx, warnings, { override_reason: input.override_reason });
+    if (warnings.some((w) => !w.ask)) Object.assign(data, { conflict_override_reason: fits(input.override_reason!.trim(), 500, 'override_reason'), conflict_override_by: ctx.user.id });
+    const created = await createRecord(ctx, 'calendar_event', data, { system: true, reason: input.reason ? `Rescheduled: ${input.reason}` : 'Rescheduled' });
+    return { created, warnings };
+  });
   undo.created(created.id);
   await undo.touch(old.id);
   await save(ctx, old.id, { status: 'rescheduled', rescheduled_to_id: created.id, reschedule_reason: input.reason ?? null, rescheduled_by: input.rescheduled_by ?? null, ...(old.booked_online ? { confirm_token: null } : {}) }, undefined, input.version && old.id === id ? input.version : null);
@@ -1221,9 +1243,10 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
     const key = idOf(instance);
     const shown = presented.find((e) => e.instance_id === key) ?? null;
     if (!editable.has(key)) { results.push({ instance_id: key, event: shown, outcome: 'not_allowed', warnings: [] }); continue; }
-    const warnings = input.to_staff_id && input.action !== 'cancel'
+    const asked = async () => (input.to_staff_id && input.action !== 'cancel'
       ? await conflictsFor(ctx, [{ ...partiesOf({ ...instance.row, staff_id: input.to_staff_id }), id: instance.row.id, seriesId: instance.seriesId, start: instance.start, end: instance.end, kind: 'appointment', appointment_type_id: instance.row.appointment_type_id, authorization_id: instance.row.authorization_id }]).then((list) => list.filter((w) => !w.ask))
-      : [];
+      : []);
+    let warnings = await asked();
     if (input.action === 'preview') { results.push({ instance_id: key, event: shown, outcome: warnings.length ? 'has_warnings' : 'ready', warnings }); continue; }
     try {
       if (input.action === 'cancel') {
@@ -1231,11 +1254,18 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
         results.push({ instance_id: key, event: done.event, outcome: 'cancelled', warnings: [] });
       } else {
         if (!input.to_staff_id) throw badRequest('Choose who takes over the appointments.');
-        if (warnings.length && !input.override_reason?.trim()) { results.push({ instance_id: key, event: shown, outcome: 'skipped_warnings', warnings }); continue; }
-        const one = instance.row.rrule ? await materialize(ctx, instance.row, instance.key!, undo) : instance.row;
-        const [calendar] = await loadCalendars(ctx.agency.id, [one.calendar_id]);
-        await undo.touch(one.id);
-        await save(ctx, one.id, { staff_id: input.to_staff_id, ...(calendar?.type === 'personal' ? { calendar_id: targetCalendar!.id } : {}), ...(warnings.length ? { conflict_override_reason: fits(input.override_reason!.trim(), 500, 'override_reason'), conflict_override_by: ctx.user.id } : {}) }, input.reason ? `Reassigned: ${input.reason}` : 'Reassigned while staff is out');
+        // Checked again under the lock of a booking, so that nobody takes the time between the question and the move.
+        const one = await atOnce(async () => {
+          await oneBookingAtATime(ctx.agency.id, [input.to_staff_id!]);
+          warnings = await asked();
+          if (warnings.length && !input.override_reason?.trim()) return null;
+          const one = instance.row.rrule ? await materialize(ctx, instance.row, instance.key!, undo) : instance.row;
+          const [calendar] = await loadCalendars(ctx.agency.id, [one.calendar_id]);
+          await undo.touch(one.id);
+          await save(ctx, one.id, { staff_id: input.to_staff_id, ...(calendar?.type === 'personal' ? { calendar_id: targetCalendar!.id } : {}), ...(warnings.length ? { conflict_override_reason: fits(input.override_reason!.trim(), 500, 'override_reason'), conflict_override_by: ctx.user.id } : {}) }, input.reason ? `Reassigned: ${input.reason}` : 'Reassigned while staff is out');
+          return one;
+        });
+        if (!one) { results.push({ instance_id: key, event: shown, outcome: 'skipped_warnings', warnings }); continue; }
         const fresh = (await freshRow(ctx.agency.id, one.id))!;
         await tellOthers(ctx, fresh, 'updated', { notify: input.notify }, `${ctx.user.name} moved "${fresh.title}" to your calendar`);
         results.push({ instance_id: key, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null, outcome: 'reassigned', warnings });
