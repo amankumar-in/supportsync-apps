@@ -855,3 +855,4 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   th.ls-wide { min-width: 16rem; }
 }
 @media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } }
+@media (max-width: 600px) { .ss-list-toolbar { flex-wrap: nowrap; } .ls-view.ant-btn { flex: 0 1 auto; min-width: 0; } .ls-view > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ls-view > small { display: none; } }
