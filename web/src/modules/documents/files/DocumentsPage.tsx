@@ -13,6 +13,7 @@ import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
 import { errorText, formatBytes, type Folder } from '../api';
 import { Browser, DRAG_TYPE } from './Browser';
+import { CheckOwners } from './CheckOwners';
 import { bulkDocuments } from '../api';
 import { count, useOverview, useRefreshDocuments, type Scope } from './data';
 import { Details } from './Details';
@@ -25,7 +26,7 @@ import { Unfiled } from './Unfiled';
 import { UploadProvider } from './uploads';
 import { AskAdmin } from '../../../platform/denied';
 
-type Place = Scope['view'] | 'home' | 'members' | 'unfiled';
+type Place = Scope['view'] | 'home' | 'members' | 'unfiled' | 'owners';
 const PLACES: Array<{ key: Place; label: string; icon: IconName }> = [
   { key: 'home', label: 'Home', icon: 'home' },
   { key: 'mine', label: 'My documents', icon: 'person' },
@@ -37,6 +38,7 @@ const PLACES: Array<{ key: Place; label: string; icon: IconName }> = [
   { key: 'starred', label: 'Starred', icon: 'star' },
   { key: 'expiring', label: 'Expiring', icon: 'late' },
   { key: 'unfiled', label: 'Unfiled', icon: 'inbox' },
+  { key: 'owners', label: 'Check owner', icon: 'members' },
   { key: 'trash', label: 'Trash', icon: 'trash' },
 ];
 
@@ -63,7 +65,8 @@ export function DocumentsPage() {
   const go = (next: Place, folder?: string | null) => setParams(next === 'folder' ? (folder ? { folder } : { view: 'folder' }) : { view: next });
   const drop = (name: string) => { const next = new URLSearchParams(params); next.delete(name); setParams(next, { replace: true }); };
   const usage = overview.data?.usage;
-  const places = PLACES.filter((v) => (v.key !== 'trash' || can('document.delete') || can('data.restore')) && (v.key !== 'unfiled' || overview.data?.unfiled !== null) && (v.key !== 'members' || can('member.view')));
+  const places = PLACES.filter((v) => (v.key !== 'trash' || can('document.delete') || can('data.restore')) && (v.key !== 'unfiled' || overview.data?.unfiled !== null) && (v.key !== 'members' || can('member.view'))
+    && (v.key !== 'owners' || (can('setup.customize') && can('document.edit') && can('member.view'))));
   const move = (id: string | null) => ({
     onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); },
     onDrop: (e: React.DragEvent) => { const data = e.dataTransfer.getData(DRAG_TYPE); if (data) { e.preventDefault(); void bulkDocuments({ ids: JSON.parse(data) as string[], action: 'move', folder_id: id }).then(refresh); } },
@@ -109,7 +112,7 @@ export function DocumentsPage() {
               </ol>
             )}
             {here?.description && <p className="dx-quiet">{here.description}</p>}
-            {key === 'home' ? <Browser key="home" scope={{ view: 'recent' }} target={{ folderId: null, label: 'Agency documents' }} onOpenFolder={(id) => go('folder', id)} intro={<Suggested />} /> : key === 'unfiled' ? <Unfiled /> : key === 'members' ? (
+            {key === 'home' ? <Browser key="home" scope={{ view: 'recent' }} target={{ folderId: null, label: 'Agency documents' }} onOpenFolder={(id) => go('folder', id)} intro={<Suggested />} /> : key === 'unfiled' ? <Unfiled /> : key === 'owners' ? <CheckOwners /> : key === 'members' ? (
               <>
                 <div className="dx-member-pick"><LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Search members" /></div>
                 {member ? <RecordFiles key={member} object="member" id={member} label="Member" /> : <Nothing title="Select a member" />}

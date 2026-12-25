@@ -19,9 +19,10 @@ interface Access {
   name: string; level: Level; may_share: boolean; owner: { id: string; name: string } | null; restricted: boolean; about_member: boolean; direct: Entry[]; inherited: Entry[];
   links: Array<{ id: string; kind: 'view' | 'request'; title: string | null; expires_at: string; no_download: boolean; watermark: boolean; has_password: boolean; opens: number; uploads: number; audience: 'anyone' | 'invited'; guests: Array<{ email: string; opens: number; last_opened_at: string | null }> }>;
   requests: Array<{ id: string; name: string; note: string | null }>;
+  also: string[];
 }
 
-export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose: () => void }) {
+export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; onClose: () => void; onMove?: () => void }) {
   const { message, modal } = App.useApp();
   const { can } = useMeta();
   const overview = useOverview();
@@ -102,6 +103,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
               <Button type="primary" loading={busy} disabled={who !== 'agency' && !whoId} onClick={() => void share({ who_type: who, who_id: whoId ?? '' }, level, 'Shared').then((ok) => { if (ok) setWhoId(undefined); })}>Share</Button>
             </div>
           )}
+          {data.also.map((words) => <p key={words} className="dx-also">{words}{onMove && <Button type="link" size="small" onClick={onMove}>Move</Button>}</p>)}
           <ul className="dx-people">
             {data.owner && <li><Icon name="person" /><span><b>{data.owner.name}</b></span><span className="dx-level">Owner</span></li>}
             {data.direct.map((e) => row(e, false))}

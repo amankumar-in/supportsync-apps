@@ -66,8 +66,10 @@ export const useMyCrises = () => { const { can } = useMeta(); return useQuery({ 
 /** On top of Home, above visits and late work: whoever got an urgent task sees the person first. */
 export function MyDanger() {
   const [privacy] = usePrivacy(); const q = useMyCrises();
+  // A task about a restricted answer names nobody in its subject: the box says whom it is about, or nobody could tell whom to call.
+  const named = (c: { subject: string; who: string | null }) => (c.who && !c.subject.includes(c.who) ? `${c.who}: ${c.subject}` : c.subject);
   return <Notice of={(q.data?.crises ?? []).map((c) => ({
-    ...crisisLine(c, () => void q.refetch())!, title: privacy ? hideName(c.subject, c.first_name, c.last_name) : c.subject,
+    ...crisisLine(c, () => void q.refetch())!, title: privacy ? hideName(named(c), c.first_name, c.last_name) : named(c),
     why: `${c.on_it ? `${c.on_it} is on it` : 'Nobody has started yet'}. Raised ${formatDateTime(c.since)}.${c.people.length > 1 ? ` ${list(c.people)} have an urgent task.` : ''}`,
   }))} />;
 }
