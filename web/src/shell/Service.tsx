@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { API_URL } from '../config';
 import { reopened, useClosed } from '../lib/closed';
+import { useUpdating } from '../lib/connection';
 import { formatClock, formatDate, zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import '../styles/lock.css';
@@ -14,8 +15,8 @@ import { hearSpanish, useSpanish } from '../lib/spanish';
 export interface ServiceNotice { /** Nobody can save, all can look up. */ read_only?: boolean; maintenance: Array<{ id: string; title: string; text: string | null; starts_at: string; ends_at: string; closed: boolean; now: boolean }>; incidents: Array<{ id: string; title: string; severity: number }> }
 type Lang = 'en' | 'es';
 const WORDS = {
-  en: { reading: 'Read-only for now. You can look up, print and export, but not save.', readingPlain: 'You can read everything here, but nothing can be sent or changed right now. Please call if it cannot wait.', planned: 'Planned maintenance', running: 'Maintenance is under way until', closed: 'The app will be closed.', slow: 'Some pages may be slow.', hide: 'Dismiss', status: 'System status', trouble: 'Some pages may not work right now. We are working on it.', to: 'to' },
-  es: { reading: 'Por ahora solo se puede leer. Puede buscar, imprimir y descargar, pero no guardar.', readingPlain: 'Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.', planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
+  en: { updating: 'Updating, one moment', reading: 'Read-only for now. You can look up, print and export, but not save.', readingPlain: 'You can read everything here, but nothing can be sent or changed right now. Please call if it cannot wait.', planned: 'Planned maintenance', running: 'Maintenance is under way until', closed: 'The app will be closed.', slow: 'Some pages may be slow.', hide: 'Dismiss', status: 'System status', trouble: 'Some pages may not work right now. We are working on it.', to: 'to' },
+  es: { updating: 'Actualizando, un momento', reading: 'Por ahora solo se puede leer. Puede buscar, imprimir y descargar, pero no guardar.', readingPlain: 'Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.', planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
 };
 const HIDDEN = 'ss.maintenanceSeen';
 const seen = (): string[] => { try { return JSON.parse(localStorage.getItem(HIDDEN) ?? '[]') as string[]; } catch { return []; } };
@@ -31,14 +32,20 @@ export function ServiceLines({ notice, lang = 'en', plain }: { notice: ServiceNo
     {notice.read_only && <section className="tk-run" aria-label={w.status} role="status"><Icon name="lock" /><span>{plain ? w.readingPlain : w.reading}</span></section>}
     {(plain ? notice.incidents.slice(0, 1) : notice.incidents).map((i) => <section key={i.id} className="tk-run" aria-label={w.status} role="status"><Icon name="warning" /><span>{plain ? w.trouble : i.title}</span>{!plain && <span className="tk-run-do"><a href="/status" target="_blank" rel="noreferrer">{w.status}</a></span>}</section>)}
     {notice.maintenance.filter((m) => m.now || !hidden.includes(m.id)).map((m) => <section key={m.id} className="tk-run" aria-label={w.planned} role="status"><Icon name="settings" />
-      <span>{m.now ? `${w.running} ${formatClock(m.ends_at)}. ${w.slow}` : `${w.planned}: ${over(m)}. ${m.closed ? w.closed : w.slow}`}{m.text && !plain ? ` ${m.text}` : ''}</span>
-      {!m.now && <span className="tk-run-do"><Button size="small" onClick={() => hide(m.id)}>{w.hide}</Button></span>}</section>)}
+      <button type="button" className="tk-run-words" onClick={(e) => e.currentTarget.classList.toggle('is-all')}>{m.now ? `${w.running} ${formatClock(m.ends_at)}. ${w.slow}` : `${w.planned}: ${over(m)}. ${m.closed ? w.closed : w.slow}`}{m.text && !plain ? ` ${m.text}` : ''}</button>
+      {!m.now && <span className="tk-run-do"><Button size="small" className="tk-run-hide" onClick={() => hide(m.id)}><span>{w.hide}</span><Icon name="close" /></Button></span>}</section>)}
   </>;
 }
 /** For pages without a sign-in and for the member website, which have no live connection to an agency. */
 export function PublicService({ lang: wanted = 'en' }: { lang?: Lang }) {
   const lang = useSpanish<Lang>('public', wanted);
   const query = useQuery({ queryKey: ['service-notice'], queryFn: ask, refetchInterval: 60_000, retry: false }); return <ServiceLines notice={query.data} lang={lang} plain />;
+}
+
+/** A new version starts and every request waits for it (lib/connection.ts). What was typed stays, and nothing has to be pressed again. */
+export function Updating() {
+  const now = useUpdating(); const lang = useSpanish<Lang>('public', document.documentElement.lang === 'es' ? 'es' : 'en');
+  return <div className="ss-updating" role="status">{now && <span><Icon name="sync" />{WORDS[lang].updating}</span>}</div>;
 }
 
 /** The app is closed: the whole page says until when, and opens again by itself. */

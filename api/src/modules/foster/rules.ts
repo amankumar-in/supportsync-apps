@@ -166,14 +166,25 @@ export function placementDays(p: PlacementDays, absences: AbsenceDays[], from: s
 export const amountFor = (rate: { unit: string; amount: number }, days: number, daysInMonth: number): number =>
   Math.round(rate.unit === 'day' ? rate.amount * 100 * days : (rate.amount * 100 * days) / daysInMonth) / 100;
 export const daysIn = (from: string, to: string) => calendarDaysBetween(from, to) + 1;
-export interface RateRow { id: string; home_type: string | null; placing_agency_id: string | null; level_of_care: string | null; effective_from: string; effective_to: string | null; confirmed_on: string | null }
-/** The rate set on the placement, else the one in effect that names the most about it. Two equally good rates are never guessed between. */
-export function pickRate<T extends RateRow>(rates: T[], p: { rate_id: string | null; home_type: string; placing_agency_id: string | null; level_of_care: string | null }, on: string): T | 'several' | null {
+export interface RateRow { id: string; name?: string; unit?: string; home_type: string | null; placing_agency_id: string | null; level_of_care: string | null; effective_from: string; effective_to: string | null; confirmed_on: string | null }
+/**
+ * The rate of one day. Only a rate in effect on that day counts. The rate chosen on the placement comes first; outside its dates,
+ * only the rate that took its place (written for the same homes, agency, level and unit) stands in, else it is `outside`.
+ * Without a choice, the rate that names the most about the placement. Two equally good rates are never guessed between.
+ */
+export function pickRate<T extends RateRow>(rates: T[], p: { rate_id: string | null; home_type: string; placing_agency_id: string | null; level_of_care: string | null }, on: string): T | 'several' | 'outside' | null {
   const inEffect = rates.filter((r) => r.effective_from <= on && (!r.effective_to || r.effective_to >= on));
-  const same = (a: string | null, b: string | null) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
-  if (p.rate_id) return rates.find((r) => r.id === p.rate_id) ?? null;
+  const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+  const one = (list: T[]): T | 'several' | null => (list.length > 1 ? 'several' : list[0] ?? null);
+  if (p.rate_id) {
+    const chosen = rates.find((r) => r.id === p.rate_id); if (!chosen) return null;
+    if (inEffect.includes(chosen)) return chosen;
+    // A rate that names nothing is told apart by its name alone.
+    const general = !chosen.home_type && !chosen.placing_agency_id && !chosen.level_of_care;
+    return one(inEffect.filter((r) => same(r.home_type, chosen.home_type) && same(r.placing_agency_id, chosen.placing_agency_id) && same(r.level_of_care, chosen.level_of_care) && same(r.unit, chosen.unit) && (!general || same(r.name, chosen.name)))) ?? 'outside';
+  }
   const fit = inEffect.filter((r) => (!r.home_type || r.home_type === p.home_type) && (!r.placing_agency_id || r.placing_agency_id === p.placing_agency_id) && (!r.level_of_care || same(r.level_of_care, p.level_of_care)));
   const weight = (r: RateRow) => (r.level_of_care ? 4 : 0) + (r.placing_agency_id ? 2 : 0) + (r.home_type ? 1 : 0);
-  const best = Math.max(-1, ...fit.map(weight)); const top = fit.filter((r) => weight(r) === best);
-  return top.length > 1 ? 'several' : top[0] ?? null;
+  const best = Math.max(-1, ...fit.map(weight));
+  return one(fit.filter((r) => weight(r) === best));
 }

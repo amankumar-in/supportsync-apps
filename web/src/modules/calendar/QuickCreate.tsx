@@ -13,7 +13,7 @@ import { calendarApi, errorText, useCalContext } from './api';
 import { caseDefaults } from './caseDefaults';
 import { confirmPast, whenLabel } from './past';
 import { DayPicker, RecordSelect, StaffSelect, TimeSelect } from './shared';
-import { addDays, dayOf, instantAt, minuteOf, type Day } from './time';
+import { addDays, dayOf, diffDays, instantAt, minuteOf, type Day } from './time';
 import type { Draft } from './types';
 
 export type QuickKind = 'appointment' | 'event' | 'task' | 'out_of_office' | 'focus_time' | 'blocked';
@@ -56,14 +56,14 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
   useEffect(() => { onTimes?.(day, startMin, Math.max(endMin, startMin + 15), !timed); }, [day, startMin, endMin, timed, onTimes]);
   const startAt = instantAt(day, startMin, tz);
   // End by the clock time chosen (so a daylight-saving night keeps the times people typed). An end at
-  // or past midnight belongs to the next day.
-  const endClock = Math.max(endMin, startMin + 15);
-  const endAt = instantAt(addDays(day, Math.floor(endClock / 1440)), endClock % 1440, tz);
+  // or past midnight belongs to the next day, and is there only when chosen as such.
+  const backwards = timed && endMin <= startMin;
+  const endAt = instantAt(addDays(day, Math.floor(endMin / 1440)), endMin % 1440, tz);
   const type = typeId ? typeById.get(typeId) : undefined;
   const types = (boot?.appointment_types ?? []).filter((t) => !t.allowed_staff?.length || !staffId || t.allowed_staff.includes(staffId));
 
   // Live check: the member already booked that day, a double booking, outside working hours.
-  const checkBody = kind === 'appointment' && (memberId || staffId) ? { kind, start_at: startAt.toISOString(), end_at: endAt.toISOString(), staff_id: staffId, member_id: memberId, appointment_type_id: typeId, room_id: draft.room_id ?? undefined } : null;
+  const checkBody = kind === 'appointment' && !backwards && (memberId || staffId) ? { kind, start_at: startAt.toISOString(), end_at: endAt.toISOString(), staff_id: staffId, member_id: memberId, appointment_type_id: typeId, room_id: draft.room_id ?? undefined } : null;
   const { data: check } = useQuery({ queryKey: ['cal', 'quick-check', checkBody], queryFn: () => calendarApi.conflicts(checkBody!), enabled: Boolean(checkBody), staleTime: 15_000 });
 
   const payload = (): Record<string, unknown> => {
@@ -83,6 +83,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     if (kind === 'event' && !title.trim()) { titleRef.current?.focus(); void message.warning('Title is required.'); return; }
     if (kind === 'task' && !title.trim()) { titleRef.current?.focus(); void message.warning('Task title is required.'); return; }
     if (kind === 'appointment' && !memberId) { setMemberMissing(true); void message.warning('Member is required. Use Event for a meeting without a member.'); return; }
+    if (backwards) return;
     if (kind === 'appointment' && !allDay) {
       const start = new Date(String(payload().start_at));
       if (start.getTime() < Date.now() && !(await confirmPast(modal, whenLabel(start, tz, format)))) return;
@@ -122,12 +123,12 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
       />
       <div className="cal-quick-body">
         <div className="cal-quick-when">
-          <DayPicker ariaLabel="Start date" value={day} onChange={(d) => { if (d) { setDay(d); if (endDay < d) setEndDay(d); } }} className="cal-quick-date" />
+          <DayPicker ariaLabel="Start date" value={day} onChange={(d) => { if (d) { setEndDay(addDays(d, Math.max(0, diffDays(day, endDay)))); setDay(d); } }} className="cal-quick-date" />
           {timed ? (
             <Space size={4} wrap>
-              <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin - startMin; setStartMin(m); setEndMin(m + len); }} />
+              <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin > startMin ? endMin - startMin : defaultLength; setStartMin(m); setEndMin(m + len); }} />
               <span aria-hidden>–</span>
-              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={setEndMin} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">Ends next day</Typography.Text>}
+              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={setEndMin} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">Ends next day</Typography.Text>}{backwards && <Typography.Text type="danger" className="cal-note">End must be after start.</Typography.Text>}
             </Space>
           ) : (
             <Space size={4}><span aria-hidden>to</span><DayPicker ariaLabel="End date" value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>

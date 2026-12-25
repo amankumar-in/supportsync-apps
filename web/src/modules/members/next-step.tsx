@@ -16,7 +16,7 @@ export function useNextStep(ids: string[]) {
   return (id: string) => {
     if (steps.isError) return <span className="ss-quiet">Not loaded</span>;
     if (!steps.data) return null;
-    const t = steps.data.steps[id]; if (!t) return <span className="ss-quiet">None</span>;
+    const t = steps.data.steps[id]; if (!t) return null;
     const due = dueWords(t.due, steps.data.today); const late = t.tone === 'bad' || due.look === 'is-late';
     const title = privacy && t.name ? hideName(t.title, t.name) : t.title;
     const words = <><span title={title}>{title}</span>{(due.words || late) && <small>{due.words || 'Late'}</small>}</>;

@@ -28,7 +28,7 @@ export interface RowOpens<T> {
   /** False for a row that opens nothing. */
   when?: (record: T) => boolean;
 }
-export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
+export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** On a phone, a date at the end of the line under the name, so that two rows of one person can be told apart. It is never cut. */ when?: (record: T) => ReactNode; /** The titles of the columns that do not fit now, for a list's own column panel. */ onAway?: (titles: string[]) => void; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
 
 /** Things inside a row that act for themselves. A click on one of these is never a click on the row. */
 const OWN_ACTION = 'a, button, input, textarea, select, label, summary, [role="button"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .ant-select, .ant-picker, .ant-dropdown-trigger, .ant-table-selection-column, .ant-table-row-expand-icon-cell, [data-own-action]';
@@ -103,27 +103,27 @@ const shown = <T,>(column: Columns<T>[number], record: T, index?: number): unkno
 /** A fact that is not there. On a phone its line is left out: "Not set" ten times is no information. */
 const NOTHING = /^(|not set|none|not recorded|-|–|—)$/i;
 const blank = (node: unknown): boolean => node === null || node === undefined || node === false || (typeof node === 'string' ? NOTHING.test(node.trim()) : isValidElement(node) && typeof (node.props as { children?: unknown }).children === 'string' && NOTHING.test(((node.props as { children: string }).children).trim()));
-const stacked = <T,>(columns: Columns<T>, order: string[], short = false): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; const list = head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : [];
+const stacked = <T,>(columns: Columns<T>, order: string[], short = false, when?: (record: T) => ReactNode): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; const list = head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : [];
   // A row that opens something is two lines on a phone (Gmail's and Linear's phone lists): the name with how it stands at the right, under it the one thing to know, and nothing else. The rest is on what opens.
-  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /stage$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /^status$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid|charged|at stake/i.test(word(c))) : undefined;
+  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /stage$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /^status$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /expected payment/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid|charged|at stake/i.test(word(c))) : undefined;
   const under = short ? list.find((c, i) => i > 0 && c !== right && word(c) && word(c) !== 'Actions' && !(right && /^status$|stage$/i.test(word(c)))) : undefined;
   return list.map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
-  return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : column === right ? 'right' : column === under ? 'under' : name ? (short ? 'more' : 'value') : 'act', 'data-empty': i > 0 && name && blank(shown(column, record, index)) ? true : undefined }) } as Columns<T>[number];
+  const dated = column === under && when && !/date/i.test(word(column)) ? { render: (_: unknown, record: T, index: number) => { const said = shown(column, record, index) as ReactNode; const at = when(record); return at ? <span className="ls-next"><span>{said}</span><small>{at}</small></span> : said; } } : {};
+  return { ...column, ...dated, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : column === right ? 'right' : column === under ? 'under' : name ? (short ? 'more' : 'value') : 'act', 'data-empty': i > 0 && name && blank(shown(column, record, index)) ? true : undefined }) } as Columns<T>[number];
 }); };
 
-/** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
-const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total/i;
-/** Put away last: what is due, by when, and figures. */
-const LATE = /approv|date of birth|due|deadline|end date/i;
-/** 0 stays, 1 goes last, 2 goes first. */
+/** How long a column stays when the page is too narrow for all of them: the higher, the sooner it goes. 0 is never put away: the row's
+ *  name, the wide column that says what to do, and the actions. Then money stays longest, then how the row stands and the day of the
+ *  service, then what is due, then figures, then the rest. */
+const ORDER: Array<[RegExp, number]> = [[/amount|balance|charge|paid|payment|total|at stake/i, 1], [/status|stage|next step|name|member$|service date|date of service/i, 2], [/approv|date of birth|due|deadline|file by|end date|^sent$|^created$/i, 3]];
 const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
-  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions' || STAYS.test(column.title)) return 0;
-  return column.align === 'right' || LATE.test(column.title) ? 1 : 2;
+  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || column.className?.includes('ls-keep') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions') return 0;
+  return ORDER.find(([words]) => words.test(column.title as string))?.[1] ?? (column.align === 'right' ? 4 : 5);
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, ...props }: DataTableProps<T>) {
+export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, ...props }: DataTableProps<T>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone' || Boolean(aside);
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
@@ -138,15 +138,27 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const keyOf = (record: T) => (typeof props.rowKey === 'function' ? props.rowKey(record) : (record as Record<string, unknown>)[String(props.rowKey ?? 'key')]) as React.Key;
   const held = (record: T) => { const pick = props.rowSelection; if (!short || !pick?.onChange || pick.getCheckboxProps?.(record)?.disabled) return {}; const end = () => window.clearTimeout(press.current);
     return { onTouchStart: () => { end(); press.current = window.setTimeout(() => { setChoosing(true); const keys = pick.selectedRowKeys ?? []; const key = keyOf(record); if (!keys.includes(key)) pick.onChange!([...keys, key], [record], { type: 'single' }); }, 550); }, onTouchEnd: end, onTouchMove: end, onTouchCancel: end }; };
+  const table = useRef<TableRef>(null);
+  // Two rows of one name (two authorizations of one member) are told apart by their number, which a phone row otherwise leaves out.
+  useLayoutEffect(() => {
+    if (!short) return; const names = [...table.current?.nativeElement.querySelectorAll('td[data-place="first"] .ls-name') ?? []]; const said = (el: Element) => el.firstElementChild?.textContent ?? '';
+    const many = new Map<string, number>(); for (const el of names) many.set(said(el), (many.get(said(el)) ?? 0) + 1);
+    for (const el of names) el.classList.toggle('is-twin', many.get(said(el))! > 1);
+  });
   const [slot, setSlot] = useState<Element | null>(null);
   useEffect(() => { const found = stack ? table.current?.nativeElement.closest('.ss-page, .pg')?.querySelector('.ls-sort-slot') ?? null : null; if (found !== slot) setSlot(found); });
   const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
   const across = set ? (props.columns ?? []).reduce((n, c) => n + (set[String(c.key)] ?? (typeof c.width === 'number' ? c.width : 160)), 0) : 0;
-  const table = useRef<TableRef>(null); const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
-  const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? [], short) : props.columns);
+  const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
+  const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? [], short, when) : props.columns);
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
-  const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
+  // The day of the service is not lost with its column: it then stands at the end of the wide column (the one after the name, else).
+  const dayAway = !phone && when && [...put].some((i) => /service date|date of service|^service$/i.test(String(drawn![i]!.title)));
+  const host = dayAway ? Math.max(drawn!.findIndex((c) => c.className?.includes('ls-wide')), 1) : -1;
+  const columns = put.size ? drawn!.map((c, i) => (i === host ? { ...c, render: (_: unknown, record: T, index: number) => <span className="ls-next"><span>{shown(c, record, index) as ReactNode}</span><small>{when!(record)}</small></span> } as Columns<T>[number] : c)).filter((_, i) => !put.has(i)) : drawn;
+  const gone = [...put].map((i) => String(drawn![i]!.title)).join('|');
+  useEffect(() => { onAway?.(gone ? gone.split('|') : []); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   const titles = (drawn ?? []).map((c) => (typeof c.title === 'string' ? c.title : '')).join('|');
   useLayoutEffect(() => {
     const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || all) return;
@@ -161,7 +173,9 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
     const wide = new Map(left.map((i) => [i, heads[lead + i - [...put].filter((p) => p < i).length]?.offsetWidth ?? 0]));
     let saved = 0; const go: number[] = [];
     for (const i of left) { if (saved >= over) break; go.push(i); saved += wide.get(i)!; }
-    for (const i of [...go]) { const w = wide.get(i)!; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } }
+    // Those worth most are brought back first, and none comes back while one worth more is still away.
+    let stuck = Infinity;
+    for (const i of [...go].reverse()) { const w = wide.get(i)!; const rank = foldRank(drawn![i]!, i); if (rank > stuck) continue; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } else stuck = rank; }
     setAway([...away, ...go]);
   });
   // The head stays in sight. A table that fits its page scrolls with the page, its head under the top bar; one that is wider scrolls inside a box as high as the window, and the box takes the arrow keys.

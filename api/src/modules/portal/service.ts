@@ -247,6 +247,8 @@ export interface View {
   door?: Door;
 }
 const views = new WeakMap<FastifyRequest, View>();
+/** The view this request worked with, if it had one. */
+export const viewOn = (request: FastifyRequest): View | undefined => views.get(request);
 /** Called as each answer leaves: keeps what was shown and refused, and why. */
 export async function keepSeen(request: FastifyRequest): Promise<void> {
   const v = views.get(request); if (!v?.seen?.size || v.preview) return;
@@ -686,7 +688,9 @@ export async function listMessages(view: View, proven = true) {
   }).sort((a, b) => b.last_at.getTime() - a.last_at.getTime());
   // Staff appear by first name and what they are to the member.
   const roleOf = await teamRole(view);
+  const support = view.preview ? null : await (await import('../crisis/crisis.js')).supportFor(view.agency, personOf(view).id);
   return {
+    /** They wrote something that may mean danger: how to get help now stays on the page while the mark stands. */ support,
     can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [],
     threads: threads.map(({ from, ...x }) => ({ ...x, from: { team: from.team, name: from.name, role: roleOf(from.user_id) } })),
     messages: rows.filter((m) => proven || !m.guarded).map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),

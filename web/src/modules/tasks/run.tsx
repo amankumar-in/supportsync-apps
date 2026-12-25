@@ -44,7 +44,9 @@ export function RunBar() {
     <section className="tk-run" aria-label="Task queue">
       <span className="tk-run-at">{run.at + 1} of {run.ids.length}</span>
       <Link to={`/tasks?task=${id}`}>{task.data?.subject ?? (task.error ? 'Task no longer open' : 'Task')}</Link>
-      <span className="tk-run-do"><Button onClick={() => next(task.data?.status === 'done')}>{task.data?.status === 'done' ? 'Next task' : 'Skip'}</Button>{task.data && task.data.source !== 'workflow' && task.data.status !== 'done' && <Button type="primary" onClick={() => void finish()}>Mark complete</Button>}<Button type="text" icon={<Icon name="close" />} aria-label="End task queue" onClick={stop} /></span>
+      {/* Whose task it is, on every page: nobody finishes another person's task by mistake. */}
+      {task.data?.member_id && !task.data.subject.includes(String((task.data as { _labels?: Record<string, string> })._labels?.member_id ?? '\u0000')) && <Link className="tk-run-who" to={`/o/member/${task.data.member_id}`}>{String((task.data as { _labels?: Record<string, string> })._labels?.member_id ?? 'Member')}</Link>}
+      <span className="tk-run-do"><Button onClick={() => next(task.data?.status === 'done')}>{task.data?.status === 'done' ? 'Next task' : 'Skip'}</Button>{task.data && task.data.source !== 'workflow' && task.data.status !== 'done' && <Button onClick={() => void finish()}>Mark complete</Button>}<Button type="text" icon={<Icon name="close" />} aria-label="End task queue" onClick={stop} /></span>
     </section>
   );
 }

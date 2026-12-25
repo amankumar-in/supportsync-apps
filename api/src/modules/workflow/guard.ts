@@ -36,7 +36,7 @@ function easier(law: StepDef, step: StepDef): boolean {
   const [was, is] = [law.completion, step.completion];
   if (was.mode === 'auto') return false;
   if (was.mode === 'manual') return is.mode === 'auto' || is.mode === 'timer';
-  if (is.mode !== was.mode || (is.allowManual && !was.allowManual) || is.form !== was.form) return true;
+  if (is.mode !== was.mode || (is.allowManual && !was.allowManual) || is.form !== was.form || (is.proof && !sameState(was.proof, is.proof))) return true;
   if (was.event && (is.event?.object !== was.event.object || is.event.on !== was.event.on || is.event.link !== was.event.link)) return true;
   return looser(was.field, is.field) || looser(was.event?.conditions, is.event?.conditions);
 }

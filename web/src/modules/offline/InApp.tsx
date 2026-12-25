@@ -2,7 +2,7 @@
 import { App, Button, Tooltip } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useOnline } from '../../lib/connection';
+import { useOnline, useUpdating } from '../../lib/connection';
 import { useMeta } from '../../lib/meta';
 import { choosePassword, enter, offlineState, stopHere, useOffline } from '../../lib/offline';
 import { Icon } from '../../ui/Icon';
@@ -33,8 +33,8 @@ export function OfflineWork() {
 
 /** Quiet: nothing is shown while there is a connection and nothing waits. */
 export function OfflineMark() {
-  const state = useOffline(); const online = useOnline(); const navigate = useNavigate(); const n = state.waiting.length;
-  const words = !online ? `No connection${n ? `, ${n} not sent yet` : ''}` : state.toCheck ? `${state.toCheck} offline ${state.toCheck === 1 ? 'entry needs' : 'entries need'} a decision` : n ? (state.syncing ? 'Sending offline work' : `${n} not sent yet`) : null; if (!words) return null;
+  const state = useOffline(); const online = useOnline(); const updating = useUpdating(); const navigate = useNavigate(); const n = state.waiting.length;
+  const words = updating ? null : !online ? `No connection${n ? `, ${n} not sent yet` : ''}` : state.toCheck ? `${state.toCheck} offline ${state.toCheck === 1 ? 'entry needs' : 'entries need'} a decision` : n ? (state.syncing ? 'Sending offline work' : `${n} not sent yet`) : null; if (!words) return null;
   return <Tooltip title={words}><Button type="text" className="of-mark" icon={<Icon name={online ? 'sync' : 'offline'} size={20} />} aria-label={words} onClick={() => void navigate('/offline')} /></Tooltip>;
 }
 /** Before a sign-out: work that was not sent stays on the device, and the person should know. */

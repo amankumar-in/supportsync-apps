@@ -6,6 +6,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, HttpError, notFound } from '../../lib/errors.js';
+import { every } from '../../lib/jobs.js';
 import { actionNamed, defineAction, runAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -55,11 +56,11 @@ export async function releaseHeld(agencyId: string): Promise<number> {
   }
   return sent;
 }
-let timer: NodeJS.Timeout | null = null;
+let started = false;
 export function startHeldSends(log: { error: (o: object, m: string) => void }): void {
-  if (timer) return; timer = setInterval(() => void (async () => {
+  if (started) return; started = true; every(() => (async () => {
     for (const a of await query<{ id: string }>(`select distinct h.agency_id as id from held_send h join agency a on a.id = h.agency_id where h.state = 'waiting' and a.status = 'active'`)) await inAgency(a.id, () => releaseHeld(a.id)); await forgetOldCalls();
-  })().catch((e: Error) => log.error({ error: e.message }, 'Waiting sends failed')), 60_000); timer.unref();
+  })().catch((e: Error) => log.error({ error: e.message }, 'Waiting sends failed')), 60_000);
 }
 
 defineAction({

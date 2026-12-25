@@ -10,6 +10,7 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
+import { useVisitStatus } from '../../lib/visit-status';
 import { Icon } from '../../ui/Icon';
 import { StartImport } from '../imports/StartImport';
 import { isLocked, useCalActions } from './actions';
@@ -20,7 +21,7 @@ import { SetSwitcher } from './ScheduleSets';
 import { FindOpenTime } from './FindOpenTime';
 import { BOOT_KEY, cal, errorText, fetchEvent, useBootstrap, useCalContext, useEvents, useRefreshCalendar, useSaveFilters, useSaveSettings, type EventsParams } from './api';
 import { cv, cx } from './dyncss';
-import type { LookContext } from './grid/appearance';
+import { eventTitle, type LookContext } from './grid/appearance';
 import { useEventActions, useReschedule } from './frontdesk/common';
 import { MonthView } from './grid/MonthView';
 import { ScheduleView } from './grid/ScheduleView';
@@ -74,7 +75,7 @@ function Calendar() {
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
   const settings = boot!.settings;
   const filters = settings.saved_filters ?? {};
-  const { option, can } = useMeta();
+  const { can } = useMeta();
   const host = useCalHost();
   const actions = useCalActions();
   const refresh = useRefreshCalendar();
@@ -196,10 +197,11 @@ function Calendar() {
   const tasks = useMemo(() => (showTasks || showExpirations ? events.data?.tasks ?? [] : []), [events.data, showTasks, showExpirations]);
   const holidays = useMemo(() => (showHolidays ? events.data?.holidays ?? [] : []), [events.data, showHolidays]);
 
+  const statusOf = useVisitStatus();
   const look: LookContext = useMemo(() => ({
     meId: boot!.me.id, tz, format, typeById, calendarById, calendarColors: filters.calendar_colors ?? {},
-    statusLabel: (status: string) => option('appointment_status', status)?.label ?? status,
-  }), [boot, tz, format, typeById, calendarById, filters.calendar_colors, option]);
+    statusLabel: (event) => statusOf(event).label,
+  }), [boot, tz, format, typeById, calendarById, filters.calendar_colors, statusOf]);
 
   // ----- Creating -----
   const [quick, setQuick] = useState<{ draft: QuickDraft; anchor: QuickAnchor | null } | null>(null);
@@ -404,7 +406,7 @@ function Calendar() {
     const rest = all.filter((a) => !statusKeys.includes(a.key));
     const item = (a: (typeof all)[number]) => ({ key: a.key, label: a.label, icon: a.icon, danger: a.danger, onClick: a.onClick });
     return [
-      { key: 'title', type: 'group' as const, label: menuFor.access === 'busy' ? menuFor.title || 'Busy' : menuFor.title || '(No title)' },
+      { key: 'title', type: 'group' as const, label: eventTitle(menuFor) },
       ...(status.length ? [{ key: 'status', label: 'Change status', children: status.map(item) }] : []),
       ...rest.filter((a) => a.key !== 'edit' && a.key !== 'delete').map(item),
       ...(rest.some((a) => a.key === 'edit') ? [{ key: 'move', label: 'Move to another staff member or room', onClick: () => host.editEvent(menuFor.instance_id) }, item(rest.find((a) => a.key === 'edit')!)] : []),
@@ -615,7 +617,7 @@ function TrashDialog({ onClose, look }: { onClose: () => void; look: LookContext
           loading={isPending} dataSource={data?.events ?? []} locale={{ emptyText: 'No deleted entries' }}
           renderItem={(e) => (
             <List.Item actions={[<Button key="r" size="small" onClick={() => void restore(e)}>Restore</Button>, e.can_purge ? <Button key="d" size="small" danger type="text" onClick={() => purge(e)}>Delete permanently</Button> : null].filter(Boolean)}>
-              <List.Item.Meta title={e.title || '(No title)'} description={`${whenText(e, look.tz, look.format)} · Deleted ${shortDate(dayOf(e.deleted_at, look.tz))}`} />
+              <List.Item.Meta title={eventTitle(e)} description={`${whenText(e, look.tz, look.format)} · Deleted ${shortDate(dayOf(e.deleted_at, look.tz))}`} />
             </List.Item>
           )}
         />

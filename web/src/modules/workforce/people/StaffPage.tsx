@@ -7,6 +7,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatPhone, initials } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useRecord } from '../../../lib/records';
+import { useVisitStatus } from '../../../lib/visit-status';
 import { RecordForm } from '../../../platform/RecordForm';
 import { RecordsCard } from '../../billing/RecordsCard';
 import { usePick } from './helpers';
@@ -41,7 +42,7 @@ interface Work {
   caseload: { lead: number; backup: number; capacity: number | null; over: boolean };
   cases: Array<{ id: string; number: string; stage: string; member_id: string; member: string; program: string | null; next_contact_due: string | null; lead: boolean }>;
   tasks: Array<{ id: string; subject: string; status: string; priority: string | null; due_date: string | null; member_id: string | null; member: string | null }>;
-  appointments: Array<{ id: string; title: string | null; start_at: string; end_at: string | null; status: string | null; member_id: string | null; member: string | null }>;
+  appointments: Array<{ id: string; title: string | null; start_at: string; end_at: string | null; status: string | null; agency_status: string | null; member_id: string | null; member: string | null }>;
   visits: Array<{ id: string; title: string | null; status: string; outcome: string | null; started_at: string | null; start_at: string | null; member: string | null }>;
   notes: Array<{ id: string; number: string; type: string | null; status: string; service_date: string | null; member: string | null }>;
   noteCounts: Record<string, number>;
@@ -54,7 +55,7 @@ export function StaffPage() {
   const [params, setParams] = useSearchParams();
   const { can, meta } = useMeta();
   const refresh = useWorkforceRefresh();
-  const pick = usePick();
+  const pick = usePick(); const visitStatus = useVisitStatus();
   const [editing, setEditing] = useState(false); const [dialog, setDialog] = useState<'leave' | 'end' | 'hire' | null>(null);
   const profile = useWorkforce<Profile>(`staff/${userId}`);
   const p = profile.data;
@@ -107,7 +108,7 @@ export function StaffPage() {
             { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/o/calendar_event/${r.id}`} className="ss-row-link">{formatDateTime(r.start_at)}</Link> },
             { title: 'Appointment', dataIndex: 'title' },
             { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
-            { title: 'Status', key: 's', render: (_, r) => pick('appointment_status', r.status) },
+            { title: 'Status', key: 's', render: (_, r) => visitStatus(r).label },
           ]} />
       </section>
       <section aria-label="Recent video visits">

@@ -10,7 +10,7 @@ import { badRequest } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { getRecord, listRecords, onRecordEvent, picklistOptions, registerListFilter, visibleIds, visibleNames, type ListOptions } from '../../platform/engine.js';
+import { getRecord, listRecords, onRecordEvent, picklistOptions, registerListFilter, visibleIds, visibleNames, type ListOptions, assertFilterValues } from '../../platform/engine.js';
 import { bandOf } from './partners.js';
 
 registerDdl(
@@ -76,7 +76,7 @@ defineAction({
     const campaign = await getRecord(ctx, 'campaign', i.campaign_id); await checkStatus(ctx, i.status); let ids: string[];
     if (i.ids?.length) { const seen = await visibleIds(ctx, i.object, i.ids); if (seen.size < new Set(i.ids).size) throw badRequest('Some of these records do not exist or are not open to you.'); ids = [...seen]; }
     else {
-      if (!i.filters?.length) throw fieldError('filters', 'Add at least one filter.');
+      if (!i.filters?.length) throw fieldError('filters', 'Add at least one filter.'); await assertFilterValues(ctx, i.object, i.filters);
       const { records, total } = await listRecords(ctx, i.object, { filters: i.filters as ListOptions['filters'], match: i.match, pageSize: MOST }); if (total > MOST) throw fieldError('filters', `These filters find ${total.toLocaleString('en-US')} people. Add at most ${MOST.toLocaleString('en-US')} at a time.`);
       ids = records.map((r) => r.id);
     }

@@ -1,5 +1,6 @@
 // The "Messages" tab on a member, lead, contact, organization, referral or claim: conversations linked
 // to the record, what each channel allows, and every attempt that was stopped, with the reason.
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Drawer, Grid, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -24,12 +25,14 @@ const TONE: Record<string, Tone> = { delivered: 'good', failed: 'bad', blocked: 
 const PEOPLE = ['member', 'member_contact', 'contact', 'lead'];
 
 /** One line a log: its name, how much is in it, and the log itself when opened. */
-const logs = (items: Array<{ key: string; label: string; count?: number; children: ReactNode }>) => items.map((l) => <Fold key={l.key} title={l.label} summary={l.count === undefined ? undefined : l.count ? String(l.count) : 'None'}>{l.children}</Fold>);
+// The line named in the address (?msg=) stands open, so a link can lead straight to it.
+const logs = (at: string | null, items: Array<{ key: string; label: string; count?: number; children: ReactNode }>) => items.map((l) => <Fold key={l.key} open={at === l.key} title={l.label} summary={l.count === undefined ? undefined : l.count ? String(l.count) : 'None'}>{l.children}</Fold>);
 
 export function RecordMessages({ record, def }: { record: RecordRow; def: ObjectDef }) {
   const rowOpens = useRowOpens<Thread>();
   const { can, picklist } = useMeta(); const outcome = (v: string) => picklist('outreach_outcome')?.options.find((o) => o.value === v)?.label ?? 'Not recorded';
   const screens = Grid.useBreakpoint();
+  const [params] = useSearchParams();
   const isPerson = PEOPLE.includes(def.key);
   const { data: boot } = useBootstrap();
   const refresh = useRefreshMessaging();
@@ -68,7 +71,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
       {conversations}
       {isPerson && (
         // How this person may be reached and what was stopped, sent and called: each a line with its count, open where asked for. Never a second row of tabs.
-        <Folds>{logs([
+        <Folds>{logs(params.get('msg'), [
           { key: 'permissions', label: 'Permissions', children: <ContactPermissions object={def.key} id={record.id} canEdit={can('conversation.edit')} onChanged={() => void refresh()} /> },
           { key: 'stopped', label: 'Blocked attempts', count: log.data?.blocked.length, children: (
             <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.blocked ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}

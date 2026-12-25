@@ -1,6 +1,7 @@
 // An outside guest answers an invitation from the link in its email: Yes, No or Maybe, a note, and another time to propose,
 // as in Google Calendar. No sign-in: the link carries a signature of this entry and this address, so it answers for that guest only.
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { wroteHere } from '../crisis/door.js';
 import { query } from '../../db/client.js';
 import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { env } from '../../env.js';
@@ -46,6 +47,7 @@ export async function guestInvitation(eventId: string, key: string) {
 
 export async function answerInvitation(eventId: string, key: string, input: { response: 'yes' | 'no' | 'maybe'; note?: string | null; proposed_start?: string | null }) {
   const { agency, row, guest } = await open(eventId, key);
+  wroteHere({ name: guest.name, email: guest.email, where: 'Answer to an invitation', link: { open: 'Open appointment', to: eventLink(row, agency.timezone) }, staffId: row.organizer_id ?? row.staff_id });
   const current = view(agency, row, guest);
   if (current.cancelled || current.over) throw badRequest('This invitation can no longer be answered.');
   const proposed = input.proposed_start ? new Date(input.proposed_start) : null;

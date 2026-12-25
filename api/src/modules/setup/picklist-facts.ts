@@ -10,6 +10,7 @@ const DECIDED_BY = ['auth_type', 'auth_evidence', 'coverage_change_outcome'];
 export const RENAMED_ONLY = ['episode_stage', ...DECIDED_BY];
 export const LOCK_LISTS = [...STANDARD, ...MEDI_CAL, ...LAW];
 export function lockReason(key: string): string {
+  if (key === 'appointment_agency_status') return 'Set these values in the calendar settings, under Status names.';
   if (DECIDED_BY.includes(key)) return 'SupportSync uses these values to decide what happens, so they can be renamed, but none added, removed or moved.';
   if (RENAMED_ONLY.includes(key)) return 'Health plans and the state count cases by these stages, so none can be added, removed, moved or skipped.';
   if (STANDARD.includes(key)) return 'These values come from a national standard and can’t be changed.';

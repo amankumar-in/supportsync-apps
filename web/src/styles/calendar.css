@@ -679,18 +679,37 @@
 .cal-qr p { margin: 0; font-size: 18px; }
 
 .cal-notice { margin: 0 0 var(--ss-16); padding: var(--ss-12) var(--ss-16); white-space: pre-wrap; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
-/* The day sheet's controls. Wide: one row as before. On a phone (after Jobber's schedule): what is done with the day stands as plain signs beside the title, the day on one line, whose day on the next. */
+/* The day sheet's controls on a wide screen, in three groups on one row. */
 .calf-day, .calf-whose, .calf-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
-@media (max-width: 600px) {
-  .cal-subpage-head:has(.calf-do) { position: relative; }
-  .cal-subpage-head:has(.calf-do) .cal-subpage-title > .ant-typography-secondary { display: none; }
-  .cal-subpage-head:has(.calf-do) > .ant-space { display: grid; width: 100%; }
-  .calf-day, .calf-whose { flex-wrap: nowrap; }
-  .calf-day > :last-child, .calf-whose > .ant-select { flex: 1 1 0; min-width: 0; }
-  .calf-do { position: absolute; inset: 0 0 auto auto; flex-wrap: nowrap; gap: 0; }
-  .calf-do > .ant-btn { width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-color: transparent; background: none; box-shadow: none; }
-  .calf-do > .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .calf-toolbar { display: flex; flex-wrap: nowrap; width: 100%; }
-  .calf-toolbar > .ant-space-item:first-child { flex: 1 1 0; min-width: 0; }
-  .calf-search.ant-input-search { width: 100%; }
-}
+/* The day sheet on a phone (after Jobber's schedule): the day is the bar's title; a week of days to tap; search and Filter on one line; a row for each visit with its time, face, name, place and state. */
+.ds-jump { display: grid; gap: var(--ss-8); width: min(16rem, calc(100vw - var(--ss-32) - var(--ss-24))); }
+.ds-week { display: grid; grid-template-columns: repeat(7, 1fr); margin: var(--ss-4) 0 var(--ss-8); }
+.ds-week > button { display: grid; justify-items: center; gap: 2px; min-height: var(--ss-touch); padding: var(--ss-4) 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
+.ds-week > button > small { font-size: var(--ss-text-tag); }
+.ds-week > button > b { display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); border-radius: 50%; color: var(--ss-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ds-week > button.is-today > b { color: var(--ss-coral); }
+.ds-week > button.is-on > b { background: var(--ss-ink); color: var(--ss-surface); }
+.ds-rows { margin: 0; padding: 0; list-style: none; }
+.ds-rows > li.is-quiet { opacity: 0.6; }
+.ds-row { display: grid; grid-template-columns: 4.25rem var(--ss-32) minmax(0, 1fr); align-items: center; gap: var(--ss-12); width: 100%; min-height: 56px; padding: var(--ss-8) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.ds-time { white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
+.ds-time .calf-time { display: grid; }
+.ds-time strong { color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
+.ds-kind { display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
+.ds-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--ss-8); min-width: 0; }
+.ds-who > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ss-ink); }
+.ds-who > small { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.ds-state .ant-tag { margin: 0; }
+.ds-do { display: flex; align-items: center; gap: var(--ss-8); margin: 0 0 var(--ss-12) calc(4.25rem + var(--ss-32) + var(--ss-24)); }
+.ds-do .calf-actions { display: flex; align-items: center; gap: var(--ss-4); }
+.ds-late { margin-inline-end: var(--ss-8); color: var(--ss-bad); font-weight: 600; }
+.ds-who > small :is(.ant-badge-status-dot, .cal-type-dot, .cal-dot) { display: none; }
+.ds-staff { display: flex; gap: var(--ss-8); margin: var(--ss-16) 0 var(--ss-4); font-size: var(--ss-text-body); font-weight: 600; color: var(--ss-ink); }
+.ds-staff > span { color: var(--ant-color-text-secondary); font-weight: 400; }
+.ds-waits { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-4) var(--ss-12); margin: 0 0 var(--ss-8); font-size: var(--ss-text-small); }
+.ds-waits > b { color: var(--ss-ink); }
+.ds-waits > button { padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
+.ds-none > .ant-btn { margin-top: var(--ss-12); }
+.ds-said { margin: var(--ss-12) 0 var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.ds-none { margin: var(--ss-24) 0; color: var(--ant-color-text-secondary); }
+@media (max-width: 767px) { .cal-subpage.ds-phone.ss-page { padding-inline: var(--ss-pad); } }
