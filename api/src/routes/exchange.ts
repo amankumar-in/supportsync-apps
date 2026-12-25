@@ -142,7 +142,7 @@ export async function calendar(ctx: Ctx, today: string) {
           const state = done ? 'done' : e.due < today ? 'overdue' : match ? 'in_progress' : e.due === today ? 'due_today' : 'upcoming';
           items.push({
             key: `${profile.id}:${kind}:${cadence.label ?? ''}:${e.due}`, kind, kindName: FILE_NAMES[kind].name, direction, payerId: profile.payer_id, payerName: profile.payer_name, profileId: profile.id, profileStatus: profile.status,
-            label: e.label || cadenceText(cadence), due: e.due, windowStart: e.windowStart, periodStart: e.periodStart, periodEnd: e.periodEnd, state, stage: stageOf(state, match), timingConfirmed: e.confirmed, basis: e.basis, source: e.source,
+            label: e.label || cadenceText(cadence), due: e.due, windowStart: e.windowStart, periodStart: e.periodStart, periodEnd: e.periodEnd, state, stage: stageOf(state, match), rowsToFix: match?.errors ?? 0, timingConfirmed: e.confirmed, basis: e.basis, source: e.source,
             file: match ? { id: match.id, number: match.number, status: match.status } : null,
             message: state === 'overdue' ? (direction === 'inbound' ? 'Expected from the plan and not received.' : match ? 'Past its date and not sent yet.' : 'Past its date and not started.') : null,
           });

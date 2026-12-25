@@ -29,7 +29,7 @@ type Criteria = z.output<typeof Criteria>;
 
 export type ReminderAnswer = 'confirmed' | 'cancelled' | 'cannot_come' | 'waiting' | null;
 export interface ReminderLine {
-  instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_id: string | null; staff_name: string | null; appointment_type: string | null;
+  instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; agency_status: string | null; staff_id: string | null; staff_name: string | null; appointment_type: string | null;
   /** Ready to send, or why not. */
   state: 'ready' | 'already_reminded' | 'started' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'exempt' | 'member_not_found' | 'template_incomplete' | 'text_details' | 'read_only' | /** Chosen like the others: the care manager gets a task to tell the member. */ 'staff_assisted' | 'own_choice' | 'safe_contact' | 'call_only' | 'sending_rules'; /** The sentence of the sending rule that stops it. */ why?: string;
   channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es' | null; text: string | null; send_after: string | null;
@@ -97,7 +97,7 @@ async function build(ctx: Ctx, input: Criteria): Promise<Array<{ line: ReminderL
     const labels = (e._labels ?? {}) as Record<string, string | null>;
     const answer = answerOf(row, Boolean(before));
     const line: ReminderLine = {
-      instance_id: key, member_id: row.member_id!, member_name: labels.member_id ?? null, start_at: instance.start.toISOString(), status: row.status, staff_id: row.staff_id, staff_name: labels.staff_id ?? null, appointment_type: labels.appointment_type_id ?? null,
+      instance_id: key, member_id: row.member_id!, member_name: labels.member_id ?? null, start_at: instance.start.toISOString(), status: row.status, agency_status: (row.agency_status as string | null | undefined) ?? null, staff_id: row.staff_id, staff_name: labels.staff_id ?? null, appointment_type: labels.appointment_type_id ?? null,
       state: 'ready', channel: null, to: null, language: null, text: null, send_after: null,
       last_reminded_at: before?.at.toISOString() ?? null, last_channel: before?.channel ?? null, delivery: before?.status ?? null, answer: answer.answer, answered_at: answer.at?.toISOString() ?? null,
     };
