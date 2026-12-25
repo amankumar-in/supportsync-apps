@@ -74,7 +74,10 @@ defineAction({
     if (!await mayRead(ctx, i.user_id)) throw forbidden('You can see your own clearance and that of the people you supervise.');
     const c = (await clearanceFor(ctx.agency.id, [i.user_id])).get(i.user_id);
     if (!c) throw badRequest('That person does not work here.');
-    return { ...forViewer(c, i.user_id === ctx.user.id || ctx.can('workforce.hr')), mayOverride: ctx.can('credentialing.manage') && i.user_id !== ctx.user.id };
+    // Who records what is missing, so that the person knows whom to ask.
+    const [recorder] = await ableTo(ctx.agency.id, 'credentialing.manage', { first: ['agency_admin'], not: i.user_id });
+    const [named] = recorder ? await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, recorder]) : [];
+    return { recordedBy: named?.name ?? null, ...forViewer(c, i.user_id === ctx.user.id || ctx.can('workforce.hr')), mayOverride: ctx.can('credentialing.manage') && i.user_id !== ctx.user.id };
   },
 });
 
