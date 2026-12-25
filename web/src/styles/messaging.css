@@ -537,5 +537,23 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-row-line { display: flex; align-items: baseline; gap: var(--ss-8); min-width: 0; }
 .msg-row-line > .msg-row-subject { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .msg-row-line > .msg-row-state { flex: none; }
-.msg-view > small { margin-inline-start: calc(var(--ss-4) * -1); }
 .msg-details-lead { margin: 0 0 var(--ss-16); }
+/* The writing field: closed it is one quiet line with the spark; open, the text stands first and one row of tools under it. */
+.msg-composer > .at-open { margin-bottom: 0; }
+.msg-way { display: grid; }
+.msg-way > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: normal; max-width: 18rem; }
+.msg-way > small:empty { display: none; }
+.msg-way-button.ant-btn { gap: var(--ss-4); font-weight: 500; }
+.msg-composer-foot > .ant-space-compact { flex: none; display: inline-flex; flex-wrap: nowrap; }
+.msg-composer-foot .msg-template-select { flex: 0 1 11rem; min-width: 7rem; max-width: 11rem; }
+@media (max-width: 600px) {
+  .msg-composer-foot > .ant-space { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .msg-composer-foot .msg-template-select { flex: 0 0 8.5rem; min-width: 0; }
+  .fr-name-slot > .msg-view > b { flex: 0 1 auto; }
+}
+.msg-tools.ant-space { flex-wrap: wrap; }
+@media (max-width: 600px) { .msg-tools.ant-space { flex-wrap: nowrap; } :root[data-typing] .msg-conversation:has(.msg-composer :focus) .msg-strip { display: none; } }
+@media (max-width: 600px) { :root .fr-top .fr-name-slot > .msg-view { justify-content: flex-start; gap: var(--ss-8); } }
+.msg-tools > .ant-space-item { flex: none; }
+@media (max-width: 600px) { .msg-tools.ant-space { overflow-x: auto; scrollbar-width: none; } }
+.msg-composer-foot > .msg-tools { flex: 1 1 0; min-width: 0; }
