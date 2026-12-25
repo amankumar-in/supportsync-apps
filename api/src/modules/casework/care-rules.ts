@@ -11,6 +11,7 @@ import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
+import { finishedSql } from '../eligibility/latest.js';
 import { closeTask, createTask, supervisorOf } from '../clinical/common.js';
 import { codeFor } from './closing-reasons.js';
 import { asksCoverage, ECM_TYPES, isEcmType, rulesFor, type ProgramRules } from './program-rules.js';
@@ -62,7 +63,7 @@ export async function outreachGaps(q: Q, agencyId: string, episode: Record<strin
   }
   if (!episode.dual_confirmation && (await dualPlan(q, agencyId, String(episode.member_id), episode.program_id))) gaps.push('record who at the plan confirmed ECM');
   if (!(await asksCoverage(q, agencyId, rules, episode.payer_id))) return gaps;
-  const [seen] = await q(`select 1 from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and active is not null limit 1`, [agencyId, episode.member_id]); if (!seen) gaps.push('check the member’s coverage'); return gaps;
+  const [seen] = await q(`select 1 from o_eligibility_check c where agency_id = $1 and member_id = $2 and active is not null and ${finishedSql('c')} limit 1`, [agencyId, episode.member_id]); if (!seen) gaps.push('check the member’s coverage'); return gaps;
 }
 /** What is not verified on a new case, as one task with an owner. It ends when the facts are there (PROG-050). */
 export async function askForFacts(ctx: Ctx, episode: RecordRow): Promise<void> {

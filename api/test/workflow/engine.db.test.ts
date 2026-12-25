@@ -202,7 +202,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(await engine.getRecord(admin, 'episode', episode.id, { system: true })).toMatchObject({ populations_confirmed: ['avoidable_utilization'], populations_confirmed_by: supervisor.user.id });
     // The eligibility step cannot be ticked off by hand: it completes when an eligibility check is on the episode.
     await expect(done('b_elig')).rejects.toThrow(/This step completes automatically when it’s on record/);
-    await engine.updateRecord(admin, 'episode', episode.id, { eligibility_verified_on: '2026-11-15' }, { system: true });
+    await engine.updateRecord(admin, 'episode', episode.id, { eligibility_verified_on: calendar.dateInZone(new Date(), 'America/Los_Angeles') }, { system: true });
     await settle();
     expect((await steps(instance.id)).get('b_elig')!.status).toBe('done');
     // With the check and the date of birth on record, "Eligible?" answers itself.
@@ -301,7 +301,8 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     // The plan's decision is on record, so its steps are done, but nobody has contacted the member yet.
     expect(rows.get('e_req')!.status).toBe('done');
     expect(rows.get('e_rec')!.status).toBe('done');
-    expect(rows.get('e_d1')).toMatchObject({ status: 'skipped', outcome: null });
+    // An approval answers "Pended for info?" too, and the step says which record told it.
+    expect(rows.get('e_d1')).toMatchObject({ status: 'done', outcome: 'No', note: 'Answered from the records. Authorization: Status, Approved.' });
     expect(rows.get('c_plan')!.status).toBe('available');
     expect(rows.get('d_choice')!.status).toBe('not_started');
     expect(rows.get('f_assess')!.status).toBe('available');
@@ -412,7 +413,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await runtime.tickWorkflows(agencyId)).escalations).toBe(0);
     expect(await count(supervisor.user.id, 'escalation')).toBe(escalationsBefore + 1);
     const [notice] = await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and kind = 'escalation' order by created_at desc limit 1`, [agencyId, supervisor.user.id]);
-    expect(notice!.title).toMatch(/^Overdue by 3 days: Plan outreach.*\(EP-\d+\)$/);
+    expect(notice!.title).toMatch(/^Overdue by 3 days: Plan the first con.*\(EP-\d+\)$/);
     expect(notice!.title).not.toContain('ZZTEST');
   });
 
@@ -596,11 +597,13 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await settle();
     await finish(instance.id, careManager, 'n_hand');
     rows = await steps(instance.id);
-    expect(rows.get('n_sup')).toMatchObject({ status: 'available', owner_id: supervisor.user.id });
+    // Nobody approves what was not sent yet: until then the care manager is asked to send it.
+    expect(rows.get('n_sup')).toMatchObject({ status: 'available', owner_id: careManager.user.id, task_name: 'Send the closing of the case for approval' });
 
     await engine.updateRecord(careManager, 'episode', episode.id, { closure_reason: '1' }, { system: true });
     const request = await approvals.submitForApproval(careManager, 'episode_closure', episode.id, 'Goals met');
     expect(request.steps[0]).toMatchObject({ status: 'pending', approverIds: [supervisor.user.id] });
+    expect((await steps(instance.id)).get('n_sup')).toMatchObject({ status: 'available', owner_id: supervisor.user.id, task_name: 'Approve or return the closing of the case' });
     await expect(approvals.submitForApproval(careManager, 'episode_closure', episode.id)).rejects.toThrow(/already waiting/);
     // A new supervisor takes over what waits for the old one, and nothing of a request whose approver was chosen another way.
     const approver = async () => (await db.query<{ steps: any[] }>(`select steps from approval_request where id = $1`, [request.id]))[0]!.steps[0].approverIds;

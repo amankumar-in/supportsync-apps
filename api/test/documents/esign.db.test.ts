@@ -511,7 +511,7 @@ describe.skipIf(!url)('signature requests', () => {
       const task = () => db.query<any>(`select status from o_task where source_key = $1`, [`sign_paper:${r.id}`]);
       expect((await task())[0].status).toBe('open');
       const [agency] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
-      await esign.backToScreen(agency, s.id, '');
+      await esign.publicAsk(token, 'screen', 'en', '');
       expect((await task())[0].status).not.toBe('open');
       expect((await db.query<any>(`select wants_paper_at from sig_signer where id = $1`, [s.id]))[0].wants_paper_at).toBeNull();
       expect((await esign.requestDetail(ana, r.id)).events.map((e) => e.label)).toContain('Chose to sign on a screen after all');

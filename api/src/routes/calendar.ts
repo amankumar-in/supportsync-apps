@@ -38,6 +38,7 @@ import { assertCanImport, eventIcs, feedIcs, feedUrl, importIcs, refreshSubscrip
 import { startSchedulingJobs } from '../modules/scheduling/jobs.js';
 import { referrerStatusPage } from '../modules/intake/referrer-status.js';
 import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents, memberAppointments, missingNotes, nextAvailable, parseRange, pendingRequests, searchEvents, trash } from '../modules/scheduling/queries.js';
+import { answersForSql, mainPayerSql, finishedSql, newestSql } from '../modules/eligibility/latest.js';
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
@@ -461,12 +462,12 @@ export async function calendarRoutes(app: FastifyInstance) {
     // The latest definite answer for each member booked that day, for that date of service (or the newest one before it). Only checks this person may open: other people's members are booked that day too.
     const params: unknown[] = [ctx.agency.id, q.date, tz]; const open = openSql(ctx, 'eligibility_check', 'c.id', (v) => `$${params.push(v)}`);
     const rows = await query<{ member_id: string; id: string; status: string | null; active: boolean | null; headline: string | null; payer: string | null; service_date: string | null; run_at: Date | null; share_of_cost: number | null }>(
-      `select distinct on (c.member_id) c.member_id, c.id, c.status, c.active, c.headline, p.short_name as payer, to_char(c.service_date, 'YYYY-MM-DD') as service_date, coalesce(c.run_at, c.created_at) as run_at, c.share_of_cost
+      `select distinct on (c.member_id) c.member_id, c.id, c.status, c.active, c.headline, p.short_name as payer, to_char(c.service_date, 'YYYY-MM-DD') as service_date, c.run_at, c.share_of_cost
          from o_eligibility_check c left join o_payer p on p.id = c.payer_id
-        where c.agency_id = $1 and c.deleted_at is null and c.status in ('active', 'inactive', 'not_found') and c.service_date <= $2::date
+        where c.agency_id = $1 and ${finishedSql('c')} and c.status in ('active', 'inactive', 'not_found') and c.service_date <= $2::date
           and c.member_id in (select e.member_id from o_calendar_event e where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.member_id is not null and (e.start_at at time zone $3)::date = $2::date)
           and ${open}
-        order by c.member_id, c.service_date desc, coalesce(c.run_at, c.created_at) desc`, params);
+        order by c.member_id, ${answersForSql('c', mainPayerSql('$1', 'c.member_id'))} desc, c.service_date desc, ${newestSql('c')}`, params);
     const [batch] = await query<{ id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number }>(
       `select id, status, total, done, failed_count, skipped_count from o_eligibility_batch where agency_id = $1 and deleted_at is null and criteria->>'day_sheet' = $2 order by created_at desc limit 1`, [ctx.agency.id, q.date]);
     return {

@@ -226,6 +226,8 @@ export async function platformRoutes(app: FastifyInstance) {
         const field = object.fieldMap.get(k);
         const labels = r._labels as Record<string, string>;
         if (labels?.[k]) return labels[k];
+        // A value hidden from this person says so: its dots are neither a Yes nor an entry of a list.
+        if (r[k] === '•••••') return 'Restricted';
         if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
         if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';

@@ -1,5 +1,6 @@
 // The one next step of a case, shown first on the member's page. It is worked out from the records themselves, not from the dates copied to the
 // episode, so it never asks for work that is on file. When nothing certain can be said it says nothing: a wrong next step is worse than none.
+import { usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -8,13 +9,14 @@ import { lastContactSql } from './standing.js';
 import { enrollmentNeeds, type GapKey } from './gates.js';
 import { capacityWarnings } from '../programs/capacity.js';
 import { rulesFor } from './program-rules.js';
+import { needsReviewSql } from './case-facts.js';
 
 export type Tone = 'bad' | 'warn' | 'good' | 'here';
 export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null }
-/** Where the assessment stands, from the signed forms. The agency's own form counts as done once a reviewer approved it; the plan's form once it is final. */
+/** Where the assessment stands, from the signed forms. The agency's own form counts as done once a reviewer approved it, or once it is signed where no review is needed (needsReviewSql); the plan's form once it is final. */
 export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work & { planName: string | null }> {
   const A = ctx.agency.id; const source = await assessmentSource(A, { episodeId: String(episode.id) }); const planName = source.source === 'plan' ? source.planName : null;
   const stored = day(episode.assessment_done); if (stored) return { state: 'done', on: stored, link: null, planName };
@@ -23,12 +25,12 @@ export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work
     const [form] = await query<{ id: string; status: string }>(`select id, status from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and deleted_at is null and status not in ('superseded', 'cancelled', 'rejected') order by created_at desc limit 1`, [A, episode.id]);
     return { state: form ? 'draft' : 'none', on: null, link: form ? `/plan-forms/${form.id}` : null, planName };
   }
-  const [r] = await query<{ id: string; status: string; review_status: string | null; on: string | null }>(
-    `select id, status, review_status, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
+  const [r] = await query<{ id: string; status: string; review_status: string | null; needs: boolean; on: string | null }>(
+    `select id, status, review_status, ${needsReviewSql('o_form_response')} as needs, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
       and status in ('draft', 'completed', 'signed', 'amended') order by (status in ('signed', 'amended')) desc, created_at desc limit 1`, [A, episode.member_id, episode.id]);
   if (!r) return { state: 'none', on: null, link: null, planName };
   const link = `/forms/responses/${r.id}`; if (!['signed', 'amended'].includes(r.status)) return { state: 'draft', on: null, link, planName };
-  return { state: r.review_status === 'approved' ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName };
+  return { state: r.review_status === 'approved' || !r.needs ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName };
 }
 /** Where the care plan stands. An approved version in effect is a care plan, whatever the episode's copied date says. */
 export async function planWork(ctx: Ctx, episode: RecordRow): Promise<Work> {
@@ -40,7 +42,7 @@ export async function planWork(ctx: Ctx, episode: RecordRow): Promise<Work> {
 }
 /** The case page's “Last contact”, from the one place every list asks. */
 export async function lastContact(ctx: Ctx, episode: RecordRow): Promise<string | null> {
-  const [row] = await query<{ on: string | null }>(`select to_char(${lastContactSql('e', episode.last_contact_on !== null)}, 'YYYY-MM-DD') as on from o_episode e where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, episode.id]);
+  const [row] = await query<{ on: string | null }>(`select to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as on from o_episode e where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, episode.id]);
   return row?.on ?? null;
 }
 
@@ -74,7 +76,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
   }
   if (stage !== 'enrolled') return null;
   const { assessment: a, plan: p, last } = work; const late = (due: unknown) => Boolean(due && String(day(due)) < today);
-  const by = (due: unknown) => (due ? `Due ${day(due)}.` : null); const seesForms = ctx.can('form_response.view'); const seesPlans = ctx.can('care_plan.view');
+  const by = (due: unknown) => (due ? `Due ${usDays(day(due) ?? '')}.` : null); const seesForms = ctx.can('form_response.view'); const seesPlans = ctx.can('care_plan.view');
   // Only a program with the plan's own clocks (ECM) must have an assessment and a care plan. For the others nothing is asked that no rule asks.
   // The plan's assessment form is filled on its approved authorization. Until the plan decided, the step is the authorization, not a form that does not apply yet.
   if (rules.planClocks && a.state === 'none' && a.planName && episode.payer_id) {
@@ -98,7 +100,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };
     const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], detail: by(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
   }
-  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', detail: `Due ${day(episode.next_contact_due)}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${last}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
+  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
   return null;
 }
 

@@ -19,6 +19,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
 import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { notifyMany } from '../messaging/notify.js';
+import { agencyCounts } from '../setup/agency-facts.js';
 
 registerDdl(`create table if not exists sso_told (agency_id uuid not null references agency(id) on delete cascade, key text not null, at timestamptz not null, primary key (agency_id, key))`);
 
@@ -47,9 +48,9 @@ const localChoices = (ctx: Ctx) => queryAs<{ id: string; name: string; passkeys:
 export async function signOn(ctx: Ctx) {
   const [rows, domains, admins] = [await rowsOf(ctx), await domainsOf(ctx), await localChoices(ctx)]; const policy = policyOf(ctx.agency); const today = dayIn(ctx.agency.timezone, now());
   const links = new Map((await query<{ provider_id: string; n: number }>(`select l.provider_id, count(*)::int as n from sso_link l join membership m on m.agency_id = l.agency_id and m.user_id = l.user_id and m.status = 'active' where l.agency_id = $1 group by 1`, [ctx.agency.id])).map((l) => [l.provider_id, l.n]));
-  const [staff] = await query<{ n: number }>(`select count(*)::int as n from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id]);
+  const { staff } = await agencyCounts(ctx.agency.id, ['staff']);
   return {
-    required: policy.ssoRequired, local_admins: policy.ssoLocalAdmins, admins, staff: staff!.n, can_edit: ctx.can('setup.customize'),
+    required: policy.ssoRequired, local_admins: policy.ssoLocalAdmins, admins, staff, can_edit: ctx.can('setup.customize'),
     providers: rows.map((r) => { const mine = domains.filter((d) => d.provider_id === r.id); const ends = endsOn(ctx, r); return {
       id: r.id, name: r.name, kind: r.kind, preset: r.preset, preset_name: PRESETS[r.preset], status: r.status, tested: r.tested, people: links.get(r.id) ?? 0, ends_on: ends, ends_soon: Boolean(ends && ends <= addDays(today, 30)), ended: Boolean(ends && ends < today), missing: missing(r, mine),
       settings: r.kind === 'oidc' ? { ...(r.config as OidcConfig), has_secret: Boolean(r.secret), secret_ends_on: r.secret_ends_on } : { entity_id: (r.config as SamlConfig).entity_id, sign_in_url: (r.config as SamlConfig).sign_in_url, metadata_url: (r.config as SamlConfig).metadata_url ?? null, email_attribute: (r.config as SamlConfig).email_attribute ?? null },

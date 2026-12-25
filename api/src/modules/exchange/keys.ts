@@ -37,6 +37,9 @@ export async function idsBehindKeys(ask: Ask, agencyId: string): Promise<Set<str
   for (const m of await ask<{ cin: string }>(`select cin from o_member where agency_id = $1 and cin is not null`, [agencyId])) add(m.cin);
   return out;
 }
+/** The rows of a plan file that somebody still has to fix: with an error, not left out and not applied. Every page counts rows, never errors: one row can have several. */
+export const rowsToFixSql = (file: string) => `(select count(*)::int from exchange_file_row fx where fx.file_id = ${file}.id and fx.agency_id = ${file}.agency_id and not fx.excluded and fx.applied_at is null and 'error' = any(fx.levels))`;
+
 /** How bad the problems of a row are, for the columns a question can ask (tables.ts). */
 export const levelsOf = (problems: unknown): string[] => [...new Set((Array.isArray(problems) ? problems as Array<{ level?: string }> : []).map((p) => String(p.level)))];
 export const RECORD_TYPE = col('MIF', 'ECM Member Record: New/Continuing/Returned/Termed (final report)');

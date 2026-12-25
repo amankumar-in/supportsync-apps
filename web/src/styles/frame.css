@@ -309,3 +309,16 @@ body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss
 .fr-ask.is-away.ant-btn { translate: 0 calc(var(--ss-bottom) + var(--ss-48)); opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .fr-ask.ant-btn { transition: none; } }
 body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: none']), .cal-fab, .dx-uploads) .fr-ask { display: none; }
+
+/* One line above a page. The shell orders them by weight; the others wait until the first is gone. */
+.fr-above, .fr-going { display: contents; }
+.fr-above:not(.is-open) [data-waits] { display: none !important; }
+.fr-waits { display: block; width: 100%; padding: var(--ss-4) var(--ss-pad); border: 0; border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); text-align: start; cursor: pointer; }
+.fr-waits:hover { color: var(--ss-ink); }
+.fr-waits:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
+@media (max-width: 600px) {
+  /* The line above a page is one row on a phone too: its words wrap beside the button instead of pushing it below. */
+  .ss-notices .ant-notification-notice { flex-wrap: nowrap; }
+  .ss-notices .ant-notification-notice-section { flex: 1 1 0; }
+  .ss-notices .ant-notification-notice-actions { flex: none; margin: 0; }
+}

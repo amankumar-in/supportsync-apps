@@ -163,6 +163,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as four limited people, with a record of every type and status (`one-of-each.ts`, from the registry). A new list asked with POST is added to `ASKED` there. A masked field answers no filter, sort or total.
 - A file about a member opens with another record only when the person may open the member or the record is part of that member's chart. A task, a lead or an organization the file hangs on is not enough (`memberFileSql` in `documents/files.ts`); code that opens a file through a record passes `via`.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
+- A value hidden from this person reads “Restricted” on every way out: never No, never empty, never zero (`HIDDEN_ANSWER`, `isHidden` in `clinical/forms-eval.ts`). Scores, warnings and what stops a form are worked out from the real answers on the server; a warning from a hidden answer keeps its place in neutral words (`neutralAlerts`). The browser never works them out from dots.
 - A check never stays silent because something was hidden. A new medication or prescription is compared with everything on the chart by `sameOnChart` (`modules/meds/chart-check.ts`): a match with something restricted
   is told in neutral words to the person who orders, needs a reason, and is logged. Only that entry opens, for that person and order, in a medical emergency or after the privacy officer approved it (`modules/security/match-access.ts`). A list, date, measure or count that leaves restricted records out says so with `LeftOut` (`web/src/platform/LeftOut.tsx`), always in the same words, and an AI text with `NotRead`.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
@@ -280,6 +281,13 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   opens the screen where the work is done. What the app writes into a task is `lines` (`platform/task-lines.ts`): one fact to a line as `[label, value]`, and a link as `{ open: 'Open conversation', to }`, never a path written as words. The subject names the member (a notice about the task gives only its number) unless the record is restricted. The call task of `callAboutMessage` is the example to follow.
   People are assigned from the case (`careManagerOf`, `supervisorOf`,
   `taskAssignee`), and the task goes to someone's list, not to nobody.
+- **One piece of work is one task** (`tasks/same-work.ts`): where the workflow of a case and a rule may ask for the same thing, it is a line in `SAME_WORK`: what finishes the step, and the keys of the rules' tasks. Whoever comes second joins the task that is there, and the earlier date counts.
+  The task of a workflow step says what a person does, starting with a verb: `task.subject` in the template (`workflow/task-names.ts`; the plan and the program are `{{vars.plan}}` and `{{vars.program}}`, never typed in), while the title stays the words of the chart. Lists and notices read `coalesce(s.task_name, s.title)`.
+  A question that the records can answer gets a `when` on its branch: a missing or old record is not a no, so it then asks a person (`asks`). An answer of an earlier round does not count again (`fresh`). A changed template raises its version, and its changes stand in `scripts/ecm-template-decisions.json` too.
+  **An approval is work only once something was sent for it** (`settleApproval` in `workflow/runtime.ts`): the task goes to the person the review was sent to and follows it; until then the lead is asked to send it (`task.unsent`). Whoever gives out work by itself asks `opensRecord` (`platform/opens.ts`)
+  first: nobody gets a task about a case they cannot open. Whether a signed assessment still needs a reviewer is `needsReviewSql` (`casework/case-facts.ts`).
+  When a task is late, due or open is `tasks/standing.ts`, for every list and count.
+- **What holds a charge** is one problem with one owner and one task (`billing/blockers.ts`: a missing authorization, an enrollment, a contract). Every page reads `blockers(ctx, …)`; a new kind of hold that several charges share gets its key in `problemOf`.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
   (a signed note, a decided authorization), read through record events, not from a tick, unless the step allows one.
   Deadlines belong to the workflow step. A module adds the events; it does not keep a second list of steps.
@@ -319,7 +327,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   every other one waits in the outside record review, which is also the Unmatched results tab of Orders and results. A restricted result is never shared with the member by itself.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
   anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
-  Open changes that put a date in doubt hold its charges.
+  Open changes that put a date in doubt hold its charges. A check speaks only for its own payer (`answersForSql`, `eligibility/latest.ts`): never take the newest check of any payer.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
   because services inside its dates stay covered. It is withdrawn with a reason, not deleted (`casework/auth-actions.ts`). An imported one covers nothing until a person confirms it. The plan's limits per day, week and month are checked when a visit is booked and on the charge. A signed service without one gets an `auth_flag`; only a person links or clears it.
 - **An outreach attempt that counts** is `attemptCountsSql` (`modules/programs/outreach.ts`); coverage to keep verified is `coverageInUseSql` (`modules/eligibility/in-use.ts`). Reports read both as worked-out fields.
@@ -339,6 +347,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Stages of a case** (`modules/casework/care-rules.ts`): Outreach needs a care manager and any coverage answer; until then the case stays in Referral, one task asks, and work goes on.
   The first signed ECM service only suggests the benefit start (`benefit_start_suggested`); the care manager confirms the enrollment (`confirm_enrollment`), which sets date and status together and can correct the date. Nothing reported or billed reads the suggestion. A decline with its reason, or a death, starts the closing.
   ECM and Complex Care Management are never both open. An outreach attempt is never deleted.
+- **Allergies and medications entered twice** are told by one check (`modules/meds/safety.ts`, drug families in `drug-families.ts`). A new place that writes or gives a medication calls it: `goOn` or `assertMedicationsAccepted` when it is
+  written, `acknowledgeAllergies` when an order is signed, checked or given. A refusal is 409 `medication_warning`; `api()` shows the dialog and sends the reason again (`x-medication-reason`). No screen builds its own.
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
@@ -386,6 +396,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   `test/platform/no-files.db.test.ts` refuses a column of type `bytea` that is no key and no sealed words. Documents keep their own store (`documents/storage.ts`).
 - **Documents**: what a person may do with a file or folder is its level (`documents/access.ts`): previewer reads on screen only, uploader adds to a folder and sees nothing in it. Code that hands out the bytes of a document (download, copy, send, attach, sign)
   asks `assertTakesAway` first. Bytes from outside go in through `keepBlob` or `keepUpload`, which check for viruses; `keepBuffer` is only for what the product made. What a file is is read from its content (`acceptedType` in `documents/file-type.ts`), not from its name; the agency sets the largest size, and on a production server a real agency takes files only while the virus scanner answers. A member is asked for a document with `askForDocument` (`documents/ask-member.ts`): one to-do, whichever way the file comes.
+- **Comments on a document** (a file, a care plan, a note) have one store and one way in, `documents/comments.ts`; a new kind of document is a line in `COMMENTED`. A plan file counts rows to fix with `rowsToFixSql` (`exchange/keys.ts`), never its errors.
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **The agency's paper and emails**: a letter, statement or copy that the agency makes gets `letterhead: await letterheadOf(agency)` (`modules/setup/brand.ts`: logo, address line, footer); not pages of a larger packet, internal transcripts or a member's own words.
@@ -473,6 +484,10 @@ community, training badges, passport sharing, plan training dashboards, project 
 designer, subject line tests and tracked documents. Their rows say so in `docs/requirements`. No paid advertising, ever.
 
 ## Facts are kept once
+A record that must keep a copy of a fact from elsewhere (last contact on the case, units used on the authorization) describes the copy once with `defineCopy` (`platform/facts.ts`): how it is worked out, and which records it follows.
+It is worked out again after every change of those records, at the start of the server and every night. No other code writes such a field: `settle(ctx, key, ids)` works it out at once where a step needs it in the same answer. What a person sets by hand
+(`byHand`) stands in a field of its own and is one of the sources. The listeners of a save hear of what somebody did first and of the values that followed after it. `test/journey/single-source.db.test.ts` refuses a second writer.
+How many staff, invited people, sites, programs and payers an agency has, and what its profile lacks, is `setup/agency-facts.ts` for every page. Whether its texts and emails really leave is `channelOf` (`messaging/channel.ts`), never the server's keys alone. An onboarding checklist and the status on a staff profile follow the tasks and the access (`workforce/staff-facts.ts`).
 A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
 languages, counties and plans in their lists. Another module reads them; it does not ask again.
 

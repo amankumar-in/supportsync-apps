@@ -877,7 +877,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-short:not(.ss-choosing) tbody > tr > .ant-table-selection-column { display: none; }
 .ss-short.ss-choosing tbody > tr > .ant-table-selection-column { inset: 50% auto auto 0; translate: 0 -50%; }
 .ss-short tbody > tr.ant-table-row { user-select: none; -webkit-touch-callout: none; }
-.ss-short tbody > tr > td[data-place='first'] :is(.ss-row-link, strong, b) { font-size: var(--ss-text); font-weight: 600; }
+.ss-short tbody > tr > td[data-place='first'] :is(.ss-row-link, strong, b) { font-size: var(--ss-text-body); font-weight: 600; }
 /* A list's head on a phone: the title, the dots and a plus. The solid button keeps its name for a screen reader. */
 @media (max-width: 600px) { .pg-head:has(.ls-plus) { flex-wrap: nowrap; } .pg-head:has(.ls-plus) > .pg-head-main { flex: 1 1 0; } .pg-head:has(.ls-plus) > .pg-actions { flex: none; width: auto; } .pg-head:has(.ls-plus) .pg-grow { flex: none; } }
 @media (max-width: 600px) { .ls-word { display: none; } }
@@ -891,7 +891,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-led > .pg-head { min-height: 0; margin: 0; padding: 0; }
 .ls-led > .ss-list-toolbar { flex-wrap: nowrap; gap: var(--ss-4); min-height: var(--ss-48); margin-bottom: var(--ss-4); }
 .ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.01em; }
-.ls-led .ls-view > small { font-size: var(--ss-text); font-weight: 400; }
+.ls-led .ls-view > small { font-size: var(--ss-text-body); font-weight: 400; }
 .ss-list > .ss-list-toolbar > .ant-btn-variant-text { color: var(--ant-color-text-secondary); }
 .ss-list > .ss-list-toolbar > .ls-plus.ant-btn { margin-inline-start: var(--ss-4); }
 .ls-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }

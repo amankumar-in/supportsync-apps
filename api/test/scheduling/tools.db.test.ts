@@ -81,7 +81,7 @@ describe.skipIf(!url)('calendar tools', () => {
 
   it('says how many visits of a series fit the authorization, and what happens without a 31st', async () => {
     const who = await member('Aspen'); const payer = (await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' })).id;
-    const auth = (await make('authorization', { member_id: who, payer_id: payer, status: 'approved', start_date: '2027-05-01', end_date: '2027-06-30', units_authorized: 5, units_used: 1 })).id;
+    const auth = (await make('authorization', { member_id: who, payer_id: payer, status: 'approved', start_date: '2027-05-01', end_date: '2027-06-30', units_authorized: 5, units_used_prior: 1 })).id;
     await visit(6, 9, who, { authorization_id: auth });
     const check = (rrule: string, more = {}) => run(ana, 'check_series', { rrule, start_at: at(10, 9), end_at: at(10, 10), ...more });
     expect((await check('FREQ=WEEKLY;COUNT=12', { authorization_id: auth })).fit).toMatchObject({ visits: 3, last_day: '2027-05-24', stopped_by: 'units' });

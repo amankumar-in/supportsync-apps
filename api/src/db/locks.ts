@@ -26,6 +26,7 @@ export const LOCKS = {
   keys: 81617,
   'kept files': 81618,
   'own domains': 81614,
+  'kept facts': 81619,
   'email logging': 81615,
   'single sign-on': 81616,
 } as const;

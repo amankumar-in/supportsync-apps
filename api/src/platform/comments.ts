@@ -8,7 +8,8 @@ import type { Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { notify, registerNotificationEvent } from '../modules/messaging/notify.js';
 import { defineAction } from './actions.js';
-import { getRecord, visibleIds } from './engine.js';
+import { getRecord } from './engine.js';
+import { opensRecord } from './opens.js';
 import type { RecordRow } from './types.js';
 
 registerDdl(
@@ -39,10 +40,8 @@ export async function parentOf(ctx: Ctx, id: string, object: string, recordId: s
 /** Tells the writer of the note and whoever answered before, once each. The notice says nothing of what was written. */
 export async function tellReplied(ctx: Ctx, parentId: string, label: string, record: RecordRow, object: string, told: string[] = []): Promise<void> {
   const people = await query<{ user_id: string }>(`select distinct user_id from activity where agency_id = $1 and (id = $2 or parent_id = $2) and user_id is not null and deleted_at is null`, [ctx.agency.id, parentId]);
-  const { ctxForUser } = await import('../modules/reports/store.js');
   for (const { user_id: id } of people) {
-    if (id === ctx.user.id || told.includes(id)) continue; const theirs = await ctxForUser(ctx.agency.id, id);
-    if (!theirs?.can(`${object}.view`) || !(await visibleIds(theirs, object, [record.id])).has(record.id)) continue;
+    if (id === ctx.user.id || told.includes(id) || !(await opensRecord(ctx.agency.id, id, object, record.id))) continue;
     await notify(ctx.agency.id, id, { event: 'record.reply', kind: 'message', title: `${ctx.user.name} replied to a note`, body: `${label}: ${String(record._name ?? record.number ?? '')}`, link: `/o/${object}/${record.id}` });
   }
 }
