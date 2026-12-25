@@ -1,5 +1,6 @@
 // Payer money that has to go back: the list by return-by date, and one case worked in order. The notice is written, a second person approves the
 // notice and the return, and the return is recorded with its proof. The agency sends the notice and the money itself.
+import { useOpened } from '../../lib/opened';
 import { AiText } from '../ai/AiText';
 import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
@@ -50,10 +51,11 @@ export function OverpaymentsPage() {
 interface CaseValues { amount: number; payer_id: string; cause?: string | null; claim_id?: string | null; member_id?: string | null; identified_on: string; return_by?: string | null; assignee_id?: string | null; notes?: string | null }
 /** What the case is about. The notice, both approvals and the return have their own steps, so they are not asked for here. */
 function CaseForm({ c, onClose, onSaved }: { c?: RecordRow; onClose: () => void; onSaved: (id: string) => void }) {
+  const asOpened = useOpened(c);
   const v = (k: string) => (c?.[k] as string | null | undefined) ?? undefined; const settled = Boolean(c?.approved_by);
   const save = async (values: CaseValues) => {
     const json = Object.fromEntries(Object.entries(values).map(([k, x]) => [k, x === undefined || x === '' ? null : x])); if (settled) { delete json.amount; delete json.payer_id; } if (!c && !json.return_by) delete json.return_by;
-    const saved = await api<RecordRow>(c ? `/api/o/overpayment_case/${c.id}` : '/api/o/overpayment_case', { ...(c ? { method: 'PATCH' } : {}), json: c ? json : { status: 'open', ...json } }); onSaved(saved.id);
+    const saved = await api<RecordRow>(c ? `/api/o/overpayment_case/${c.id}` : '/api/o/overpayment_case', { ...(c ? { method: 'PATCH' } : {}), json: c ? asOpened(json) : { status: 'open', ...json } }); onSaved(saved.id);
   };
   return (
     <FormDialog<CaseValues> wide title={c ? `Edit ${String(c.number)}` : 'New overpayment'} ok={c ? 'Save' : 'Add overpayment'} about={settled ? 'The return is approved, so the amount and the payer stay as they are.' : undefined} onClose={onClose} onSave={save}

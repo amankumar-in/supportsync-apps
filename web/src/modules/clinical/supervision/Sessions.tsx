@@ -1,4 +1,5 @@
 // Supervision session notes: write, sign (supervisor), acknowledge (staff member), and each person's log with hours counted.
+import { useOpened } from '../../../lib/opened';
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography, type SelectProps } from 'antd';
 import { Section, Status } from '../../../ui/Page';
@@ -31,6 +32,7 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(creating);
+  const asOpened = useOpened(session, editing);
   const open = creating || Boolean(session);
   const signed = Boolean(session?.signed_at);
   const mine = !session || session.supervisor_id === meta.user.id || session.created_by === meta.user.id;
@@ -69,7 +71,7 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
     setSaving(true);
     try {
       const saved = session
-        ? await api<RecordRow>(`/api/o/supervision_session/${session.id}`, { method: 'PATCH', json: body })
+        ? await api<RecordRow>(`/api/o/supervision_session/${session.id}`, { method: 'PATCH', json: asOpened(body) })
         : together && supervisees
           // One request for the whole group: all notes are saved or none, so saving again never doubles one.
           ? await (async () => { const { ids } = await act<{ ids: string[] }>('record_group_supervision', { supervisee_ids: supervisees, session: body }); return api<RecordRow>(`/api/o/supervision_session/${ids.at(-1)!}`); })()
