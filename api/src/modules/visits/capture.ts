@@ -85,7 +85,7 @@ export async function tagsOf(agencyId: string, members: Person[], episodeId: str
 
 /** Who may agree for this member. A child or a represented adult is recorded only on their representative's recorded authority and consent. */
 async function basisStop(agency: AgencyRow, m: Person, today: string): Promise<Stop | null> {
-  const to = `/o/member/${m.id}?tab=consents`;
+  const to = `/o/member/${m.id}?tab=chart-consents`;
   const dob = toDay(m.date_of_birth);
   if (!dob) return { key: 'basis', text: 'The member’s date of birth is not on file, so it is not known who may agree to recording.', to: `/o/member/${m.id}` };
   const minor = ageOn(dob, today) < 18;
@@ -94,7 +94,7 @@ async function basisStop(agency: AgencyRow, m: Person, today: string): Promise<S
     `select is_guardian, may_sign, authority_basis, authority_verified_on::text, valid_until::text, revoked_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [agency.id, m.id]);
   const live = helpers.filter((h) => (!h.revoked_on || h.revoked_on > today) && (!h.valid_until || h.valid_until >= today));
   if (!minor && !live.some((h) => h.is_guardian)) return null;
-  if (!live.some((h) => h.may_sign && h.authority_basis?.trim() && h.authority_verified_on)) return { key: 'basis', text: `${minor ? 'The member is under 18' : 'The member has a legal guardian'}, and no representative with checked authority to sign is on file.`, to: `/o/member/${m.id}?tab=contacts` };
+  if (!live.some((h) => h.may_sign && h.authority_basis?.trim() && h.authority_verified_on)) return { key: 'basis', text: `${minor ? 'The member is under 18' : 'The member has a legal guardian'}, and no representative with checked authority to sign is on file.`, to: `/o/member/${m.id}?tab=relationships` };
   if (!(await consentInForce(agency.id, m.id, 'recording', today))) return { key: 'basis', text: 'The representative’s consent to recording is not on file.', to };
   return null;
 }
@@ -146,7 +146,7 @@ export async function dictationStops(agency: AgencyRow, memberId: string | null,
   if (who.roleId && settings.capture.except.notes.roles.includes(who.roleId)) out.push({ key: 'role', text: `${NAMES.notes} is turned off for your role.` }); if (!memberId) return out;
   const [m] = await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [memberId, agency.id]); if (!m) return [{ key: 'member', text: 'That member is not on file.' }];
   const paused = await memberPaused(agency.id, m.id, 'notes'); if (paused) out.push({ key: 'switch', text: paused, to: null });
-  if ((await aiChoice(agency, m.id)).state === 'declined') out.push({ key: 'ai_consent', text: 'The member said no to AI note-taking.', to: `/o/member/${m.id}?tab=consents` });
+  if ((await aiChoice(agency, m.id)).state === 'declined') out.push({ key: 'ai_consent', text: 'The member said no to AI note-taking.', to: `/o/member/${m.id}?tab=chart-consents` });
   const closed = (await tagsOf(agency.id, [m], null, null)).filter((t) => { const a = settings.capture.tags[t]; return !a?.ai || (t === 'part2' && !a.lawyer); }); if (closed.length) out.push({ key: 'sensitive', text: who.seesTags ? `The Privacy Officer has not allowed this for: ${closed.map((t) => TAGS[t]).join(', ')}.` : 'AI can’t be used for this member. Write the note yourself.' });
   return out;
 }
@@ -171,7 +171,7 @@ export async function sessionGate(agency: AgencyRow, visit: VisitRow, who: Asker
     for (const [k, feature] of [['transcription', 'transcripts'], ['notes', 'notes']] as const) { const paused = await memberPaused(agency.id, m.id, feature); if (paused) out[k].push({ key: 'switch', text: paused, to: null }); }
     const basis = await basisStop(agency, m, today); if (basis) for (const k of CAPTURES) out[k].push(basis);
     const choice = await aiChoice(agency, m.id);
-    if (choice.state !== 'agreed') for (const k of ['transcription', 'notes'] as const) out[k].push({ key: 'ai_consent', text: choice.state === 'declined' ? 'The member said no to AI note-taking.' : 'The member’s consent to AI note-taking is not on file.', to: `/o/member/${m.id}?tab=consents` });
+    if (choice.state !== 'agreed') for (const k of ['transcription', 'notes'] as const) out[k].push({ key: 'ai_consent', text: choice.state === 'declined' ? 'The member said no to AI note-taking.' : 'The member’s consent to AI note-taking is not on file.', to: `/o/member/${m.id}?tab=chart-consents` });
   }
   if (visit.private) for (const k of CAPTURES) out[k].push({ key: 'private', text: 'End-to-end encryption is on, so this session can’t be recorded, captioned, or transcribed.' });
   const no = visit.capture_declined;
