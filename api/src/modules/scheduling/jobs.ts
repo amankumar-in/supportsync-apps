@@ -63,17 +63,25 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
   const rows = await loadRows(agency.id, at, to, { where: `t.status in ('requested', 'scheduled', 'confirmed') and coalesce(t.external_source, '') <> 'ical' and not (t.kind = 'out_of_office')` });
   const { instances } = await expandRows(agency.id, rows, at, to, agency.timezone);
   const emails = new Map<string, { name: string; email: string }>();
+  const gone = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'deactivated'`, [agency.id])).map((m) => m.user_id));
   for (const instance of instances) {
     if (instance.start <= at) continue;
     const row = instance.row;
     const type = row.appointment_type_id ? types.get(row.appointment_type_id) : undefined;
     const reminders = resolveReminders(row, calendars.get(row.calendar_id), type?.default_reminders, settings.member_reminders);
     const occurrence = instance.key && !instance.exception ? instance.key : 'single';
+    // Nobody on the visit can come: the staff member has left and no other staff member is on it.
+    const nobody = Boolean(row.staff_id && gone.has(row.staff_id) && !(row.attendees ?? []).some((a) => a.user_id && a.rsvp !== 'no' && !gone.has(a.user_id)));
     for (const reminder of reminders) {
       const due = instance.start.getTime() - reminder.minutes * 60000;
       // Not due yet, or the entry was made after the reminder time had already passed.
       if (due > at.getTime() || row.created_at.getTime() > due + 60000) continue;
       const tag = `${reminder.minutes}:${reminder.channel}:${reminder.audience}`;
+      // The member is not reminded of such a visit. The reminder is not marked as handled, so it goes once somebody is given the visit; from the day before, the task to hand the work over is urgent.
+      if (reminder.audience === 'member' && nobody) {
+        if (instance.start.getTime() - at.getTime() <= 86_400_000) await query(`update o_task set priority = 'urgent', updated_at = $3 where agency_id = $1 and source_key like $2 and priority is distinct from 'urgent' and deleted_at is null and status not in ('done', 'cancelled')`, [agency.id, `handover:${row.staff_id}:%`, at]);
+        continue;
+      }
       if (reminder.channel === 'call') {
         if (reminder.audience !== 'member' || !row.member_id || voiceMode(agency) === 'off') continue;
         if (!(await claim(agency.id, row.id, occurrence, tag, `member:${row.member_id}`, 'handled'))) continue;
