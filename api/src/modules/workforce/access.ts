@@ -227,6 +227,7 @@ async function joined(inv: OpenInvitation, user: { id: string; name: string }, s
   const at = now(); await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and channel = 'join' and used_at is null`, [user.id, at]);
   await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
   await ensureProfiles(inv.agency_id); await audit({ agencyId: inv.agency_id, userId: user.id, userName: user.name, action: 'setup', object: 'user', recordId: user.id, summary });
+  await (await import('./service.js')).syncAssignments(await (await import('../workflow/store.js')).systemCtx(inv.agency_id), user.id).catch(logFailure('Assigning the training of a new person'));
   await (await import('./clearance-actions.js')).tellIfNotCleared(inv.agency_id, user.id).catch(logFailure('Telling who can clear a new person'));
 }
 

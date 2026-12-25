@@ -77,7 +77,10 @@ defineAction({
     // Who records what is missing, so that the person knows whom to ask.
     const [recorder] = await ableTo(ctx.agency.id, 'credentialing.manage', { first: ['agency_admin'], not: i.user_id });
     const [named] = recorder ? await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, recorder]) : [];
-    return { recordedBy: named?.name ?? null, ...forViewer(c, i.user_id === ctx.user.id || ctx.can('workforce.hr')), mayOverride: ctx.can('credentialing.manage') && i.user_id !== ctx.user.id };
+    // Only a course that is assigned can be taken: without one the page would say that there is nothing to do.
+    const course = await query(`select 1 from o_training_assignment a join o_training_course c on c.id = a.course_id and c.agency_id = a.agency_id
+      where a.agency_id = $1 and a.user_id = $2 and c.category = 'hipaa_privacy_and_security' and a.status in ('assigned', 'in_progress') and a.deleted_at is null limit 1`, [ctx.agency.id, i.user_id]);
+    return { recordedBy: named?.name ?? null, canTake: course.length > 0, ...forViewer(c, i.user_id === ctx.user.id || ctx.can('workforce.hr')), mayOverride: ctx.can('credentialing.manage') && i.user_id !== ctx.user.id };
   },
 });
 
