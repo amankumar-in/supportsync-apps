@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { emailArrives } from '../modules/messaging/channel.js';
 import { phoneText } from '../lib/words.js';
 import { button, hello, mailIn, small } from '../modules/messaging/mail.js';
 import { messagingSettings } from '../modules/messaging/settings.js';
@@ -366,7 +367,7 @@ export async function portalRoutes(app: FastifyInstance) {
         body: quiet ? quiet.body : mailIn('en', 'Set up your account', hello(null), `Your online account with ${ctx.agency.name} is ready. To start using it, choose a password.`, button('Set up your account', url, true),
           small(`This link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you didn’t expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${phoneText(ctx.agency.phone)}` : ''}.`)),
       });
-      emailed = true;
+      emailed = await emailArrives(ctx.agency.id);
     }
     // By text only with the member's or helper's agreement on record for that number; the send rules check it and say why not (PORT-014).
     let texted = false; let not_texted: string[] = [];

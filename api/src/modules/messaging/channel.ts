@@ -11,4 +11,6 @@ export async function channelOf(agencyId: string, channel: 'sms' | 'email'): Pro
   const [lost] = await query<{ why: string | null }>(`select why from msg_connection where agency_id = $1 and channel = $2 and not connected`, [agencyId, channel]);
   return lost ? { ...s, connected: false, message: `${word} lost its connection. ${lost.why ?? 'It no longer answers.'}` } : s;
 }
+/** Whether an email of this agency really arrives. Where it does not, a screen hands over the link instead of saying that one was emailed. */
+export const emailArrives = async (agencyId: string) => (await channelOf(agencyId, 'email').then((c) => c.connected && c.mode === 'live'));
 export const channelsOf = (agencyId: string) => Promise.all([channelOf(agencyId, 'sms'), channelOf(agencyId, 'email')]);

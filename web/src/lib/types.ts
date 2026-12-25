@@ -45,6 +45,7 @@ export interface Meta {
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; based_on?: string | null; name: string; record_access: string; /** Supervised: never prints, downloads or exports. */ trainee?: boolean };
+  /** An email of this agency really arrives: false in a demo or without a connection. */ emailArrives?: boolean;
   /** Why member records are closed to this person (clearance to work with members). */ notCleared?: string | null;
   /** Times in which staff worked without the system (platform/AfterOutage.tsx). */ outages?: Array<{ from: string; to: string }>;
   permissions: string[];

@@ -79,7 +79,8 @@ defineAction({
     await query(`insert into referrer_status_send (agency_id, referral_id, sent_to, token_hash, sent_by, sent_at, expires_at) values ($1,$2,$3,$4,$5,$6,$7)`, [ctx.agency.id, r.id, to, hash(token), ctx.user.id, at, expires]);
     await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to, kind: 'referrer_status', at, subject: 'An update about your referral', body: mailIn('en', 'An update about your referral', `Thank you for your referral to ${ctx.agency.name}. There is an update on where it stands.`, button('View update', `${publicBaseUrl()}/referral-status/${token}`, true), small(`This link works for ${days} days.`)) });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'send', object: 'referral', recordId: r.id, summary: 'Sent the referral status to the referrer', ip: ctx.ip });
-    return { sent_to: to };
+    // Where no email arrives, the link is handed over by hand.
+    return await emailArrives(ctx.agency.id) ? { sent_to: to } : { sent_to: to, link: `${publicBaseUrl()}/referral-status/${token}` };
   },
 });
 

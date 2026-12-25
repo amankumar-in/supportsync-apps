@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { emailArrives } from '../modules/messaging/channel.js';
 import { releasedFor } from '../modules/platform-console/switches.js';
 import { recentOutages } from '../modules/compliance/outages.js';
 import { isTrainee } from './staff-roles.js';
@@ -156,6 +157,7 @@ export async function platformRoutes(app: FastifyInstance) {
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
+      emailArrives: await emailArrives(ctx.agency.id),
       role: { ...ctx.role, trainee: isTrainee(ctx) },
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends, setup: ctx.support.setup === true } } : {}),
       notCleared: ctx.notCleared ?? null,
