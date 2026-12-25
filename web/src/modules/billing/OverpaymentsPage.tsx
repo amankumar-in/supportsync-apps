@@ -84,7 +84,7 @@ export function OverpaymentPage() {
 }
 
 function Case({ c }: { c: RecordRow }) {
-  const { can, meta } = useMeta(); const alone = useAlone(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'notice' | 'return' | 'edit' | null>(null); const [busy, setBusy] = useState(false);
+  const { can, meta } = useMeta(); const alone = useAlone(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'notice' | 'return' | 'edit' | null>(null); const [busy, setBusy] = useState(false);
   const items = useBilling<{ items: Array<{ key: string; label: string }> }>(['overpayment-notice-items'], '/overpayments/notice-items', { staleTime: 3_600_000 }).data?.items ?? [];
   const open = isOpen(c); const canEdit = can('overpayment_case.edit') && open; const canApprove = (can('billing.write_off') || can('setup.agency')) && open; const checked = Array.isArray(c.notice_checklist) ? (c.notice_checklist as string[]) : []; const missing = items.filter((i) => !checked.includes(i.key)); const written = Boolean(c.reason_sent) && items.length > 0 && !missing.length;
   const mine = c.approved_by === meta.user.id && !alone;
@@ -99,7 +99,7 @@ function Case({ c }: { c: RecordRow }) {
   return (
     <Page>
       <Head tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={open ? left(c) : size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
-        actions={<><MoreActions items={[...(canEdit && at > 0 ? [{ key: 'notice', label: 'Change notice', onClick: () => setAsk('notice') }] : []), ...(canEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }] : []), { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('overpayment_case', c.id)) }]} />{main}</>} />
+        actions={<><MoreActions items={[...(canEdit && at > 0 ? [{ key: 'notice', label: 'Change notice', onClick: () => setAsk('notice') }] : []), ...(canEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }] : [])]} />{main}</>} />
       <Stages label="Steps of the return" at={at} items={[{ key: 'write', label: 'Write notice' }, { key: 'notice', label: 'Approve notice' }, { key: 'return', label: 'Approve return' }, { key: 'back', label: 'Refund payer' }]} />
       <Notice of={[nobody, late && { tone: 'bad', title: `This was to be returned by ${formatDate(c.return_by)}` }, open && !main && (at === 1 || at === 2) && { tone: 'info', title: `Waiting for a second person to approve the ${at === 1 ? 'notice' : 'return'}`, why: 'Someone who can approve write-offs, or an administrator.' }, open && at === 3 && mine && { tone: 'info', title: 'Waiting for another person to record the return', why: 'You approved it, so another user who posts payments must record the return.' }]} />
       <Columns side={<Side title="Overpayment"><Facts items={[
