@@ -145,34 +145,32 @@
 .cs-auth-files { display: flex; flex-direction: column; gap: var(--ant-margin-xs); max-height: 40vh; overflow: auto; }
 
 /* The Overview of a person: the next step, the facts of the day as one strip, what is coming, the team. Panels on the paper, nothing in a box of its own inside one. */
-.ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); }
+.ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .ov .pg-lead { margin: 0; padding: 0; border: 0; }
-.ov-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--ss-16) var(--ss-24); margin: 0; padding: var(--ss-16) var(--ss-24); }
+.ov-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--ss-16) var(--ss-24); margin: 0; padding: var(--ss-16) 0 var(--ss-16); border-top: 0; }
 .ov-now > div { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .ov-now dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ov-now dd { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
 .ov-now dd.is-late, .ov-date.is-late { color: var(--ss-bad); }
 .ov-now dd.ov-note { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; line-height: 18px; }
 .ov-rows, .ov-team { list-style: none; margin: 0; padding: 0; }
-.ov-rows li { display: flex; align-items: center; gap: var(--ss-16); min-height: var(--ss-row); padding: var(--ss-8) var(--ss-24); border-top: 1px solid var(--ss-line); }
+.ov-rows li { display: flex; align-items: center; gap: var(--ss-16); min-height: 44px; padding: 6px 0; border-top: 1px solid var(--ss-line); }
 .ov-rows li:first-child { border-top: 0; }
 .ov-what { display: grid; flex: 1; min-width: 0; line-height: 20px; }
 .ov-what > :first-child { color: var(--ss-ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-what small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
 .ov-date { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ov-none { margin: 0; padding: var(--ss-8) var(--ss-24) var(--ss-16); color: var(--ant-color-text-secondary); }
-.ov-all { display: block; padding: var(--ss-12) var(--ss-24); border-top: 1px solid var(--ss-line); }
+.ov-none { margin: 0; padding: var(--ss-8) 0 var(--ss-16); color: var(--ant-color-text-secondary); }
+.ov-all { display: inline-block; padding: var(--ss-8) 0; }
 .ov-team { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--ss-12) var(--ss-24); }
 .ov-team li { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
 .ov-seat { display: grid; place-items: center; flex: none; width: var(--ss-face); height: var(--ss-face); border: 1px dashed var(--ant-color-border); border-radius: var(--ss-radius-pill); color: var(--ant-color-text-tertiary); }
 .ov-stack, .ov-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
 .ov-facts { margin-bottom: var(--ss-24); }
 .ov-facts > :is(.pg-stages, .pg-folds, .pg-facts) { margin: 0; }
-.ov + .rc-parts { margin-top: var(--ss-16); }
+.ov-now dd { font-size: var(--ss-text-section); }
+.ov-team { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 600px) {
-  .ov { gap: var(--ss-8); }
-  .ov-now { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--ss-16); }
-  .ov-rows li, .ov-none, .ov-all { padding-inline: var(--ss-16); }
+  .ov-now { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-what > :first-child { white-space: normal; }
-  .ov + .rc-parts { margin-top: var(--ss-8); }
 }
