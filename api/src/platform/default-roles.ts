@@ -95,6 +95,8 @@ export function permissionsFor(template: RoleTemplate): string[] {
   if (exportsHealth([...out])) out.add('lead.export_health');
   // Who works on tasks assigns, completes and cancels them, until an agency takes one of these away (TASK-241).
   if (out.has('task.edit')) for (const permission of TASK_ACTIONS) out.add(permission);
+  // Billing works its own tasks and its team's; what others have to do is theirs to change.
+  if (out.has('task.edit') && template.key !== 'billing_specialist') out.add('task.edit_others');
   // Somebody in training and an auditor only look and work: they take nothing out and decide nothing.
   if (!['trainee', 'auditor'].includes(template.key)) for (const right of rightsBeside([...out], allObjects())) out.add(right);
   if (template.key !== 'auditor') for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME]) out.add(permission);
