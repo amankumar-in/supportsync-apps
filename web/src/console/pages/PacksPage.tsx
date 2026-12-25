@@ -1,5 +1,6 @@
 // Setup packs: a versioned copy of an agency's configuration that can be compared with another agency, installed and taken back.
 // Precedents: Salesforce change sets (validate, then deploy) and GitHub's compare view (what is added and changed, by file).
+import { Notice } from '../../ui/Page';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Collapse, Drawer, Dropdown, Form, Input, Modal, Radio, Select, Space, Tabs, Typography, Upload } from 'antd';
 import { useState } from 'react';
@@ -18,7 +19,7 @@ interface Count { key: string; label: string; count: number }
 interface Pack { id: string; key: string; name: string; description: string | null; kind: 'pack' | 'template' | 'starter'; latest: number | null; installs: number; latestAt: string | null; contents: Count[] }
 export interface Install { id: string; pack_id: string; pack_name: string; version: number; agency_id: string; agency_name: string; status: 'applied' | 'rolled_back' | 'partly_rolled_back'; summary: { added?: number; changed?: number; skipped?: Array<{ section: string; label: string; reason: string }> }; items: number; installed_at: string; installed_by_name: string | null; rolled_back_at: string | null; rolled_back_by_name: string | null }
 interface Agency { id: string; name: string; status: string; kindLabel: string }
-interface Data { packs: Pack[]; agencies: Agency[]; installs: Install[] }
+interface Data { refused?: Array<{ name: string; reason: string }>; packs: Pack[]; agencies: Agency[]; installs: Install[] }
 interface Detail { pack: Pack; versions: Array<{ id: string; version: number; notes: string | null; source: string | null; created_at: string; created_by_name: string | null; contents: Count[]; leftOut: Array<{ label: string; reason: string }>; items: Record<string, Array<{ key: string; label: string }>> }>; installs: Install[] }
 interface Section { section: string; label: string; added: number; changed: number; unchanged: number; blocked: number; wouldRemove: Array<{ key: string; label: string }>; items: Array<{ key: string; label: string; change: 'added' | 'changed' | 'unchanged'; fields: Array<{ path: string; from: unknown; to: unknown }>; problems: string[]; warnings: string[]; mapping: string[] }> }
 interface Preview { agency: { id: string; name: string }; version: number; sections: Section[]; totals: { added: number; changed: number; blocked: number; wouldRemove: number }; token: string; nothingToDo: boolean }
@@ -33,6 +34,7 @@ export function PacksPage() {
     <Page>
       <PageHead title="Setup packs" actions={<Space><Upload showUploadList={false} accept=".json" beforeUpload={(f) => { void read(f); return false; }}><Button icon={<Icon name="upload" />}>Upload</Button></Upload><Button type="primary" icon={<Icon name="plus" />} onClick={() => setMake(true)}>New pack</Button></Space>} />
       <QueryState query={query}>{(d) => <>
+        <Notice of={(d.refused ?? []).map((r) => ({ tone: 'warn' as const, title: `${r.name} cannot be shown`, why: r.reason }))} />
         <Tabs activeKey={tab} onChange={(t) => setParams(t === 'packs' ? {} : { tab: t }, { replace: true })} items={[
           { key: 'packs', label: `Packs (${d.packs.length})`, children: <DataTable<Pack> cards={['Type', 'Version', 'Agencies', 'Contents']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: (p) => setOpen(p.id) }} dataSource={d.packs} columns={[{ title: 'Pack', render: (_, p) => <><strong>{p.name}</strong>{p.description && <div><Typography.Text type="secondary">{p.description}</Typography.Text></div>}</> }, { title: 'Type', responsive: ['sm'], render: (_, p) => KIND[p.kind] }, { title: 'Version', align: 'right', dataIndex: 'latest' }, { title: 'Contents', responsive: ['lg'], render: (_, p) => p.contents.map((c) => `${c.label} (${c.count})`).join(', ') }, { title: 'Agencies', align: 'right', dataIndex: 'installs' }, { title: 'Last version', responsive: ['md'], render: (_, p) => formatDateTime(p.latestAt) }]} /> },
           { key: 'installs', label: `Installs (${d.installs.length})`, children: <InstallTable rows={d.installs} /> },

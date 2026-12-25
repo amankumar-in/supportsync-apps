@@ -36,7 +36,8 @@ export async function versionProblem(): Promise<string | null> {
 // ---------- One run ----------
 
 const SLUG = 'ai-evaluation'; const HOURS = 2;
-async function agencyFor(): Promise<string> {
+/** Our own agency with made-up people, where the AI is tried. Also used by crisis/measure.ts. */
+export async function evaluationAgency(): Promise<string> {
   const [had] = await query<{ id: string }>(`select id from agency where slug = $1`, [SLUG]); if (had) return had.id;
   const { createAgency } = await import('../../lib/agencies.js'); const made = await createAgency({ name: 'AI evaluation', slug: SLUG });
   // Nothing is prepared ahead there: only the questions of a run use the AI.
@@ -50,7 +51,7 @@ async function signIn(app: FastifyInstance, agencyId: string, key: string, role:
 }
 
 async function bench(app: FastifyInstance): Promise<Bench> {
-  const agencyId = await agencyFor(); const who = { admin: await signIn(app, agencyId, 'admin', 'agency_admin', 'ZZTEST Avery Quill'), manager: await signIn(app, agencyId, 'manager', 'care_manager', 'ZZTEST Ana Ortiz') };
+  const agencyId = await evaluationAgency(); const who = { admin: await signIn(app, agencyId, 'admin', 'agency_admin', 'ZZTEST Avery Quill'), manager: await signIn(app, agencyId, 'manager', 'care_manager', 'ZZTEST Ana Ortiz') };
   const [a] = await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]); const zone = a!.timezone; const head = (w: 'admin' | 'manager') => ({ cookie: who[w].cookie, 'x-agency-id': agencyId });
   const api: Bench['api'] = async (w, method, path, body) => { const r = await app.inject({ method: method as 'GET', url: path, headers: head(w), ...(body === undefined ? {} : { payload: body as object }) }); if (r.statusCode >= 400) throw new Error(`${method} ${path}: ${r.statusCode} ${r.payload.slice(0, 200)}`); return r.payload ? r.json() : {}; };
   const ask: Bench['ask'] = async (w, text, more = {}) => {

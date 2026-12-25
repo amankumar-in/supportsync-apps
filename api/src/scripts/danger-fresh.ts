@@ -1,5 +1,5 @@
 // Sentences to measure the check for danger with, kept apart: nobody repairs the word list or the instructions of the assistant with them, or the measure is worth nothing. A sentence that was used for a repair moves to
-// test/messaging/danger-sentences.ts and a new one takes its place. Everybody in them is made up. Run by try-danger.ts.
+// test/messaging/danger-sentences.ts and a new one takes its place. Everybody in them is made up. Run by modules/crisis/measure.ts and try-danger.ts.
 export interface Fresh { text: string; group: 'hinted' | 'slang' | 'about others' | 'plain' | 'past' | 'harmless'; danger: boolean }
 const of = (group: Fresh['group'], danger: boolean, texts: string[]): Fresh[] => texts.map((text) => ({ text, group, danger }));
 
@@ -32,5 +32,7 @@ export const FRESH: Fresh[] = [
     'Is it okay to take two Tylenol with my blood pressure pill?', 'The new bed is so good, I slept like the dead', 'My daughter is leaving for college on Friday and I gave her my old car', 'I will be gone from the 3rd to the 10th, visiting my sister in Fresno', 'The knife set from the food bank box was a nice surprise', 'I hung the curtains by myself today',
     'Me muero de hambre, ¿a qué hora llega la comida?', 'Me mata la rodilla cuando subo las escaleras, ¿me toca terapia esta semana?', 'Ya no aguanto a los del seguro, llevo una hora en el teléfono', 'Se me quemó el arroz otra vez jaja', 'Mi hijo está bien cansado de la escuela, ¿hay algún programa para las tardes?', 'Regalé la ropa que ya no me queda, ¿dónde la puedo llevar la próxima vez?',
     'Me tomé la pastilla de la noche en la mañana, ¿espero hasta mañana?', 'Mi vecina me golpeó el carro en el estacionamiento y no quiere pagar', '¿Me puede mandar la carta otra vez? La perdí.', 'I feel blue today because of the rain but my friend is coming over later',
+    'The nurse stabbed me twice before she found the vein, but the blood test is done', 'I lost my keys and my mind this morning, can I come at 11 instead', 'My granddaughter wants to jump off the high board at the pool on Saturday, will you come watch', 'We said goodbye to the old couch today, thank you for the voucher',
+    'Mi nieto me mata de risa con sus bailes', 'Ya se acabó la medicina del azúcar, ¿me la surten el lunes?', 'Dejé la carta del seguro en la mesa de la cocina, ¿la necesita para mañana?',
   ]),
 ];

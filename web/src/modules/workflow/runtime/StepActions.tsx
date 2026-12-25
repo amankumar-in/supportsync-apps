@@ -23,7 +23,7 @@ export function SentFields() {
   return <>
     <Form.Item name="sent" label="Answer" rules={[{ required: true, message: 'Answer is required.' }]}><Choose options={[{ value: 1, label: 'Yes, it was sent' }, { value: 0, label: 'Not yet' }]} /></Form.Item>
     <Form.Item noStyle shouldUpdate={(a: Values, b: Values) => a.sent !== b.sent}>{({ getFieldValue }) => getFieldValue('sent') === 1 && <>
-      <Form.Item name="on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput /></Form.Item>
+      <Form.Item name="on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput what="Date sent" max="today" /></Form.Item>
       <Form.Item name="confirmation" label="Confirmation number"><Input maxLength={500} /></Form.Item>
     </>}</Form.Item>
   </>;

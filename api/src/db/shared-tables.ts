@@ -29,6 +29,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   ref_icd10_all: ['read', 'Diagnosis codes of an edition'],
   guidance_source: ['read', 'Public guidance documents'],
   ai_evaluation: ['ways', 'Test runs of a version of the AI, with made-up people only'],
+  danger_measure: ['ways', 'How well each version of the check for danger did on made-up sentences: numbers only'],
   guidance_passage: ['read', 'Pages of public guidance documents'],
   plan_form_edition_check: ['everyone', 'Whether a plan has a newer edition of its form'],
   pf_rule: ['read', 'Which form each health plan asks for, and when'],

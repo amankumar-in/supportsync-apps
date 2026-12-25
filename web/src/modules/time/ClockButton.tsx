@@ -1,9 +1,9 @@
 // The clock in the header, for the people the agency chose and nobody else: one button that clocks in, or out. The server's clock decides the time.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal } from 'antd';
+import { App, Checkbox, Button, Form, Input, Modal } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { formatClock, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
@@ -36,18 +36,33 @@ export function ClockButton({ narrow }: { narrow?: boolean }) {
 
 /** A shift nobody ended. Pressing Clock out asks when it did; that is marked as entered by hand on the time card. */
 function MissingClockOut({ clock, onClose }: { clock: Running; onClose: () => void }) {
-  const { meta } = useMeta(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
+  const { meta } = useMeta(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
   const tz = meta.agency.timezone;
+  const picked = Form.useWatch('end', form) as { format: (f: string) => string } | undefined; const night = Form.useWatch('night', form) as boolean | undefined;
+  const before = Boolean(picked && at(clock.day, picked.format('HH:mm'), tz) <= clock.since!);
+  const ended = picked && (!before || night) ? at(before ? addDay(clock.day) : clock.day, picked.format('HH:mm'), tz) : null;
   const save = async (v: { end: { format: (f: string) => string }; reason: string }) => {
-    setBusy(true); setProblem(null); let end = at(clock.day, v.end.format('HH:mm'), tz); if (end <= clock.since!) end = at(addDay(clock.day), v.end.format('HH:mm'), tz);
-    try { await api('/api/time/clock/finish', { json: { end_at: end, reason: v.reason } }); void message.success('Clock-out saved'); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
+    // An end before the clock-in is a mistake until the person says it was the next day.
+    if (!ended) { form.setFields([{ name: 'end', errors: ['That is before you clocked in.'] }]); return; }
+    const end = ended;
+    const send = async (longOk: boolean): Promise<void> => {
+      setBusy(true); setProblem(null);
+      try { await api('/api/time/clock/finish', { json: { end_at: end, reason: v.reason, ...(longOk ? { long_ok: true } : {}) } }); void message.success('Clock-out saved'); onClose(); }
+      catch (e) {
+        // Longer than the agency's longest shift: the same question as on the time card.
+        if (e instanceof ApiError && e.code === 'long_shift') modal.confirm({ title: `${hm((Date.parse(end) - Date.parse(clock.since!)) / 60_000)} in one shift?`, content: e.message, okText: 'The hours are right', cancelText: 'Change them', onOk: () => void send(true) });
+        else setProblem(errorText(e));
+      } finally { setBusy(false); }
+    };
+    await send(false);
   };
   return (
     <Modal open title="Clock out" okText="Save" confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       <p>You clocked in on {formatDate(clock.day)} at {formatClock(clock.since)}. Enter when your shift ended.</p>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v as never)}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
-        <Form.Item name="end" label="End time" rules={[{ required: true, message: 'End time is required.' }]}><TimePicker use12Hours format="h:mm A" needConfirm={false} className="ss-full" /></Form.Item>
+        <Form.Item name="end" label="End time" extra={ended ? `${hm((Date.parse(ended) - Date.parse(clock.since!)) / 60_000)} since you clocked in` : undefined} rules={[{ required: true, message: 'End time is required.' }]}><TimePicker use12Hours format="h:mm A" needConfirm={false} className="ss-full" /></Form.Item>
+        {before && <Form.Item name="night" valuePropName="checked"><Checkbox>Ended the next day, {formatDate(addDay(clock.day))}</Checkbox></Form.Item>}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input maxLength={500} /></Form.Item>
       </Form>
     </Modal>

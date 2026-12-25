@@ -282,7 +282,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             );
           })()}
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
-          {!safety && <Typography.Title level={5}>Description</Typography.Title>}
+          {!safety && (editable || rich.replace(/<(?!img|table)[^>]*>|&nbsp;|\s/g, '') !== '') && <Typography.Title level={5}>Description</Typography.Title>}
           {safety ? null : editable ? (
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
               {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
@@ -292,7 +292,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             </div>
           ) : <RichTextView html={rich} />}
 
-          <Typography.Title level={5} className="ss-gap-top">Checklist {checklist.length > 0 && <Typography.Text type="secondary">{checklist.filter((c) => c.done).length}/{checklist.length}</Typography.Text>}</Typography.Title>
+          {(editable || checklist.length > 0) && <Typography.Title level={5} className="ss-gap-top">Checklist {checklist.length > 0 && <Typography.Text type="secondary">{checklist.filter((c) => c.done).length}/{checklist.length}</Typography.Text>}</Typography.Title>}
           <div className="tk-checklist">
             {checklist.map((c, i) => (
               <div key={c.id} className="tk-check-item">
@@ -312,7 +312,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             {editable && <Input size="small" prefix={<PlusOutlined />} placeholder="Add item" value={newItem} onChange={(e) => setNewItem(e.target.value)} onPressEnter={() => { if (newItem.trim()) { setChecklist([...checklist, { id: crypto.randomUUID(), text: newItem.trim(), done: false }]); setNewItem(''); } }} aria-label="Add checklist item" />}
           </div>
 
-          <Typography.Title level={5} className="ss-gap-top">Subtasks {(subtasks.data?.records.length ?? 0) > 0 && <Typography.Text type="secondary">{subtasks.data!.records.filter((x) => x.status === 'done').length}/{subtasks.data!.records.length}</Typography.Text>}</Typography.Title>
+          {(can('task.create') || (subtasks.data?.records.length ?? 0) > 0) && <Typography.Title level={5} className="ss-gap-top">Subtasks {(subtasks.data?.records.length ?? 0) > 0 && <Typography.Text type="secondary">{subtasks.data!.records.filter((x) => x.status === 'done').length}/{subtasks.data!.records.length}</Typography.Text>}</Typography.Title>}
           <div className="tk-subtasks">
             {((subtasks.data?.records ?? []) as unknown as TaskRow[]).map((s, i, all) => (
               <div key={s.id} className="tk-subtask">

@@ -33,6 +33,22 @@ end $ss$`);
 
 /** For a list of tasks written by hand, and the rule of the record type: leaves out work on a tagged case that this person is not approved for. */
 export function taskSeenSql(ctx: Ctx, alias: string, p: (value: unknown) => string): string {
+  const register = registerTaskSql(ctx, alias, p);
+  return register ? `(${taggedTaskSql(ctx, alias, p)}) and ${register}` : taggedTaskSql(ctx, alias, p);
+}
+
+/** Work on an incident, a grievance or a referral that has no member yet says what it is about in its own words. It is seen by who works on it, their supervisor and who works that register. */
+function registerTaskSql(ctx: Ctx, alias: string, p: (value: unknown) => string): string | null {
+  if (ctx.support) return null;
+  const compliance = `coalesce(${alias}.source, '') = 'Compliance'`;
+  const referral = `(coalesce(${alias}.source, '') = 'intake' or coalesce(${alias}.source_key, '') like 'referral%')`;
+  const closed = [...(ctx.can('compliance.manage') ? [] : [compliance]), ...(ctx.can('member.view') && ctx.can('referral.view') ? [] : [referral])];
+  if (!closed.length) return null;
+  const me = p(ctx.user.id);
+  return `(${alias}.member_id is not null or not (${closed.join(' or ')}) or ${alias}.assignee_id = ${me} or ${alias}.created_by = ${me} or exists (select 1 from o_staff_profile sp where sp.agency_id = ${alias}.agency_id and sp.user_id = ${alias}.assignee_id and sp.supervisor_id = ${me} and sp.deleted_at is null))`;
+}
+
+function taggedTaskSql(ctx: Ctx, alias: string, p: (value: unknown) => string): string {
   if (assistantScope()) return `coalesce(cardinality(${alias}.episode_tags), 0) = 0`;
   if (ctx.support) return `coalesce(${alias}.episode_tags, '{}') <@ ${p(ctx.support.tags)}::text[]`;
   // The same rules as `approvedTags`: a decision about the person counts before those about their roles, and every role they hold counts.

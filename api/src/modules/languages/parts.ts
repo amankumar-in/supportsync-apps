@@ -52,6 +52,7 @@ const LEFT_OUT: Record<string, string> = {
   'api/src/modules/languages/glossary.ts': 'The glossary',
   'api/src/modules/assistant/run.ts': 'Said to staff',
   'api/src/modules/ai/evaluation-cases.ts': 'A question a made-up staff member asks when a new AI version is tried',
+  'api/src/scripts/danger-fresh.ts': 'Made-up sentences that the danger check is measured with',
   'api/src/modules/immunizations/vxu.ts': 'Codes in a file to the state registry',
   'api/src/lib/nicknames.ts': 'Short forms of names, for finding a person',
   'api/src/modules/scheduling/demo-words.ts': 'Said to people who book a demo of the product, not to members',

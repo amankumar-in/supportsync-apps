@@ -6,6 +6,7 @@ import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
+import { act } from '../../../lib/act';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime, formatTime, agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -69,7 +70,10 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
     try {
       const saved = session
         ? await api<RecordRow>(`/api/o/supervision_session/${session.id}`, { method: 'PATCH', json: body })
-        : await (async () => { let last: RecordRow | null = null; for (const id of together && supervisees ? supervisees : [(values as { supervisee_id?: string }).supervisee_id]) last = await api<RecordRow>('/api/o/supervision_session', { json: { ...body, supervisee_id: id } }); return last!; })();
+        : together && supervisees
+          // One request for the whole group: all notes are saved or none, so saving again never doubles one.
+          ? await (async () => { const { ids } = await act<{ ids: string[] }>('record_group_supervision', { supervisee_ids: supervisees, session: body }); return api<RecordRow>(`/api/o/supervision_session/${ids.at(-1)!}`); })()
+          : await api<RecordRow>('/api/o/supervision_session', { json: { ...body, supervisee_id: (values as { supervisee_id?: string }).supervisee_id } });
       message.success(together && (supervisees?.length ?? 0) > 1 ? `${supervisees!.length} sessions saved` : 'Session saved');
       refresh();
       return saved;
@@ -155,7 +159,7 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
               : <Form.Item name="supervisee_id" label="Supervisee" dependencies={['counts_toward_hours']} rules={[{ required: true, message: 'Supervisee is required.' }, supervised]}><Select showSearch optionFilterProp="label" options={groups} /></Form.Item>}
             <Form.Item name="session_date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
             <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>
-            <Form.Item name="duration_minutes" label="Duration (minutes)" dependencies={['counts_toward_hours']} rules={counts ? [{ required: true, message: 'Duration is required.' }] : []}><InputNumber min={0} max={600} className="ss-full" inputMode="numeric" /></Form.Item>
+            <Form.Item name="duration_minutes" label="Duration (minutes)" dependencies={['counts_toward_hours']} rules={[...(counts ? [{ required: true, message: 'Duration is required.' }] : []), { type: 'number' as const, max: 600, message: 'A session can be at most 600 minutes.' }]}><InputNumber min={0} className="ss-full" inputMode="numeric" /></Form.Item>
             <Form.Item name="format" label="Format"><PicklistInput picklist="supervision_format" /></Form.Item>
             <Form.Item name="other_attendees" label="Other attendees" className="cls-form-wide"><Input maxLength={300} /></Form.Item>
             <Form.Item name="topics" label="Topics" className="cls-form-wide"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} /></Form.Item>
@@ -234,7 +238,7 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
       <Loadable query={query} rows={3}>
         {(data) => (
           <>
-            <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'supervision hours', value: data.hoursCounted }]} />
+            {data.sessions.length > 0 && <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'supervision hours', value: data.hoursCounted }]} />}
             <div className="cl-table"><DataTable opens={onOpen ? { run: (s) => onOpen(s.id) } : null} rowKey="id" size="small" columns={columns} cards={['Date', 'Supervisor']} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
           </>
         )}

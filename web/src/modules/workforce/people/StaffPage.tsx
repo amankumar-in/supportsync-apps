@@ -41,6 +41,7 @@ interface Profile {
 interface Work {
   caseload: { lead: number; backup: number; capacity: number | null; over: boolean };
   cases: Array<{ id: string; number: string; stage: string; member_id: string; member: string; program: string | null; next_contact_due: string | null; lead: boolean }>;
+  openTasks: number; upcoming: number;
   tasks: Array<{ id: string; subject: string; status: string; priority: string | null; due_date: string | null; member_id: string | null; member: string | null }>;
   appointments: Array<{ id: string; title: string | null; start_at: string; end_at: string | null; status: string | null; agency_status: string | null; member_id: string | null; member: string | null }>;
   visits: Array<{ id: string; title: string | null; status: string; outcome: string | null; started_at: string | null; start_at: string | null; member: string | null }>;
@@ -69,69 +70,85 @@ export function StaffPage() {
   const warned = [p.gates.schedule].filter((g) => g.allowed && g.message);
   const asked = params.get('tab') ?? 'work'; const tab = asked === 'training' ? 'credentials' : asked;
 
+  const anyWork = Boolean(w && (w.caseload.lead || w.caseload.backup || w.openTasks || w.upcoming || w.noteCounts.draft));
+  // A capacity on file shows the caseload at zero too: “0 of 35” is who a supervisor looks for.
+  const showsLead = Boolean(w && (w.caseload.lead > 0 || w.caseload.capacity !== null));
   const workTab = work.error ? <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and staff managers can view this work' }]} /> : !w ? <Skeleton active /> : (
     <div className="wf-stack">
-      <section className="wf-figures" aria-label="Workload">
-        <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{w.caseload.backup}</span><span className="wf-figure-label">Backup cases</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{w.tasks.length}</span><span className="wf-figure-label">Open tasks</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{w.appointments.length}</span><span className="wf-figure-label">Upcoming appointments</span></div>
-        <div className={`wf-figure${(w.noteCounts.draft ?? 0) > 0 ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{w.noteCounts.draft ?? 0}</span><span className="wf-figure-label">Unsigned notes</span></div>
-      </section>
-      <section aria-label="Caseload">
-        <Typography.Title level={5}>Caseload</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/episode/${r.id}` }} size="small" rowKey="id" dataSource={w.cases} pagination={w.cases.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No open cases' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Case', key: 'n', render: (_, r) => <Link to={`/o/episode/${r.id}`} className="ss-row-link">{r.number}</Link> },
-            { title: 'Member', key: 'm', render: (_, r) => <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> },
-            { title: 'Program', dataIndex: 'program' },
-            { title: 'Stage', key: 's', render: (_, r) => pick('episode_stage', r.stage) },
-            { title: 'Role', key: 'r', render: (_, r) => (r.lead ? 'Lead' : 'Backup') },
-            { title: 'Next contact due', key: 'd', render: (_, r) => (r.next_contact_due ? <span className={r.next_contact_due < p.today ? 'wf-late' : undefined}>{formatDate(r.next_contact_due)}</span> : '') },
-          ]} />
-      </section>
-      <section aria-label="Open tasks">
-        <Typography.Title level={5}>Open tasks</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/task/${r.id}` }} size="small" rowKey="id" dataSource={w.tasks} pagination={w.tasks.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} locale={{ emptyText: 'No open tasks' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Subject', key: 's', render: (_, r) => <Link to={`/o/task/${r.id}`} className="ss-row-link">{r.subject}</Link> },
-            { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
-            { title: 'Priority', key: 'p', render: (_, r) => pick('priority', r.priority) },
-            { title: 'Due date', key: 'd', render: (_, r) => (r.due_date ? <span className={r.due_date < p.today ? 'wf-late' : undefined}>{formatDate(r.due_date)}</span> : '') },
-            { title: 'Status', key: 'st', render: (_, r) => pick('task_status', r.status) },
-          ]} />
-      </section>
-      <section aria-label="Upcoming appointments">
-        <Typography.Title level={5}>Upcoming appointments</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/calendar_event/${r.id}` }} size="small" rowKey="id" dataSource={w.appointments} pagination={false} locale={{ emptyText: 'No upcoming appointments' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/o/calendar_event/${r.id}`} className="ss-row-link">{formatDateTime(r.start_at)}</Link> },
-            { title: 'Appointment', dataIndex: 'title' },
-            { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
-            { title: 'Status', key: 's', render: (_, r) => visitStatus(r).label },
-          ]} />
-      </section>
-      <section aria-label="Recent video visits">
-        <Typography.Title level={5}>Recent video visits</Typography.Title>
-        <DataTable opens={{ to: (r) => `/visits/${r.id}` }} size="small" rowKey="id" dataSource={w.visits} pagination={false} locale={{ emptyText: 'No video visits' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/visits/${r.id}`} className="ss-row-link">{formatDateTime(r.started_at ?? r.start_at)}</Link> },
-            { title: 'Visit', dataIndex: 'title' },
-            { title: 'Member', dataIndex: 'member' },
-            { title: 'Outcome', key: 'o', render: (_, r) => title(r.outcome ?? r.status) },
-          ]} />
-      </section>
-      <section aria-label="Recent notes">
-        <Typography.Title level={5}>Recent notes</Typography.Title>
-        <DataTable opens={{ to: (r) => `/notes/${r.id}` }} size="small" rowKey="id" dataSource={w.notes} pagination={false} locale={{ emptyText: 'No notes' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Note', key: 'n', render: (_, r) => <Link to={`/notes/${r.id}`} className="ss-row-link">{r.number}</Link> },
-            { title: 'Date of service', key: 'd', render: (_, r) => formatDate(r.service_date) },
-            { title: 'Type', key: 't', render: (_, r) => pick('note_type', r.type) },
-            { title: 'Member', dataIndex: 'member' },
-            { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'draft' ? 'warn' : 'none'}>{pick('note_status', r.status)}</Status> },
-          ]} />
-      </section>
+      {(anyWork || showsLead) && (
+        <section className="wf-figures" aria-label="Workload">
+          {showsLead && <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>}
+          {w.caseload.backup > 0 && <div className="wf-figure"><span className="wf-figure-value">{w.caseload.backup}</span><span className="wf-figure-label">Backup cases</span></div>}
+          {w.openTasks > 0 && <div className="wf-figure"><span className="wf-figure-value">{w.openTasks}</span><span className="wf-figure-label">Open tasks</span></div>}
+          {w.upcoming > 0 && <div className="wf-figure"><span className="wf-figure-value">{w.upcoming}</span><span className="wf-figure-label">Upcoming appointments</span></div>}
+          {(w.noteCounts.draft ?? 0) > 0 && <div className="wf-figure wf-figure-alert"><span className="wf-figure-value">{w.noteCounts.draft}</span><span className="wf-figure-label">Unsigned notes</span></div>}
+        </section>
+      )}
+      {!anyWork && <p className="wf-none">No open work</p>}
+      {w.cases.length > 0 && (
+        <section aria-label="Caseload">
+          <Typography.Title level={5}>Caseload</Typography.Title>
+          <DataTable opens={{ to: (r) => `/o/episode/${r.id}` }} size="small" rowKey="id" dataSource={w.cases} pagination={w.cases.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
+            columns={[
+              { title: 'Case', key: 'n', render: (_, r) => <Link to={`/o/episode/${r.id}`} className="ss-row-link">{r.number}</Link> },
+              { title: 'Member', key: 'm', render: (_, r) => <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> },
+              { title: 'Program', dataIndex: 'program' },
+              { title: 'Stage', key: 's', render: (_, r) => pick('episode_stage', r.stage) },
+              { title: 'Role', key: 'r', render: (_, r) => (r.lead ? 'Lead' : 'Backup') },
+              { title: 'Next contact due', key: 'd', render: (_, r) => (r.next_contact_due ? <span className={r.next_contact_due < p.today ? 'wf-late' : undefined}>{formatDate(r.next_contact_due)}</span> : '') },
+            ]} />
+        </section>
+      )}
+      {w.tasks.length > 0 && (
+        <section aria-label="Open tasks">
+          <Typography.Title level={5}>Open tasks</Typography.Title>
+          <DataTable opens={{ to: (r) => `/o/task/${r.id}` }} size="small" rowKey="id" dataSource={w.tasks} pagination={w.tasks.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
+            columns={[
+              { title: 'Subject', key: 's', render: (_, r) => <Link to={`/o/task/${r.id}`} className="ss-row-link">{r.subject}</Link> },
+              { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
+              { title: 'Priority', key: 'p', render: (_, r) => pick('priority', r.priority) },
+              { title: 'Due date', key: 'd', render: (_, r) => (r.due_date ? <span className={r.due_date < p.today ? 'wf-late' : undefined}>{formatDate(r.due_date)}</span> : '') },
+              { title: 'Status', key: 'st', render: (_, r) => pick('task_status', r.status) },
+            ]} />
+        </section>
+      )}
+      {w.appointments.length > 0 && (
+        <section aria-label="Upcoming appointments">
+          <Typography.Title level={5}>Upcoming appointments</Typography.Title>
+          <DataTable opens={{ to: (r) => `/o/calendar_event/${r.id}` }} size="small" rowKey="id" dataSource={w.appointments} pagination={w.appointments.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
+            columns={[
+              { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/o/calendar_event/${r.id}`} className="ss-row-link">{formatDateTime(r.start_at)}</Link> },
+              { title: 'Appointment', dataIndex: 'title' },
+              { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
+              { title: 'Status', key: 's', render: (_, r) => visitStatus(r).label },
+            ]} />
+        </section>
+      )}
+      {w.visits.length > 0 && (
+        <section aria-label="Recent video visits">
+          <Typography.Title level={5}>Recent video visits</Typography.Title>
+          <DataTable opens={{ to: (r) => `/visits/${r.id}` }} size="small" rowKey="id" dataSource={w.visits} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
+            columns={[
+              { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/visits/${r.id}`} className="ss-row-link">{formatDateTime(r.started_at ?? r.start_at)}</Link> },
+              { title: 'Visit', dataIndex: 'title' },
+              { title: 'Member', dataIndex: 'member' },
+              { title: 'Outcome', key: 'o', render: (_, r) => title(r.outcome ?? r.status) },
+            ]} />
+        </section>
+      )}
+      {w.notes.length > 0 && (
+        <section aria-label="Recent notes">
+          <Typography.Title level={5}>Recent notes</Typography.Title>
+          <DataTable opens={{ to: (r) => `/notes/${r.id}` }} size="small" rowKey="id" dataSource={w.notes} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
+            columns={[
+              { title: 'Note', key: 'n', render: (_, r) => <Link to={`/notes/${r.id}`} className="ss-row-link">{r.number}</Link> },
+              { title: 'Date of service', key: 'd', render: (_, r) => formatDate(r.service_date) },
+              { title: 'Type', key: 't', render: (_, r) => pick('note_type', r.type) },
+              { title: 'Member', dataIndex: 'member' },
+              { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'draft' ? 'warn' : 'none'}>{pick('note_status', r.status)}</Status> },
+            ]} />
+        </section>
+      )}
     </div>
   );
 
@@ -176,7 +193,7 @@ export function StaffPage() {
   const more = [...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
   return (
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
-      actions={<>{more.length > 0 && <MoreActions items={more} />}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
+      actions={<>{more.length > 0 && <MoreActions items={more} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
       {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
         <div className="wf-alerts">
           {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}

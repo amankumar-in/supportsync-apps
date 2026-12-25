@@ -25,7 +25,7 @@ const ASSIGNMENT: Record<string, string> = { one: 'One person', round_robin_avai
 
 export function BookingPagesPage() {
   const { boot } = useCalContext();
-  const { can } = useMeta();
+  const { can } = useMeta(); const may = (action: string) => can(`booking_page.${action}`) && can('scheduling.manage_others');
   const { message } = App.useApp();
   const pages = useQuery({ queryKey: ['cal', 'booking-pages'], queryFn: () => cal<{ pages: PageRow[] }>('/api/calendar/booking-pages') });
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -35,11 +35,11 @@ export function BookingPagesPage() {
   const copy = (text: string) => { void navigator.clipboard.writeText(text); void message.success('Link copied'); };
   const typeName = (id: string) => boot?.appointment_types.find((t) => t.id === id)?.name ?? 'Appointment';
   return (
-    <CalPage title="Booking pages" extra={can('booking_page.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>New booking page</Button> : null}>
+    <CalPage title="Booking pages" extra={may('create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>New booking page</Button> : null}>
       {pages.error ? <Alert type="error" showIcon title={errorText(pages.error)} /> : pages.isPending ? <Skeleton active /> : pages.data!.pages.length === 0 ? (
-        <Empty description="No booking pages yet">{can('booking_page.create') && <Button type="primary" onClick={() => setEditing('new')}>New booking page</Button>}</Empty>
+        <Empty description="No booking pages yet">{may('create') && <Button type="primary" onClick={() => setEditing('new')}>New booking page</Button>}</Empty>
       ) : (
-        <DataTable<PageRow> size="middle" rowKey="id" pagination={false} scroll={{ x: 900 }} dataSource={pages.data!.pages} opens={can('booking_page.edit') ? { run: (p) => setEditing(p.id) } : null}
+        <DataTable<PageRow> size="middle" rowKey="id" pagination={false} scroll={{ x: 900 }} dataSource={pages.data!.pages} opens={may('edit') ? { run: (p) => setEditing(p.id) } : null}
           columns={[
             { title: 'Name', dataIndex: 'name', render: (_, p) => <Space size={8}><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag>Off</Tag>}</Space> },
             { title: 'Link', dataIndex: 'url', render: (_, p) => <Space size={4}><a href={p.url} target="_blank" rel="noopener noreferrer">{new URL(p.url, window.location.origin).pathname}</a><Tooltip title="Copy link"><Button type="text" size="small" icon={<CopyOutlined />} aria-label={`Copy link to ${p.name}`} onClick={() => copy(p.url)} /></Tooltip></Space> },
@@ -48,7 +48,7 @@ export function BookingPagesPage() {
             { title: 'Assignment', dataIndex: 'assignment', render: (v: string) => ASSIGNMENT[v] ?? v },
             { title: 'Booking', dataIndex: 'mode', render: (v: string) => (v === 'instant' ? 'Instant' : 'Approval required') },
             { title: '', key: 'more', width: 56, render: (_, p) => <Dropdown trigger={['click']} menu={{ items: [
-              ...(can('booking_page.edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
+              ...(may('edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
               { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) },
             ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown> },
           ]} />
@@ -229,10 +229,10 @@ function StatsDrawer({ page, onClose }: { page: PageRow; onClose: () => void }) 
   const { data, isPending, error } = useQuery({ queryKey: ['cal', 'booking-stats', page.id, days], queryFn: () => cal<{ by_type: Split[]; by_staff: Split[]; bookings: number; waiting_for_approval: number; cancelled: number; rescheduled: number; completed: number; no_show: number; popular_hours: Array<{ hour: number; count: number }>; popular_days: Array<{ day: string; count: number }> }>(`/api/calendar/booking-pages/${page.id}/analytics?days=${days}`) });
   return (
     <Drawer open onClose={onClose} title={`${page.name} · Usage`} size={520} extra={<Select value={days} onChange={setDays} options={[30, 90, 180, 365].map((d) => ({ value: d, label: `Last ${d} days` }))} aria-label="Period" />}>
-      {error ? <Alert type="error" showIcon title={errorText(error)} /> : isPending ? <Skeleton active /> : (
+      {error ? <Alert type="error" showIcon title={errorText(error)} /> : isPending ? <Skeleton active /> : data!.bookings + data!.waiting_for_approval + data!.completed + data!.no_show + data!.cancelled + data!.rescheduled === 0 ? <p>No bookings in the last {days} days</p> : (
         <>
           <div className="calf-stats">
-            {([['bookings', 'Booked'], ['waiting_for_approval', 'Pending'], ['completed', 'Completed'], ['no_show', 'No-shows'], ['cancelled', 'Canceled'], ['rescheduled', 'Rescheduled']] as const).map(([k, l]) => <Card key={k} size="small" className="calf-stat"><Statistic title={l} value={data![k]} /></Card>)}
+            {([['bookings', 'Booked'], ['waiting_for_approval', 'Pending'], ['completed', 'Completed'], ['no_show', 'No-shows'], ['cancelled', 'Canceled'], ['rescheduled', 'Rescheduled']] as const).filter(([k]) => k === 'bookings' || data![k] > 0).map(([k, l]) => <Card key={k} size="small" className="calf-stat"><Statistic title={l} value={data![k]} /></Card>)}
           </div>
           {(['by_type', 'by_staff'] as const).map((k) => <div key={k}><Typography.Title level={5}>{k === 'by_type' ? 'By appointment type' : 'By staff'}</Typography.Title><List size="small" dataSource={data![k]} locale={{ emptyText: 'No bookings yet' }} renderItem={(x) => <List.Item><span>{x.name}</span><span><strong>{x.bookings}</strong>{x.cancelled || x.no_show ? <Typography.Text type="secondary"> · {[x.cancelled ? `${x.cancelled} cancelled` : null, x.no_show ? `${x.no_show} no-show` : null].filter(Boolean).join(', ')}</Typography.Text> : null}</span></List.Item>} /></div>)}
           <Typography.Title level={5}>Busiest days</Typography.Title>
