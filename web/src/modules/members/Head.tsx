@@ -74,6 +74,8 @@ function About({ member }: { member: RecordRow }) {
         {ep && <span className="mh-case"><b>{String(episode?._labels?.program_id ?? 'Case')}</b>{stage ? `, ${stage.toLowerCase()}` : ''}</span>}
         {member.date_of_birth ? <span>{age !== null ? `${ageWords(String(member.date_of_birth), agencyToday(), age)}, born` : 'Born'} {formatDate(member.date_of_birth)}</span> : <span>No date of birth</span>}
         {Boolean(member.number) && <span>{String(member.number)}</span>}
+      </p>
+      <p className="mh-id">
         {phone ? <span><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && <b className="mh-note">{notes.join(', ')}</b>}</span> : <span>No phone</span>}
         {speaks && <span>{speaks}</span>}
         {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reads {label('language', member.written_language)}</span>}

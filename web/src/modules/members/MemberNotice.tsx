@@ -11,7 +11,8 @@ import { useHolds } from './case';
 
 export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRow }) {
   const coverage = useCoverageSituations(member); const duplicates = useDuplicateSituation(def, member);
-  const holds = useHolds(member).map((h) => ({ tone: 'warn' as const, title: h.reason.replace(/\.$/, ''), why: [h.kind, h.owner].filter(Boolean).join(', '), action: h.link ? <Link to={h.link}><Button size="small">Open</Button></Link> : undefined }));
+  // A seat of the care team that is empty is said in the care team, where it is filled.
+  const holds = useHolds(member).filter((h) => h.kind !== 'Care team').map((h) => ({ tone: 'warn' as const, title: h.reason.replace(/\.$/, ''), why: [h.kind, h.owner].filter(Boolean).join(', '), action: h.link ? <Link to={h.link}><Button size="small">Open</Button></Link> : undefined }));
   // How it is safe to reach this member, said before anybody does (COMP-160).
   const rules = [
     typeof member.safe_phone === 'string' && member.safe_phone && `Safe number ${formatPhone(member.safe_phone)}.`,

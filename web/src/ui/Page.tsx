@@ -89,9 +89,10 @@ const WEIGHT = { bad: 0, warn: 1, info: 2 };
 /** What is in the way on this page, said once. A page has one of these, under its head. Give it every situation that applies: the heaviest stands on top,
  *  the others are lines in the same box, and nothing is shown when there is none. Never a second box, banner or card about the same thing. */
 export function Notice({ of }: { of: Array<Situation | null | false | undefined | ''> }) {
-  const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => WEIGHT[a.tone] - WEIGHT[b.tone]); const [open, setOpen] = useState(false); if (!all.length) return null; const details = all.filter((x) => x.details);
+  const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => WEIGHT[a.tone] - WEIGHT[b.tone]); const [open, setOpen] = useState(false); const [shown, setShown] = useState(false); if (!all.length) return null; const details = all.filter((x) => x.details);
   return (
-    <section className={`pg-notice is-${all[0]!.tone}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
+    <section className={`pg-notice is-${all[0]!.tone}${shown ? ' is-shown' : ''}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
+      {all.length > 1 && <button type="button" className="pg-notice-fold" aria-expanded={shown} onClick={() => setShown(!shown)}><Icon name="warning" /><b>{all[0]!.title}</b><span>and {all.length - 1} more</span><Icon name={shown ? 'up' : 'down'} size={12} /></button>}
       <ul>{all.map((x, i) => <li key={i} className={`is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{x.title}</b>{x.why && <span>{x.why}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
       {details.length > 0 && <><button type="button" className="pg-notice-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Show details'}<Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="pg-notice-details">{details.map((x, i) => <div key={i}>{x.details}</div>)}</div>}</>}
     </section>

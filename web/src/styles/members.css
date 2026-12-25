@@ -174,3 +174,16 @@
   .ov-now { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-what > :first-child { white-space: normal; }
 }
+
+/* A line of work reads the same here as on Home: the work, then whose, on one row. */
+@media (min-width: 601px) {
+  .ov-rows li { min-height: 40px; padding-block: var(--ss-4); }
+  .ov-what { display: flex; align-items: baseline; gap: var(--ss-12); }
+  .ov-what > :first-child { flex: 0 1 auto; }
+  .ov-what small { flex: 1 1 0; min-width: 0; font-size: var(--ss-text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+.ov-team li > .ant-btn { margin-inline-start: auto; }
+.ov-all.is-phone { display: none; }
+@media (max-width: 600px) { .ov-all.is-phone { display: inline-block; } }
+@media (min-width: 601px) { .ov-team .ov-what { display: grid; gap: 0; } .ov-team .ov-what small { font-size: var(--ss-text-small); } }

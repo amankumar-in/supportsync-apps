@@ -70,6 +70,7 @@ export function WorkHome() {
         <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
         <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said ?? '\u00a0'}</p>
         <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
+        <label className="hm-switch" title="For a screen that others can see"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Names as initials</span></label>
       </header>
       <Columns side={(
         <>
@@ -79,10 +80,8 @@ export function WorkHome() {
               <dl className="hm-facts">
                 <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>
                 {w.backup > 0 && <div><dt>As backup</dt><dd>{w.backup}</dd></div>}
-                {w.encounters && <div><dt>ECM encounters this month</dt><dd>{w.encounters.average} on average</dd></div>}
+                {w.encounters && <div><dt>Encounters per member this month</dt><dd>{w.encounters.average} of 3</dd></div>}
               </dl>
-              {w.encounters && <p className="hm-quiet">The state expects an average of 3 or more for each member.</p>}
-              <label className="hm-switch"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Show initials only</span></label>
             </Panel>
           )}
         </>
