@@ -40,7 +40,12 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
   const todayOpen = !outside(agencyNow(tz).startOf('day'));
   // A moment that may not lie ahead: the hours and minutes after this one are not offered today.
   const hours = showTime && max === 'today' ? (d: Dayjs | null) => { const at = agencyNow(tz); if (!d || !d.isSame(at, 'day')) return {}; const after = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i); return { disabledHours: () => after(at.hour() + 1, 24), disabledMinutes: (h: number) => (h === at.hour() ? after(at.minute() + 1, 60) : []) }; } : undefined;
-  const words = (d: Dayjs) => { const key = d.format('YYYY-MM-DD'); const what = named ?? label ?? 'Date'; if (last && key > last) return max === 'today' ? `${what} can’t be in the future.` : `${what} can’t be after ${formatDate(last)}.`; if (first && key < first) return min === 'today' ? `${what} can’t be in the past.` : `${what} can’t be before ${formatDate(first)}.`; return null; };
+  const words = (d: Dayjs) => {
+    const key = d.format('YYYY-MM-DD'); const es = document.documentElement.lang === 'es'; const what = named ?? label ?? (es ? 'La fecha' : 'Date');
+    if (last && key > last) return max === 'today' ? (es ? `${what} no puede ser en el futuro.` : `${what} can’t be in the future.`) : es ? `${what} no puede ser después del ${formatDate(last)}.` : `${what} can’t be after ${formatDate(last)}.`;
+    if (first && key < first) return min === 'today' ? (es ? `${what} no puede ser en el pasado.` : `${what} can’t be in the past.`) : es ? `${what} no puede ser antes del ${formatDate(first)}.` : `${what} can’t be before ${formatDate(first)}.`;
+    return null;
+  };
   const tooLate = showTime && max === 'today' ? (d: Dayjs) => (d.isAfter(agencyNow(tz).add(5, 'minute')) ? `${d.format('MMM D, YYYY h:mm A')} has not happened yet. Type the date and the time it happened.` : null) : undefined;
   return (
     <DatePicker
