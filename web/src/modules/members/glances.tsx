@@ -31,8 +31,8 @@ export function CarePlanGlance({ record, all }: Props) {
   const planId = plans.data?.draft?.id ?? plans.data?.current?.id ?? plans.data?.plans[0]?.id;
   const plan = usePlan(planId);
   if (!can('care_plan.view')) return null;
-  const p = plan.data?.plan; const areas = new Map((plan.data?.domainCoverage ?? []).map((d) => [d.key, d.label]));
-  const rows: GlanceRow[] = (plan.data?.goals ?? []).map((g) => ({ key: g.id, to: all, what: g.goal, who: [areas.get(g.domain) ?? '', option('goal_status', g.status)?.label].filter(Boolean).join(', '), end: g.target_date ? day(g.target_date) : undefined }));
+  const p = plan.data?.plan;
+  const rows: GlanceRow[] = (plan.data?.goals ?? []).map((g) => ({ key: g.id, to: all, what: g.goal, who: option('goal_status', g.status)?.label, end: g.target_date ? day(g.target_date) : undefined }));
   const state = p ? option('care_plan_status', p.status)?.label : null;
   const unsigned = p?.status === 'active' && !p.member_signed_at && !p.member_declined_signature;
   return <Glance name="care plan" title={<>Care plan{state && <> <Status tone={p!.status === 'active' ? 'good' : p!.status === 'returned' ? 'warn' : 'none'}>{state}</Status></>}{unsigned && <> <Status tone="warn">Member has not signed</Status></>}</>}
