@@ -12,7 +12,7 @@ describe.skipIf(!url)('signed and sent records stay as they are', () => {
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); actions = await import('../../src/platform/actions.js'); await import('../../src/modules/consents/actions.js');
-    policy = await import('../../src/modules/consents/policy.js'); consents = await import('../../src/modules/clinical/consents.js'); await import('../all-tables.js');
+    policy = await import('../../src/modules/consents/policy.js'); await import('../../src/modules/clinical/entered-in-error.js'); consents = await import('../../src/modules/clinical/consents.js'); await import('../all-tables.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-signed-records-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Consent Agency', slug, timezone: 'America/Los_Angeles' }); const [a] = await db.query<any>(`select * from agency where id = $1`, [agency.id]);
     const staff = async (name: string, key: string): Promise<Ctx> => {
@@ -88,5 +88,26 @@ describe.skipIf(!url)('signed and sent records stay as they are', () => {
       await expect(engine.deleteRecord(admin, object, id, { system: true }), object).rejects.toThrow(/can.t be deleted/);
     }
     await engine.deleteRecord(admin, 'consent', draft);
+  });
+
+  it('marks a record on the wrong member as entered in error: it counts nowhere, is listed with who and why, and stays that way', async () => {
+    const today = (await import('../../src/lib/agency-date.js')).agencyToday(admin);
+    const org = await make('organization', { name: 'ZZTEST Error partner' });
+    const consent = (await make('consent', { member_id: member, type: 'services', title: 'Wrong member' })).id;
+    const scan = (await db.query<{ id: string }>(`insert into o_document (agency_id, name, member_id) values ($1, 'ZZTEST scan.pdf', $2) returning id`, [admin.agency.id, member]))[0]!.id;
+    await db.query(`update o_consent set signed_on = $2, status = 'active', document_id = $3 where id = $1`, [consent, today, scan]);
+    const referral = (await make('referral_out', { member_id: member, organization_id: org.id, service: 'other', reason: 'ZZTEST reason', sent_on: today })).id;
+    const agreement = (await make('partner_agreement', { organization_id: org.id, type: 'mou', title: 'ZZTEST error terms', signed_on: today })).id;
+    const notice = (await make('abn_notice', { member_id: member, service_description: 'ZZTEST visit', reason: 'ZZTEST limit', option_chosen: '1', given_on: today, signed_on: today, signed_by: 'ZZTEST Policy' })).id;
+    await expect(actions.runAction(trainee, 'mark_entered_in_error', { object: 'consent', record_id: consent, reason: 'Wrong member' })).rejects.toThrow();
+    for (const [object, id] of [['consent', consent], ['referral_out', referral], ['partner_agreement', agreement], ['abn_notice', notice]] as const) {
+      await actions.runAction(admin, 'mark_entered_in_error', { object, record_id: id, reason: 'Wrong member' });
+      expect((await engine.listRecords(admin, object)).records.map((r) => r.id), object).not.toContain(id);
+      expect((await engine.listRecords(admin, object, { inError: true })).records.find((r) => r.id === id), object).toMatchObject({ error_reason: 'Wrong member', error_by_name: 'Avery Quill' });
+      await expect(engine.restoreRecord(admin, object, id), object).rejects.toThrow(/stays that way/);
+    }
+    expect((await db.query<{ deleted_at: Date | null }>(`select deleted_at from o_document where id = $1`, [scan]))[0]!.deleted_at).not.toBeNull();
+    expect((await engine.recordHistory(admin, 'referral_out', referral).catch(() => null))).toBeDefined();
+    expect((await db.query(`select 1 from audit_log where record_id = $1 and summary = 'Marked as entered in error' and reason = 'Wrong member'`, [consent])).length).toBe(1);
   });
 });
