@@ -15,7 +15,8 @@ export const UPLOAD_PIECE = 256 * 1024;
 const WHAT: Record<UploadCategory, string> = { id: 'ID', insurance: 'Insurance card', income: 'Proof of income', directive: 'Advance directive', other: 'File from member' };
 /** A phone calls every photo "image.jpg". What it is and the day it came tell one from another, for the member and for staff. */
 const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-const fileName = (view: View, category: UploadCategory, sent: string) => `${WHAT[category]} ${DAY.format(new Date(`${todayIn(view.agency.timezone)}T00:00:00Z`))}${/\.[a-z0-9]{1,8}$/i.exec(sent)?.[0].toLowerCase() ?? ''}`;
+const DIA = new Intl.DateTimeFormat('es-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const fileName = (view: View, category: UploadCategory, sent: string, day = DAY) => `${WHAT[category]} ${day.format(new Date(`${todayIn(view.agency.timezone)}T00:00:00Z`))}${/\.[a-z0-9]{1,8}$/i.exec(sent)?.[0].toLowerCase() ?? ''}`;
 const MOST = 25 * 1024 * 1024;
 interface UploadRow { id: string; for_message: boolean; todo_id: string | null; name: string; size: number; sha256: string; received: number }
 const mine = async (view: View, id: string) => {
@@ -77,7 +78,7 @@ export async function takeForMessage(view: View, id: string): Promise<{ name: st
   try {
     // Named in the member's own words for it: a photo or a file, and the day.
     const word = row.name.match(/\.(png|jpe?g|heic|heif|gif|webp)$/i) ? (view.lang === 'es' ? 'Foto' : 'Photo') : view.lang === 'es' ? 'Archivo' : 'File';
-    const file = await storeUpload(view, fileName(view, 'other', row.name).replace(WHAT.other, word), received);
+    const file = await storeUpload(view, fileName(view, 'other', row.name, view.lang === 'es' ? DIA : DAY).replace(WHAT.other, word), received);
     return { name: file.name, mime: file.mime, size: file.size, bytes, done: () => forget(row.id) };
   } finally { await discard(received); }
 }

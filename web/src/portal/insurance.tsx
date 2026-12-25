@@ -51,7 +51,7 @@ export function InsurancePage() {
           <ul className="pt-bill-list">
             {c.plan && <li><span>{t.insPlan}</span><strong>{c.plan}</strong></li>}
             {c.member_number && <li><span>{t.insMember}</span><strong>{c.member_number}</strong></li>}
-            {c.starts && <li><span>{t.insDates}</span><strong>{longDate(c.starts, lang)} – {c.ends ? longDate(c.ends, lang) : t.insNoEnd}</strong></li>}
+            {c.starts && <li><span>{t.insDates}</span><strong>{longDate(c.starts, lang, undefined, true)} – {c.ends ? longDate(c.ends, lang, undefined, true) : t.insNoEnd}</strong></li>}
           </ul>
           <p className="pt-quiet">{c.checked_on ? `${c.active === true ? `${t.insActive} · ` : c.active === false ? `${t.insNotActive} · ` : ''}${t.insChecked(longDate(c.checked_on, lang))}` : t.insNotChecked}</p>
         </Card>

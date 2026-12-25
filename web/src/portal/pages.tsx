@@ -361,8 +361,8 @@ export function ContactCheck({ onDone }: { onDone: () => void }) {
     <>
       <h1 className="pt-hello">{t.checkContact}</h1>
       <p className="pt-quiet">{t.chooseSafe}</p>
-      <Card><ContactSwitches p={p} save={save} />
-        <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void go()}>{t.choicesRight}</Button></div></Card>
+      <Card><ContactSwitches p={p} save={save} /></Card>
+      <Button type="primary" size="large" block loading={busy} onClick={() => void go()}>{t.choicesRight}</Button>
     </>
   );
 }

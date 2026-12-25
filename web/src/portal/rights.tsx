@@ -84,7 +84,7 @@ export function GrievanceCard({ helper }: { helper?: boolean }) {
   const [topic, setTopic] = useState<string>(); const [words, setWords] = useState(''); useTyped('grievance', words, setWords); const [wanted, setWanted] = useState(''); useTyped('wanted', wanted, setWanted); const [urgent, setUrgent] = useState(false);
   const [appealing, setAppealing] = useState<string | null>(null); const [why, setWhy] = useState(''); useTyped('appeal', why, setWhy); const [busy, setBusy] = useState(false);
   const send = async (path: string, json: Record<string, unknown>, done: () => void) => {
-    setBusy(true);
+    setBusy(true); message.destroy(); // what was missing before is no longer true (R-020)
     try { const made = await papi<{ number: string }>(path, { json }); done(); await q.refetch(); modal.success({ title: t.grievanceSent(made.number), okText: t.close }); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
   const file = () => {
