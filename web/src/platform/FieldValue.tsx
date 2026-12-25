@@ -5,7 +5,7 @@ import { phoneNotes } from '../lib/phone-note';
 import { Stars } from './Stars';
 import { ListNames } from './ListInput';
 import { Structure } from './Structure';
-import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { LockOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
@@ -77,8 +77,9 @@ export function FieldValue({ field, record, compact, plain }: { field: FieldDef;
       if (field.display === 'duration') return <span className="ss-num">{formatMinutes(value)}</span>;
       return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}</span>;
     case 'percent': return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}%</span>;
-    case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
-    case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
+    // Yes and No are words, without a mark: a mark is for a status that moves.
+    case 'boolean': return <>{value ? 'Yes' : 'No'}</>;
+    case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value).split('@')[0]}<wbr />{String(value).includes('@') ? `@${String(value).split('@').slice(1).join('@')}` : ''}</a>;
     case 'phone': {
       if (/fax/.test(field.key)) return <span className="ss-keep">{formatPhone(value)}</span>;
       // A record page asks how the call went as soon as its own number is dialed (ActivityTimeline).

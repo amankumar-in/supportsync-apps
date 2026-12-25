@@ -484,3 +484,4 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
 .rc-whole .pg-side > .rd-empty { width: auto; justify-content: flex-start; }
 .at-by > .ss-icon { margin-inline-end: var(--ss-4); }
+.rc-whole.is-bare .rd-beside .ant-descriptions-item-label { width: var(--ss-fact-label-wide); }
