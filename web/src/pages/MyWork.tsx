@@ -277,7 +277,9 @@ export function MyWork() {
   const lineCount = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0);
   const { sections, most } = pick(parts, everything ? null : phone && lineCount === MOST + 1 ? MOST + 1 : MOST, (p) => (only || more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])), phone);
   // A group that would leave out one line shows it instead of counting it.
-  const shownSections = sections.map((x) => (!phone && x.grouped.length - x.few.length === 1 ? { ...x, few: x.grouped } : x));
+  // At a desk a group never leaves out just one line: it shows it while that makes five at most, else it leaves out two.
+  const shownSections = sections.map((x) => (phone || x.grouped.length - x.few.length !== 1 ? x
+    : { ...x, few: (most[x.g.key]?.own ?? 0) + (most[x.g.key]?.ready ?? 0) + x.grouped.length <= MOST ? x.grouped : x.few.slice(0, -1) }));
   const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
   // Nothing to say is said once, under the greeting.
   if (total === 0 && !failed && !unread.loading) return null;
