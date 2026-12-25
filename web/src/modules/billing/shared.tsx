@@ -158,7 +158,7 @@ export function BillingPage({ title, about, actions, children, tag, wide }: { ti
 export function placeError(form: FormInstance, e: unknown): string | null {
   const fields = e instanceof ApiError ? e.fields : []; const here = fields.filter((f) => form.getFieldInstance(f.path.split('.')) || form.getFieldInstance(f.path) || Object.keys(form.getFieldsValue(true) as object).includes(f.path));
   if (!here.length) return errorText(e);
-  form.setFields(here.map((f) => ({ name: f.path, errors: [f.message] }))); return null;
+  form.setFields(here.map((f) => ({ name: f.path, errors: [f.message] }))); form.scrollToField(here[0]!.path, { behavior: 'smooth', block: 'center' }); return null;
 }
 export const FormError = ({ children }: { children: ReactNode }) => (children ? <p className="bl-form-error" role="alert"><Icon name="warning" />{children}</p> : null);
 /** A dialog with one question or a few fields. It stays open with the words in it when the server refuses, and asks before typed words are lost. */

@@ -48,9 +48,10 @@ defineAction({
       if (i.new_payer_id) throw fieldError('new_payer_id', 'A new referral applies only to a case that ends here.'); await done(); const [plan] = await query<{ id: string }>(`select id from o_care_plan where agency_id = $1 and episode_id = $2 and status = 'active' and deleted_at is null limit 1`, [ctx.agency.id, e.id]);
       if (!plan) return { ends: false, path: `/o/member/${String(e.member_id)}?tab=case` }; const { newVersion } = await import('../clinical/careplans.js'); const next = (await newVersion(ctx, plan.id, `Transition ${String(t.number)}: ${i.reason}`.slice(0, 250)).catch((error) => { if ((error as { status?: number }).status === 409) return null; throw error; })) as { plan?: { id: string }; id?: string } | null; const id = next?.plan?.id ?? next?.id; return { ends: false, path: id ? `/care-plans/${id}` : `/care-plans/${plan.id}` };
     }
+    // Said before the closing starts: a wrong plan must not leave a case half closed.
+    if (i.new_payer_id && type !== 'plan_change') throw fieldError('new_payer_id', 'A new health plan applies only to a change of health plan.'); if (i.new_payer_id && i.new_payer_id === e.payer_id) throw fieldError('new_payer_id', 'This is the current plan of the case.');
     const out = await toClosing(ctx, e, `Transition ${String(t.number)}`, i.reason, MEANS[type] ?? null); let referral: string | null = null;
     if (i.new_payer_id) {
-      if (type !== 'plan_change') throw fieldError('new_payer_id', 'A new health plan applies only to a change of health plan.'); if (i.new_payer_id === e.payer_id) throw fieldError('new_payer_id', 'This is the current plan of the case.');
       const m = await getRecord(ctx, 'member', String(e.member_id), SYS); const made = await createRecord(ctx, 'referral', { direction: 'in', status: 'new', program_id: e.program_id, payer_id: i.new_payer_id, received_at: now().toISOString(), origin: 'staff_identified', member_id: e.member_id, person_first_name: m.first_name, person_last_name: m.last_name, person_dob: m.date_of_birth ?? null, person_phone: m.phone ?? null, person_cin: m.cin ?? null, re_referral_of_id: e.referral_id ?? null, reason: `The member changed health plans. Previous case ${String(e.number)}.` }, SYS); referral = made.id;
     }
     await done(); return { ends: true, ...out, referral_id: referral };

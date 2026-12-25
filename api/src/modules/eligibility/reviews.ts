@@ -6,7 +6,7 @@ import { holdersOf } from '../../platform/by-role.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -206,7 +206,9 @@ export const changeSteps: Step<S>[] = [
 ];
 
 export async function runChangeStep(ctx: Ctx, id: string, step: string, raw: Record<string, unknown>) {
-  assertCan(ctx, 'coverage.view'); const before = await getRecord(ctx, CHANGE, id); const { record, go } = await takeStep(ctx, CHANGE, changeSteps, id, step, raw, null);
+  assertCan(ctx, 'coverage.view'); const before = await getRecord(ctx, CHANGE, id); 
+  // One decision is kept as a whole: a new plan that is refused does not leave the old coverage ended. The check itself asks the payer and is not held open.
+  const work = () => takeStep(ctx, CHANGE, changeSteps, id, step, raw, null); const { record, go } = await (step === 'recheck' ? work() : atOnce(work));
   if (record.status === 'resolved') await recheckCharges(ctx, String(record.member_id), String(record.payer_id), day(before.ended_on) ?? day(before.service_date) ?? String(day(before.found_on)), kindsOf(before));
   return { go: go ?? null, detail: await changeDetail(ctx, id) };
 }

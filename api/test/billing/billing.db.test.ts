@@ -1848,6 +1848,12 @@ describe.skipIf(!url)('billing with a database', () => {
     const noSource = await record('PATCH', `payer_contract/${contract.id}`, { correction_days: 77 });
     expect(noSource.status).toBe(400);
     expect(noSource.body.message).toContain('source document');
+    // A refused save writes nothing at all and names the field, also when other fields of the same form could have been saved.
+    for (const [path, plain, guarded, field] of [[`payer_contract/${contract.id}`, { notes: 'ZZTEST must not stay' }, { correction_days: 77 }, '_source'], [`payer/${payer.id}`, { notes: 'ZZTEST must not stay' }, { timely_filing_days: 77 }, 'change_source'], [`billing_provider/${provider.id}`, { phone: '8055550177' }, { taxonomy: '261QR0405X' }, 'change_source']] as const) {
+      const [object, id] = path.split('/') as [string, string]; const before = await read(object, id); const refused = await record('PATCH', path, { ...plain, ...guarded });
+      expect([path, refused.status, refused.body.fields?.[0]?.path]).toEqual([path, 400, field]);
+      const after = await read(object, id); for (const k of [...Object.keys(plain), ...Object.keys(guarded)]) expect([path, k, after[k] ?? null]).toEqual([path, k, before[k] ?? null]);
+    }
     const terms = await record('PATCH', `payer_contract/${contract.id}`, { correction_days: 77, notes: 'ZZTEST note saved at once', _source: 'ZZTEST contract, page 9', _effective_date: '2027-01-01' });
     expect(terms.status).toBe(202);
     expect(terms.body._pending).toContain('Sent for approval as change BC-');
