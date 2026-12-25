@@ -153,6 +153,8 @@ export interface LineFacts {
   overlaps: Array<{ number: string; kind: OverlapKind; otherProgram: boolean }>;
   /** What the agency's own rules, its holds on groups of charges, and the privacy and member checks say. */
   extra?: ExtraFinding[];
+  /** The charge has no amount although one is needed. */
+  noAmount?: boolean;
   /** The code library's row for this code does not cover the date of service. */
   edition?: { from: string | null; to: string | null; source: string | null } | null;
   /** A grant or the agency pays for part of the service, yet the charge is still open for the plan. */
@@ -382,6 +384,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.units.notReportable && !f.units.needsMinutes) {
     return { verdict: 'refused', status: 'non_billable', holdReason: null, holdReasons: [], holdDetail: f.units.countedIn ? `The contract adds up the day’s minutes, and the units of the day are on ${f.units.countedIn}.` : 'The time is too short to report under the contract’s unit rule.', findings: out, authCounted: false };
   }
+  // Said last, and only when nothing above already says why there is no amount: the reason on the charge names what to repair first.
+  if (f.noAmount && !out.some((x) => ['hold', 'refuse'].includes(x.level) && ['rate_not_set', 'no_published_code', 'no_code', 'amount_missing'].includes(x.code))) add('amount_not_set', 'hold', 'rate_not_set', 'The charge has no amount. Enter the price on the charge, or set the rate on the contract.', 'Billing specialist');
   const refusals = out.filter((x) => x.level === 'refuse');
   const holds = out.filter((x) => x.level === 'hold');
   const blocking = [...refusals, ...holds];

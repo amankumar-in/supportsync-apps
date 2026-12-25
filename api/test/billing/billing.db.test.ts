@@ -1333,7 +1333,10 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(mb.markSelfPay(ctx, a.id, { financialClass: 'sliding_fee', amount: 30, reason: 'ZZTEST' })).rejects.toThrow(/does not bill members for sliding fee/);
     await expect(mb.setCopay(ctx, a.id, 15)).rejects.toThrow(/commercial plan cost sharing/);
     await expect(mb.markSelfPay(ctx, mediLine.id, { financialClass: 'self_pay', reason: 'ZZTEST' })).rejects.toThrow(/Medi-Cal/);
-    const selfPay = await mb.markSelfPay(ctx, a.id, { financialClass: 'self_pay', amount: 80, reason: 'ZZTEST the plan does not cover this service' });
+    // A plan covers the date and was not asked: only somebody who says so bills the member, and until then the charge stays as it was.
+    const past = { financialClass: 'self_pay' as const, amount: 80, reason: 'ZZTEST the plan does not cover this service' };
+    await expect(mb.markSelfPay(ctx, a.id, past)).rejects.toThrow(/no claim went to it/); expect((await read('service_line', a.id)).self_pay).not.toBe(true);
+    const selfPay = await mb.markSelfPay(ctx, a.id, { ...past, anyway: true });
     expect(selfPay).toMatchObject({ status: 'member_bill', self_pay: true });
     expect(n2(selfPay.charge)).toBe(80);
     // A self-pay charge never reaches a claim.
@@ -1386,7 +1389,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await mb.detachPayment(ctx, b.id, 10, 'ZZTEST the plan paid in full')).credit).toBe(10);
     await mb.setCopay(ctx, b.id, 0);
     const c = await visit('2026-11-19');
-    await mb.markSelfPay(ctx, c.id, { financialClass: 'sliding_fee', amount: 25, reason: 'ZZTEST sliding fee, income on file' });
+    await mb.markSelfPay(ctx, c.id, { financialClass: 'sliding_fee', amount: 25, reason: 'ZZTEST sliding fee, income on file', anyway: true });
     await expect(mb.applyCredit(ctx, m.id, c.id, 30)).rejects.toThrow(/of credit/);
     expect((await mb.applyCredit(ctx, m.id, c.id, 10)).credit).toBe(0);
     expect(await mb.memberAccount(ctx, m.id)).toMatchObject({ owes: 15, unapplied_credit: 0 });
@@ -1430,7 +1433,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(run.due).toHaveLength(0);
     expect(run.skipped[0]!.reason).toMatch(/below the smallest balance/);
     const d = await visit('2026-11-20');
-    await mb.markSelfPay(ctx, d.id, { financialClass: 'self_pay', amount: 60, reason: 'ZZTEST not covered' });
+    await mb.markSelfPay(ctx, d.id, { financialClass: 'self_pay', amount: 60, reason: 'ZZTEST not covered', anyway: true });
     const preview = await stm.buildStatement(ctx, m.id, {});
     expect(preview).toMatchObject({ owes: 65, balance: 65, payment_options: 'ZZTEST pay at the office' });
     expect(preview.mail_to!.lines[1]).toBe('5 Sample Rd');
