@@ -415,10 +415,20 @@ export async function askAfterFirstService(ctx: Ctx, line: RecordRow): Promise<v
   if (!episode || !payer || payer.requires_auth_ecm === false || auths.some((a) => String(a.type ?? 'initial') !== 'outreach')) return;
   if (line.program_id && line.program_id !== episode.program_id) return;
   const served = day(line.service_date) ?? todayOf(ctx);
+  const blockers = await import('../billing/blockers.js'); const problem = [`authorization:${String(episode.id)}:${String(payer.id)}`];
+  // The referral form goes to the plan first: that task says what waits, and the request is asked for when it is done.
+  if (await (await import('../tasks/same-work.js')).referralToSend(ctx.agency.id, String(episode.id))) return blockers.syncBlockers(ctx, problem);
   const { createTask } = await import('../clinical/common.js');
   await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: addCalendarDays(served, 30), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: 'A billable service is on file and no authorization has been asked for.' });
   // Charges that wait for it say so on this task, not on a second one.
-  await (await import('../billing/blockers.js')).syncBlockers(ctx, [`authorization:${String(episode.id)}:${String(payer.id)}`]);
+  await blockers.syncBlockers(ctx, problem);
+}
+/** The referral form went to the plan, or a supervisor skipped that step, and a service was given before that: now the request is asked for. Not on a case that is being closed. */
+export async function askAfterReferral(ctx: Ctx, task: RecordRow): Promise<void> {
+  if (!task.episode_id || !(await query(`select 1 from wf_step where agency_id = $1 and task_id = $2 and step_key = $3`, [ctx.agency.id, task.id, (await import('../tasks/same-work.js')).REFERRAL_STEP])).length) return;
+  if ((await query(`select 1 from o_episode where agency_id = $1 and id = $2 and stage in ('closing', 'closed')`, [ctx.agency.id, task.episode_id])).length) return;
+  const [first] = await query<{ id: string }>(`select id from o_service_line where agency_id = $1 and episode_id = $2 and deleted_at is null and status <> 'void' order by service_date, created_at limit 1`, [ctx.agency.id, task.episode_id]);
+  if (first) await askAfterFirstService(ctx, await getRecord(ctx, 'service_line', first.id, { system: true }));
 }
 /** A request was withdrawn and nothing else is with the plan: the work is there again, with the date it had. */
 export async function askAgain(ctx: Ctx, gone: RecordRow): Promise<void> {

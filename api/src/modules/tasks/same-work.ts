@@ -61,6 +61,10 @@ export async function taskToAdopt(agencyId: string, work: string | null, episode
   const w = SAME_WORK.find((x) => x.key === work); return w ? (await openFor(agencyId, w, episodeId)).find((t) => !t.step) ?? null : null;
 }
 
+/** The step of a case that sends the plan's referral form. The form goes out before the request for authorization, so nothing asks for the request while the task of this step is open. A step that sends keeps its state in `work`, so it is known by its key. */
+export const REFERRAL_STEP = 'b_refsend';
+export const referralToSend = async (agencyId: string, episodeId: string): Promise<boolean> => (await query(`select 1 from wf_step s join o_task t on t.id = s.task_id and t.agency_id = s.agency_id where s.agency_id = $1 and s.step_key = $3 and t.episode_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') limit 1`, [agencyId, episodeId, REFERRAL_STEP])).length > 0;
+
 /** At the start: names the work of the open steps on file, and leaves one task where two asked for the same. Finds nothing the second time. */
 export async function joinSameWork(): Promise<void> {
   const { systemCtx } = await import('../workflow/store.js'); const { loadVersion } = await import('../workflow/runtime.js');
@@ -69,6 +73,11 @@ export async function joinSameWork(): Promise<void> {
     const named = new Map<string, string[]>(); for (const s of steps) { const def = (await loadVersion(s.version_id)).steps.get(s.step_key); const work = def && workOfStep(def); if (work) named.set(work, [...(named.get(work) ?? []), s.id]); }
     for (const [work, ids] of named) await query(`update wf_step set work = $2 where id = any($1::uuid[])`, [ids, work]);
     let ctx: Ctx | null = null;
+    // The request for authorization is asked for once the referral form went out: until then the case has one of the two tasks.
+    for (const t of await query<{ id: string }>(`select t.id from o_task t where t.agency_id = $1 and t.source_key = 'authorization:episode:' || t.episode_id || ':request' and t.deleted_at is null and t.status not in ('done', 'cancelled')
+        and exists (select 1 from wf_step s join o_task r on r.id = s.task_id and r.agency_id = s.agency_id and r.deleted_at is null and r.status not in ('done', 'cancelled') where s.agency_id = t.agency_id and s.step_key = $2 and r.episode_id = t.episode_id)`, [g.id, REFERRAL_STEP])) {
+      ctx ??= await systemCtx(g.id); await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The referral form goes to the plan first' }, { system: true, quiet: true, reason: 'The referral form goes to the plan first' });
+    }
     // Example data used to ask for the assessment by hand, beside the workflow and with a date of its own.
     const [agency] = await query<Ctx['agency']>(`select * from agency where id = $1`, [g.id]);
     if (agency && isFictionalOnly(agency)) await query(`update o_task t set source_key = 'assessment:' || t.episode_id || ':due' where t.agency_id = $1 and t.source = 'person' and t.source_key is null and t.subject like 'Complete assessment for %' and t.deleted_at is null and t.status not in ('done', 'cancelled') and exists (select 1 from o_episode e where e.id = t.episode_id and e.stage = 'enrolled')`, [g.id]);

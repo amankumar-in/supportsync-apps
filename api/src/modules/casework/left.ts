@@ -9,7 +9,7 @@ import { now } from '../../lib/clock.js';
 import { badRequest } from '../../lib/errors.js';
 import type { Line } from '../../platform/task-lines.js';
 import type { Ctx } from '../../lib/context.js';
-import { createTask, supervisorOf } from '../clinical/common.js';
+import { closeTask, createTask, supervisorOf } from '../clinical/common.js';
 import { reasonByCode, type Means } from './closing-reasons.js';
 
 /** The reasons of a closing after which a visit is not possible. A death is told by the date of death. */
@@ -93,7 +93,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   const means = reasonByCode(record.closure_reason)?.means;
   if (!record.member_id || !means || !NO_VISITS.includes(means) || !['closing', 'closed'].includes(String(record.stage))) return;
   const memberId = String(record.member_id);
-  const open = await leftLines(ctx, memberId); if (!open.any) return;
+  const open = await leftLines(ctx, memberId); if (!open.any) return closeTask(ctx, `episode:${record.id}:left`);
   const lead = (record.care_manager_id as string | null) ?? ctx.user.id;
   await createTask(ctx, { subject: 'Close what is still open on the case', assignee_id: (record.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: record.id, source: 'Case', source_key: `episode:${record.id}:left`, lines: [['Case', String(record.number)], ...(open.lines ?? [])] });
 });
