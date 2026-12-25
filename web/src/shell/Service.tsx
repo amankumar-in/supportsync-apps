@@ -45,7 +45,9 @@ export function PublicService({ lang: wanted = 'en' }: { lang?: Lang }) {
 /** A new version starts and every request waits for it (lib/connection.ts). What was typed stays, and nothing has to be pressed again. */
 export function Updating() {
   const now = useUpdating(); const lang = useSpanish<Lang>('public', document.documentElement.lang === 'es' ? 'es' : 'en');
-  return <div className="ss-updating" role="status">{now && <span><Icon name="sync" />{WORDS[lang].updating}</span>}</div>;
+  // Inside an agency it takes the line of the notices, so it covers no button. Pages without that line show it at the bottom.
+  const line = now && document.querySelector('.ss-notices-place') ? document.querySelector('.ss-notices') : null; const words = <span><Icon name="sync" />{WORDS[lang].updating}</span>;
+  return line ? createPortal(<div className="ss-updating is-line" role="status">{words}</div>, line) : <div className="ss-updating" role="status">{now && words}</div>;
 }
 
 /** The app is closed: the whole page says until when, and opens again by itself. */

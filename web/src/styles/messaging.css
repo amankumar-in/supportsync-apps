@@ -449,7 +449,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .notice-words p { margin: 0; color: var(--ant-color-text-secondary); }
 .notice-title { text-align: start; color: var(--ant-color-text); font-weight: 400; }
 .is-new .notice-title { font-weight: 650; }
-.is-new .notice-title::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-inline-start: var(--ss-8); border-radius: 50%; background: var(--ant-color-primary); vertical-align: middle; }
+.is-new .notice-title::after { content: ''; display: inline-block; flex: none; width: 8px; height: 8px; margin-inline-start: var(--ss-8); border-radius: 50%; background: var(--ant-color-primary); vertical-align: middle; }
 .notice-when { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 24px; white-space: nowrap; }
 .notice-mark::after { content: '\00b7'; margin-inline: var(--ss-4); }
 @media (max-width: 600px) { .notice-row { grid-template-columns: auto minmax(0, 1fr) auto; } .notice-when { grid-area: 2 / 2; white-space: normal; } .notice-row > .ant-btn { grid-area: 1 / 3; } }
@@ -459,7 +459,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside, .chat, .chat-thread, .notice-page) :is(.ant-btn, .ant-segmented-item-label, .ant-select, .ant-input-affix-wrapper, .dc-tool, .msg-view, .msg-quoted-toggle) { min-height: 44px; }
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside, .chat, .chat-thread) :is(.ant-btn-icon-only, .dc-tool) { min-width: 44px; }
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside) :is(.ant-segmented-item-label, .ant-select, .ant-btn, .dc-tool) { display: inline-flex; align-items: center; }
-  .notice-page .ant-btn { min-width: 44px; } .notice-page .notice-title { min-height: 44px; padding-block: 10px; margin-block: -10px; }
+  .notice-page .ant-btn { min-width: 44px; } .notice-page .notice-title { display: block; width: 100%; height: auto; min-height: 44px; padding-block: 10px; margin-block: -10px; }
   :is(.notice-email-select.ant-select, .notice-from.ant-select, .notice-field :is(.ant-select, .ant-picker)) { min-height: 44px; }
   .chat-writer textarea { min-height: 44px !important; }
   .msg-conv-title .ant-typography.msg-conv-subject .ant-typography-edit { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin-block: -10px; } .msg-conv-who a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }

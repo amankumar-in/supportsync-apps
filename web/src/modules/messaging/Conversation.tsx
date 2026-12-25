@@ -12,7 +12,7 @@ import { Alert, App, Avatar, Button, Checkbox, Dropdown, Empty, Input, Modal, Po
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatPhone, initials, zoned } from '../../lib/format';
+import { count, formatPhone, initials, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
 import { Back, Notice } from '../../ui/Page';
@@ -30,23 +30,28 @@ import { Icon } from '../../ui/Icon';
 import { DetailsBody, DetailsDrawer } from './Details';
 import { CallDialog } from './CallDialog';
 import { LinkDialog, MemberTodoDialog, MergeDialog, SnoozeDialog, TaskDialog } from './Dialogs';
-import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, firstReason, fullWhen, type Message, MESSAGE_STATUS, STATUS_LABELS, type ThreadDetail, useRefreshMessaging, useThread } from './data';
+import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, firstReason, fullWhen, type Message, MESSAGE_STATUS, STATUS_LABELS, type ThreadDetail, useColleagues, useRefreshMessaging, useThread } from './data';
 
 export interface ConversationHandle { reply: () => void; note: () => void; assign: () => void; close: () => void; snooze: () => void; unread: () => void }
 
-function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: ThreadDetail; boot: Bootstrap; onPatch: (patch: Record<string, unknown>, done?: string) => Promise<void>; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { meta } = useMeta();
-  const t = detail.thread;
-  const people = meta.people.filter((p) => p.status === 'active');
+function AssignMenu({ detail, boot, onSaved, open, onOpenChange }: { detail: ThreadDetail; boot: Bootstrap; onSaved: () => Promise<unknown>; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { meta } = useMeta(); const { message } = App.useApp(); const [problem, setProblem] = useState<{ at: 'person' | 'inbox'; words: string } | null>(null); const [busy, setBusy] = useState(false);
+  const t = detail.thread; const may = useColleagues(t.id, open);
+  const active = meta.people.filter((p) => p.status === 'active'); const people = may.data ? active.filter((p) => may.data.ids.includes(p.id) || p.id === t.assignee_id) : []; const closed = may.data ? active.length - people.length : 0;
+  // A refusal stands under the field it is about, and the menu stays open.
+  const save = async (at: 'person' | 'inbox', json: Record<string, unknown>, done: string) => { setBusy(true); setProblem(null); try { await api(`/api/messaging/threads/${t.id}`, { method: 'PATCH', json }); onOpenChange(false); void message.success(done); await onSaved(); } catch (e) { setProblem({ at, words: errorText(e) }); } finally { setBusy(false); } };
   const content = (
     <div className="msg-assign">
       <Typography.Text type="secondary">Assignee</Typography.Text>
       <Select autoFocus showSearch={{ optionFilterProp: 'label' }} allowClear placeholder="Unassigned" className="ss-full" value={t.assignee_id ?? undefined} aria-label="Assign to user"
         options={[{ value: meta.user.id, label: `${meta.user.name} (me)` }, ...people.filter((p) => p.id !== meta.user.id).map((p) => ({ value: p.id, label: p.name }))]}
-        onChange={(v) => { onOpenChange(false); void onPatch({ assigneeId: v ?? null }, v ? 'Assigned' : 'Unassigned'); }} />
+        onChange={(v) => void save('person', { assigneeId: v ?? null }, v ? 'Assigned' : 'Unassigned')} loading={may.isPending || busy} disabled={busy} status={problem?.at === 'person' ? 'error' : undefined} notFoundContent={may.isPending ? 'Loading' : may.error ? errorText(may.error) : undefined} />
+      {problem?.at === 'person' && <Typography.Text type="danger" role="alert">{problem.words}</Typography.Text>}
+      {closed > 0 && t.member_id && <Typography.Text type="secondary" className="msg-assign-note">Not listed: {count(closed, 'person', 'people')} who can’t open this member’s record.</Typography.Text>}
       <Typography.Text type="secondary">Team inbox</Typography.Text>
       <Select allowClear placeholder="None" className="ss-full" value={t.queue_id ?? undefined} aria-label="Move to a team inbox" options={boot.queues.filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))}
-        onChange={(v) => { onOpenChange(false); void onPatch({ queueId: v ?? null }, 'Moved'); }} />
+        onChange={(v) => void save('inbox', { queueId: v ?? null }, 'Moved')} disabled={busy} status={problem?.at === 'inbox' ? 'error' : undefined} />
+      {problem?.at === 'inbox' && <Typography.Text type="danger" role="alert">{problem.words}</Typography.Text>}
       <Typography.Text type="secondary" className="msg-assign-note">If the assignee is away, the conversation goes to their backup.</Typography.Text>
     </div>
   );
@@ -65,7 +70,7 @@ const names = (list: Array<{ name?: string | null; address?: string | null }>) =
 
 /** What the check of an incoming message found (api modules/crisis/words.ts). */
 const DANGER_WORDS: Record<string, string> = { overdose: 'Possible overdose', emergency: 'Possible emergency', self: 'Possible suicide risk', abuse: 'Possible abuse', others: 'Possible danger to someone else' };
-function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChanged }: { m: Message; mine: boolean; onAction: (action: ItemAction, m: Message) => void; canEdit: boolean; canFile: boolean; /** Reply all has somebody to reach. */ others: boolean; last: boolean; onChanged: () => void }) {
+function MessageItem({ m, fix, mine, onAction, canEdit, canFile, others, last, onChanged }: { m: Message; /** Where the reason that stopped it is put right. */ fix: { label: string; to: string } | null; mine: boolean; onAction: (action: ItemAction, m: Message) => void; canEdit: boolean; canFile: boolean; /** Reply all has somebody to reach. */ others: boolean; last: boolean; onChanged: () => void }) {
   const [quoted, setQuoted] = useState(false);
   if (m.channel === 'event') return <li className="msg-event"><span>{m.body}</span> <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time></li>;
   const status = MESSAGE_STATUS[m.status];
@@ -120,7 +125,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
         {m.reasons?.length > 0 && m.status !== 'sent' && m.status !== 'delivered' ? (
           <div className={m.status === 'scheduled' ? 'msg-why msg-why-hold' : 'msg-why'} role="note">
             <strong>{m.status === 'scheduled' ? 'Held' : m.status === 'failed' ? 'Not delivered' : 'Not sent'}</strong>
-            <p>{firstReason(m.reasons)}</p>
+            <p>{firstReason(m.reasons)}{fix && <> <Link to={fix.to}>{fix.label}</Link></>}</p>
           </div>
         ) : null}
       </div>
@@ -217,6 +222,8 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     try { await api('/api/messaging/dev/inbound', { json: { channel: simChannel, threadId: id, body: simText } }); setDialog(null); setSimText(''); message.success('Fictional reply added'); await changed(); }
     catch (e) { message.error(errorText(e)); }
   };
+  // A stopped message offers the step that opens its way, as long as that way is still closed.
+  const fixFor = (m: Message) => { const way = m.status === 'blocked' ? detail?.channels.find((c) => c.channel === m.channel && !c.available)?.fix : null; return way && can(way.may) ? way : null; };
   // A conversation with a member or helper is part of the member's record: it can be closed, never put away as spam or trash.
   const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
   const linkNew = async (object: 'contact' | 'lead' | 'referral' | 'episode', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
@@ -280,7 +287,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           </div>
         </div>
         <Space size={6} className="msg-conv-actions" wrap>
-          {canEdit && <AssignMenu detail={detail} boot={boot} onPatch={patch} open={assignOpen} onOpenChange={setAssignOpen} />}
+          {canEdit && <AssignMenu detail={detail} boot={boot} onSaved={changed} open={assignOpen} onOpenChange={setAssignOpen} />}
           {canEdit && (t.snoozed ? <Button onClick={() => void patch({ snoozedUntil: null }, 'Snooze cleared')}>End snooze</Button> : <Tooltip title="Snooze (s)"><Button icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')} aria-label="Snooze" /></Tooltip>)}
           {canEdit && <Button icon={<CheckOutlined />} aria-label={t.status === 'closed' ? 'Reopen' : 'Close'} onClick={closeOrReopen}><span className="pg-word">{t.status === 'closed' ? 'Reopen' : 'Close'}</span></Button>}
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => onMore(key) }}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>
@@ -307,7 +314,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             {!whole && detail.messages.length > FOLD + 4 && <li className="msg-earlier"><Button size="small" onClick={() => setWhole(true)}>Show {detail.messages.length - FOLD} earlier</Button></li>}
             {grouped.map((g) => (
               <li key={g.day} className="msg-day"><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div>
-                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
+                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m} fix={fixFor(m)} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
               </li>
             ))}
           </ol>

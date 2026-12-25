@@ -70,6 +70,11 @@ function NoVisits() {
   const { can } = useMeta(); const host = useCalHost();
   return <Nothing title="No video or phone visits today" action={can('calendar_event.create') && <Button onClick={() => host.newEntry({ kind: 'appointment', location_type: 'telehealth' })}>Schedule a video visit</Button>} />;
 }
+/** Nothing today: the way to the next one, with the kind of visit filled in. */
+function NoVisits() {
+  const { can } = useMeta(); const host = useCalHost();
+  return <Nothing title="No video or phone visits today" action={can('calendar_event.create') && <Button onClick={() => host.newEntry({ kind: 'appointment', location_type: 'telehealth' })}>Schedule a video visit</Button>} />;
+}
 function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; now: number; pending: boolean; error: unknown; retry: () => void }) {
   const navigate = useNavigate(); const { message } = App.useApp(); const [scope, setScope] = useState<'mine' | 'all'>('mine'); const [opening, setOpening] = useState<string | null>(null);
   // Whoever waits stands first.

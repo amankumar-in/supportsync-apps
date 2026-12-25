@@ -40,7 +40,7 @@ const SORTS = [{ value: 'newest', label: 'Newest first' }, { value: 'oldest', la
 const EMPTY_TEXT: Record<View, string> = {
   mine: 'No conversations assigned to you', unassigned: 'No unassigned conversations', team: 'No team inbox conversations', all: 'No conversations yet',
   waiting: 'No conversations waiting for a reply', closed: 'No closed conversations', snoozed: 'No snoozed conversations', mentions: 'No mentions', shared: 'No shared conversations', unmatched: 'No unmatched conversations', escalated: 'No escalated conversations',
-  sent: 'No sent messages', scheduled: 'No scheduled messages', failed: 'No undelivered messages', spam: 'No spam', trash: 'No conversations in the trash',
+  sent: 'No sent messages', scheduled: 'No scheduled messages', failed: 'No unsent or undelivered messages', spam: 'No spam', trash: 'No conversations in the trash',
 };
 
 function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }: { t: Thread; active: boolean; cursor: boolean; selected: boolean; onOpen: () => void; onSelect: (checked: boolean, shift: boolean) => void; selectable: boolean }) {
