@@ -47,9 +47,9 @@ export function Kept({ children, auto }: { children: ReactNode; /** The page's o
 const Above = createContext<Array<{ to: string; label: string }>>([]);
 /** The way back from a record, shown in the top bar so that the title keeps its place. It leads to the page the person came from; `to` is for a page that was opened directly. */
 export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
-  const slot = useContext(BarSlot); const above = useContext(Above); const { pathname } = useLocation();
+  const slot = useContext(BarSlot); const above = useContext(Above); const { pathname } = useLocation(); const navigate = useNavigate();
   if (!slot) return null;
-  const came = to && !onBack ? cameFrom(pathname) : null; const shown = came ?? { to, label }; const navigate = useNavigate();
+  const came = to && !onBack ? cameFrom(pathname) : null; const shown = came ?? { to, label };
   // The page the person came from is a real step back, like the browser's own: the list stands where it was, with its filters. Should the history hold something else there, the link is followed.
   const step = (e: { preventDefault: () => void }) => {
     if (!came?.steps) return; e.preventDefault(); const want = came.to.split('?')[0]; void navigate(-came.steps);
