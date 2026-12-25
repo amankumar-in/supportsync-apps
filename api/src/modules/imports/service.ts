@@ -108,7 +108,10 @@ async function firstGuess(ctx: Ctx, type: ImportType, headers: string[], rows: s
   const remembered: Record<string, string> = {}; for (const e of earlier) for (const m of e.mapping) if (m.field && !m.split_by) remembered[norm(m.column)] = m.field;
   const all = [...type.fields, ...type.matchFields.filter((m) => !type.fields.some((x) => x.key === m.key))];
   const guesses = guessFields(headers, all, remembered); const reader = new RowReader(ctx, new Map(), []);
-  return Promise.all(headers.map(async (column, i): Promise<ColumnMap> => fillColumn(reader, type, { column, field: guesses[i]!.field }, rows.map((r) => r[i] ?? ''))));
+  // A record with one name field takes the first and the last name together; the first alone would lose the last.
+  const first = headers.findIndex((h) => norm(h) === 'firstname'); const last = headers.findIndex((h) => norm(h) === 'lastname');
+  const joined = first >= 0 && last >= 0 && all.some((f) => f.key === 'name') && !all.some((f) => f.key === 'first_name' || f.key === 'last_name') && guesses.every((g, i) => i === first || g.field !== 'name');
+  return Promise.all(headers.map(async (column, i): Promise<ColumnMap> => (joined && i === first ? { column, field: 'name', join: [headers[last]!] } : fillColumn(reader, type, { column, field: joined && i === last ? null : guesses[i]!.field }, rows.map((r) => r[i] ?? '')))));
 }
 /** The dates and list words of one column, as far as they are certain. */
 async function fillColumn(reader: RowReader, type: ImportType, map: ColumnMap, values: string[]): Promise<ColumnMap> {
@@ -125,7 +128,7 @@ function assertMine(ctx: Ctx, b: Batch) { if (b.created_by !== ctx.user.id && !c
 // ---------- Matching columns ----------
 
 export interface ColumnView { column: string; profile: Profile; map: ColumnMap[]; /** Words of the file with the list value each stands for. */ words: Array<{ word: string; count: number; target: string | null | undefined; suggested: string | null }>; ask_date_order: boolean; mixed_dates: boolean; example: string | null }
-export interface BatchView { batch: Omit<Batch, 'lease_until'>; type: Pick<ImportType, 'key' | 'label' | 'plural' | 'fields' | 'canUpdate' | 'matchFields'>; columns: ColumnView[]; problems: string[]; options: Record<string, Array<{ value: string; label: string }>>; /** A mass update: each field with its new value, and the name of a linked record or person. */ set: Array<{ key: string; value: unknown; name: string | null }> }
+export interface BatchView { batch: Omit<Batch, 'lease_until'>; type: Pick<ImportType, 'key' | 'label' | 'plural' | 'fields' | 'canUpdate' | 'matchFields'>; columns: ColumnView[]; problems: string[]; /** The same file, imported before and not taken back. */ before: { number: number; on: string } | null; options: Record<string, Array<{ value: string; label: string }>>; /** A mass update: each field with its new value, and the name of a linked record or person. */ set: Array<{ key: string; value: unknown; name: string | null }> }
 export async function viewBatch(ctx: Ctx, b: Batch): Promise<BatchView> {
   const type = await importType(ctx, b.object); const { lease_until: _l, ...batch } = b; const reader = new RowReader(ctx, new Map(), []); const columns: ColumnView[] = []; const options: BatchView['options'] = {};
   if (['matching', 'checking', 'ready'].includes(b.status)) {
@@ -142,7 +145,8 @@ export async function viewBatch(ctx: Ctx, b: Batch): Promise<BatchView> {
     }
   }
   for (const x of type.fields) if (x.required && x.picklist && !options[x.key] && !b.mapping.some((m) => m.field === x.key)) options[x.key] = (await reader.options(x.picklist)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
-  return { batch, type: { key: type.key, label: type.label, plural: type.plural, fields: type.fields, canUpdate: type.canUpdate, matchFields: type.matchFields }, columns, options, problems: problemsOf(b, type, columns), set: await Promise.all(Object.entries(b.options.set ?? {}).map(async ([key, value]) => ({ key, value, name: await nameOfValue(ctx, type.fields.find((x) => x.key === key), value) }))) };
+  const [before] = ['matching', 'checking', 'ready'].includes(b.status) && b.source !== 'list' ? await query<{ number: number; on: string }>(`select number, agency_day($1, created_at)::text as on from import_batch where agency_id = $1 and object = $2 and sha256 = $3 and id <> $4 and status in ('running', 'paused', 'done') order by number desc limit 1`, [ctx.agency.id, b.object, b.sha256, b.id]) : [];
+  return { before: before ?? null, batch, type: { key: type.key, label: type.label, plural: type.plural, fields: type.fields, canUpdate: type.canUpdate, matchFields: type.matchFields }, columns, options, problems: problemsOf(b, type, columns), set: await Promise.all(Object.entries(b.options.set ?? {}).map(async ([key, value]) => ({ key, value, name: await nameOfValue(ctx, type.fields.find((x) => x.key === key), value) }))) };
 }
 async function nameOfValue(ctx: Ctx, field: FieldDef | undefined, value: unknown): Promise<string | null> {
   if (typeof value !== 'string' || !value || !field) return null; const { lookupNamed } = await import('../../platform/engine.js');

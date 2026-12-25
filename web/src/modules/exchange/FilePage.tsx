@@ -19,7 +19,7 @@ import { step, useExchangeRefresh, useFile, useOptions } from './data';
 import { FileSends } from './Deliveries';
 import { AddProof, Answers, BillingCompare, Grid, LastFile, ListedCoverage, PROOF_KINDS, ProofList, ValidationReport } from './FileParts';
 import { RowsSection } from './Rows';
-import { bytes, FILE_ROUTES, FileStatus, Fingerprint, isLastFor, paths, period, routeWord } from './shared';
+import { bytes, FILE_ROUTES, FileStatus, Fingerprint, heldForReview, isLastFor, paths, period, routeWord } from './shared';
 import { SentHow } from './start';
 import type { FileRow, FileView, Options, SendRoute } from './types';
 
@@ -79,11 +79,11 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
   const failed = (f.header_problems ?? []).filter((p) => p.level === 'error'); const pending = (s.review ?? 0) + (s.invalid ?? 0);
   return (
     <Page>
-      <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={f} />} about={[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).join(', ')}
+      <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={{ ...f, counts: s as FileRow['counts'] }} />} about={[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).join(', ')}
         actions={<><MoreActions items={[...items, historyItem('exchange_file', f.id)]}>{send && f.status === 'awaiting_approval' && <Button onClick={() => setAsk('return')}>Return</Button>}</MoreActions>{next}</>} />
       {at !== undefined && <Stages label="File progress" at={at} items={out ? [
         { key: 'p', label: 'Prepared', note: f.prepared_by_name }, { key: 'a', label: 'Approved', note: f.approved_at && formatDate(f.approved_at) }, { key: 'm', label: 'File generated', note: f.generated_at && formatDate(f.generated_at) }, { key: 's', label: 'Sent', note: f.delivered_at && formatDate(f.delivered_at) }, { key: 'c', label: f.status === 'rejected' ? 'Rejected by plan' : f.status === 'accepted' ? 'Accepted by plan' : 'Received by plan', note: f.ack_on && formatDate(f.ack_on) },
-      ] : [{ key: 'r', label: 'Received', note: formatDate(f.created_at) }, { key: 'c', label: 'Checked', note: null }, { key: 'a', label: 'Applied', note: f.applied_at && formatDate(f.applied_at) }]} />}
+      ] : [{ key: 'r', label: 'Received', note: formatDate(f.created_at) }, { key: 'c', label: 'Checked', note: null }, { key: 'a', label: heldForReview({ status: f.status, counts: s as FileRow['counts'] }) ? 'Held for review' : 'Applied', note: f.applied_at && formatDate(f.applied_at) }]} />}
       <Notice of={[
         error && { tone: 'bad', title: error },
         removed && { tone: 'info', title: 'This file was removed' },

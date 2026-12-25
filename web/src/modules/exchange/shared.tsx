@@ -20,8 +20,10 @@ export function Known({ items, none }: { items: Fact[]; /** Said when nothing is
   return kept.length ? <Facts items={kept} /> : none ? <p className="ss-quiet">{none}</p> : null;
 }
 
-export function FileStatus({ file: f }: { file: Pick<FileRow, 'status' | 'practice'> }) {
-  return <><PickTag list="exchange_file_status" value={f.status} />{f.practice && <> <Status tone="warn">Practice</Status></>}</>;
+/** A file that was applied and took nothing in, because every row waits for a person, does not read “Applied”. */
+export const heldForReview = (f: Pick<FileRow, 'status'> & { counts?: FileRow['counts'] }): boolean => f.status === 'applied' && !f.counts?.applied && !f.counts?.enteredByHand && (f.counts?.waitingForReview ?? 0) > 0;
+export function FileStatus({ file: f }: { file: Pick<FileRow, 'status' | 'practice'> & { counts?: FileRow['counts'] } }) {
+  return <>{heldForReview(f) ? <Status tone="warn">Held for review</Status> : <PickTag list="exchange_file_status" value={f.status} />}{f.practice && <> <Status tone="warn">Practice</Status></>}</>;
 }
 const PROFILE: Record<ProfileStatus, [Tone, string]> = { confirmed: ['good', 'Confirmed by plan'], reference: ['info', 'Reference'], fictional: ['info', 'Sample plan'], not_confirmed: ['warn', 'Not confirmed'] };
 export const ProfileTag = ({ status }: { status: ProfileStatus | null | undefined }) => { const [tone, words] = PROFILE[status ?? 'not_confirmed']; return <Status tone={tone}>{words}</Status>; };

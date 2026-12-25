@@ -120,6 +120,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     }
     // An address with something that is not an id in the place of one points at nothing (Postgres 22P02 for a uuid).
     if ((error as { code?: string }).code === '22P02' && /type uuid/.test((error as Error).message)) return reply.code(404).send({ code: 'not_found', message: errorIn(request.headers, 'This record was not found.') });
+    // A day that no calendar has, such as February 30, that got as far as the database (Postgres 22008 and 22007): the person's mistake, not the server's.
+    if (['22008', '22007'].includes((error as { code?: string }).code ?? '')) return reply.code(400).send({ code: 'invalid_input', message: errorIn(request.headers, 'That is not a real date. Check the day and the month.') });
     // The database stopped a question at its time limit. The person hears that, and the page does not ask again by itself (web main.tsx).
     if (tookTooLong(error)) { request.log.error({ err: error }, 'stopped at the time limit'); return reply.code(503).header('retry-after', '30').send({ code: 'took_too_long', message: errorIn(request.headers, 'This took too long and was stopped. Try again in a moment, or narrow what you asked for.') }); }
     const statusCode = (error as { statusCode?: number }).statusCode;
