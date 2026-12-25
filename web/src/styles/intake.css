@@ -17,7 +17,6 @@
 .ri-row-unread .ri-name { font-weight: 700; }
 .ri-small { font-size: 12px; }
 .ri-late { color: var(--ant-color-error-text); font-weight: 600; }
-.ri-row-late > td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-error); }
 .ri-checks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .ri-field { display: grid; gap: 4px; }
 .ri-form { min-width: 0; }
