@@ -826,8 +826,11 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
   const mine = options.mine ? `and e.care_manager_id = $${params.push(ctx.user.id)}` : '';
   const openCases = openSql(ctx, 'episode', 'e.id', (v) => `$${params.push(v)}`); const openAnswers = openSql(ctx, 'form_response', 'r.id', (v) => `$${params.push(v)}`);
   const episodes = await query<Record<string, unknown>>(
-    `select e.id as episode_id, e.number as episode_number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.assessment_due as due_date, 'initial' as kind, null::uuid as response_id
+    `select e.id as episode_id, e.number as episode_number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.assessment_due as due_date,
+            -- A signed assessment that waits for its reviewer is not work for the care manager: the row says what it waits for and opens the form.
+            case when w.id is not null then 'in_review' else 'initial' end as kind, w.id as response_id
        from o_episode e join o_member m on m.id = e.member_id
+       left join lateral (select r.id from o_form_response r where r.agency_id = e.agency_id and r.episode_id = e.id and r.deleted_at is null and r.category = 'assessment' and r.status in ('signed', 'amended') and r.review_status = 'pending' and r.practice_mode is not true order by r.signed_at limit 1) w on true
       where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine} and ${openCases}
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.next_due, 'reassessment', r.id

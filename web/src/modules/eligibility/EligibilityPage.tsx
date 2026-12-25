@@ -31,7 +31,7 @@ export function EligibilityPage() {
     <Page className="elig-page">
       <Head title="Eligibility" actions={items.length ? <MoreActions items={items} /> : undefined} />
       <Tabs activeKey={tab} onChange={(key) => update({ tab: key, show: null, start: null, batch: null, member: null })} destroyOnHidden items={[
-        { key: 'check', label: 'Check', children: <CheckPanel key={params.get('member') ?? 'none'} initialMemberId={params.get('member')} onOpenCheck={openCheck} /> },
+        { key: 'check', label: 'Check', children: <CheckPanel key={`${params.get('member') ?? 'none'} ${params.get('date') ?? ''}`} initialMemberId={params.get('member')} initialDate={params.get('date')} onOpenCheck={openCheck} /> },
         ...(can('coverage.view') ? [{ key: 'changes', label: <>Coverage changes {overview?.open_changes ? <Count n={overview.open_changes} tone="late" /> : null}</>, children: <ChangesTab /> }] : []),
         ...(can('eligibility_batch.view') ? [{ key: 'batches', label: 'Batch checks', children: <>
           <Notice of={[late > 0 && can('eligibility.run') && { tone: 'warn', title: `${count(late, 'coverage')} not checked in the last ${count(overview!.recheckDays, 'day')}`, why: overview!.never_checked ? `${overview!.never_checked} never checked.` : undefined, action: <Button size="small" onClick={() => update({ start: 'unverified' })}>Check now</Button> }]} />

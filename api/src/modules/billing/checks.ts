@@ -171,6 +171,8 @@ export interface LineFacts {
   chargeSource?: string | null;
   /** The rendering staff member's type on the date of service, from their license or certification, or set by hand. */
   staff?: { source: string | null; problem: string | null; classification: string | null; trainee?: boolean } | null;
+  /** Nobody is named as the rendering provider. */
+  noProvider?: boolean;
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
   /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
@@ -297,6 +299,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   // A trainee's service waits until a billing specialist applies the agency's approved trainee rule, recorded as an override with its reason.
   if (f.staff?.trainee && !f.payerRules?.supervised) add('trainee_review', 'hold', 'trainee_review', 'A trainee provided this service. Apply the agency’s trainee rule (for example, a co-signed note billed under the supervisor), then release the hold and enter the rule as the reason.', 'Billing specialist');
   if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license under Staff > Credentials.`, 'Supervisor');
+  else if (!L.staff_classification && f.noProvider) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'No rendering provider is on the charge. Choose who gave the service.', 'Billing specialist');
   else if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Add their license or certification in Workforce, or set the type on their user record.', 'Supervisor');
   else if (f.staff?.classification && f.staff.classification !== L.staff_classification) add('staff_classification_changed', 'hold', 'staff_classification_unverified', `The charge was coded for ${L.staff_classification === 'clinical' ? 'clinical' : 'non-clinical'} staff, but the staff member’s license and certification records make them ${f.staff.classification === 'clinical' ? 'clinical' : 'non-clinical'} on ${L.service_date}. Correct the code and modifier.`, 'Billing specialist');
   else if (f.staff?.source === 'manual') add('staff_type_manual', 'warning', 'other', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.', 'Supervisor');

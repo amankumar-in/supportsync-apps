@@ -3,6 +3,7 @@
 // may open its list. Precedents: the In Basket folders of Epic, the compliance queue of a privacy officer.
 import { availability } from '../setup/features.js';
 import { z } from 'zod';
+import { billingSettings } from '../billing/store.js';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
@@ -35,6 +36,8 @@ const KINDS: Kind[] = [
   { key: 'stays', label: 'Hospital follow-ups', to: '/clinical/hospital-follow-ups', when: (ctx) => ctx.can('transition_event.edit'), count: async (ctx) => { const open: Filter[] = [{ field: 'discharge_date', op: 'lt', value: '9999-01-01' }, { field: 'follow_up_done_on', op: 'is_empty' }, { field: 'closed_on', op: 'is_empty' }]; const [count, late] = await Promise.all([total(ctx, 'transition_event', open), total(ctx, 'transition_event', [...open, { field: 'follow_up_due', op: 'lt', value: agencyToday(ctx) }])]); return { count, late }; } },
   { key: 'notes', label: 'Notes to finish and sign', to: '/notes', when: (ctx) => ctx.can('note.create'), count: async (ctx) => { const mine: Filter[] = [{ field: 'status', op: 'eq', value: 'draft' }, { field: 'author_id', op: 'eq', value: ctx.user.id }]; return { count: await total(ctx, 'note', mine) }; } },
   { key: 'visits', label: 'Visits without a note', to: '/supervision?tab=documentation&show=visits', when: (ctx) => ctx.can('note.create') && ctx.can('note.view') && ctx.can('calendar_event.view'), count: async (ctx) => { const { events } = await missingNotes(ctx, ctx.user.id); return { count: events.length, late: events.length }; } },
+  // A claim that passed its check waits for the approval, which the person who prepared it cannot give where the agency asks for two people: without this line nobody hears of it.
+  { key: 'claims_approve', label: 'Claims to approve', to: '/billing/claims?tab=draft', when: (ctx) => ctx.can('billing.submit') && ctx.can('claim.view'), count: async (ctx) => ({ count: await total(ctx, 'claim', [{ field: 'status', op: 'eq', value: 'draft' }, { field: 'scrub_passed', op: 'eq', value: true }, ...(billingSettings(ctx).separationOfDuty ? [{ field: 'prepared_by', op: 'ne' as const, value: ctx.user.id }] : [])]) }) },
   { key: 'cosign', label: 'Notes to co-sign', to: '/notes?tab=cosign', when: (ctx) => ctx.can('notes.cosign') && ctx.can('note.view'), count: async (ctx) => { // As on the page: what this person did not write, and nobody else was named for.
     const waits: Filter = { field: 'status', op: 'eq', value: 'pending_cosign' }; const others: Filter = { field: 'author_id', op: 'ne', value: ctx.user.id };
     const [open, mine] = await Promise.all([total(ctx, 'note', [waits, others, { field: 'cosigner_id', op: 'is_empty' }]), total(ctx, 'note', [waits, others, { field: 'cosigner_id', op: 'eq', value: ctx.user.id }])]); return { count: open + mine }; } },

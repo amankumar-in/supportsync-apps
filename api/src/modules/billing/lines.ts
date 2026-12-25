@@ -544,20 +544,35 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const edits = await codingFacts({ id: line.id, agencyId: ctx.agency.id, memberId: String(line.member_id), staffId: (line.rendering_user_id as string) ?? null, date: String(line.service_date).slice(0, 10), code: (line.service_code as string) ?? null, modifiers: modifiersOf(line), units: n(line.units) }, ((await find(ctx, 'payer', line.payer_id))?.coding_edits as CodingUse) ?? 'not_confirmed');
   const place = await addressFor(line); if (place) { patch.service_address = place; await query(`update o_service_line set service_address = $2 where id = $1`, [line.id, place]); }
   // The claim carries the coverage's member ID, or the member's CIN (claims.ts). Only the CIN has a form to check.
-  let cinProblem: string | null = null; let cinDiffers: 'hold' | 'warning' | null = null;
+  let cinProblem: string | null = null; let cinDiffers: 'hold' | 'warning' | null = null; let coverageNumber: string | null = null;
   if (String(payer?.type ?? '').startsWith('medi_cal')) {
     const cin = String((await find(ctx, 'member', line.member_id))?.cin ?? '');
     const onCoverage = String(coverage?.member_number_text ?? '');
     if (cin && (!onCoverage || sameId(onCoverage, cin))) cinProblem = cinWarning(cin);
+    // Without a CIN on the member the coverage's number is all the claim has. It may be the plan's own number, so its form is said and stops nothing.
+    else if (!cin && onCoverage && cinWarning(onCoverage)) coverageNumber = onCoverage;
     // The claim takes the coverage's number. One that has the form of a Medi-Cal ID and is not the member's is a wrong number on one of the two: the claim does not leave with it. Another kind of number (a plan's own) is only said.
     else if (cin && onCoverage) cinDiffers = cinWarning(onCoverage) ? 'warning' : 'hold';
   }
   const extra = await agencyFindings(ctx, { ...line, ...patch }, { note, payerName: (payer?.name as string) ?? null, diagnoses });
   // What the claim would stop at is said on the charge already (claim-scrub.ts: a missing charge is an error, a missing rendering provider a warning): a charge is not called ready before it.
+  // The claim stops at an incomplete address of the member (claim-scrub.ts `member_address`, with the same exceptions as claims.ts): the charge says so first.
+  if (payer && !line.self_pay) {
+    const person = await find(ctx, 'member', line.member_id);
+    const ownAddress = person && !person.confidential_address && !(person.no_fixed_address && !person.street);
+    const lacks = ownAddress ? ([['street', 'street'], ['city', 'city'], ['state', 'state'], ['zip', 'ZIP code']] as const).filter(([k]) => !String(person[k] ?? '').trim()).map(([, w]) => w) : [];
+    if (lacks.length) extra.findings.push({ code: 'member_address_incomplete', level: 'hold', reason: 'other', message: `The member’s address has no ${lacks.join(', ').replace(/, ([^,]*)$/, ' and $1')}. A claim cannot be sent without it.`, owner: 'Intake coordinator' });
+  }
+  if (coverageNumber) extra.findings.push({ code: 'member_id_form', level: 'warning', reason: 'other', message: `The claim will carry the member ID ${coverageNumber} from the coverage, which is not a Medi-Cal ID (8 digits and a letter), and the member has no Medi-Cal ID (CIN) on file. Check it against the member’s card.`, owner: 'Intake coordinator' });
   if (cinDiffers) extra.findings.push({ code: 'member_id_differs', level: cinDiffers, reason: 'other', message: cinDiffers === 'hold' ? 'The member ID on the coverage is not the Medi-Cal ID (CIN) on the member. Correct the one that is wrong; the claim takes the number on the coverage.' : 'The member ID on the coverage is not the Medi-Cal ID (CIN) on the member. The claim takes the number on the coverage: confirm that it is the plan’s own ID.', owner: 'Billing specialist' });
   { const amount = patch.charge !== undefined ? patch.charge : line.charge;
     if (!encounterOnly && !line.self_pay && (amount === null || amount === undefined)) extra.findings.push({ code: 'amount_not_set', level: 'hold', reason: 'rate_not_set', message: 'The charge has no amount. Enter the price on the charge, or set the rate on the contract.', owner: 'Billing specialist' });
-    if (!line.rendering_user_id) extra.findings.push({ code: 'no_rendering_provider', level: 'warning', reason: 'other', message: 'No rendering provider is on the charge. Confirm the payer’s requirement.', owner: 'Billing specialist' }); }
+    // Until this was repaired, a charge typed by hand with no provider chosen took the person typing. Such a charge is said, for billing to check, and nothing on it is changed.
+    if (line.rendering_user_id && line.rendering_user_id === line.created_by && !line.note_id && !line.calendar_event_id) {
+      const [who] = await query<{ name: string; writes: boolean }>(`select u.name, 'note.create' = any(held_permissions($1::uuid, u.id)) as writes from "user" u where u.id = $2`, [ctx.agency.id, line.rendering_user_id]);
+      if (who && !who.writes) extra.findings.push({ code: 'provider_entered_charge', level: 'warning', reason: 'other', message: `${who.name} entered this charge and stands as its rendering provider, and their role writes no notes. Check who gave the service.`, owner: 'Billing specialist' });
+    }
+  }
   const others = await paidElsewhere(ctx, line);
   const noTelehealthRule = telehealthRuleMissing({ telehealth: Boolean(line.telehealth), payerType: payer ? String(payer.type ?? '') : null, medicare: Boolean(medicare), ecm: isEcmType(program?.type), byHand: overrides.includes('manual_coding'),
     method: String(line.contact_method ?? ''), ruleKinds: payerRules.map((r) => String(r.kind)), telehealthRate: Boolean(rate?.telehealth || codeRow?.telehealth) });
@@ -585,6 +600,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
       pending: chosen ? false : Boolean(streamlined) || (await query(`select 1 from o_authorization where agency_id = $1 and deleted_at is null and member_id = $2 and status in ('submitted', 'pended') and coalesce(type, 'initial') <> 'outreach' and ($3::uuid is null or payer_id = $3) limit 1`, [ctx.agency.id, line.member_id, line.payer_id ?? null])).length > 0 },
     duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing, shareOfCost,
     chargeSource: (patch.charge_source as string | undefined) ?? (line.charge_source as string | undefined) ?? null,
+    noProvider: !line.rendering_user_id,
     staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification, trainee: Boolean(staffOnDate.trainee) } : null,
   };
   // Outreach to a member the agency found itself needs no number where the plan has confirmed that it lets the agency start first (ELIG-199). A plan's own outreach authorization is attached instead.
@@ -954,6 +970,8 @@ export interface ManualCharge {
   service_to?: string | null; line_note?: string | null; site_id?: string | null; supervising_user_id?: string | null; referring_provider_id?: string | null; authorization_id?: string | null; coverage_id?: string | null; claim_form?: string | null;
   /** Kept for the record: no claim is made. The amount may be zero. */
   no_claim?: boolean;
+  /** The member pays: no payer and no coverage are looked for. The caller bills the member in the same step. */
+  member_pays?: boolean;
 }
 
 /** The open charge batch for this person and day. Charge batches are out of the screens by the owner's decision (2026-12-23): a charge entered by hand gets none. */
@@ -1001,10 +1019,10 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
   await refuseOutside(ctx, input.service_date, { code: input.service_code?.toUpperCase() ?? null, modifiers, place: input.place_of_service ?? null, diagnoses: input.diagnoses ?? [] });
   // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).
-  if (!input.episode_id || !input.program_id) {
+  if (!input.member_pays && (!input.episode_id || !input.program_id)) {
     const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3) and ${tagsSql('t')}`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2');
     const only = open.length === 1 ? open[0]! : null;
-    if (only) input = { ...input, episode_id: input.episode_id ?? only.id, program_id: input.program_id ?? only.program_id ?? null, payer_id: input.payer_id ?? only.payer_id ?? null };
+    if (only) input = { ...input, episode_id: input.episode_id ?? only.id, program_id: input.program_id ?? only.program_id ?? null, payer_id: input.member_pays ? null : input.payer_id ?? only.payer_id ?? null };
   }
   if (input.service_to && input.service_to < input.service_date) throw fieldError('service_to', 'The last date is before the first.');
   const [picked] = input.coverage_id ? await rows(ctx, 'coverage', 't.id = $2 and t.member_id = $3', [input.coverage_id, input.member_id], 'limit 1') : [];
@@ -1012,9 +1030,10 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   const [auth] = input.authorization_id ? await rows(ctx, 'authorization', 't.id = $2 and t.member_id = $3', [input.authorization_id, input.member_id], 'limit 1') : [];
   if (input.authorization_id && !auth) throw fieldError('authorization_id', 'Choose an authorization of this member.');
   if (picked?.payer_id) input = { ...input, payer_id: String(picked.payer_id) };
-  const coverage = picked ?? await resolveCoverage(ctx, input.member_id, input.service_date, input.payer_id ?? null, { programType: (await find(ctx, 'program', input.program_id))?.type });
+  const coverage = input.member_pays ? null : picked ?? await resolveCoverage(ctx, input.member_id, input.service_date, input.payer_id ?? null, { programType: (await find(ctx, 'program', input.program_id))?.type });
   const site = await find(ctx, 'site', input.site_id);
-  const staffId = input.rendering_user_id ?? ctx.user.id;
+  // Nobody is named as the provider who was not chosen: the person typing a charge gave no service. An empty one stays empty, and the check says so.
+  const staffId = input.rendering_user_id ?? null;
   const staff = await staffFacts(ctx, staffId);
   const overrides: Row[] = [];
   if (typeof input.charge === 'number') overrides.push({ code: 'manual_price', by: ctx.user.id, at: now().toISOString(), reason: 'Charge entered manually' });
@@ -1044,7 +1063,7 @@ export async function previewCharge(ctx: Ctx, given: Omit<ManualCharge, 'service
   const saved = known === 'known' ? await rehearse(() => createCharge(ctx, { ...given, modifiers, service_code: revenue ? null : code, revenue_code: revenue ? code : null, units: given.units ?? undefined })).catch((e: unknown) => { if (e instanceof HttpError) return null; throw e; }) : null;
   const differs = (((saved?.check_results as Row | null)?.findings ?? []) as Row[]).find((f) => f.code === 'units_changed')?.message as string | undefined;
   return { code: known, name: row?.name ?? null, units: saved ? n(saved.units) : given.units ?? null, charge: saved?.charge === null || saved?.charge === undefined ? null : n(saved.charge), priced: Boolean(saved), differs: differs ?? null,
-    duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })), scope: await scopeWarning(ctx, given.rendering_user_id ?? ctx.user.id, code, given.service_date) };
+    duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })), scope: given.rendering_user_id ? await scopeWarning(ctx, given.rendering_user_id, code, given.service_date) : null };
 }
 
 /** Typed units on a draft claim are held the same way: the full check does not run there, so the finding is kept up to date by itself. */
