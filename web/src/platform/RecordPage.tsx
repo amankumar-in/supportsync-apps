@@ -342,7 +342,7 @@ function AroundList({ rel, id, of, n, onAll, add }: { add?: ReactNode; rel: { ob
 /** Who to ask for there: the contact marked as the main one, or the only one. */
 function useMainContact(def: ObjectDef | undefined, id: string) {
   const { can } = useMeta(); const rel = (def?.related ?? []).find((r) => r.object === 'contact'); const may = Boolean(rel) && can('contact.view');
-  const { data } = useRecords(may ? 'contact' : '__none__', { filters: [{ field: rel?.field ?? 'id', op: 'eq', value: id }], pageSize: SHORT });
+  const { data } = useRecords('contact', { filters: [{ field: rel?.field ?? 'id', op: 'eq', value: id }], pageSize: SHORT }, may);
   const rows = may ? data?.records ?? [] : []; const main = rows.find((r) => r.is_primary === true) ?? (rows.length === 1 && data?.total === 1 ? rows[0] : undefined);
   return main;
 }

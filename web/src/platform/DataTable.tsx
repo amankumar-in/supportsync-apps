@@ -275,7 +275,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         <Button type="link" onClick={() => clear.current()}>Done</Button>
       </div>, document.body)}
       <Table<T>
-        showSorterTooltip={false} {...props} dataSource={rows} pagination={scrolls ? false : pages ? buttons : props.pagination === false ? false : undefined} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        showSorterTooltip={false} {...props} dataSource={rows} pagination={scrolls ? false : pages ? buttons : props.pagination === false ? false : undefined} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', fits && !columns?.some((c) => c.className?.includes('ls-wide')) && 'ss-wraps', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}
