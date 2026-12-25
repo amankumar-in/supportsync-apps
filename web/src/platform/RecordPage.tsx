@@ -223,7 +223,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         />
       </Columns>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
-      <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
+      <RecordForm object={object} open={editOpen && canEdit} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>
   );
