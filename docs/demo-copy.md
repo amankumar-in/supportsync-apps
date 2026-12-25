@@ -22,5 +22,8 @@ Members who get messages have member website access (first.last@example.test, th
 A filled copy is saved in `DEMO_COPY` (in the project's shared folder, `one-app/copy`, when there is one). The script loads
 it in about a minute, always: a change to the filling code or a few days gone by does not start a new fill. Its dates are
 those of the day it was filled.
-`--fresh` fills it again. `--fill` only fills. `DEMO_DATABASE_URL`, `API_PORT`, `WEB_PORT`, `PG_PORT` and `DEMO_DIR` change where it runs.
+`--fresh` fills it again. `--fill` only fills.
+No run writes to the saved copy unless it has `--save`: that puts this computer's data there as it now stands, moves the copy it
+replaces into `replaced-<time>/` beside it, and writes the branch, commit and time into `saved-by`. With no saved copy and no
+`--save`, each computer fills its own. `DEMO_DATABASE_URL`, `API_PORT`, `WEB_PORT`, `PG_PORT` and `DEMO_DIR` change where it runs.
 Never point it at a live site: it refuses a database that is not on this computer.
