@@ -116,7 +116,7 @@ async function toPartner(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record
 /** A possible duplicate nobody could settle at conversion. The task names the new record only; its page shows the candidates to whoever may see them. */
 export async function askSupervisor(ctx: Ctx, object: 'member' | 'organization', id: string): Promise<void> {
   const [who] = await holdersOf(ctx.agency.id, ['supervisor', 'agency_admin']);
-  await createTask(ctx, { subject: `Check a possible duplicate ${object}`, assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_duplicate:${object}:${id}`, ...(object === 'member' ? { member_id: id } : { links: { organization_id: id } }) });
+  await createTask(ctx, { subject: `Check a possible duplicate ${object}`, short: 'Check a possible duplicate', assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_duplicate:${object}:${id}`, ...(object === 'member' ? { member_id: id } : { links: { organization_id: id } }) });
 }
 
 export async function convertLead(ctx: Ctx, leadId: string, body: Input): Promise<Record<string, string>> {

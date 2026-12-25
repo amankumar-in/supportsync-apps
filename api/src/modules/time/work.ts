@@ -41,8 +41,8 @@ export async function runTimeDay(agencyId: string): Promise<void> {
   const staff = (await staffRows(agencyId)).filter((p) => p.status === 'active');
   for (const c of await cardsFor(ctx, staff, ended)) {
     if (!c.totals.worked && !c.missing) continue;
-    if (['open', 'returned'].includes(c.status)) await createTask(ctx, { subject: 'Submit your time card', assignee_id: c.user_id, due_date: addDays(ended.end, 1), source: 'Time cards', source_key: `time_card:${ended.start}:${c.user_id}` });
-    if (c.status === 'submitted') { const who = await approverFor(agencyId, c.user_id); if (who) await createTask(ctx, { subject: 'Approve time cards', assignee_id: who, due_date: addDays(ended.end, 1), source: 'Time cards', source_key: `time_cards:${ended.start}:${who}` }); }
+    if (['open', 'returned'].includes(c.status)) await createTask(ctx, { subject: 'Submit your time card', short: 'Submit your time card', assignee_id: c.user_id, due_date: addDays(ended.end, 1), source: 'Time cards', source_key: `time_card:${ended.start}:${c.user_id}` });
+    if (c.status === 'submitted') { const who = await approverFor(agencyId, c.user_id); if (who) await createTask(ctx, { subject: 'Approve time cards', short: 'Approve time cards', assignee_id: who, due_date: addDays(ended.end, 1), source: 'Time cards', source_key: `time_cards:${ended.start}:${who}` }); }
   }
 }
 export async function runTimeJobs(): Promise<void> {

@@ -35,7 +35,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object !== 'episode' || type === 'deleted' || !record.care_manager_id || !record.member_id) return;
   const [member, who] = [String(record.member_id), String(record.care_manager_id)];
   if (!(await isTrainee(ctx.agency.id, who)) || (await answerOf(ctx.agency.id, member, who))) return;
-  await createTask(ctx, { subject: 'Disclose trainee status before first session', assignee_id: who, due_date: agencyToday(ctx), priority: 'high', member_id: member, episode_id: record.id, source: 'Supervision', source_key: key(member, who) });
+  await createTask(ctx, { subject: 'Tell the member before the first session that you are a trainee', short: 'Introduce yourself as trainee', assignee_id: who, due_date: agencyToday(ctx), priority: 'high', member_id: member, episode_id: record.id, source: 'Supervision', source_key: key(member, who) });
 });
 
 const about = async (ctx: Ctx, memberId: string, userId: string) => {
@@ -68,7 +68,7 @@ defineAction({
       on conflict (agency_id, member_id, user_id) do update set answer = excluded.answer, disclosed_on = excluded.disclosed_on, recorded_by = excluded.recorded_by, recorded_at = excluded.recorded_at`, [ctx.agency.id, i.member_id, who, i.answer, i.disclosed_on, ctx.user.id, now()]);
     await closeTask(ctx, key(i.member_id, who));
     const supervisor = i.answer === 'prefers_not' ? await supervisorsOf(ctx.agency.id, who) : null;
-    if (supervisor) await createTask(ctx, { subject: 'Reassign a member who prefers not to work with a trainee', assignee_id: supervisor, due_date: agencyToday(ctx), priority: 'high', member_id: i.member_id, source: 'Supervision', source_key: `${key(i.member_id, who)}:reassign` });
+    if (supervisor) await createTask(ctx, { subject: 'Reassign a member who prefers not to work with a trainee', short: 'Reassign the member', assignee_id: supervisor, due_date: agencyToday(ctx), priority: 'high', member_id: i.member_id, source: 'Supervision', source_key: `${key(i.member_id, who)}:reassign` });
     return { ok: true };
   },
 });

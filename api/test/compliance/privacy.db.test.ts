@@ -44,7 +44,7 @@ describe.skipIf(!url)('privacy incidents', () => {
   it('hands an incident nobody took up to the backup', async () => {
     const id = await report({ ongoing: true }); f.setNow('2026-12-22T19:30:00Z');
     await work.complianceUpkeep(f.agencyId);
-    const [t] = await f.openTasks(`${PI}:${id}:triage_late`); expect(t).toMatchObject({ assignee_id: f.backup.user.id }); expect(t!.subject).toMatch(/^Triage overdue privacy incident/);
+    const [t] = await f.openTasks(`${PI}:${id}:triage_late`); expect(t).toMatchObject({ assignee_id: f.backup.user.id }); expect(t!.subject).toMatch(/^Triage the privacy incident: it is overdue$/);
     f.setNow('2026-12-22T18:00:00Z'); await step(id, 'triage', { severity: '3', category: 'other', phi_involved: 'no', discovered_at: '2026-12-22T17:00:00Z' }); expect(await f.openTasks(`${PI}:${id}:triage_late`)).toHaveLength(0);
   });
 

@@ -59,14 +59,14 @@ export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subj
     if (open.some((h) => h.code === r.code)) continue;
     const owner = String(subject.episode?.care_manager_id ?? record.created_by ?? ctx.user.id);
     const task = await createTask(ctx, {
-      subject: `Form on hold: ${form.title}`.slice(0, 200), lines: [['Why it’s on hold', r.reason], ['To clear it', r.clears], 'Only this form is on hold. Other work continues.'],
+      subject: `Clear up what holds ${form.title}`.slice(0, 200), short: 'Clear up what holds the form', lines: [['Why it’s on hold', r.reason], ['To clear it', r.clears], 'Only this form is on hold. Other work continues.'],
       assignee_id: owner, due_date: await agingDate(ctx), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', priority: 'high', source: 'Form hold', source_key: `form_hold:${String(record.id)}:${r.code}`,
     }).catch(logFailure('Task for a form hold'));
     if (r.code === 'unverified_plan') {
       // Billing decides about the billing line in billing; nothing is released from the hold's own task (TASK-200).
       const [biller] = await holdersOf(ctx.agency.id, 'billing_specialist');
       if (biller) await createTask(ctx, {
-        subject: `Check billing: coverage not verified for ${form.title}`.slice(0, 200), description: r.reason, assignee_id: biller.user_id, member_id: subject.member ? String(subject.member.id) : null,
+        subject: `Check billing: coverage not verified for ${form.title}`.slice(0, 200), short: 'Check the coverage', description: r.reason, assignee_id: biller.user_id, member_id: subject.member ? String(subject.member.id) : null,
         episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Form hold', source_key: `form_hold_billing:${String(record.id)}`,
       }).catch(logFailure('Billing follow-up for a form hold'));
     }

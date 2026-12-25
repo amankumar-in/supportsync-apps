@@ -219,8 +219,8 @@ export const requestSteps: Step[] = [
       const included = v.decision === 'released'; const license = await licenseFor(ctx);
       await query(`update records_request_item set second_reviewer_name = $3, second_decision = $4, second_reason = $5, second_at = $6, state = case when $7 then 'included' else state end where agency_id = $1 and request_id = $2 and state = 'withheld'`, [ctx.agency.id, r.id, `${ctx.user.name}, license ${license}`, v.decision, v.reason, now(), included]);
       if (included) await endHoldsOf(ctx, r.id);
-      await endTask(ctx, O, r.id, 'second'); await giveTask(ctx, O, r, 'second_letter', 'Send review decision for', (r.assigned_to as string | null) ?? null, agencyToday(ctx), 'high');
-      if (included) { await giveTask(ctx, O, r, 'release', 'Release records for', r.assigned_to as string, agencyToday(ctx), 'high'); await tell(ctx, r.assigned_to as string, O, r.id); }
+      await endTask(ctx, O, r.id, 'second'); await giveTask(ctx, O, r, 'second_letter', ['Send the decision of the review', 'Send the review decision'], (r.assigned_to as string | null) ?? null, agencyToday(ctx), 'high');
+      if (included) { await giveTask(ctx, O, r, 'release', ['Release the records', 'Release the records'], r.assigned_to as string, agencyToday(ctx), 'high'); await tell(ctx, r.assigned_to as string, O, r.id); }
       return { patch: { second_decision: v.decision, ...(included ? { status: 'gathering', packet_id: null, packet_sha256: null } : {}) }, note: String(v.reason) };
     },
   },
@@ -242,7 +242,7 @@ export const requestSteps: Step[] = [
   },
   {
     key: 'assign', label: 'Assign', open: (r, ctx) => open(r) && manages(ctx), asks: (r) => [{ ...user('assigned_to', 'Assigned to', { required: true }), initial: r.assigned_to }],
-    run: async (ctx, r, v) => { await endTask(ctx, O, r.id, 'work'); await giveTask(ctx, O, r, 'work', 'Complete records request', String(v.assigned_to), r.due_on as string | null, 'high'); await tell(ctx, String(v.assigned_to), O, r.id); return { patch: { assigned_to: v.assigned_to, owner_id: v.assigned_to } }; },
+    run: async (ctx, r, v) => { await endTask(ctx, O, r.id, 'work'); await giveTask(ctx, O, r, 'work', ['Complete the records request', 'Complete the records request'], String(v.assigned_to), r.due_on as string | null, 'high'); await tell(ctx, String(v.assigned_to), O, r.id); return { patch: { assigned_to: v.assigned_to, owner_id: v.assigned_to } }; },
   },
   {
     key: 'deny', label: 'Deny', danger: true, warning: 'The whole request is refused, and the letter says why.',
@@ -286,7 +286,7 @@ async function secondReviewer(ctx: Ctx, r: RecordRow, id: string): Promise<void>
   if (withheldBy(await itemsOf(ctx, r.id)).has(id)) throw badRequest('Choose a reviewer who did not withhold these records.');
   const [can] = await query<{ name: string }>(`select u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id, id]);
   if (!can) throw badRequest('Choose a person who can decide on withheld records.');
-  await giveTask(ctx, O, r, 'second', 'Decide second review of', id, null, 'high'); await tell(ctx, id, O, r.id);
+  await giveTask(ctx, O, r, 'second', ['Decide the second review of a records request', 'Decide the second review'], id, null, 'high'); await tell(ctx, id, O, r.id);
 }
 
 /** Puts the released file where the requester gets it. The member app shows it after sign-in; its notice says only that something is ready. */
@@ -381,7 +381,7 @@ export async function decideItem(ctx: Ctx, requestId: string, itemId: string, in
     if (!can) throw badRequest('Choose a person who can decide on withheld records.');
     await set(`asked_by = $4, asked_by_name = $5, asked_reason = $6, reviewer_id = $7, reviewer_name = $8, decided_at = null`, [ctx.user.id, ctx.user.name, reason, input.reviewer, can.name]);
     await query(`update o_records_request set status = 'review' where id = $1 and agency_id = $2`, [requestId, ctx.agency.id]);
-    await giveTask(ctx, O, r, `review:${input.reviewer}`, 'Decide on records to withhold for', input.reviewer, r.due_on as string | null, 'high'); await tell(ctx, input.reviewer, O, requestId);
+    await giveTask(ctx, O, r, `review:${input.reviewer}`, ['Decide which records are withheld', 'Decide what is withheld'], input.reviewer, r.due_on as string | null, 'high'); await tell(ctx, input.reviewer, O, requestId);
   } else {
     if (!reviewer) throw forbidden('Only a licensed reviewer can decide this.');
     if (item.asked_by === ctx.user.id) throw badRequest('You asked for this decision, so another person must make it.');
@@ -408,7 +408,7 @@ export async function onRecordsRequest(ctx: Ctx, r: RecordRow, isNew: boolean): 
   const patch: Record<string, unknown> = { due_on: clock.due, outer_due_on: clock.outer, due_basis: clock.basis };
   if (isNew && !r.assigned_to) { patch.assigned_to = await officerFor(ctx.agency.id, [r.subject_user_id as string]); if (patch.assigned_to) patch.owner_id = patch.assigned_to; }
   if (Object.entries(patch).some(([k, v]) => String(r[k] ?? '').slice(0, 200) !== String(v ?? '').slice(0, 200))) await sysUpdate(ctx, O, r.id, patch);
-  if (isNew) { const to = (patch.assigned_to ?? r.assigned_to) as string | null; await giveTask(ctx, O, r, 'work', r.requester === 'court' ? 'Review subpoena or court order' : 'Complete records request', to, clock.due, 'high'); await tell(ctx, to, O, r.id); }
+  if (isNew) { const to = (patch.assigned_to ?? r.assigned_to) as string | null; await giveTask(ctx, O, r, 'work', r.requester === 'court' ? ['Review the subpoena or court order', 'Review the court order'] : ['Complete the records request', 'Complete the records request'], to, clock.due, 'high'); await tell(ctx, to, O, r.id); }
 }
 /** Shown on the request: who withheld what is for staff only. */
 export const requestExtras = async (ctx: Ctx, r: RecordRow) => ({ items: await itemsOf(ctx, r.id), problem: open(r) ? (await requesterProblem(ctx, r)) ?? (r.status === 'ready' && withheldBy(await itemsOf(ctx, r.id)).has(ctx.user.id) ? 'You withheld records from this request, so another person must release it.' : null) : null, released_by_name: await personName(r.released_by) });

@@ -13,7 +13,7 @@ import { rulesFor } from './program-rules.js';
 import { needsReviewSql } from './case-facts.js';
 
 export type Tone = 'bad' | 'warn' | 'good' | 'here';
-export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** The day it is due, when it has one. */ due?: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
+export interface NextStep { key: string; tone: Tone; title: string; /** The same in a few words, for a row that already shows the member. */ short: string | null; detail: string | null; /** The day it is due, when it has one. */ due?: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null }
@@ -48,27 +48,27 @@ export async function lastContact(ctx: Ctx, episode: RecordRow): Promise<string 
 }
 
 const enrollStep = (memberId: string, episodeId: string, program: string): Record<GapKey, Omit<NextStep, 'detail' | 'tone' | 'key'>> => ({
-  member: { title: 'Choose the member of this case', link: `/o/episode/${episodeId}?edit=1`, action: 'Open case' },
-  placement: { title: 'Start the placement', link: `/o/member/${memberId}?tab=foster`, action: 'Open foster care' },
-  agreement: { title: `Record whether the member agrees to ${program}`, link: `/o/episode/${episodeId}?edit=1`, action: 'Record answer' },
-  consent: { title: 'Get the ASCMI consent, or record the refusal', link: `/o/member/${memberId}?tab=chart-consents`, action: 'Open consents' },
-  coverage: { title: 'Check the member’s coverage', link: `/o/member/${memberId}?tab=eligibility`, action: 'Open coverage' },
-  authorization: { title: 'Get the plan’s authorization', link: `/o/member/${memberId}?tab=rel-authorization-member_id`, action: 'Open authorizations' },
-  contract: { title: 'No contract for this service', link: `/o/episode/${episodeId}?edit=1`, action: 'Open case' },
-  qualification: { title: 'Record why the member qualifies', link: `/o/episode/${episodeId}?edit=1`, action: 'Record evidence' },
-  exclusion: { title: 'Check for another care management program', link: `/o/episode/${episodeId}?edit=1`, action: 'Record check' },
-  service: { title: 'Sign the first ECM service', link: `/notes/new?member=${memberId}&episode=${episodeId}`, action: 'Write note' },
+  member: { title: 'Choose the member of this case', short: 'Choose the member', link: `/o/episode/${episodeId}?edit=1`, action: 'Open case' },
+  placement: { title: 'Start the placement', short: 'Start the placement', link: `/o/member/${memberId}?tab=foster`, action: 'Open foster care' },
+  agreement: { title: `Ask whether the member wants ${program}, and record the answer`, short: 'Ask about taking part', link: `/o/episode/${episodeId}?edit=1`, action: 'Record answer' },
+  consent: { title: 'Ask about the ASCMI consent and record yes or no', short: 'Ask about the ASCMI consent', link: `/o/member/${memberId}?tab=chart-consents`, action: 'Open consents' },
+  coverage: { title: 'Check the member’s coverage', short: 'Check coverage', link: `/o/member/${memberId}?tab=eligibility`, action: 'Open coverage' },
+  authorization: { title: 'Get the plan’s authorization', short: 'Get the authorization', link: `/o/member/${memberId}?tab=rel-authorization-member_id`, action: 'Open authorizations' },
+  contract: { title: 'There is no contract with the plan for this service', short: 'No contract with the plan', link: `/o/episode/${episodeId}?edit=1`, action: 'Open case' },
+  qualification: { title: 'Record why the member qualifies', short: 'Record the qualifying reason', link: `/o/episode/${episodeId}?edit=1`, action: 'Record evidence' },
+  exclusion: { title: 'Check whether another care management program is open', short: 'Check for other programs', link: `/o/episode/${episodeId}?edit=1`, action: 'Record check' },
+  service: { title: 'Give the first ECM service and sign the note', short: 'Give the first service', link: `/notes/new?member=${memberId}&episode=${episodeId}`, action: 'Write note' },
 });
 
 export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work: { assessment: Work & { planName: string | null }; plan: Work; last: string | null }): Promise<NextStep | null> {
   const stage = String(episode.stage ?? 'referral'); const member = String(episode.member_id); const id = String(episode.id); const rules = await rulesFor(query, ctx.agency.id, episode.program_id);
-  if (stage === 'closing') return { key: 'closing', tone: 'warn', title: 'Finish closing the case', detail: null, link: `/closing/${id}`, action: 'Continue closing' };
+  if (stage === 'closing') return { key: 'closing', tone: 'warn', title: 'Finish closing the case', short: 'Finish closing', detail: null, link: `/closing/${id}`, action: 'Continue closing' };
   if (stage === 'referral' || stage === 'outreach') {
-    if (!episode.care_manager_id) return { key: 'care_manager', tone: 'warn', title: 'Assign a lead care manager', detail: 'No lead assigned yet.', link: ctx.can('episode.edit') ? `/o/episode/${id}?edit=1` : null, action: 'Assign' };
+    if (!episode.care_manager_id) return { key: 'care_manager', tone: 'warn', title: 'Assign a lead care manager', short: 'Assign a care manager', detail: 'No lead assigned yet.', link: ctx.can('episode.edit') ? `/o/episode/${id}?edit=1` : null, action: 'Assign' };
     const needs = await enrollmentNeeds(query, ctx.agency.id, episode, today);
     if (!needs.length) {
       const full = await capacityWarnings(query, ctx.agency.id, episode);
-      return { key: 'enroll', tone: full.length ? 'warn' : 'good', title: full.length ? 'Ready to enroll, over capacity' : 'Ready to enroll', detail: full.length ? full.join(' ') : 'What enrollment itself needs is on file. Other open steps of the case stay on its list.', link: null, action: 'Confirm enrollment' };
+      return { key: 'enroll', tone: full.length ? 'warn' : 'good', title: full.length ? 'Ready to enroll, but the program is full' : 'Ready to enroll', short: full.length ? 'Ready, but program is full' : 'Ready to enroll', detail: full.length ? full.join(' ') : 'What enrollment itself needs is on file. Other open steps of the case stay on its list.', link: null, action: 'Confirm enrollment' };
     }
     // Coverage first: it can be settled without the member. Then what the member decides, then the first service.
     const order: GapKey[] = ['member', 'placement', 'contract', 'coverage', 'exclusion', 'qualification', 'agreement', 'consent', 'authorization', 'service']; const first = [...needs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))[0]!;
@@ -79,8 +79,8 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
       if (!last || !REACHED.includes(String(last.outcome))) {
         const open = await query<{ key: string; task_id: string; due: string | null }>(`select s.step_key as key, s.task_id, to_char(t.due_date, 'YYYY-MM-DD') as due from wf_step s join wf_instance i on i.id = s.instance_id join o_task t on t.id = s.task_id where s.agency_id = $1 and i.subject_id = $2 and i.status = 'active' and s.step_key in ('c_utr', 'c_attempt') and s.status in ('available', 'in_progress')`, [ctx.agency.id, id]); const ask = open.find((s) => s.key === 'c_utr'); const next = open.find((s) => s.key === 'c_attempt');
         const tried = last ? `${count(last.n, 'attempt')}, the last on ${usDays(last.on)}. ` : 'No attempt yet. ';
-        if (ask) return { key: 'unable_to_reach', tone: 'warn', title: 'Ask your supervisor to close the case as unable to reach', detail: `${tried}The attempts the plan asks for are made.`, link: `/tasks?task=${ask.task_id}`, action: 'Open task', due: ask.due };
-        return { key: 'reach', tone: next?.due && next.due < today ? 'bad' : 'warn', title: 'Contact the member', detail: `${tried}${detail}`, due: next?.due ?? null, link: `/o/member/${member}?contact=1`, action: 'Log contact', rule: 'enrollment.agreement' };
+        if (ask) return { key: 'unable_to_reach', tone: 'warn', title: 'Ask your supervisor to close the case as unable to reach', short: 'Ask to close the case', detail: `${tried}The attempts the plan asks for are made.`, link: `/tasks?task=${ask.task_id}`, action: 'Open task', due: ask.due };
+        return { key: 'reach', tone: next?.due && next.due < today ? 'bad' : 'warn', title: 'Contact the member', short: 'Contact the member', detail: `${tried}${detail}`, due: next?.due ?? null, link: `/o/member/${member}?contact=1`, action: 'Log contact', rule: 'enrollment.agreement' };
       }
     }
     return { key: first.key, tone: 'warn', ...enrollStep(member, id, rules.name)[first.key], detail, rule: `enrollment.${first.key}` };
@@ -94,24 +94,24 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     const auths = await query<{ status: string }>(`select status from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(type, 'initial') <> 'outreach' and status in ('approved', 'partial', 'submitted', 'pended', 'draft', 'proposed')`, [ctx.agency.id, member, episode.payer_id]);
     if (!auths.some((x) => ['approved', 'partial'].includes(x.status))) {
       const sent = auths.some((x) => ['submitted', 'pended'].includes(x.status)); const link = `/o/member/${member}?group=coverage&tab=rel-authorization-member_id`;
-      return sent ? { key: 'authorization_waiting', tone: 'here', title: `Record ${a.planName}’s decision on the authorization`, detail: 'The request is with the plan. The assessment form opens once it is approved.', link, action: 'Open authorizations' }
-        : { key: 'authorization', tone: 'warn', title: `Request ${a.planName}’s authorization`, detail: 'The plan’s assessment form opens once the authorization is approved.', link, action: 'Open authorizations' };
+      return sent ? { key: 'authorization_waiting', tone: 'here', title: `Record ${a.planName}’s decision on the authorization`, short: 'Record the plan’s decision', detail: 'The request is with the plan. The assessment form opens once it is approved.', link, action: 'Open authorizations' }
+        : { key: 'authorization', tone: 'warn', title: `Request the authorization from ${a.planName}`, short: 'Request the authorization', detail: 'The plan’s assessment form opens once the authorization is approved.', link, action: 'Open authorizations' };
     }
   }
   if (rules.planClocks && a.state !== 'done' && seesForms) {
     const tone: Tone = late(episode.assessment_due) ? 'bad' : 'warn'; const link = a.link ?? `/o/member/${member}?tab=chart-assessments`;
-    const say: Record<string, [string, string]> = {
-      none: [a.planName ? `Complete ${a.planName}’s assessment form` : 'Complete the assessment', 'Open assessments'], draft: ['Finish the assessment', 'Open assessment'], signed: ['Send the signed assessment for review', 'Open assessment'],
-      review: ['Assessment waiting for review', 'Open assessment'], returned: ['Correct the returned assessment', 'Open assessment'],
+    const say: Record<string, [string, string, string]> = {
+      none: [a.planName ? `Complete ${a.planName}’s assessment form` : 'Complete the assessment', 'Complete the assessment', 'Open assessments'], draft: ['Finish the assessment', 'Finish the assessment', 'Open assessment'], signed: ['Send the signed assessment for review', 'Send assessment for review', 'Open assessment'],
+      review: ['The assessment is waiting for review', 'Assessment is in review', 'Open assessment'], returned: ['Correct the returned assessment', 'Correct the assessment', 'Open assessment'],
     };
     // A signed assessment lets the care plan start, so the plan is not held up by the review.
-    if (!(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: say[a.state]![0], detail: by(episode.assessment_due), due: day(episode.assessment_due), link: a.state === 'none' && a.planName ? '#plan-forms' : link, action: a.state === 'none' && a.planName ? 'Open plan forms' : say[a.state]![1] };
+    if (!(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: say[a.state]![0], short: say[a.state]![1], detail: by(episode.assessment_due), due: day(episode.assessment_due), link: a.state === 'none' && a.planName ? '#plan-forms' : link, action: a.state === 'none' && a.planName ? 'Open plan forms' : say[a.state]![2] };
   }
   if (rules.planClocks && p.state !== 'done' && seesPlans) {
-    const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };
-    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], detail: by(episode.care_plan_due), due: day(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
+    const say: Record<string, [string, string, string]> = { none: ['Start the care plan', 'Start the care plan', 'Start care plan'], draft: ['Finish the care plan', 'Finish the care plan', 'Open care plan'], review: ['The care plan is waiting for approval', 'Care plan is in review', 'Open care plan'], returned: ['Correct the returned care plan', 'Correct the care plan', 'Open care plan'] };
+    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], short: words[1], detail: by(episode.care_plan_due), due: day(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[2] };
   }
-  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', due: day(episode.next_contact_due), detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
+  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', short: 'Contact the member', due: day(episode.next_contact_due), detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
   return null;
 }
 

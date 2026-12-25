@@ -59,7 +59,7 @@ export async function assignItem(cellId: string, itemId: string, input: { userId
   const agency = await agencyRow(cell.agencyId);
   if (agency) {
     const ctx = await systemCtxFor(agency); await closeTask(ctx, taskKey(cellId, itemId));
-    if (theirs.some((p) => p.user_id === person.user_id)) await createTask(ctx, { subject: `Check go-live item ${itemId} for ${cell.planName}`, assignee_id: person.user_id, due_date: input.dueOn, source: 'Compliance', source_key: taskKey(cellId, itemId) });
+    if (theirs.some((p) => p.user_id === person.user_id)) await createTask(ctx, { subject: `Check go-live item ${itemId} for ${cell.planName}`, short: 'Check a go-live item', about: `${itemId}, ${cell.planName}`, assignee_id: person.user_id, due_date: input.dueOn, source: 'Compliance', source_key: taskKey(cellId, itemId) });
   }
   const summary = `Go-live item ${itemId} for ${cell.planName}, ${cell.programName} was given to ${person.name}, due ${input.dueOn}.`;
   await recordChange(operator, { action: 'golive.assign', area: 'readiness', agencyId: cell.agencyId, target: cellId, summary, agencySummary: summary });

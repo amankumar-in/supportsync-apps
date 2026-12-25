@@ -133,7 +133,7 @@ export async function endConsent(ctx: Ctx, id: string, input: { endedOn: string;
   if (input.reason.trim().length < 3) throw badRequest('Reason the consent ended is required.');
   if (input.endedOn > todayOf(ctx)) throw badRequest('The end date cannot be in the future.');
   const saved = await updateRecord(ctx, 'consent', id, { ended_on: input.endedOn, ended_reason: input.reason.trim(), ...(input.guardianshipChanged ? { guardianship_changed_on: input.endedOn } : {}) }, { reason: input.reason });
-  await createTask(ctx, { subject: 'Offer the member a new consent form (the earlier one ended)', member_id: String(consent.member_id), episode_id: consent.episode_id as string | null, type: 'signature_needed', source: 'Consent', source_key: `consent_offer:${consent.member_id}` });
+  await createTask(ctx, { subject: 'Offer the member a new consent form, because the earlier one ended', short: 'Offer a new consent form', member_id: String(consent.member_id), episode_id: consent.episode_id as string | null, type: 'signature_needed', source: 'Consent', source_key: `consent_offer:${consent.member_id}` });
   return { consent: saved };
 }
 
@@ -204,7 +204,7 @@ export async function logDisclosure(ctx: Ctx, input: {
   if (!check.allowed && !lawful && !wrong) {
     const blocked = check.decisions.filter((d) => !d.allowed);
     if (blocked.some((d) => d.next === 'offer_consent')) {
-      await createTask(ctx, { subject: 'Offer the member a consent form: information could not be shared', member_id: input.memberId, episode_id: input.episodeId ?? null, type: 'signature_needed', source: 'Sharing check', source_key: `consent_offer:${input.memberId}` });
+      await createTask(ctx, { subject: 'Offer the member a consent form: information could not be shared', short: 'Offer a consent form', member_id: input.memberId, episode_id: input.episodeId ?? null, type: 'signature_needed', source: 'Sharing check', source_key: `consent_offer:${input.memberId}` });
     }
     await keepRefusal(ctx, { memberId: input.memberId, recipientName: input.recipientName, categories: blocked.map((d) => d.category), purpose: input.purpose, reason: blocked.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '), place: input.place ?? 'Disclosure log' });
     const error = forbidden(`This cannot be shared. ${blocked.map((d) => d.reason).join(' ')} Leave that information out, or get the member’s consent first.`);
@@ -253,7 +253,7 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
     const dob = toDay(row.date_of_birth);
     const becauseOf18 = dob && toDay(row.expires_on) === addYears(dob, 18);
     await createTask(ctx, {
-      subject: becauseOf18 ? 'Consent ends on the member’s 18th birthday: offer a new form' : 'Consent is ending soon: offer the member a new form', due_date: addDays(String(toDay(row.expires_on)), -7),
+      subject: becauseOf18 ? 'Offer the member a new consent form: this one ends on the 18th birthday' : 'Offer the member a new consent form: this one ends soon', short: 'Offer a new consent form', due_date: addDays(String(toDay(row.expires_on)), -7),
       member_id: String(row.member_id), episode_id: row.episode_id as string | null, assignee_id: (row.collected_by as string | null) ?? ctx.user.id, type: 'signature_needed',
       description: `Consent ${row.number} ends on ${toDay(row.expires_on)}. ${channel}`.trim(), source: 'Consent reminder', source_key: `consent_expiry:${row.id}`,
     });
@@ -263,7 +263,7 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
   const soon = await query<{ member_id: string; dob: string; n: number; lead: string | null }>(
     `select m.id as member_id, m.date_of_birth::text as dob, count(*)::int as n, m.care_manager_id as lead from o_member m join portal_grant g on g.member_id = m.id and g.agency_id = m.agency_id and g.revoked_at is null
       where m.agency_id = $1 and m.deleted_at is null and m.date_of_birth + interval '18 years' between $2::date and $2::date + $3::int group by 1, 2, 4`, [ctx.agency.id, today, settings.consentReminderDays]);
-  for (const r of soon) { await createTask(ctx, { subject: `Review ${r.n === 1 ? 'one helper’s access' : `the access of ${r.n} helpers`}: the member turns 18 soon`, due_date: addDays(addYears(r.dob, 18), -7), member_id: r.member_id, assignee_id: r.lead ?? ctx.user.id, source: 'Consent reminder', source_key: `helper_access_18:${r.member_id}` }); reminders++; }
+  for (const r of soon) { await createTask(ctx, { subject: `Review ${r.n === 1 ? 'one helper’s access' : `the access of ${r.n} helpers`}: the member turns 18 soon`, short: 'Review helper access', due_date: addDays(addYears(r.dob, 18), -7), member_id: r.member_id, assignee_id: r.lead ?? ctx.user.id, source: 'Consent reminder', source_key: `helper_access_18:${r.member_id}` }); reminders++; }
   await offerSharingForms(ctx);
   return { reminders, statusChanges };
 }

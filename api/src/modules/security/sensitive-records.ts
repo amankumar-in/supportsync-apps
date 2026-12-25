@@ -25,7 +25,7 @@ import { TRAINEE_SQL } from '../../platform/trainee-grants.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { allowedForAi, allowForAi, endForAi } from '../ai/opened.js';
 import { assistantScope } from '../assistant/scope.js';
-import { closeTask, createTask, notify } from '../clinical/common.js';
+import { closeTask, createTask, notify, said, type Said } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
 import { nextBusinessDay } from '../foster/placements.js';
 import { systemCtx, systemCtxFor } from '../workflow/store.js';
@@ -125,9 +125,9 @@ const tagsWithoutMember = (object: string) => ['referral', 'calendar_event', 'le
 /** Nobody edits a record of the prior system, and whoever may read one may say that it is sensitive. */
 const mayMark = (ctx: Ctx, object: string) => ctx.can(`${object}.${object === 'legacy_record' ? 'view' : 'edit'}`);
 const OBJECT = z.string().min(1).describe('The kind of record, such as note, document, episode or conversation.');
-async function tell(ctx: Ctx, key: string, subject: string, title: string, link: string): Promise<void> {
+async function tell(ctx: Ctx, key: string, words: Said, title: string, link: string): Promise<void> {
   const system = await systemCtxFor(ctx.agency); const to = await officerFor(ctx.agency.id, [ctx.user.id]); if (!to) return;
-  await createTask(system, { subject, assignee_id: to, due_date: await nextBusinessDay(ctx), source: 'Compliance', source_key: key }); await notify(system, to, title, 'Open it to see the details.', link);
+  await createTask(system, { ...said(words), assignee_id: to, due_date: await nextBusinessDay(ctx), source: 'Compliance', source_key: key }); await notify(system, to, title, 'Open it to see the details.', link);
 }
 
 /** Puts tags on a record and on everything that belongs to it, or takes them off. Its earlier entries in the audit trail and the activity are sealed with it. */
@@ -259,7 +259,7 @@ defineAction({
     const r = await getRecord(ctx, i.object, i.record_id); if (!mayMark(ctx, i.object)) throw forbidden(); await query(`update ${tableOf(def)} set "${mark}" = true, updated_at = $3 where id = $1 and agency_id = $2`, [r.id, ctx.agency.id, now()]);
     await query(`insert into tag_request (agency_id, object, record_id, member_id, asked_by, asked_by_name, reason, asked_at) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing`, [ctx.agency.id, i.object, r.id, r.member_id ?? null, ctx.user.id, ctx.user.name, i.reason, now()]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: i.object, recordId: r.id, summary: 'Restricted, and the privacy officer asked to add a sensitive tag', ip: ctx.ip, userAgent: ctx.userAgent });
-    await tell(ctx, `sensitive_tag:${r.id}:decide`, `Decide on a sensitive tag asked for by ${ctx.user.name}`, `${ctx.user.name} asks for a sensitive tag`, '/compliance?tab=restricted-access&view=tags'); return { ok: true };
+    await tell(ctx, `sensitive_tag:${r.id}:decide`, [`Decide on a sensitive tag asked for by ${ctx.user.name}`, 'Decide on a sensitive tag'], `${ctx.user.name} asks for a sensitive tag`, '/compliance?tab=restricted-access&view=tags'); return { ok: true };
   },
 });
 

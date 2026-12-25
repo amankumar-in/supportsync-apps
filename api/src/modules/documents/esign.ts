@@ -1261,9 +1261,9 @@ export async function publicAsk(token: string, ask: 'paper' | 'call' | 'screen',
   if (first) await record(agency.id, request.id, signer.id, ask === 'paper' ? 'paper_requested' : 'call_requested', { language, ip });
   const manager = request.member_id ? (await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]))[0]?.care_manager_id : null;
   await createTask(ctx, {
-    subject: ask === 'paper' ? `Give a paper copy to sign: ${request.number}` : `Call the signer about ${request.number}`, type: ask === 'paper' ? 'signature_needed' : 'call', due_date: todayIn(agency.timezone), assignee_id: ((request as { sensitive_tags?: unknown }).sensitive_tags ? (request.owner_id as string | null) : null) ?? manager ?? (request.owner_id as string | null) ?? null,
+    subject: ask === 'paper' ? 'Give the signer a paper copy to sign' : 'Call the signer about the document', short: ask === 'paper' ? 'Give a paper copy to sign' : 'Call the signer', type: ask === 'paper' ? 'signature_needed' : 'call', due_date: todayIn(agency.timezone), assignee_id: ((request as { sensitive_tags?: unknown }).sensitive_tags ? (request.owner_id as string | null) : null) ?? manager ?? (request.owner_id as string | null) ?? null,
     member_id: request.member_id, episode_id: request.episode_id, source: 'Signing page', source_key: `sign_${ask}:${request.id}`,
-    description: `${signer.kind === 'member' ? 'The member' : signer.name} asked ${ask === 'paper' ? 'to sign on paper. Print the document, then record the paper signature on the request' : 'for a call before signing'}.${language === 'es' ? ' They are reading in Spanish.' : ''}`,
+    lines: [['Signature request', String(request.number)], `${signer.kind === 'member' ? 'The member' : signer.name} asked ${ask === 'paper' ? 'to sign on paper. Print the document, then record the paper signature on the request' : 'for a call before signing'}.${language === 'es' ? ' They are reading in Spanish.' : ''}`],
   });
   return { ok: true };
 }

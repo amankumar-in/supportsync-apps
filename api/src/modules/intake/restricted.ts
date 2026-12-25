@@ -67,7 +67,7 @@ export async function quietTask(ctx: HookContext, next: Values, existing: Values
   if ((said[0] && said[0] !== words) || said[1]) await openTags('follow-up', () => ctx.query(
     `insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id, created_at, updated_at) values ($1, $7, $2, 'note', $3, $4, $5, (select id from "user" where id = $6), $5, $5)`,
     [ctx.agencyId, id, `Task: ${said[0] || words}`.slice(0, 300), said[1] || null, now(), ctx.userId, kind]));
-  Object.assign(next, { subject: words, description: null, description_rich: null, member_id: null, episode_id: null });
+  Object.assign(next, { subject: words, short: null, about: null, description: null, description_rich: null, member_id: null, episode_id: null });
   // Work goes to somebody who can open it: whoever has the referral, or the privacy officer, who then approves a person.
   const may = await approvedStaff(ctx.agencyId, r.tags, await todayAt(ctx.query, ctx.agencyId));
   // The one who stands in is approved as well: the referral's own backup, or nobody.
@@ -83,7 +83,7 @@ export async function quietTasks(ctx: Ctx, kind: Early, id: string): Promise<voi
     const tasks = await query<{ id: string; subject: string | null; description: string | null; number: string }>(`select t.id, t.subject, t.description, r.number from o_task t join ${KIND[kind].table} r on r.id = t.${kind}_id where t.agency_id = $1 and t.${kind}_id = $2 and t.subject is distinct from 'Open restricted ${kind} ' || r.number`, [ctx.agency.id, id]);
     for (const t of tasks) {
       await query(`insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id, created_at, updated_at) values ($1, $6, $2, 'note', $3, $4, $5, null, $5, $5)`, [ctx.agency.id, id, `Task: ${t.subject ?? ''}`.slice(0, 300), t.description, now(), kind]);
-      await query(`update o_task set subject = $3, description = null, description_rich = null, member_id = null, episode_id = null where agency_id = $1 and id = $2`, [ctx.agency.id, t.id, quietSubject(kind, t.number)]);
+      await query(`update o_task set subject = $3, short = null, about = null, description = null, description_rich = null, member_id = null, episode_id = null where agency_id = $1 and id = $2`, [ctx.agency.id, t.id, quietSubject(kind, t.number)]);
       await query(`update audit_log set record_label = $3, changes = case when changes is null then null else (select jsonb_object_agg(k, case when k in ('subject', 'description', 'description_rich') then '{"from": "(hidden)", "to": "(hidden)"}'::jsonb else v end) from jsonb_each(changes) x(k, v)) end where agency_id = $1 and object = 'task' and record_id = $2`, [ctx.agency.id, t.id, quietSubject(kind, t.number)]);
     }
   });
@@ -99,7 +99,7 @@ export async function arrived(ctx: Ctx, kind: Early, record: RecordRow): Promise
   // In a queue the people of the queue hear of it (crm/queues.ts), if one of them is approved.
   if (!owner && record.queue_id && (await queuePeople(ctx.agency.id, String(record.queue_id))).some((p) => may.has(p))) return;
   const officer = await officerFor(ctx.agency.id); if (!officer) return;
-  await createTask(system, { subject: `Approve someone to work on restricted ${kind} ${String(record.number)}`, assignee_id: officer, due_date: agencyToday(ctx), priority: 'high', source: 'Compliance', source_key: `${kind}:${record.id}:approve` });
+  await createTask(system, { subject: `Approve someone to work on restricted ${kind} ${String(record.number)}`, short: 'Approve someone for this work', assignee_id: officer, due_date: agencyToday(ctx), priority: 'high', source: 'Compliance', source_key: `${kind}:${record.id}:approve` });
   await notify(system, officer, `A restricted ${kind} has no one approved to open it`, `Approve a person or role for its tag. The ${kind} then goes to them.`, '/compliance?tab=restricted-access&view=tags');
 }
 /** Who works on a team queue. */

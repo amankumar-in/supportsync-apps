@@ -153,7 +153,7 @@ defineAction({
     else if (i.outcome === 'not_billable') { mustBeOpen(target); await setNonBillable(ctx, String(target.id), i.reason); }
     else {
       const note = await find(ctx, 'note', target.note_id); if (!note) throw badRequest('This charge has no note. Correct its times on the charge.');
-      await createTask(ctx, { subject: `Correct the time on note ${String(note.number)}`, description: i.reason, assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
+      await createTask(ctx, { subject: 'Correct the time on your note, so that the charge can be billed', short: 'Correct the time on the note', lines: [['Note', String(note.number)], i.reason], assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
     }
     await logBilling(ctx, `Overlapping services reviewed: ${group.map((l) => l.number).join(', ')}. ${i.outcome === 'all_valid' ? 'All valid' : i.outcome === 'not_billable' ? `${target.number} is not billable` : `Time of ${target.number} to correct`}. ${i.reason}`, 'service_line', String(line.id));
     for (const l of group) if (l.id !== target.id || i.outcome !== 'not_billable') await recheckLine(ctx, String(l.id));
@@ -310,7 +310,7 @@ export async function askForNewCodes(ctx: Ctx): Promise<boolean> {
   const used = await query<{ code: string }>(`select distinct unnest(array[diagnosis_1, diagnosis_2, diagnosis_3, diagnosis_4]) as code from o_service_line where agency_id = $1 and deleted_at is null and service_date >= $2::date`, [ctx.agency.id, addDays(day, -180)]);
   const ending: string[] = []; for (const { code } of used) if (code) { const known = await codeOn(code, next); if (known?.valid_to && known.valid_to < next) ending.push(known.code); }
   const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
-  await createTask(ctx, { subject: `Prepare for the diagnosis code changes on ${usDays(next)}`, description: `ICD-10-CM changes on ${usDays(next)}. Current release: ${RELEASE}. ${ending.length ? `Codes in use that are ending: ${ending.sort().join(', ')}. Choose a replacement for each.` : 'No code used in the last 180 days is ending in this release.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
+  await createTask(ctx, { subject: `Prepare for the diagnosis code changes on ${usDays(next)}`, short: 'Prepare for the new codes', description: `ICD-10-CM changes on ${usDays(next)}. Current release: ${RELEASE}. ${ending.length ? `Codes in use that are ending: ${ending.sort().join(', ')}. Choose a replacement for each.` : 'No code used in the last 180 days is ending in this release.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
   return true;
 }
 

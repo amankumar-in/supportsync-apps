@@ -54,7 +54,7 @@ async function confirmRollCall(ctx: Ctx, i: { event_id: string; topic?: string; 
   if (schedulingSettings(ctx.agency).participation_evidence_required) {
     const { closeTask, createTask } = await import('../clinical/common.js');
     for (const e of roster.filter((x) => x.status === 'enrolled')) {
-      if (missing.includes(e.member_id)) await createTask(ctx, { subject: 'Get the missing signature or identity check for a group session', description: `${row.title}, ${localDate(row.start_at, ctx.agency.timezone)}.`, assignee_id: row.staff_id ?? ctx.user.id,
+      if (missing.includes(e.member_id)) await createTask(ctx, { subject: 'Get the missing signature or identity check for a group session', short: 'Complete the group session', description: `${row.title}, ${localDate(row.start_at, ctx.agency.timezone)}.`, assignee_id: row.staff_id ?? ctx.user.id,
         due_date: localDate(now(), ctx.agency.timezone), member_id: e.member_id, source: 'Calendar', source_key: taskKey(row.id, e.member_id) });
       else await closeTask(ctx, taskKey(row.id, e.member_id));
     }

@@ -29,7 +29,7 @@ defineAction({
   run: async (ctx, i) => {
     const a = await getRecord(ctx, 'authorization', i.authorization_id); if (a.status !== 'denied' || !a.episode_id) throw conflict('This authorization was not denied on a case.');
     const e = await getRecord(ctx, 'episode', String(a.episode_id)); const out = await toClosing(ctx, e, `Authorization ${String(a.number)} was denied`, i.reason, 'not_reauthorized');
-    for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and episode_id = $2 and subject like 'Authorization denied:%' and status in ('open', 'in_progress', 'waiting') and deleted_at is null`, [ctx.agency.id, e.id])) await updateRecord(ctx, 'task', t.id, { status: 'done' }, { ...SYS, reason: 'Closing started' }); return out;
+    for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and episode_id = $2 and (source_key like 'authorization:%:denied' or source_key like 'wf:%:e_denrec' or subject like 'Authorization denied:%') and status in ('open', 'in_progress', 'waiting') and deleted_at is null`, [ctx.agency.id, e.id])) await updateRecord(ctx, 'task', t.id, { status: 'done' }, { ...SYS, reason: 'Closing started' }); return out;
   },
 });
 

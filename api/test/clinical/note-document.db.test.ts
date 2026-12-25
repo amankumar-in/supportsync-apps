@@ -48,7 +48,7 @@ describe.skipIf(!url)('a note written as a page', () => {
   });
   it('keeps the words of a restricted note out of its tasks and off the member website', async () => {
     const id = crypto.randomUUID(); const n = await start({ narrative: 'Private.', sensitive: true, restriction_reason: 'safety' }); await expect(notes.saveDraft(ana, n.id, { next_steps: [{ id, text: 'Visit the clinic', kind: 'member' }] })).rejects.toThrow(/restricted note/);
-    await notes.saveDraft(ana, n.id, { next_steps: [{ id, text: 'Visit the clinic' }] }); await notes.signNote(ana, n.id); expect(await tasks(`note_step:${id}`)).toMatchObject([{ subject: `Follow up on note ${String(n.number)}` }]);
+    await notes.saveDraft(ana, n.id, { next_steps: [{ id, text: 'Visit the clinic' }] }); await notes.signNote(ana, n.id); expect(await tasks(`note_step:${id}`)).toMatchObject([{ subject: 'Follow up on a note' }]);
   });
   it('attaches only this member’s files, and gives them the privacy of the note', async () => {
     const file = (m: RecordRow) => engine.createRecord(ana, 'document', { name: 'ZZTEST lease.pdf', member_id: m.id }, { system: true, skipHooks: true }); const own = await file(member); const foreign = await file(other); const n = await start({ narrative: 'Lease seen.' });

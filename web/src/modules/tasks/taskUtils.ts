@@ -6,6 +6,8 @@ import { agencyToday } from '../../lib/format';
 import type { RecordRow } from '../../lib/types';
 
 export interface TaskRow extends RecordRow {
+  /** The sentence in a few words, and which one it is for a row without a member. Without `short` (typed by a person, restricted, or a safety task) the row shows the whole subject. */
+  short?: string | null; about?: string | null;
   id: string; subject: string; status: string; priority: string | null; type: string | null; due_date: string | null; due_time: string | null; assignee_id: string | null;
   member_id: string | null; episode_id: string | null; source: string | null; source_key: string | null; description: string | null; checklist: unknown; labels: string[] | null;
   description_rich?: string | null; due_date_basis?: string | null; parent_task_id: string | null; completed_at: string | null; completed_by: string | null; created_by: string | null; remind_at: string | null; recurrence: string | null;

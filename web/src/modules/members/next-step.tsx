@@ -8,7 +8,7 @@ import { withoutName } from '../../lib/words';
 import { useMeta } from '../../lib/meta';
 
 
-interface Step { title: string; tone: string; link: string | null; due: string | null; name: string | null }
+interface Step { title: string; /** The same in a few words, for this row. */ short: string | null; tone: string; link: string | null; due: string | null; name: string | null }
 
 export function useNextStep(ids: string[]) {
   const { can } = useMeta(); const on = can('member.view');

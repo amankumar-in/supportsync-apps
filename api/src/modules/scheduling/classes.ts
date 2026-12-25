@@ -118,7 +118,7 @@ export async function reviewFullGroup(ctx: Ctx, row: EventRow, n: number, capaci
   const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source_key = $2 and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, key]);
   const when = formatWhen(row.start_at, ctx.agency.timezone).text;
   return open?.id ?? (await createRecord(ctx, 'task', {
-    subject: `Class is full: review ${n === 1 ? 'a registration' : `${n} registrations`} for "${titleOutside(row)}"`.slice(0, 250), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
+    subject: `Class is full: review ${n === 1 ? 'a registration' : `${n} registrations`} for "${titleOutside(row)}"`.slice(0, 250), short: 'Review the registrations', about: titleOutside(row), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
     description: `"${titleOutside(row)}" on ${when} holds ${capacity} and is full. ${n === 1 ? 'One more person was' : `${n} more people were`} not registered. Decide whether to open another session, raise the limit (if the contract allows it) or offer a later date.`,
     due_date: addDays(agencyToday(ctx), 1), source: 'Calendar', source_key: key,
   }, { system: true })).id;

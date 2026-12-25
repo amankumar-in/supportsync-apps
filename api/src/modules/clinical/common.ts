@@ -38,8 +38,18 @@ export async function logEvent(ctx: Ctx, object: string, record: { id: string; _
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object, recordId: record.id, recordLabel: String(record._name ?? ''), summary, reason, ip: ctx.ip, userAgent: ctx.userAgent });
 }
 
+/** What a task says: a sentence, or the sentence with the short words beside it. */
+export type Said = string | readonly [sentence: string, short: string];
+export const said = (words: Said): { subject: string; short: string | null } => (typeof words === 'string' ? { subject: words, short: null } : { subject: words[0], short: words[1] });
+
+/** Which one it is, on a row without a member. A closed task (no short words) says nothing. */
+function aboutOf(input: TaskInput): string | null {
+  if (input.about !== undefined || input.member_id || !input.short) return input.about?.trim() || null;
+  const fact = input.lines?.find((l): l is [string, string] => Array.isArray(l) && Boolean(l[1])); return fact ? `${fact[0]} ${fact[1]}` : null;
+}
+
 export interface TaskInput {
-  subject: string; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
+  subject: string; /** The same in at most 30 characters, for a row that already shows the person: no name, no number, and like a colleague’s note. */ short?: string | null; /** The name of the thing, for a row that shows no member: the report, the file, the policy. Without one, a task about no member takes its first labeled line. */ about?: string | null; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
   type?: string; description?: string | null; source: string;
   /** The details as facts and links, in place of `description`. */
   lines?: Array<Line | null | undefined | false>; source_key?: string | null;
@@ -65,10 +75,10 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
   // A plan form's title can tell what the case is about. The task of a restricted form names its number, and the words stand on the form.
   const form = input.source_key && /(?:plan_form|form_hold|form_hold_billing):([0-9a-f-]{36})/.exec(input.source_key)?.[1];
   const [closed] = form ? await openTags('follow-up', () => query<{ number: string }>(`select number from o_plan_form where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, form])) : [];
-  if (closed) input = { ...input, subject: `Open restricted plan form ${closed.number}`, description: null, lines: undefined };
-  else if (input.words && input.episode_id) { const quiet = await quietCase(ctx.agency.id, input.episode_id); if (quiet) input = { ...input, subject: `Complete a task on ${quiet}`, description: [input.subject, input.description].filter(Boolean).join('\n\n'), lines: input.lines && [input.subject, ...input.lines] }; }
+  if (closed) input = { ...input, subject: `Open restricted plan form ${closed.number}`, short: null, about: null, description: null, lines: undefined };
+  else if (input.words && input.episode_id) { const quiet = await quietCase(ctx.agency.id, input.episode_id); if (quiet) input = { ...input, subject: `Complete a task on ${quiet}`, short: null, about: null, description: [input.subject, input.description].filter(Boolean).join('\n\n'), lines: input.lines && [input.subject, ...input.lines] }; }
   return createRecord(ctx, 'task', {
-    subject: usDays(input.subject).slice(0, 250), priority: input.priority, due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
+    subject: usDays(input.subject).slice(0, 250), short: input.short && input.short.length <= 40 ? input.short : null, about: aboutOf(input)?.slice(0, 80) ?? null, priority: input.priority, due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
     member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', ...(input.lines ? { description_rich: taskLines(input.lines, usDays) } : { description: input.description ? usDays(input.description) : null }),
     source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links, ...(input.deadline ? { deadline_label: input.deadline.label, deadline_source: input.deadline.source } : {}),
   }, { system: true });
