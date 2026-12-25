@@ -6,7 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { ifMissing } from '../../lib/errors.js';
 import { listRecords } from '../../platform/engine.js';
 import { getResponse } from '../clinical/forms.js';
-import { allFields, asLang, buildPrintPayload, tr, type Answers, type FormDefinition, type FormField } from '../clinical/forms-eval.js';
+import { allFields, asLang, buildPrintPayload, tr, type Answers, type FormDefinition, type FormField, type Unanswered } from '../clinical/forms-eval.js';
 import type { Resource } from './fhir.js';
 
 const STATUS: Record<string, string> = { draft: 'in-progress', completed: 'completed', signed: 'completed', amended: 'amended' };
@@ -26,7 +26,7 @@ async function resourceOf(ctx: Ctx, base: string, id: string): Promise<Resource 
   const found = await getResponse(ctx, id).catch(ifMissing(null));
   if (!found) return null;
   const { response, evaluation } = found; const def = found.definition as FormDefinition; const answers = response.answers as Answers;
-  const page = evaluation ? buildPrintPayload(def, evaluation, { lang: asLang(response.language), hideSensitive: !ctx.can('phi.sensitive') }) : null; const words = new Map(page?.pages.flatMap((p) => p.sections.flatMap((s) => s.rows.map((r) => [r.key, r.value] as const))) ?? []);
+  const page = evaluation ? buildPrintPayload(def, evaluation, { lang: asLang(response.language), hideSensitive: !ctx.can('phi.sensitive'), unanswered: (response.unanswered ?? []) as Unanswered[] }) : null; const words = new Map(page?.pages.flatMap((p) => p.sections.flatMap((s) => s.rows.map((r) => [r.key, r.value] as const))) ?? []);
   return {
     resourceType: 'QuestionnaireResponse', id: response.id, identifier: { system: `${base}/form-number`, value: String(response.number) }, questionnaire: `${base}/Questionnaire/${String(response.form_id)}|${String(response.version)}`, _questionnaire: { extension: [{ url: 'http://hl7.org/fhir/StructureDefinition/display', valueString: String(response.form_name) }] },
     status: STATUS[String(response.status)] ?? 'completed', subject: { reference: `Patient/${String(response.member_id)}` }, ...(response.completed_at ? { authored: new Date(String(response.completed_at)).toISOString() } : {}),
