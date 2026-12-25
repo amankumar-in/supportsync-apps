@@ -2,6 +2,7 @@
 // request, round robin or collective, booking window and notice, buffers, custom hours, intake
 // questions, and what members may change afterwards. Each page has a public link, single-use
 // personal links, and numbers on how it is used.
+import { useOpened } from '../../lib/opened';
 import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -82,6 +83,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const [questions, setQuestions] = useState<Question[] | null>(null);
   const [hours, setHours] = useState<WeekHours | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const asOpened = useOpened(record.data);
   const [routing, setRouting] = useState<Routing | null>(null);
   const [reminders, setReminders] = useState<GuestReminder[] | null>(null);
   const [spanish, setSpanish] = useState<SpanishWords | null>(null); const languages = Form.useWatch('languages', form) as string[] | undefined;
@@ -107,7 +109,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
     try {
       // No special hours is stored as null, which means each person's working hours. An empty object would mean no open times at all.
       const body = { ...v, questions: qs, custom_hours: customHours, translations: { ...(loaded?.translations as object | null | undefined), es: words }, routing: qs.some((q) => q.before) ? rules : null, guest_reminders: remind, staff_weights: weightsNow, member_rules: memberNow };
-      if (id) await api(`/api/o/booking_page/${id}`, { method: 'PATCH', json: body }); else await api('/api/o/booking_page', { json: body });
+      if (id) await api(`/api/o/booking_page/${id}`, { method: 'PATCH', json: asOpened(body) }); else await api('/api/o/booking_page', { json: body });
       invalidate(); void message.success('Booking page saved'); onSaved();
     } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); }
   };

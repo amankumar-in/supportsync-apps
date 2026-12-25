@@ -1,4 +1,5 @@
 // Surgical, family and social history on a member's chart. Precedent: the Epic History activity.
+import { useOpened } from '../../../lib/opened';
 import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
@@ -37,14 +38,14 @@ export function HistoryTab({ kind, none, rows, memberId, onChanged }: { kind: Ki
 
 function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kind; record?: RecordRow; memberId: string; onClose: () => void; onSaved: () => void }) {
   const { picklist, can } = useMeta(); const { message, modal } = App.useApp();
-  const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
+  const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const asOpened = useOpened(record);
   const opts = (k: string) => (picklist(k)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const initial = record ? { ...record, happened_on: record.happened_on ? String(record.happened_on).slice(0, 10) : undefined, deceased: record.deceased === true ? 'yes' : record.deceased === false ? 'no' : undefined } : {};
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return;
     setBusy(true);
     const values = { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === undefined || x === '' ? null : x])), ...(kind === 'family' ? { deceased: v.deceased === 'yes' ? true : v.deceased === 'no' ? false : null } : {}), ...(kind === 'social' ? { name: opts('social_history_topic').find((o) => o.value === v.topic)?.label ?? v.topic } : {}), sensitive: v.sensitive === true };
-    try { await api(`/api/o/health_history${record ? `/${record.id}` : ''}`, { method: record ? 'PATCH' : 'POST', json: record ? values : { member_id: memberId, kind, ...values } }); onSaved(); }
+    try { await api(`/api/o/health_history${record ? `/${record.id}` : ''}`, { method: record ? 'PATCH' : 'POST', json: record ? asOpened(values) : { member_id: memberId, kind, ...values } }); onSaved(); }
     catch (e) { void message.error(errorText(e)); setBusy(false); }
   };
   const remove = () => modal.confirm({ title: `Delete ${String(record?._name || 'this entry')}?`, content: 'It leaves the health history. An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/health_history/${record!.id}`, { method: 'DELETE' }); onSaved(); } });

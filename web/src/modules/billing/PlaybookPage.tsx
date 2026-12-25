@@ -1,4 +1,5 @@
 // The denial playbook: for a payer's reason code, what the agency does about it and the words of its letter. An entry for one payer goes before the entry for all.
+import { useOpened } from '../../lib/opened';
 import { App, Button, Drawer, Form, Input, Select, Skeleton, Switch } from 'antd';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
@@ -44,12 +45,12 @@ export function PlaybookPanel({ id, start, onClose }: { id: string | null; start
   return <Entry record={r} start={start} onClose={onClose} />;
 }
 function Entry({ record: r, start, onClose }: { record?: RecordRow; start?: Partial<Values>; onClose: () => void }) {
-  const { can, picklist } = useMeta(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const canSave = can(r ? 'denial_playbook.edit' : 'denial_playbook.create');
+  const { can, picklist } = useMeta(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const canSave = can(r ? 'denial_playbook.edit' : 'denial_playbook.create'); const asOpened = useOpened(r);
   const payers = (useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, can('payer.view')).data ?? []).map((p) => ({ value: p.id, label: String(p.name) })); const causes = (picklist('denial_root_cause')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const kind = Form.useWatch('letter_kind', form);
   const close = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null); const json = { ...v, payer_id: v.payer_id ?? null, category: v.category ?? null, letter_kind: v.letter_kind || null, letter: v.letter_kind ? v.letter?.trim() || null : null };
-    try { await api(r ? `/api/o/denial_playbook/${r.id}` : '/api/o/denial_playbook', { ...(r ? { method: 'PATCH' } : {}), json }); refresh(); message.success(r ? 'Entry saved' : 'Added to the playbook'); onClose(); } catch (e) { setError(placeError(form as never, e)); } finally { setBusy(false); }
+    try { await api(r ? `/api/o/denial_playbook/${r.id}` : '/api/o/denial_playbook', { ...(r ? { method: 'PATCH' } : {}), json: r ? asOpened(json) : json }); refresh(); message.success(r ? 'Entry saved' : 'Added to the playbook'); onClose(); } catch (e) { setError(placeError(form as never, e)); } finally { setBusy(false); }
   };
   const remove = () => modal.confirm({ title: `Delete the entry for ${String(r!.reason_code)}?`, content: 'New denials with this reason get no steps from it.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/o/denial_playbook/${r!.id}`, { method: 'DELETE' }); refresh(); message.success('Entry deleted'); onClose(); } catch (e) { message.error(errorText(e)); } } });
   return (
