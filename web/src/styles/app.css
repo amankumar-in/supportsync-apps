@@ -1000,7 +1000,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-choices { flex: 1 1 0; min-width: 0; }
 /* The states of a queue on a phone: one row the finger moves, the pill you are on floating. The room after the last one lets the row
    always begin with a whole tab. */
-.ls-states { display: flex; gap: var(--ss-pill-gap); margin-block-start: calc(var(--ss-8) * -1); padding-block: var(--ss-8); overflow-x: auto; scrollbar-width: none; }
+.ls-states { display: flex; gap: var(--ss-pill-gap); margin: calc(var(--ss-8) * -1) calc(var(--ss-8) * -1) 0; padding: var(--ss-8); overflow-x: auto; scrollbar-width: none; }
 .ls-states::after { content: ''; flex: 0 0 30%; }
 .ls-states > button { flex: none; height: var(--ss-tab); padding: 0 var(--ss-pill-pad); border: 0; border-radius: var(--ss-radius-pill); background: none; color: var(--ant-color-text-secondary); font: inherit; white-space: nowrap; cursor: pointer; }
 .ls-states > button[aria-selected='true'] { background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-float); }
