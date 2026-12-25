@@ -541,3 +541,5 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-inbox-wide .msg-conv-head > .msg-conv-title > :not(.msg-conv-who), .msg-inbox-solo .msg-conv-head > .msg-conv-title > :not(.msg-conv-who) { grid-column: 1 / -1; margin-block: 0; }
 .msg-conv-rules .msg-rules { display: flex; align-items: center; gap: var(--ss-4); margin: 0; font-weight: 500; }
 .msg-inbox.msg-inbox-wide { height: calc(100dvh - var(--ss-top) - var(--ss-bottom) - var(--ss-48) - var(--ss-24)); }
+.msg-inbox.msg-inbox-solo { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: calc(100dvh - var(--ss-top) - var(--ss-bottom) - var(--ss-48) - var(--ss-24)); }
+.msg-inbox.msg-inbox-solo > .msg-conversation { height: 100%; }
