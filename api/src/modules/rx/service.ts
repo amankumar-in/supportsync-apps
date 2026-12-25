@@ -23,7 +23,7 @@ import { network, type HistoryLine } from './network.js';
 import { accessOf, controlledCredentials, prescriberProblem, twoStepOn } from './prescribers.js';
 import { continueMatch, RESTRICTED_MATCH, sameOnChart } from '../meds/chart-check.js';
 import { goOn } from '../meds/safety.js';
-import { chartChecks, directionsOf, refillProblem, seriesProblem, weightDose, type TaperStep, type Warning } from './rules.js';
+import { chartChecks, directionsOf, refillProblem, seriesProblem, weightDose, type TaperStep, type Warning, supplyProblem } from './rules.js';
 import { assertRxOn, type RxSettings } from './settings.js';
 
 export const RX = 'prescription'; export const REQUEST = 'rx_request';
@@ -60,6 +60,10 @@ export async function rxWarnings(ctx: Ctx, settings: RxSettings, r: { member_id:
   const weighed = day(r.weight_on);
   const own: Warning[] = chartChecks(r.name, { allergies, taking: found.shown, weight: weighed && settings.weight_days !== null ? { on: weighed, today: agencyToday(ctx), limit: settings.weight_days } : null });
   if (found.restricted) own.push({ kind: 'restricted', severity: null, text: RESTRICTED_MATCH, match_id: found.match_id!, restricted: true });
+  const [units, frequencies] = await Promise.all(['med_unit', 'rx_frequency'].map((list) => picklistOptions(A, list)));
+  const sig = r as unknown as Parameters<typeof supplyProblem>[0];
+  const supply = supplyProblem(sig, { unit: units!.find((o) => o.value === sig.dose_unit)?.label ?? '', frequency: (v) => frequencies!.find((o) => o.value === v)?.label ?? v });
+  if (supply) own.push({ kind: 'supply', severity: null, text: supply });
   if (!network().connected) return own;
   // The connected vendor's drug checks. A check that could not be made is said, never read as "no warning".
   try { return [...own, ...(await network().drugWarnings({ agencyId: A, memberId: r.member_id, name: r.name }))]; }
