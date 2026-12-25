@@ -91,13 +91,36 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
   { name: 'save_new_record', title: 'Save a record', effect: 'final', contacts: false, description: '', input: { type: 'object', properties: {}, required: ['record_type', 'values'] }, request: (i) => ({ method: 'POST', url: `/api/o/${encodeURIComponent(String(i.record_type))}`, body: i.values ?? {} }) },
   { name: 'save_record_changes', title: 'Change a record', effect: 'final', contacts: false, description: '', input: { type: 'object', properties: {}, required: ['record_type', 'id', 'values'] }, request: (i) => ({ method: 'PATCH', url: `/api/o/${encodeURIComponent(String(i.record_type))}/${encodeURIComponent(String(i.id))}`, body: i.values ?? {} }) },
 ];
-/** Record types that say whether a service is covered: written only by a person. */
-const PERSON_WRITES = ['authorization', 'auth_flag', 'coverage', 'eligibility_check', 'coverage_change'];
-/** Steps of billing that decide whether money is asked for: a person holds, releases, codes and approves, on the card or the billing pages (BILL-286). The assistant's own switches are the person's too. */
-const PERSON_DECIDES = new Set(['save_assistant_settings', 'hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule']);
+/** Record types that say whether a service is covered, what is paid, or that somebody agreed: written only by a person. */
+const PERSON_WRITES = ['authorization', 'auth_flag', 'coverage', 'eligibility_check', 'coverage_change', 'county_authorization', 'authorization_request', 'streamlined_arrangement', 'consent', 'disclosure',
+  'service_line', 'claim', 'claim_submission', 'charge_batch', 'billing_batch', 'billing_transaction', 'billing_change', 'billing_period', 'remittance', 'remittance_line', 'bank_deposit', 'payment_batch', 'payment_batch_item', 'overpayment_case', 'member_receipt', 'member_refund', 'member_statement', 'payment_plan', 'payment_method',
+  'till_count', 'processor_transaction', 'payer_contract', 'rate', 'fee_schedule_item', 'sliding_fee_scale', 'sliding_fee_grant', 'foster_rate', 'foster_statement', 'grant_expense', 'flex_fund', 'staff_credential', 'program_qualification', 'legal_hold'];
+/** Steps that a person decides on the card, also where a click could take them back: money and what is billed (BILL-286), coverage and authorizations (ELIG-163), who may open what, an approval or a statement in the person's name, and what stops somebody outside from reading. The assistant's own switches are the person's too. */
+const PERSON_DECIDES = new Set([
+  'save_assistant_settings', 'hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule',
+  // Money
+  'apply_payer_credit', 'transfer_payer_credit', 'hold_payer_money', 'move_payer_takeback', 'request_payer_refund', 'record_payer_refund', 'post_negative_payment', 'transfer_charge_balance', 'request_write_offs', 'request_member_refund', 'decide_retro_charges', 'pay_flex_funds', 'close_billing_month', 'reopen_billing_month', 'reopen_cash_till', 'add_payment_roster',
+  'set_member_sliding_fee', 'end_member_sliding_fee', 'accept_county_suggestions', 'set_county_session', 'code_note', 'link_service_to_grant', 'unlink_service_from_grant', 'end_single_person_billing',
+  // Coverage, enrollment and authorizations
+  'mark_coverage_verified', 'deactivate_coverage', 'reactivate_coverage', 'add_plan_file_coverage', 'use_medicare_number', 'save_insurance_card', 'check_lead_eligibility', 'confirm_enrollment', 'clear_outside_authorization', 'link_services_to_authorization', 'withdraw_authorization', 'confirm_imported_authorizations', 'confirm_plan_file_authorizations', 'record_plan_authorization_status',
+  'start_streamlined_period', 'accept_county_referral', 'record_county_extension_answer', 'close_county_referral', 'cancel_left_open',
+  // Who may open what
+  'start_emergency_access', 'start_after_hours_access', 'open_audit_log', 'set_up_controlled_access', 'change_placement_end', 'add_sign_on_domain', 'verify_sign_on_domain', 'unlock_user', 'add_sensitive_tags', 'decide_tag_request', 'set_staff_places', 'hand_over_staff_work',
+  'turn_off_open_signing_link', 'withdraw_secure_email', 'cancel_data_export',
+  // A statement in the person's name, or what somebody else agreed to
+  'check_authority', 'confirm_clinical_setting', 'confirm_documentation_rule', 'confirm_copied_section', 'confirm_blank_form_current', 'mark_destination_contact_verified', 'tick_review_item', 'set_care_plan_template_status', 'record_no_known_allergies', 'record_no_medications', 'confirm_safe_contact', 'decide_member_contact_change', 'verify_message_file',
+  'record_message_agreement', 'end_message_agreement', 'allow_text_details',
+  // Leaves the agency
+  'retry_registry_report', 'report_accessibility_barrier',
+]);
+/** Deleting, approving and taking back a link are the person's, whatever a later step is called. */
+const DECIDES = /^(delete|discard|approve|revoke)_/;
+const decidedByPerson = (name: string) => PERSON_DECIDES.has(name) || DECIDES.test(name);
+/** A step that can be taken back, but with this input writes to the member or a guest: a text that left does not come back. */
+const reaches = (input: Record<string, unknown>) => input.notify_member === true || input.notify === true;
 export function doables(ctx: Ctx): Map<string, Doable> {
-  if (!routeList.length) routeList.push(...routeActions.map(routeDoable));
-  const named: Doable[] = actionsFor(ctx).filter((a) => !hiddenActions[a.name]).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: PERSON_DECIDES.has(a.name) || (actionCards.has(a.name) && actionCards.get(a.name)!.does !== 'file') ? 'final' as const : a.effect, contacts: false, ...(actionCards.has(a.name) ? { card: actionCards.get(a.name)! } : {}), input: withoutAsks(obj(a.input), actionCards.get(a.name)), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));
+  if (!routeList.length) routeList.push(...routeActions.map(routeDoable).map((d) => (d.effect !== 'final' && d.effect !== 'read' && decidedByPerson(d.name) ? { ...d, effect: 'final' as const } : d)));
+  const named: Doable[] = actionsFor(ctx).filter((a) => !hiddenActions[a.name]).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: (a.effect !== 'read' && decidedByPerson(a.name)) || (actionCards.has(a.name) && actionCards.get(a.name)!.does !== 'file') ? 'final' as const : a.effect, contacts: false, ...(actionCards.has(a.name) ? { card: actionCards.get(a.name)! } : {}), input: withoutAsks(obj(a.input), actionCards.get(a.name)), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));
   return new Map([...routeList, ...RECORDS, ...named].map((d) => [d.name, d]));
 }
 const STOP = new Set(['a', 'an', 'the', 'to', 'of', 'for', 'and', 'or', 'in', 'on', 'with', 'my', 'from', 'by', 'is', 'it', 'this', 'that']);
@@ -262,6 +285,8 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
   if (['create_record', 'update_record', 'run_action'].includes(name)) {
     const written = JSON.stringify(args.values ?? args.input ?? {}); const once = (c.warned ??= new Set()); if (GENDERED.test(written) && !once.has(written) && (await pronounsUnknown(c))) { once.add(written); return failed('Checked the wording', 'The record does not hold the member’s pronouns, and your text has she, her, he, his, Ms. or Mr. Write the member’s name or “they” instead. If the word is about someone else, send the same again.'); }
   }
+  // What the role cannot do is refused here, not on a card that could only fail.
+  const right = { create_record: 'create', update_record: 'edit' }[name]; if (right && PERSON_WRITES.includes(type) && !c.ctx.can(`${type}.${right}`)) return failed(`Tried to ${right === 'create' ? 'add' : 'change'} ${an(label)}`, `Your role does not allow you to ${right} ${plural}.`);
   if (name === 'create_record') args.values = await asTheFormStarts(c, o!, obj(args.values));
   // Whether somebody is covered, and by which plan, is never written by the assistant alone: the person checks every value on a card and saves it (ELIG-084, ELIG-163).
   // The same once something it read gave the AI orders: a step that such text may have caused is not run (TELE-244).
@@ -300,6 +325,8 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
     case 'get_help': return { model: JSON.stringify({ topics: helpTopics(String(args.search ?? '')) }), ok: true, title: 'Read the help' };
     case 'run_action': {
       const d = all.get(String(args.name ?? '')); if (!d) return failed('Tried a step', `There is no action “${String(args.name)}” for this person. Use find_actions.`); const input = obj(args.input);
+      if (c.ctx.auditor && d.effect !== 'read') return failed(`Tried: ${d.title}`, 'An auditor reads records here. Changes, exports, reports and downloads are closed.');
+      if (d.name === 'delete_record') { const kindOf = objects.find((x) => x.key === String(input.record_type ?? '')); if (kindOf && !c.ctx.can(`${kindOf.key}.delete`)) return failed(`Tried to delete ${an(kindOf.label.toLowerCase())}`, `Your role does not allow you to delete ${kindOf.plural.toLowerCase()}.`); }
       const own = ownAct(d, input); if (own) return failed(past(d.title), own);
       let held = false; const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: past(d.title) };
       if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { held = await heldMember(c.ctx, input); if (held && d.effect === 'read' && !d.card) return failed(past(d.title), 'This member has a safety hold. What says how to reach them is not shown to you. Tell the person to follow the safety plan on the record.'); }
@@ -308,7 +335,7 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const card = cardOf(d, input); if (card?.page) { const path = safePath(card.page.replace(/:([a-zA-Z]+)/g, (_, k: string) => encodeURIComponent(String(input[k] ?? '')))); return path ? { model: JSON.stringify({ ok: true, note: 'The page is open. The person does it there.' }), ok: true, title: past(d.title), open: { path, title: card.button } } : failed('Opened a page', 'That is not a page of the app.'); }
       // Reaching a member with a safety hold is never the assistant's step: the person reads the warning on the card first (PLAT-256).
       const caused = Boolean(c.told) && d.effect !== 'read';
-      if (d.effect === 'final' || card || held || caused) return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held || caused ? { warn: [...(held ? [HOLD] : []), ...(caused ? [TOLD] : [])] } : {}) } };
+      if (d.effect === 'final' || card || held || caused || (d.effect !== 'read' && reaches(input))) return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held || caused ? { warn: [...(held ? [HOLD] : []), ...(caused ? [TOLD] : [])] } : {}) } };
       const q = d.request(input); const r = await call(c, q.method, q.url, q.body); if (/^\/api\/calendar\//.test(q.url) && d.effect === 'read' && r.status < 400) r.body = calendarForModel(r.body, zone); const out = answer(r, past(d.title), d.effect !== 'read', givesLink(d)); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);
