@@ -245,7 +245,9 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     setAnchor(id);
   };
   // The names of the columns, once, above the list (Attio's tasks).
-  const heads = !phone && total > 0 ? <div className={selecting ? 'tk-row tk-row-my tk-heads is-selecting' : 'tk-row tk-row-my tk-heads'} aria-hidden>{selecting && <span />}<span /><span>Task</span><span className="tk-priority-cell">Priority</span><span>Due date</span><span>Member</span><span>Assigned to</span></div> : null;
+  // A column that says nothing in any row shown is left out.
+  const bare = [!all.some((t) => t.priority && t.priority !== 'normal') && 'no-priority', !all.some((t) => t.member_id) && 'no-member'].filter(Boolean).join(' ');
+  const heads = !phone && total > 0 ? <div className={selecting ? 'tk-row tk-row-my tk-heads is-selecting' : 'tk-row tk-row-my tk-heads'} aria-hidden>{selecting && <span />}<span /><span>Task</span><span className="tk-priority-cell">Priority</span><span>Due date</span><span className="tk-col-member">Member</span><span>Assigned to</span></div> : null;
   const box = (t: TaskRow) => (selecting ? <Checkbox className="tk-select" checked={selected.includes(t.id)} onChange={() => select(t.id, 'one')} aria-label={`Select ${t.subject}`} /> : undefined);
   const bar = <BulkBar tasks={all.filter((t) => selected.includes(t.id))} sections={grouped ? [] : movable} onMove={(ids, sectionId) => placeAll(ids, sectionId)} onDone={actions.refresh} onClear={() => setSelected([])} />;
   const toggle = (id: string) => setCollapsed(collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id]);
@@ -271,7 +273,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       </section>
     );
     return (
-      <div className="tk-list tk-list-my tk-cols">
+      <div className={`tk-list tk-list-my tk-cols ${bare}`}>
         {bar}{cut}{heads}
         {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
         {grouped.map((g) => part(g, `g:${g.key}`, false))}
@@ -280,7 +282,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   }
 
   return (
-    <div className="tk-list tk-list-my tk-cols">
+    <div className={`tk-list tk-list-my tk-cols ${bare}`}>
       {bar}{cut}{heads}
       {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
       {ordered.map((s) => {

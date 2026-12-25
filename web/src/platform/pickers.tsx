@@ -14,6 +14,8 @@ import { useSize } from '../ui/size';
 
 type Format = DatePickerProps['format'];
 const listed = (format: Format): string[] => (Array.isArray(format) ? format : [format]).filter((f): f is string => typeof f === 'string');
+/** A first format that is a function says how the day is shown ("Today"); what is typed is still read by the others. */
+const shownFirst = (format: Format, typed: string[]) => { const first = Array.isArray(format) ? format[0] : format; return typeof first === 'function' ? [first, ...typed] : typed; };
 /** How it is shown first, then every way a person may type it. No way with a two-digit year. */
 const ways = (format: Format, all: string[]): string[] => [...new Set([...listed(format), ...all])].filter((f) => !/(?<!Y)YY(?!Y)/.test(f));
 const same = (a: Dayjs | null | undefined, b: Dayjs | null | undefined, unit: 'day' | 'minute') => (a && b ? a.isSame(b, unit) : !a && !b);
@@ -51,7 +53,7 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledD
   const allowed = (d: Dayjs) => !disabledDate?.(d, { type: 'date' }) && !(minDate && d.isBefore(minDate as Dayjs, 'day')) && !(maxDate && d.isAfter(maxDate as Dayjs, 'day'));
   return (<>
     <AntDate
-      {...rest} status={wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format}
+      {...rest} status={wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? shownFirst(format, formats) : format}
       onFocus={(e, i) => { once.clear(); if (plain) chooseAll(e); onFocus?.(e, i); }}
       onBlur={(e, i) => { const typed = plain ? typedDate(e.target, formats, wallNow(showTime)) : null; const half = plain ? unfinished(e, typed) : null; const out = typed && !allowed(typed);
         if (half || out) { setWrong(half ? `“${half}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.` : refusal?.(typed!) ?? 'This date can’t be chosen here.'); if (value) { once.tell(null); onChange?.(null, ''); } } else setWrong(null);
