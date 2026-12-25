@@ -158,7 +158,7 @@ export async function platformRoutes(app: FastifyInstance) {
       /** Times in which staff worked on paper: what took place then and was saved later says so. */
       outages: await recentOutages(ctx.agency.id),
       ...(waiting ? { auditorWaiting: true } : {}),
-      permissions: waiting ? [] : [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...(ctx.auditor ? [] : ['feature.chat']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
+      permissions: waiting ? [] : [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...(ctx.auditor ? [] : ['feature.chat', 'feature.exchange_files']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: (waiting ? [] : objects).map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,
       /** Record types of features that the agency turned off: they leave the menu, their records stay. */

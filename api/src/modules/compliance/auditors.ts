@@ -38,6 +38,8 @@ function mayAsk(request: FastifyRequest): boolean {
   // Staff talk among themselves: nothing of it is part of an audit.
   if (/^\/api\/chat(\/|$)/.test(route)) return false; if (request.headers.upgrade) return false;
   if (route === FILE && request.method === 'GET') { const q = (request.query ?? {}) as Record<string, unknown>; return !['true', '1'].includes(String(q.download)) && !['true', '1'].includes(String(q.print)); }
+  // The list of files has its own address; what it gives is narrowed to the approval like every list.
+  if (request.method === 'POST' && /^\/api\/o\/document\/(query|lookup)$/.test(route)) return true;
   return supportMay(request.method, route, (request.params ?? {}) as Record<string, string>, ['*']);
 }
 

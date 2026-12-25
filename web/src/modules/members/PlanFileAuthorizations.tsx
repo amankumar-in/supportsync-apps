@@ -16,7 +16,7 @@ type Fact = 'status' | 'plan_reference' | 'start_date' | 'end_date' | 'decision_
 type Facts = Record<Fact, string | null>;
 export interface Proposed { id: string; number: string; member_id: string; member: string; payer: string; type: string | null; fresh: boolean; proposal: Facts & { file_id: string; file: string; row: number }; now: Facts | null; changed: Fact[] }
 const NAME: Record<Fact, string> = { status: 'Status', plan_reference: 'Number', start_date: 'Start', end_date: 'End', decision_on: 'Decision date', denial_reason: 'Denial reason' };
-export const usePlanFileAuthorizations = () => useQuery({ queryKey: ['authorizations', 'plan-file'], queryFn: () => act<{ rows: Proposed[]; may_edit: boolean }>('list_plan_file_authorizations', {}) });
+export const usePlanFileAuthorizations = () => useQuery({ queryKey: ['authorizations', 'plan-file'], enabled: useMeta().can('feature.exchange_files'), queryFn: () => act<{ rows: Proposed[]; may_edit: boolean }>('list_plan_file_authorizations', {}) });
 
 export function PlanFileAuthorizations({ find }: { find: string }) {
   const { message } = App.useApp(); const { option } = useMeta(); const client = useQueryClient(); const q = usePlanFileAuthorizations(); const [picked, setPicked] = useState<string[]>([]); const [confirming, setConfirming] = useState(false); const [wrong, setWrong] = useState<Proposed | null>(null); const [busy, setBusy] = useState(false); const [form] = Form.useForm();

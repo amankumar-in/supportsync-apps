@@ -51,6 +51,13 @@ describe.skipIf(!url)('outside auditors', () => {
     expect(await db.query(`select 1 from notification where user_id = $1 and kind = 'chat'`, [people.auditor!.id])).toEqual([]);
     const meta = (await call('auditor', 'GET', '/api/meta')).b; expect(meta.permissions).not.toContain('feature.chat'); expect(JSON.stringify(meta.people)).not.toContain('@');
   });
+  it('lists the files of the approved member and dates, and none of the agency’s own', async () => {
+    const sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId); const engine = await import('../../src/platform/engine.js');
+    for (const [key, member] of [['file_in', id.member_in], ['file_out', id.member_out], ['file_agency', undefined]] as const) id[key] = (await engine.createRecord(sys, 'document', { name: `ZZTEST ${key}`, ...(member ? { member_id: member } : {}) }, { system: true, skipHooks: true })).id;
+    await db.query(`update o_document set created_at = '2026-03-01T12:00:00Z' where agency_id = $1`, [agencyId]);
+    const r = await call('auditor', 'POST', '/api/o/document/query', {}); expect(r.s, r.text).toBe(200); expect(r.b.records.map((x: { id: string }) => x.id)).toEqual([id.file_in]);
+    expect((await call('auditor', 'GET', `/api/o/document/${id.file_agency}`)).s).toBe(404); expect((await call('auditor', 'GET', `/api/o/document/${id.file_in}`)).s).toBe(200);
+  });
   it('changes and takes away nothing', async () => {
     expect((await call('auditor', 'PATCH', `/api/o/member/${id.member_in}`, { last_name: 'Changed' })).s).toBe(403); expect((await call('auditor', 'POST', '/api/o/task', { subject: 'ZZTEST' })).s).toBe(403);
     expect((await call('auditor', 'POST', '/api/o/member/export', { format: 'csv' })).s).toBe(403); expect([403, 404]).toContain((await call('auditor', 'GET', '/api/reports')).s); expect((await call('auditor', 'POST', `/api/clinical/members/${id.member_in}/chart-paper`, { parts: ['notes'] })).s).toBe(403);
