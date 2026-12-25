@@ -57,7 +57,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
   // The same for a sign-in code, whether it went or not.
   if ((row.kind === 'password_reset' && good) || row.kind === 'booking_code' || row.meta.secret === true) {
-    await query(`update outbox_message set meta = meta - 'mail', body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
+    await query(`update outbox_message set meta = meta - 'mail', body = $2, subject = regexp_replace(subject, '[0-9]{4,}', '••••', 'g') where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
   }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
