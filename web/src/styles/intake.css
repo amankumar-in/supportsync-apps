@@ -6,7 +6,7 @@
 .ri-view.is-on { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
 .ri-view.is-late .ri-count { color: var(--ant-color-error-text); font-weight: 600; }
 .ri-count { font-variant-numeric: tabular-nums; color: var(--ant-color-text-secondary); }
-.ri-main { min-width: 0; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px; }
+.ri-main { min-width: 0; }
 .ri-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .ri-search { width: 300px; max-width: 100%; }
 .ri-program { width: 220px; }

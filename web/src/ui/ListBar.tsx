@@ -1,14 +1,14 @@
 // The head of a list (Attio's, Stripe's and Linear's list pages): the view is the title, then search and Filter as plain words and
 // icons, and nothing with a border. On a phone the top bar names the view and adds, and one quiet row stands under the tabs. The
 // record lists (platform/ObjectListPage.tsx) and the work queues look the same because both use these parts.
-import { Button, Dropdown, Input, Popover } from 'antd';
+import { Button, Dropdown, Input, Popover, Tabs } from 'antd';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { w } from '../lib/own-words';
 import { formatNumber } from '../lib/format';
 import { ActsSlot, NameSlot } from './Frame';
 import { Icon } from './Icon';
-import { Head } from './Page';
+import { Head, TitleMark } from './Page';
 
 export interface ViewChoice { key: string; name: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean; /** What the listed ones add up to, beside the count. */ sum?: string | null }
 
@@ -36,6 +36,30 @@ export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: 
     </Dropdown>
   );
   return bar ? createPortal(shown, bar) : shown;
+}
+
+/** The star of a list that shows no title: a line under its dots. */
+export function FavoriteLine({ title }: { title: string }) {
+  const star = useContext(TitleMark);
+  return star ? <div className="ls-star">{star(title)}<span>Favorite</span></div> : null;
+}
+
+/** The states of a work queue as tabs, each with its count. On a phone they are one row that the finger moves: the one you are on is
+ *  whole, and what stands left of it starts with a whole tab at the edge of the page, never half a word. */
+export function StateTabs({ value, onChange, items }: { value: string; onChange: (key: string) => void; items: Array<{ key: string; label: ReactNode }> }) {
+  const phone = Boolean(useContext(NameSlot)); const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = row.current; if (!box) return undefined;
+    const show = () => {
+      const tabs = [...box.querySelectorAll<HTMLElement>('[role="tab"]')]; const on = tabs.find((t) => t.getAttribute('aria-selected') === 'true'); if (!on) return;
+      const from = tabs[0]!.offsetLeft; const least = on.offsetLeft - from + on.offsetWidth - box.clientWidth;
+      box.scrollLeft = least <= 0 ? 0 : (tabs.find((t) => t.offsetLeft - from >= least) ?? on).offsetLeft - from;
+    };
+    // Counts arrive after the words and make the tabs wider: place them again then.
+    const watch = new ResizeObserver(show); box.querySelectorAll('[role="tab"]').forEach((t) => watch.observe(t)); show(); return () => watch.disconnect();
+  }, [value, phone]);
+  if (!phone) return <Tabs className="rc-tabs ls-choices" more={{ icon: <Icon name="down" /> }} activeKey={value} onChange={onChange} items={items} />;
+  return <div ref={row} className="ls-choices ls-states" role="tablist">{items.map((i) => <button key={i.key} type="button" role="tab" aria-selected={i.key === value} onClick={() => onChange(i.key)}>{i.label}</button>)}</div>;
 }
 
 /** A magnifier that becomes a field when pressed, and stays one while it holds words. On a phone it is a quiet field from the start. */

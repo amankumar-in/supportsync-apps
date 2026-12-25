@@ -2,19 +2,19 @@
 // finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
 // Older links with ?show= or ?status= still open the right tab.
 import { useMore } from '../../platform/more';
-import { App, Button, Form, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
+import { App, Button, Form, InputNumber, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { agencyDay, agencyToday, formatDate, formatMoney, formatNumber, zoned } from '../../lib/format';
+import { agencyDay, agencyToday, dueWords, formatDate, formatMoney, formatNumber, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useAggregate, useRecords } from '../../lib/records';
 import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
-import { Cut, ListHead, ListSearch, Named, ViewSwitch, NewButton } from '../../ui/ListBar';
+import { Cut, FavoriteLine, ListHead, ListSearch, Named, StateTabs, ViewSwitch, NewButton } from '../../ui/ListBar';
 import { FilterChips } from '../../ui/FilterChips';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Page, Status } from '../../ui/Page';
@@ -112,8 +112,8 @@ function ClaimList() {
   // Days are counted out only when the day is close (the agency's filing warning) or past: the same far day on every row says nothing.
   const due = (r: Claim): { words: string; late: boolean } | null => {
     const today = dayjs(agencyToday()); const off = (date: string) => dayjs(date.slice(0, 10)).diff(today, 'day');
-    if (['draft', 'approved', 'rejected'].includes(r.status)) { if (!r.filing_deadline) return null; const n = off(r.filing_deadline); return n < 0 ? { words: `${count(-n, 'day')} past filing limit`, late: true } : n > warnDays ? null : { words: n === 0 ? 'File today' : `File in ${count(n, 'day')}`, late: false }; }
-    if (WITH_PAYER.includes(r.status) && r.submitted_at) { const n = -off(zoned(r.submitted_at).format('YYYY-MM-DD')); return n > silentDays ? { words: `Answer ${count(n - silentDays, 'day')} overdue`, late: true } : null; }
+    if (['draft', 'approved', 'rejected'].includes(r.status)) { if (!r.filing_deadline) return null; const n = off(r.filing_deadline); return n < 0 ? { words: dueWords(r.filing_deadline, agencyToday()).words, late: true } : n > warnDays ? null : { words: n === 0 ? 'File today' : `File in ${count(n, 'day')}`, late: false }; }
+    if (WITH_PAYER.includes(r.status) && r.submitted_at) { const n = -off(zoned(r.submitted_at).format('YYYY-MM-DD')); return n > silentDays ? { words: `Answer ${count(n - silentDays, 'day')} late`, late: true } : null; }
     return null;
   };
   const when = (r: Claim) => { const d = due(r); return d ? <span className={d.late ? 'ss-due is-late' : undefined}>{d.words}</span> : null; };
@@ -127,14 +127,16 @@ function ClaimList() {
   // On a phone (Airwallex's bill list): the member at the left, the amount at the right with its state under it, and under the name
   // the payer, with the deadline once it presses, and beside it how long the payer has had it, or the claim's own number.
   const tag = (r: Claim) => (checksFirst && first(r) ? <ScrubTag claim={r} /> : <PickTag list="claim_status" value={r.status} />);
+  const manyPayers = new Set(rows.map((r) => r.payer_id)).size > 1;
   const phoneColumns: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} /> },
-    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = due(r); const long = waited(r); return <span className="ls-next"><span>{label(r, 'payer_id', '')}{d && <> · <span className={d.late ? 'ss-due is-late' : undefined}>{d.words}</span></>}</span><small>{long ? `Waiting ${long}` : r.number}</small></span>; } },
+    // Under the name: what to do next, then the claim's number; a day that presses, or how long the payer has had it, takes the number's place.
+    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = due(r); const day = !d ? waited(r) : !d.late ? d.words : WITH_PAYER.includes(r.status) ? 'Answer late' : dueWords(r.filing_deadline, agencyToday(), true).words; return <span className="ls-next"><span>{[todo(r), manyPayers && label(r, 'payer_id', ''), !day && r.number].filter(Boolean).join(' · ') || r.number}</span>{day && <small className={d?.late ? 'ss-due is-late' : undefined}>{day}</small>}</span>; } },
     { title: 'Amount', ...sorted(tab === 'balance' ? 'balance' : 'total_charge'), render: (_, r) => <span className="bl-stated"><Money value={shownAmount(r)} strong /><small>{tag(r)}</small></span> },
   ];
   const others: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Charged', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
-    ...(tab === 'balance' || tab === 'all' ? [{ title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} blank /> }, { title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} blank /> }] : []),
+    ...((tab === 'balance' || tab === 'all') && rows.some((r) => Number(r.total_paid)) ? [{ title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} blank /> }, { title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Claim) => (Number(r.total_paid) ? <Money value={r.balance} blank /> : null) }] : []),
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') },
     { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
     ...(sent ? [{ title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),
@@ -150,7 +152,7 @@ function ClaimList() {
     { title: 'Member', key: 'member', className: 'ls-keep', render: (_, r) => <Named name={label(r, 'member_id')} number={[r.number, kindOf(r)].filter(Boolean).join(', ')} /> },
     // What a payer wrote can be long and takes the free width; our own next steps are short and take what they need.
     ...(checksFirst || tab === 'all' || rows.some((r) => r.last_status) ? [{ title: checksFirst || tab === 'all' ? 'Next step' : 'Last answer', key: 'next', className: checksFirst || tab === 'all' ? undefined : 'ls-wide', render: (_: unknown, r: Claim) => <Cut more={r.status === 'draft' ? first(r)?.message : undefined}>{oneState && checksFirst && first(r) ? <><ScrubTag claim={r} /> </> : null}{checksFirst || tab === 'all' ? todo(r) : r.last_status}</Cut> }] : []),
-    ...(before ? [{ title: 'File by', key: 'deadline', className: 'ls-keep', render: (_: unknown, r: Claim) => when(r) ?? formatDate(r.filing_deadline) }] : rows.some((r) => due(r)) && tab !== 'balance' && tab !== 'all' ? [{ title: 'Overdue', key: 'due', render: (_: unknown, r: Claim) => due(r) && <span className="ss-due is-late">{due(r)!.words.replace('Answer ', '')}</span> }] : []),
+    ...(before ? [{ title: 'File by', key: 'deadline', className: 'ls-keep', render: (_: unknown, r: Claim) => when(r) ?? formatDate(r.filing_deadline) }] : rows.some((r) => due(r)) && tab !== 'balance' && tab !== 'all' ? [{ title: 'Late', key: 'due', render: (_: unknown, r: Claim) => due(r) && <span className="ss-due is-late">{due(r)!.words.replace('Answer ', '')}</span> }] : []),
     { title: 'Payer', key: 'payer', className: 'ls-keep', render: (_, r) => label(r, 'payer_id', '') },
     // How long the payer has had it, oldest first when sorted.
     ...(rows.some((r) => waited(r)) ? [{ title: 'Waiting', className: 'ls-keep', ...sorted('submitted_at'), render: (_: unknown, r: Claim) => waited(r) }] : []),
@@ -190,12 +192,12 @@ function ClaimList() {
     { key: 'dates', name: 'Service dates', said: p.from && p.to ? `${formatDate(p.from)} to ${formatDate(p.to)}` : null, control: rest.find((x) => x.key === 'dates'), clear: () => narrow({ from: null, to: null }) },
   ];
   const create = can('claim.create') ? <NewButton words="Create claims" onClick={() => navigate(`${paths.charges}?tab=ready`)} /> : null;
-  const choices = <Tabs className="rc-tabs ls-choices" more={{ icon: <Icon name="down" /> }} activeKey={tab} onChange={go} items={views.map((v) => { const n = v.key === tab && list.data ? total : v.count; return { key: v.key, label: <>{v.name}{n !== undefined && <small className={v.late && n ? 'is-late' : undefined}>{formatNumber(n)}</small>}{v.key === tab && summedUp && !phone && <small> · {summedUp}</small>}</> }; })} />;
+  const choices = <StateTabs value={tab} onChange={go} items={views.map((v) => { const n = v.key === tab && list.data ? total : v.count; return { key: v.key, label: <>{v.name}{n !== undefined && <small className={v.late && n ? 'is-late' : undefined}>{formatNumber(n)}</small>}{v.key === tab && summedUp && !phone && <small> · {summedUp}</small>}</> }; })} />;
   const lead = tab === 'approved' && canSubmit ? <Button type="primary" className="ls-compact" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button className="ls-compact" loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Check all statuses</Button> : create;
   return (
     <Page className="ss-list ls-led">
       {phone && choices}
-      <ListHead title="Claims" titled={!phone} about={phone ? summedUp && `${count(total, 'claim')}${NEXT[tab] ? ` ${NEXT[tab]}` : ''} · ${summedUp}` : undefined} view={phone ? <ViewSwitch value="claims" views={[{ key: 'claims', name: 'Claims' }]} /> : null} actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
+      <ListHead title="Claims" about={phone ? summedUp && `${count(total, 'claim')}${NEXT[tab] ? ` ${NEXT[tab]}` : ''} · ${summedUp}` : undefined} view={phone ? <ViewSwitch value="claims" views={[{ key: 'claims', name: 'Claims' }]} /> : null} actions={<><MoreActions folded={<FavoriteLine title="Claims" />} items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
         ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>}>
         {phone && <><ListSearch what="claims" value={text} onChange={setText} /><MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters>{narrowedBy}</>}
       </ListHead>

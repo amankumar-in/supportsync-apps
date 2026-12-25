@@ -998,6 +998,16 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-about { margin: var(--ss-4) 0 var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 /* A money list (Stripe): the status choices in a row, under them the search and the filters as words. */
 .ls-choices { flex: 1 1 0; min-width: 0; }
+/* The states of a queue on a phone: one row the finger moves, the pill you are on floating. The room after the last one lets the row
+   always begin with a whole tab. */
+.ls-states { display: flex; gap: var(--ss-pill-gap); margin-block-start: calc(var(--ss-8) * -1); padding-block: var(--ss-8); overflow-x: auto; scrollbar-width: none; }
+.ls-states::after { content: ''; flex: 0 0 30%; }
+.ls-states > button { flex: none; height: var(--ss-tab); padding: 0 var(--ss-pill-pad); border: 0; border-radius: var(--ss-radius-pill); background: none; color: var(--ant-color-text-secondary); font: inherit; white-space: nowrap; cursor: pointer; }
+.ls-states > button[aria-selected='true'] { background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-float); }
+/* A head with nothing to show on this width takes no row. */
+.ls-led > .ss-list-toolbar:not(:has(> :not(.ls-sort-slot, .ss-toolbar-spacer))) { display: none; }
+/* Every list stands in one thin frame on a wide screen. */
+@media (min-width: 768px) { .ss-list.ls-led .ant-table-wrapper:not(.ant-table-wrapper .ant-table-wrapper) { margin-inline: calc(var(--ss-4) * -1 - 1px); padding: var(--ss-4); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); } }
 .ls-choices > .ant-tabs-nav { margin: 0; }
 .ls-choices small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
 .ls-choices small + small { margin-inline-start: var(--ss-4); }

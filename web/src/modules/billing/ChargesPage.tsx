@@ -2,7 +2,7 @@
 // charge stands in its row, the oldest hold first, and steps work on one charge or many. Older links with ?show= or ?status= still open the right tab.
 import { useMore } from '../../platform/more';
 import { BarSteps } from './BarSteps';
-import { App, Button, Modal, Select, Tabs, type TableProps } from 'antd';
+import { App, Button, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -15,7 +15,7 @@ import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
-import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Cut, FavoriteLine, ListHead, ListSearch, Named, NewButton, StateTabs, ViewSwitch } from '../../ui/ListBar';
 import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { Service, useServiceName } from './Service';
@@ -158,7 +158,7 @@ function ChargeList() {
   const summedViews = <V extends { key: string }>(all: Array<V | false | null | undefined>) => all.map((v) => (v && v.key === tab ? { ...v, sum: summed } : v));
   const all = summedViews([(approval || tab === 'approve') && view('approve', 'To approve', c?.to_approve), view('ready', 'Ready to bill', c?.ready), view('held', 'On hold', c?.held), view('missing', 'Missing'), view('deadline', 'Filing deadline', c?.deadline_risk, true), Boolean(c?.encounter_only || tab === 'encounter_only') && view('encounter_only', 'Reported only', c?.encounter_only), view('on_claim', 'On claim', c?.on_claim), view('billed', 'Finished', c?.billed), view('non_billable', 'Not billable'), view('all', 'All charges', c?.total)]).filter((v) => v !== false && v !== null && v !== undefined);
   const views = <ViewSwitch value={tab} onChange={go} views={all} />;
-  const choices = <Tabs className="rc-tabs ls-choices" more={{ icon: <Icon name="down" /> }} activeKey={tab} onChange={(k) => go(k as Tab)} items={all.map((v) => ({ key: v.key, label: <>{v.name}{v.count !== undefined && <small className={v.late && v.count ? 'is-late' : undefined}>{formatNumber(v.count)}</small>}{(v as { sum?: string | null }).sum ? <small> · {(v as { sum?: string | null }).sum}</small> : null}</> }))} />;
+  const choices = <StateTabs value={tab} onChange={(k) => go(k as Tab)} items={all.map((v) => ({ key: v.key, label: <>{v.name}{v.count !== undefined && <small className={v.late && v.count ? 'is-late' : undefined}>{formatNumber(v.count)}</small>}{(v as { sum?: string | null }).sum ? <small> · {(v as { sum?: string | null }).sum}</small> : null}</> }))} />;
   const narrows = tab !== 'missing' && tab !== 'non_billable';
   const tools = narrows && <>
     <ListSearch what="charges" value={text} onChange={setText} />
@@ -170,8 +170,8 @@ function ChargeList() {
   // What this view holds, said above the list: how many and how much.
   return (
     <Page className="ss-list ls-led">
-      <ListHead title="Charges" titled={!phone} view={phone ? views : null} about={phone && summed && inView[0] ? `${count(Number(inView[0]), 'charge')}${tab === 'ready' ? ' ready to bill' : ' on hold'} · ${summed}` : undefined} actions={<>
-        <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('data.import') && can('service_line.create') && can('service_line.import') ? [{ key: 'import', label: 'Import charges', onClick: () => setImporting(true) }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
+      <ListHead title="Charges" view={phone ? views : null} about={phone && summed && inView[0] ? `${count(Number(inView[0]), 'charge')}${tab === 'ready' ? ' ready to bill' : ' on hold'} · ${summed}` : undefined} actions={<>
+        <MoreActions folded={<FavoriteLine title="Charges" />} items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('data.import') && can('service_line.create') && can('service_line.import') ? [{ key: 'import', label: 'Import charges', onClick: () => setImporting(true) }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
           ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Recheck held charges', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && <NewButton words="Create claims" loading={busy === 'build'} disabled={!ready} onClick={buildAll} />}
       </>}>
