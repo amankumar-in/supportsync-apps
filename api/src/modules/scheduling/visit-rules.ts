@@ -70,7 +70,7 @@ export async function visitNeeds(ctx: Ctx, row: EventRow, memberId: string): Pro
   if (consents.length && ctx.can('consent.view')) {
     const { consentInForce } = await import('../clinical/consents.js');
     const names = await picklistOptions(ctx.agency.id, 'consent_type');
-    for (const key of consents) out.push({ kind: 'consent', key, label: names.find((o) => o.value === key)?.label ?? key, done: Boolean(await consentInForce(ctx.agency.id, memberId, key, day(ctx.agency, now()))), to: `/o/member/${memberId}?tab=consents` });
+    for (const key of consents) out.push({ kind: 'consent', key, label: names.find((o) => o.value === key)?.label ?? key, done: Boolean(await consentInForce(ctx.agency.id, memberId, key, day(ctx.agency, now()))), to: `/o/member/${memberId}?tab=chart-consents` });
   }
   const forms = Array.isArray(type?.required_forms) ? type!.required_forms : [];
   if (forms.length && ctx.can('form_response.view')) {

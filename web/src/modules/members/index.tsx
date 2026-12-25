@@ -3,7 +3,7 @@ import { MemberCrisis } from '../crisis/CrisisMark';
 import { TraineeDisclosure } from '../workforce/people/TraineeDisclosure';
 import { DeathNotice } from './DeathNotice';
 import { later, lazy } from '../../lib/ahead';
-import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerModule, registerPartGlance, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerModule, registerPartGlance, registerMovedTabs, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
 import { CaseTasks, ExportCounts } from './CaseTasks';
 import { StickyNotes } from './ChartNotes';
@@ -61,6 +61,12 @@ registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs
 registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
 registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), side: record.case_stages ? <CareTeam member={record} /> : undefined, actions: <ConfidentialAddressActions member={record} />, banner: <><MemberCrisis memberId={record.id} /><p><EligibilityMarker memberId={record.id} bannerSays /></p><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(record.case_stages && can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CasePart member={record} part="workflow" /> }, { key: 'case-program', label: 'Program', children: <CasePart member={record} part="program" /> }, { key: 'case-details', label: 'Case details', children: <CasePart member={record} part="details" /> }] : []), ...(can('authorization.view') ? [{ key: 'case-authorization', label: 'Current authorization', children: <CasePart member={record} part="authorization" /> }] : []), ...(record.case_stages && can('plan_form.view') ? [{ key: 'case-forms', label: 'Plan forms', children: <CasePart member={record} part="forms" /> }] : []), { key: 'care-gaps', label: 'Care gaps', children: <CareGaps memberId={String(record.id)} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
+// Old names of tabs and places on a member's page, and where each stands now.
+registerMovedTabs('member', {
+  'case#authorization': 'case-authorization', 'case#plan-forms': 'case-forms', authorization: 'case-authorization', authorizations: 'rel-authorization-member_id', 'plan-forms': 'case-forms',
+  consents: 'chart-consents', 'care-plan': 'chart-care-plan', notes: 'chart-notes', assessments: 'chart-assessments', referrals: 'chart-referrals', summary: 'chart-summary', medications: 'med-record',
+  contacts: 'relationships', tasks: 'rel-task-member_id', cases: 'rel-episode-member_id', workflow: 'case-workflow', program: 'case-program', profile: 'record', chart: 'health',
+});
 registerRecordLayout('member', [
   // One page for a person (docs/design-rules.md, "A person"): eight tabs in one row. Overview is a page of its own (`lead`): the next step and the facts of the day, then the
   // activity (which has its own search and filter) and the workflow, closed. The program's own work, the case's details and the timeline over all records stand under Care. A part belongs to one tab.

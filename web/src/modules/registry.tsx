@@ -56,6 +56,15 @@ export const registerSectionAction = (object: string, section: string, action: S
 export const sectionActionFor = (object: string, section: string) => sectionActions.get(`${object}:${section}`);
 
 export const layoutFor = (object: string): RecordGroup[] | undefined => recordLayouts.get(object);
+/** Tabs and places of a record page that moved or got another name: the old one, as it stands in an address (`tab`, or `tab#place` for a place inside a tab), and the
+ *  tab that holds it now. Links in emails, tasks and notices that were written before keep arriving. A page that moves or renames a tab adds its line here. */
+const movedTabs = new Map<string, Record<string, string>>();
+export function registerMovedTabs(object: string, moved: Record<string, string>) { movedTabs.set(object, { ...movedTabs.get(object), ...moved }); }
+/** The tab an address asks for, in today's names. An address that names only a group (`?group=`, the way before `?tab=`) asks for that group. */
+export function tabAsked(object: string, tab: string | null, place: string, group: string | null): string | null {
+  const moved = movedTabs.get(object) ?? {}; const asked = tab ?? group; if (!asked) return null;
+  return moved[`${asked}${place}`] ?? moved[asked] ?? asked;
+}
 export const extrasFor = (object: string): ExtrasFn[] => [...(recordExtras.get('*') ?? []), ...(recordExtras.get(object) ?? [])];
 
 export interface NavItem { key: string; label: string; path: string; group: string; icon?: ReactNode; permission?: string; order?: number }

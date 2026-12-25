@@ -6,7 +6,7 @@ import { Meet } from '../modules/crm/Meet';
 import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDate, formatDateTime, nearDays } from '../lib/format';
@@ -21,7 +21,7 @@ import { restore, useUndo } from '../lib/undo';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
 import { Columns, Count, Facts, Head, MoreActions, Nothing, Panel, Side } from '../ui/Page';
-import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
+import { extrasFor, layoutFor, tabAsked, type RecordHead } from '../modules/registry';
 import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
 import { useSensitiveTags } from './SensitiveTags';
@@ -96,7 +96,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   const id = params.id!;
   const [searchParams, setSearchParams] = useSearchParams();
   // A record opens on its first tab, every time: the tab used last week on another record is not where this one begins.
-  const tabKey = searchParams.get('tab'); const sub = searchParams.get('sub');
+  const sub = tabAsked(object, searchParams.get('sub'), '', null); const tabKey = tabAsked(object, searchParams.get('tab'), useLocation().hash, searchParams.get('group'));
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
   const { message, modal } = App.useApp(); const undo = useUndo();
@@ -357,7 +357,8 @@ function GroupedTabs({ record, object, tabKey, subKey, onChange, items, after }:
   const byKey = new Map(items.map((i) => [i.key, i]));
   const all = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);
   const holding = (key: string | null) => all.find((g) => g.key === key) ?? all.find((g) => g.items.some((i) => i.key === key));
-  const group = holding(tabKey) ?? all[0]!; const filled = all.filter((g) => !g.menu || g.key === group.key);
+  // A link that names only a part (?sub=) arrives in the tab that holds the part, wherever it stands now.
+  const named = holding(tabKey); const group = (subKey && !named?.items.some((i) => i.key === subKey) ? all.find((g) => g.items.some((i) => i.key === subKey)) : undefined) ?? named ?? all[0]!; const filled = all.filter((g) => !g.menu || g.key === group.key);
   const sub = subKey ?? (group.key !== tabKey ? tabKey : null);
   return (
     <Tabs
