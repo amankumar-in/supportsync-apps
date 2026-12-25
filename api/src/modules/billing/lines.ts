@@ -1019,7 +1019,7 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
   await refuseOutside(ctx, input.service_date, { code: input.service_code?.toUpperCase() ?? null, modifiers, place: input.place_of_service ?? null, diagnoses: input.diagnoses ?? [] });
   // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).
-  if (!input.member_pays && (!input.episode_id || !input.program_id)) {
+  if (!input.episode_id || !input.program_id) {
     const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3) and ${tagsSql('t')}`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2');
     const only = open.length === 1 ? open[0]! : null;
     if (only) input = { ...input, episode_id: input.episode_id ?? only.id, program_id: input.program_id ?? only.program_id ?? null, payer_id: input.member_pays ? null : input.payer_id ?? only.payer_id ?? null };

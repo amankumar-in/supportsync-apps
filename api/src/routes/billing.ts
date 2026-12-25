@@ -373,6 +373,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const { member_pays: memberPays, ...charge } = body; const given = charge.calendar_event_id ? { ...charge, calendar_event_id: await dayRowId(ctx, charge.calendar_event_id) } : charge;
     // A member who pays themselves: the charge is theirs from the start, by the same step as "Bill member" with all its checks, and both happen or neither.
     if (memberPays) {
+      if (!(await getRecord(ctx, 'member', given.member_id)).self_pay) throw badRequest('This member is not marked self-pay. Save the charge for its payer, then use “Bill member” on the charge.');
       if (!(Number(given.charge) > 0)) throw fieldError('charge', 'Enter what the member is charged.');
       const { atOnce } = await import('../db/client.js'); const { markSelfPay } = await import('../modules/billing/member-billing.js');
       return { charge: await atOnce(async () => { const made = await lines.createCharge(ctx, { ...given, payer_id: null, coverage_id: null, authorization_id: null, member_pays: true }); return markSelfPay(ctx, made.id, { financialClass: 'self_pay', amount: given.charge, reason: 'The member pays for their own services (marked self-pay, no health plan).' }); }) };
