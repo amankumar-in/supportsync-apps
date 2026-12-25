@@ -37,7 +37,7 @@ export interface CalEvent {
   attachments?: Array<{ name?: string; url?: string; document_id?: string }> | null; tags?: string[] | null;
   is_group?: boolean | null; capacity?: number | null; roster?: RosterEntry[] | null; is_class?: boolean | null; group_service?: string | null; class_topic?: string | null;
   checked_in_at?: string | null; checked_in_by?: string | null; started_at?: string | null; completed_at?: string | null; note_id?: string | null;
-  cancel_reason?: string | null; cancel_note?: string | null; cancelled_by?: string | null; cancelled_by_party?: string | null; agency_status?: string | null; roll_call_at?: string | null; cancelled_at?: string | null; late_cancel?: boolean | null; no_show_reason?: string | null;
+  cancel_reason?: string | null; cancel_note?: string | null; cancelled_by?: string | null; cancelled_by_party?: string | null; agency_status: string | null | undefined; roll_call_at?: string | null; cancelled_at?: string | null; late_cancel?: boolean | null; no_show_reason?: string | null;
   rescheduled_from_id?: string | null; rescheduled_to_id?: string | null; reschedule_reason?: string | null; rescheduled_by?: string | null;
   confirmation_status?: string | null; confirmed_at?: string | null; confirmed_via?: string | null; confirm_token?: string | null;
   approval_status?: string | null; approved_by?: string | null; time_off_type?: string | null; auto_decline?: boolean | null; out_of_office_message?: string | null;

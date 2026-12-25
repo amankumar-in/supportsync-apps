@@ -114,7 +114,7 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
       if (!future && ['scheduled', 'confirmed'].includes(s) && allowed('check_in')) list.push(status('check_in', 'Check in', <LoginOutlined />));
       if (!future && ['scheduled', 'confirmed', 'checked_in'].includes(s) && allowed('start')) list.push(status('start', 'Start', <PlayCircleOutlined />));
       if (!future && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && allowed('complete')) list.push(status('complete', 'Complete', <CheckCircleOutlined />));
-      if (s === 'completed' && (event.note_id || (mayEdit && can('note.create'))) && (event.member_id || event.note_id)) {
+      if (['in_session', 'completed'].includes(s) && (event.note_id || (mayEdit && can('note.create'))) && (event.member_id || event.note_id)) {
         list.push({ key: 'note', label: event.note_id ? 'Open note' : 'Write note', icon: <FileTextOutlined />, onClick: () => void actions.startNote(event) });
       }
       if (s === 'scheduled' && allowed('confirm')) list.push(status('confirm', 'Confirm', <CheckOutlined />));

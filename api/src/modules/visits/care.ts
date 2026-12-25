@@ -7,14 +7,17 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { updateRecord, visibleIds } from '../../platform/engine.js';
+import { openTags } from '../../db/scope.js';
 import { createNote } from '../clinical/notes.js';
+import { noteTypeOf } from '../scheduling/actions.js';
 import { OUTCOMES, hostVisit, seatsOf, staffVisit, writeLog, type Outcome, type SeatRow, type VisitRow } from './service.js';
 
 type CareVisit = VisitRow & { note_id: string | null; staff_notes: string | null; staff_notes_at: Date | null; staff_notes_by: string | null };
 
 /** The note linked to a visit, if there is one the person may see. */
 export async function noteOf(ctx: Ctx, visit: VisitRow): Promise<{ id: string; number: string; status: string; signedAt: string | null; author: string | null } | null> {
-  const id = (visit as CareVisit).note_id;
+  // The note may have been opened from the appointment: a visit has one, whichever way it was started.
+  const id = (visit as CareVisit).note_id ?? (visit.occurrence || !visit.member_id ? null : (await query<{ id: string }>(`select id::text from o_note where agency_id = $1 and appointment_id = $2 and member_id = $3 and deleted_at is null and status not in ('superseded', 'entered_in_error', 'closed_unsigned') order by created_at limit 1`, [ctx.agency.id, visit.event_id, visit.member_id]))[0]?.id);
   if (!id) return null;
   const [n] = await query<{ id: string; number: string; status: string; signed_at: Date | null; author: string | null }>(`select n.id, n.number, n.status, n.signed_at, u.name as author from o_note n left join "user" u on u.id = n.author_id where n.id = $1 and n.agency_id = $2 and n.deleted_at is null`, [id, ctx.agency.id]);
   return n ? { id: n.id, number: n.number, status: n.status, signedAt: n.signed_at ? new Date(n.signed_at).toISOString() : null, author: n.author } : null;
@@ -73,6 +76,14 @@ export async function visitFacts(ctx: Ctx, visit: VisitRow) {
   };
 }
 
+const minutesBetween = (a: string, b: string): number => Number(b.slice(0, 2)) * 60 + Number(b.slice(3, 5)) - Number(a.slice(0, 2)) * 60 - Number(a.slice(3, 5));
+/** When a session really took place: for a video visit the time in which the member and staff were together. */
+export async function sessionTimes(visit: VisitRow): Promise<{ started_at: string | null; completed_at: string | null }> {
+  const end = visit.ended_at ? new Date(visit.ended_at) : null;
+  if (visit.place !== 'video') return { started_at: visit.started_at ? new Date(visit.started_at).toISOString() : null, completed_at: end?.toISOString() ?? null };
+  const both = timeTogether((await seatsOf(visit.id)).filter((s) => s.admitted_at), end, now()); return { started_at: both.start?.toISOString() ?? (visit.started_at ? new Date(visit.started_at).toISOString() : null), completed_at: both.end?.toISOString() ?? end?.toISOString() ?? null };
+}
+
 /** Starts the visit note, filled in from the visit, or returns the one already started. One note per visit. */
 export async function startVisitNote(ctx: Ctx, id: string) {
   const { visit } = await staffVisit(ctx, id);
@@ -83,6 +94,7 @@ export async function startVisitNote(ctx: Ctx, id: string) {
     if (n) {
       const facts = await visitFacts(ctx, visit); const typed = (visit as CareVisit).staff_notes?.trim(); const who = facts.attendees.map((a) => `${a.name} (${a.role}${a.how === 'Audio only' ? ', audio only' : ''})`).join('; ').slice(0, 250);
       await updateRecord(ctx, 'note', existing.id, { visit_id: visit.id, visit_facts: facts, ...(typed && !n.narrative?.includes(typed) ? { narrative: [n.narrative?.trim(), typed].filter(Boolean).join('\n\n') } : {}), ...(!n.participants && who ? { participants: who } : {}), ...(!n.contact_method ? { contact_method: visit.place === 'in_person' ? 'in_person' : visit.modality === 'audio_only' ? 'phone' : 'video' } : {}) }, { system: true, reason: 'Session of this note' });
+      if (!(visit as CareVisit).note_id) await query(`update video_visit set note_id = $2 where id = $1 and note_id is null`, [visit.id, existing.id]);
     }
     return existing;
   }
@@ -90,18 +102,19 @@ export async function startVisitNote(ctx: Ctx, id: string) {
   const facts = await visitFacts(ctx, visit);
   const [episode] = visit.episode_id ? await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2`, [visit.episode_id, ctx.agency.id]) : [];
   const audio = visit.modality === 'audio_only'; const here = visit.place === 'in_person';
-  const [event] = here ? await query<{ location_type: string | null; appointment_type_id: string | null }>(`select location_type, appointment_type_id from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]) : [];
+  const [event] = await query<{ location_type: string | null; note_type: string | null; is_group: boolean | null; note_id: string | null }>(`select e.location_type, e.is_group, e.note_id::text, y.note_type from o_calendar_event e left join o_appointment_type y on y.id = e.appointment_type_id and y.agency_id = e.agency_id where e.id = $1 and e.agency_id = $2`, [visit.event_id, ctx.agency.id]);
   const settings = (ctx.agency.settings?.billing ?? {}) as { posByContactMethod?: Record<string, string> };
   // Place of service: 10 when the member is at home, otherwise the agency's code for the contact method (02 by default). Without a confirmed location it stays empty for the author to fill in.
   const pos = here ? (event?.location_type === 'member_home' ? '12' : null) : !facts.checks.location ? null : facts.checks.location.at_home ? '10' : settings.posByContactMethod?.[audio ? 'phone' : 'video'] ?? '02';
   const { note } = await createNote(ctx, {
-    member_id: visit.member_id, episode_id: visit.episode_id ?? null, program_id: episode?.program_id ?? null, type: audio ? 'phone_contact' : 'care_coordination',
-    // The connection times stay in the visit details; start, end and duration are typed by staff (CLIN-020). For a phone visit entered by hand they already were.
-    service_date: facts.service_date, ...(visit.by_hand ? { start_time: facts.start_time, end_time: facts.end_time, duration_minutes: facts.minutes || null } : {}), contact_method: here ? 'in_person' : audio ? 'phone' : 'video', place_of_service: pos,
+    member_id: visit.member_id, episode_id: visit.episode_id ?? null, program_id: episode?.program_id ?? null, type: noteTypeOf({ location_type: audio ? 'phone' : event?.location_type }, event?.note_type),
+    // The start and end of the time together. While the visit goes on it has no end yet; the note takes it when the visit is over.
+    service_date: facts.service_date, ...(facts.start_time ? { start_time: facts.start_time, ...(visit.status === 'ended' && facts.end_time && facts.end_time > facts.start_time ? { end_time: facts.end_time, duration_minutes: minutesBetween(facts.start_time, facts.end_time) } : {}) } : {}), contact_method: here ? 'in_person' : audio ? 'phone' : 'video', place_of_service: pos,
     member_present: facts.attendees.some((a) => a.role === 'Member'), participants: facts.attendees.map((a) => `${a.name} (${a.role}${a.how === 'Audio only' ? ', audio only' : ''})`).join('; ').slice(0, 250) || null,
     narrative: (visit as CareVisit).staff_notes ?? null, encounter_status: visit.outcome ? ENCOUNTER[visit.outcome] : 'completed',
   });
-  await updateRecord(ctx, 'note', note.id, { visit_id: visit.id, visit_facts: facts }, { system: true, reason: 'Started from the session' });
+  await updateRecord(ctx, 'note', note.id, { visit_id: visit.id, visit_facts: facts, ...(visit.occurrence || event?.is_group ? {} : { appointment_id: visit.event_id }) }, { system: true, reason: 'Started from the session' });
+  if (event && !visit.occurrence && !event.is_group && !event.note_id) await openTags('calendar', () => updateRecord(ctx, 'calendar_event', visit.event_id, { note_id: note.id }, { system: true, reason: 'Note of this visit' }));
   await query(`update video_visit set note_id = $2 where id = $1`, [visit.id, note.id]);
   await writeLog(visit, { kind: 'note_started', label: ctx.user.name, userId: ctx.user.id, detail: { note: note.number } });
   return (await noteOf(ctx, { ...visit, note_id: note.id } as VisitRow))!;

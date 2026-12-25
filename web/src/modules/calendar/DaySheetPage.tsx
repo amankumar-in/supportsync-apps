@@ -126,7 +126,7 @@ function DaySheet() {
     { title: 'Location', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
     ...(shown.some((e) => e.description) ? [{ title: 'Details', key: 'details', width: 220, ellipsis: true, render: (_: unknown, e: CalEvent) => e.description }] : []),
     ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
-    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
+    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag of={e} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
 
@@ -190,7 +190,7 @@ function DaySheet() {
                       <button type="button" className="ds-row" aria-expanded={on} onClick={() => setOpenRow(on ? null : e.instance_id)}>
                         <span className="ds-time"><EventTime event={e} tz={tz} format={format} start /></span>
                         {e.member_id && !e.is_group ? <Face name={e._labels?.member_id ?? ''} /> : <span className="ds-kind"><Icon name={e.is_group ? 'members' : 'calendar'} size={20} /></span>}
-                        <span className="ds-who"><b><EventWho event={e} link={false} /></b><span className="ds-state"><StatusTag status={e.status} /></span><small>{late(e) && <b className="ds-late">Late</b>}{e.status === 'checked_in' && e.checked_in_at ? `${waitText(minutesSince(e.checked_in_at, now))} · ` : ''}<EventType event={e} /> {where(e)}{who !== 'me' && group !== 'staff' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</small></span>
+                        <span className="ds-who"><b><EventWho event={e} link={false} /></b><span className="ds-state"><StatusTag of={e} /></span><small>{late(e) && <b className="ds-late">Late</b>}{e.status === 'checked_in' && e.checked_in_at ? `${waitText(minutesSince(e.checked_in_at, now))} · ` : ''}<EventType event={e} /> {where(e)}{who !== 'me' && group !== 'staff' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</small></span>
                       </button>
                       {on && <div className="ds-do"><RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} size="middle" /><Button type="text" onClick={() => host.showEvent(e)}>Details</Button></div>}
                     </li>
@@ -250,7 +250,7 @@ function DaySheet() {
       {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
         <Empty description={all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></Empty>
       ) : phone ? (
-        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<StatusTag status={e.status} />} />)}</div>
+        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<StatusTag of={e} />} />)}</div>
       ) : group === 'staff' && who !== 'me' ? (
         <div className="calf-groups">
           {byStaff.map(([staffId, list]) => (
