@@ -1,6 +1,8 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { settle } from '../../platform/facts.js';
+import { UNITS, usesUnitsSql } from './authorization-units.js';
 import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { taskLines } from '../../platform/task-lines.js';
@@ -181,17 +183,8 @@ async function safeHoldReason(ctx: Ctx, value: string | null): Promise<string | 
   return options.some((o) => o.value === value && o.active !== false) ? value : options.some((o) => o.value === 'other' && o.active !== false) ? 'other' : null;
 }
 
-export async function recomputeAuthorization(ctx: Ctx, authorizationId: string | null | undefined): Promise<void> {
-  if (!authorizationId) return;
-  const auth = await find(ctx, 'authorization', authorizationId);
-  if (!auth) return;
-  const sum = await query<{ used: number }>(
-    `select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable'`,
-    [ctx.agency.id, authorizationId],
-  );
-  const used = round2(sum[0]!.used + n(auth.units_used_prior));
-  if (n(auth.units_used) !== used) await update(ctx, 'authorization', authorizationId, { units_used: used });
-}
+/** Units used come from the charges that count, and from what a prior system had used (authorization-units.ts). */
+export async function recomputeAuthorization(ctx: Ctx, authorizationId: string | null | undefined): Promise<void> { await settle(ctx, UNITS, [authorizationId]); }
 
 /** Runs every rule on one charge and saves the result. Charges already on a claim are left alone. */
 /** Codes a charge that was captured without a code, from its note and the signer's current staff type. Leaves it as it is if a code still cannot be chosen. */
@@ -346,7 +339,7 @@ async function authorizationUse(ctx: Ctx, a: Row, c: { id: string; date: string;
   const [r] = await query<{ used: number; d: number; w: number; m: number; money: number }>(
     `select coalesce(sum(units), 0)::float as used, coalesce(sum(units) filter (where service_date = $4::date), 0)::float as d, coalesce(sum(units) filter (where service_date between $5::date and $6::date), 0)::float as w,
         coalesce(sum(units) filter (where to_char(service_date, 'YYYY-MM') = $7), 0)::float as m, coalesce(sum(coalesce(expected, charge)), 0)::float as money
-      from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable' and id <> $3`,
+      from o_service_line l where agency_id = $1 and authorization_id = $2 and ${usesUnitsSql('l')} and id <> $3`,
     [ctx.agency.id, a.id, c.id, c.date, weekStart, weekEnd, c.date.slice(0, 7)]);
   const over: AuthLimit[] = []; const test = (per: AuthLimit['per'], max: unknown, used: number, needs: number) => { if (max !== null && max !== undefined && round2(used + needs) > Number(max)) over.push({ per, max: Number(max), used, needs }); };
   test('day', a.max_per_day, r!.d, c.units); test('week', a.max_per_week, r!.w, c.units); test('month', a.max_per_month, r!.m, c.units); if (c.amount !== null) test('amount', a.amount_authorized, r!.money, c.amount);
@@ -1152,7 +1145,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       const keys = Object.keys(changes).filter((k) => k !== 'units_used');
       // What the plan approved is used up in the order of the services: a later charge never keeps the room of an earlier one.
       if (type !== 'created' && keys.some((k) => ['units_authorized', 'units_used_prior', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'status', 'start_date', 'end_date'].includes(k))) await query(`update o_service_line set auth_counted = false where agency_id = $1 and authorization_id = $2 and deleted_at is null and claim_id is null and status = any($3::text[])`, [ctx.agency.id, record.id, OPEN]);
-      if (record.member_id && (type === 'created' || keys.length)) await recheckWhere(ctx, `t.member_id = $2 and (t.status = 'held' or t.authorization_id = $3)`, [record.member_id, record.id]);
+      if (record.member_id && (type === 'created' || keys.length)) await recheckWhere(ctx, `t.member_id = $2 and (t.status = 'held' or t.authorization_id = $3)`, [record.member_id, record.id]); await recomputeAuthorization(ctx, record.id);
       break;
     }
     case 'rate':

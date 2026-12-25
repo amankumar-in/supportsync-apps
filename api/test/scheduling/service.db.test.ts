@@ -372,9 +372,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
   it('keeps units used before go-live: units used is that figure plus counted charges', async () => {
     const payer = await make('payer', { name: 'ZZTEST Prior Plan', payer_id: 'ZZ002', type: 'medi_cal_mcp' });
     const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 3, units_used_prior: 1, service_code: 'G9008' });
-    expect(Number(auth.units_used)).toBe(1);
-    const changed = await engine.updateRecord(admin, 'authorization', auth.id, { units_used_prior: 2 });
-    expect(Number(changed.units_used)).toBe(2);
+    const used = async () => Number((await db.query<{ units_used: string }>(`select units_used from o_authorization where id = $1`, [auth.id]))[0]!.units_used); expect(await used()).toBe(1);
+    await engine.updateRecord(admin, 'authorization', auth.id, { units_used_prior: 2 }); expect(await used()).toBe(2);
     // A recount from charges (there are none yet) keeps the prior figure instead of resetting to zero.
     const { recomputeAuthorization } = await import('../../src/modules/billing/lines.js');
     await recomputeAuthorization(admin, auth.id);

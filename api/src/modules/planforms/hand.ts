@@ -122,8 +122,7 @@ export async function stepByHand(ctx: Ctx, id: string, i: StepInput): Promise<Re
   if (i.step === 'receipt' || i.step === 'accepted' || i.step === 'rejected') await (await import('./steps.js')).ledgerAnswer(ctx, r, { step: i.step, reference: i.reference, note: i.note }); const title = text(r.form_title);
   if (file && i.step === 'signed') await query(`update o_document set locked = true, lock_reason = $3 where id = $1 and agency_id = $2`, [file.id, ctx.agency.id, 'The signed copy of a plan form. A correction is a new form.']);
   if (i.step === 'signed') {
-    // The case's own dates follow the signed form, and the version it corrects stops being the current one: the same as for a form completed on the screen.
-    const field = r.form_kind === 'assessment' ? 'assessment_done' : r.form_kind === 'care_plan' ? 'care_plan_done' : null; if (field && r.episode_id && !r.correction_of_id) { const e = await getRecord(ctx, 'episode', text(r.episode_id), { system: true }); if (!e[field]) await updateRecord(ctx, 'episode', text(e.id), { [field]: i.on }, { system: true, reason: `${title} signed` }); }
+    // The version it corrects stops being the current one: the same as for a form completed on the screen.
     if (r.correction_of_id) await query(`update o_plan_form set status = 'superseded', updated_at = $2 where id = $1 and status not in ('rejected', 'superseded', 'cancelled')`, [r.correction_of_id, now()]);
   }
   const next: Partial<Record<ManualStep, [string, string | null]>> = { filled: [r.form_kind === 'assessment' ? `Send ${title} for review` : `Have ${title} signed`, null], signed: [`Send ${title} to the plan`, i.due_on ?? null], sent: [`Record the plan’s receipt of ${title}`, day(saved.acknowledge_by)], receipt: [`Record the plan’s answer to ${title}`, day(saved.answer_by)], rejected: [`Correct ${title} and send it again`, i.due_on ?? null] };

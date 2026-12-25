@@ -1,6 +1,7 @@
 // Where an authorization stands and what happened outside one. Units come from the charges, never from a typed count. A service
 // with no authorization gets a flag that only a person clears. Precedent: the authorization worklists of athenahealth and Waystar
 // (state, days left, units left, next action in one row) and the research rules for retroactive approval.
+import { usesUnitsSql } from '../billing/authorization-units.js';
 import { publish } from '../developer/events.js';
 import { titleFor } from '../scheduling/access.js';
 import { isEcmSql } from './program-rules.js';
@@ -63,7 +64,7 @@ export async function authUse(ctx: Ctx, id: string) {
   const room = approved === null ? null : await authorizationRoom(ctx, id, { serviceCode: (a.service_code as string | null) ?? null, minutes: 60, excludeIds: [] }); const booked = room?.units_left === null || room === null || approved === null ? null : Math.max(0, approved - used - room.units_left);
   const [others, services, visits, flags] = await Promise.all([
     query<{ id: string; number: string; status: string; start: string | null; end: string | null; type: string | null; service_code: string | null }>(`select id, number, status, to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end", type, service_code from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and id <> $4 and deleted_at is null`, [ctx.agency.id, a.member_id, a.payer_id, id]),
-    seesCharges ? query<{ id: string; number: string; on: string; units: number; status: string }>(`select id, number, to_char(service_date, 'YYYY-MM-DD') as "on", units::float as units, status from o_service_line where agency_id = $1 and authorization_id = $2 and deleted_at is null and coalesce(auth_counted, false) and status <> 'non_billable' order by service_date desc limit 200`, [ctx.agency.id, id]) : [],
+    seesCharges ? query<{ id: string; number: string; on: string; units: number; status: string }>(`select id, number, to_char(service_date, 'YYYY-MM-DD') as "on", units::float as units, status from o_service_line l where agency_id = $1 and authorization_id = $2 and ${usesUnitsSql('l')} order by service_date desc limit 200`, [ctx.agency.id, id]) : [],
     openTags('billing', () => query<{ id: string; at: string; title: string; status: string; kind: string; member_id: string | null; sensitive_tags: string[] | null }>(`select id, start_at as at, title, status, kind, member_id, sensitive_tags from o_calendar_event where agency_id = $1 and authorization_id = $2 and deleted_at is null and start_at >= $3 and coalesce(status, '') not in ('cancelled', 'no_show') order by start_at limit 100`, [ctx.agency.id, id, now()])),
     couldCover(ctx, a),
   ]);

@@ -1,6 +1,6 @@
 // One place for each fact, one name for each thing. Read from the server's and the app's own code: it needs no records, so it runs in seconds after every join.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OPEN_DOUBLES, OPEN_WRITERS, OWNED } from './owners.js';
+import { COPY_REPAIRS, OPEN_DOUBLES, OPEN_WRITERS, OWNED } from './owners.js';
 import { readPages, readServer, sqlWrites, type Write } from './source.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -35,6 +35,12 @@ describe.skipIf(!url)('one source', () => {
     const known = OPEN_WRITERS.map((o) => `${o.column} is written by ${o.file}, but belongs to ${OWNED.find((x) => x.columns.includes(o.column))?.owner} (${OWNED.find((x) => x.columns.includes(o.column))?.fact})`);
     expect([...others].filter((x) => !known.includes(x)), 'a new second writer: use the owner’s function').toEqual([]);
     expect(known.filter((x) => !others.has(x)), 'repaired: take the line out of OPEN_WRITERS').toEqual([]);
+  });
+
+  it('lets nobody write a copy that follows its source', async () => {
+    const { allCopies } = await import('../../src/platform/facts.js'); const copies = allCopies(); expect(copies.length).toBeGreaterThan(5); const others: string[] = [];
+    for (const c of copies) for (const key of [...Object.keys(c.sets ?? {}), ...(c.workSets ?? []), ...Object.values(c.byHand ?? {})]) for (const w of writes) if (w.table === `o_${c.object}` && w.keys.includes(key) && !(COPY_REPAIRS[w.file] ?? []).includes(key)) others.push(`${w.table}.${key} is written by ${w.file}:${w.line}, but follows other records (${c.key})`);
+    expect(others, 'change the record it follows, or its description with defineCopy').toEqual([]);
   });
 
   it('makes each table in one file', () => {

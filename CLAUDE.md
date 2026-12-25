@@ -473,6 +473,9 @@ community, training badges, passport sharing, plan training dashboards, project 
 designer, subject line tests and tracked documents. Their rows say so in `docs/requirements`. No paid advertising, ever.
 
 ## Facts are kept once
+A record that must keep a copy of a fact from elsewhere (last contact on the case, units used on the authorization) describes the copy once with `defineCopy` (`platform/facts.ts`): how it is worked out, and which records it follows.
+It is worked out again after every change of those records, at the start of the server and every night. No other code writes such a field: `settle(ctx, key, ids)` works it out at once where a step needs it in the same answer. What a person sets by hand
+(`byHand`) stands in a field of its own and is one of the sources. `test/journey/single-source.db.test.ts` refuses a second writer.
 A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
 languages, counties and plans in their lists. Another module reads them; it does not ask again.
 

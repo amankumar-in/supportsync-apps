@@ -676,10 +676,6 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
   const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null, ...(late ? { writeback: late } : {}),
     ...(reopen ? { status: 'draft', completed_at: null, history: [...((response.history ?? []) as Snapshot[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: response.answers, source: 'returned' }] } : {}) });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
-  if (decision === 'approved' && response.category === 'assessment' && response.episode_id) {
-    // The episode's assessment date is a fact other clocks read. It is set from the signed, approved assessment only.
-    await updateRecord(ctx, 'episode', String(response.episode_id), { assessment_done: String(response.administered_on ?? todayOf(ctx)).slice(0, 10) }, { system: true, reason: `Assessment ${response.number} approved` });
-  }
   if (decision === 'returned') {
     await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}` });
   }

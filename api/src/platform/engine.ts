@@ -1113,6 +1113,9 @@ async function emit(event: Parameters<Listener>[0]) {
   }
 }
 
+/** Fields that follow other records and that a person may still set: what somebody puts there is kept in the field named beside it, as one of the sources (platform/facts.ts). */
+export const handKept = new Map<string, Record<string, string>>();
+const dayOnly = (v: unknown) => (v === undefined || v === null || v === '' ? null : String(v instanceof Date ? v.toISOString() : v).slice(0, 10));
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export interface WriteOptions {
@@ -1121,6 +1124,8 @@ export interface WriteOptions {
   system?: boolean; reason?: string; skipHooks?: boolean; version?: string;
   /** Records from an older system: saved and audited, but nothing reacts to them (no task, message, deadline or charge). */
   quiet?: boolean;
+  /** Only platform/facts.ts: the values follow from other records, nobody put them there. */
+  settled?: boolean;
   /** A record of an older system may lack something that is required today. It is kept as it was; the caller lists what is missing. */
   incomplete?: boolean;
 }
@@ -1280,6 +1285,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, can: (permission) => ctx.can(permission) };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
+    if (!options.settled) for (const [field, own] of Object.entries(handKept.get(def.key) ?? {})) if (next[field] !== undefined && next[own] === undefined && dayOnly(next[field]) !== dayOnly(existing?.[field])) next[own] = next[field] || null;
     if (def.stageField && !options.system) await (await import('./stages.js')).checkStageMove(ctx, object, next, existing, (list) => picklistOptions(ctx.agency.id, list));
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
 
