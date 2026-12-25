@@ -470,7 +470,10 @@ export async function reportRoutes(app: FastifyInstance) {
         if (stored && (stored.reportId || stored.definition)) await runWidget(ctx, stored, ask, board).then((a) => { answers[w.id] = a; }, logFailure('A figure of Home'));
       }));
     }
-    return { dashboard, answers, chosen, canBuild: ctx.can('reports.build') };
+    // Somebody who reads only totals cannot narrow them (modules/reports/service.ts): there is then no period to choose.
+    const shown = Object.values(answers) as Array<{ result?: { totalsOnly?: boolean } }>;
+    const fixed = shown.length > 0 && shown.every((a) => a.result?.totalsOnly);
+    return { dashboard: dashboard && { ...dashboard, fixed }, answers, chosen, canBuild: ctx.can('reports.build') };
   });
   app.post('/api/dashboards/home', async (request) => {
     const ctx = await requireMember(request);

@@ -137,6 +137,8 @@ export async function myWork(ctx: Ctx) {
         order by g.expires_on`, [A, me, today, addDays(today, consentDays)]),
   ]);
   // The state expects an average of three or more encounters a month across members: one figure for the caseload, never a mark on one member (TASK-228).
+  // The cases behind "Cases you lead" and "As backup", so that each figure opens exactly what it counts.
+  const mine = await query<{ id: string; led: boolean }>(`select e.id, e.care_manager_id is not distinct from $2 as led from o_episode e where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`, [A, me]);
   const enrolled = await query<Record<string, unknown>>(
     `select e.id as episode_id, ${contactsSql('e', '$3::date', '$4::date')}::int as contacts from o_episode e join o_program p on p.id = e.program_id
       where e.id in (${caseload}) and e.stage = 'enrolled' and ${isEcmSql('p')}`, [A, me, monthStart, today]);
@@ -156,6 +158,7 @@ export async function myWork(ctx: Ctx) {
     today, monthStart, weekStart,
     encounters: counted.length ? { members: counted.length, average: Math.round((counted.reduce((sum, r) => sum + Number(r.contacts), 0) / counted.length) * 10) / 10 } : null,
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
+    led_ids: mine.filter((c) => c.led).map((c) => c.id), backup_ids: mine.filter((c) => !c.led).map((c) => c.id),
     sections: {
       // Of the linked people's names only the words already in the subject go out, for “Names as initials”.
       tasks: (due as Array<Record<string, unknown>>).map(({ linked_names, source_key, ...row }) => { const t: Record<string, unknown> = { ...row, kind: String(source_key ?? '').split(':')[0], named: wordsFound(String(row.subject), linked_names) }; const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
