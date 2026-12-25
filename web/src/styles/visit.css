@@ -72,3 +72,23 @@
   .vs-page .pg-main .vs-rows li:last-child { padding-bottom: 0; }
   .vs-page .pg-main .pg-panel p:last-child { margin-bottom: 0; }
 }
+/* A visit on a desktop (Aboard's meeting page): what it is as names and values, its topics with ticks, the note, and the person at the side. */
+.vs-facts { margin: 0 0 var(--ss-24); grid-template-columns: max-content minmax(0, 1fr); gap: var(--ss-12) var(--ss-32); }
+.vs-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); margin: 0; }
+.vs-facts small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.vs-member { display: inline-flex; align-items: center; gap: var(--ss-8); color: var(--ss-ink); }
+.vs-facts .ant-tag.cal-status-tag { margin-inline: 0; }
+.vs-tick { flex: none; align-self: center; width: var(--ss-32); display: inline-grid; place-items: center; color: var(--ant-color-text-tertiary); }
+.vs-add.ant-btn { justify-self: start; align-self: start; margin-top: var(--ss-4); color: var(--ant-color-text-secondary); }
+.vs-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-items: start; gap: var(--ss-4); margin-bottom: var(--ss-16); }
+.vs-who > .ant-btn { align-self: start; }
+.vs-who h2, .vs-who > a { grid-column: 1 / -1; margin: 0; }
+.vs-who h2 { font-size: var(--ss-text-place); }
+@media (min-width: 768px) {
+  .vs-page.is-alone .pg-columns { grid-template-columns: minmax(0, 1fr); }
+  .vs-page.is-alone .pg-side { display: none; }
+}
+/* The person stands from the top of the page, beside the title. */
+@media (min-width: 1221px) { .vs-page:not(.is-alone) .pg-side { margin-top: calc(0px - var(--ss-48) - var(--ss-32)); } }
+/* Beside the person on a narrower screen, where a topic comes from stands under it, whole. */
+@media (min-width: 768px) and (max-width: 1220px) { .vs-page .vs-rows .vs-what { display: grid; gap: var(--ss-4); } .vs-page .vs-rows .vs-what small { white-space: normal; } }
