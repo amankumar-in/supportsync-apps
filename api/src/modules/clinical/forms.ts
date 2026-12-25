@@ -638,9 +638,9 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
     fresh.push(item);
     const made = await createTask(ctx, {
       // A task is read by whoever sees the list, so its subject never says what a sensitive answer was.
-      subject, priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
+      subject: danger && !item.restricted ? 'Follow up now on a safety answer' : subject, priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
       due_date: item.task.dueInHours ? addDays(todayOf(ctx), Math.floor(item.task.dueInHours / 24)) : todayOf(ctx),
-      description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, ...(danger ? { description_rich: taskLines([['From', `${String(response.form_name)} (${String(response.number)})`], { open: 'Open form', to: `/forms/responses/${String(response.id)}` }]) } : {}),
+      description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, ...(danger ? { lines: [item.restricted ? null : ['Why', subject], ['From', `${String(response.form_name)} (${String(response.number)})`], { open: 'Open form', to: `/forms/responses/${String(response.id)}` }] } : {}),
       // The last part of a safety task's key is its holder, as the crisis module reads it.
       source: danger ? CRISIS : 'Form result', source_key: danger ? `${key}:${assignee ?? ''}` : key,
     });

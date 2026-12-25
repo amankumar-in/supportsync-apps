@@ -14,28 +14,30 @@ import { Icon } from '../../ui/Icon';
 import { Notice, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 
-export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; on_me: boolean; people: string[]; call: string | null }
+export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; care_on_it: boolean; may_close: boolean; on_me: boolean; people: string[]; call: string | null }
 export interface MyCrisis extends OpenCrisis { subject: string; who: string | null; person?: string; first_name: string | null; last_name: string | null }
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 const REASONS = ['A figure of speech', 'About something in the past', 'Nobody is in danger, I checked with them'];
 
 function CrisisActions({ crisis, onChanged, inTask }: { crisis: OpenCrisis; onChanged: () => void; inTask?: boolean }) {
   useSaidHere([crisis.task_id]);
-  const { message } = App.useApp(); const { meta, can } = useMeta(); const [busy, setBusy] = useState<string | null>(null); const [other, setOther] = useState<string | null>(null);
+  const { message } = App.useApp(); const { can } = useMeta(); const [busy, setBusy] = useState<string | null>(null); const [other, setOther] = useState<string | null>(null);
   const put = async (what: string, values: Record<string, unknown>, said: string) => {
     setBusy(what); try { await api(`/api/o/task/${crisis.task_id}`, { method: 'PATCH', json: values }); void message.success(said); setOther(null); onChanged(); }
     catch (e) { if ((e as { code?: string }).code !== 'not_closed') void message.error(e instanceof Error ? e.message : 'Not saved. Try again.'); } finally { setBusy(null); }
   };
-  const mine = crisis.on_me; const phone = crisis.call ? formatPhone(crisis.call) : null; const take = () => put('on', { status: 'in_progress', assignee_id: meta.user.id }, 'The others see that you are on it');
+  const mine = crisis.on_me; const phone = crisis.call ? formatPhone(crisis.call) : null; const ends = crisis.may_close;
+  // Whoever has no task for it gets one of their own, so that nobody loses theirs.
+  const take = async () => { setBusy('on'); try { await act('start_on_crisis', { task_id: crisis.task_id }); void message.success('The others see that you are on it'); onChanged(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Not saved. Try again.'); } finally { setBusy(null); } };
   const wrong = (reason: string) => void put('wrong', { status: 'cancelled', cancel_reason: reason }, 'Closed as a false alarm');
   return (
     <Space wrap size={8}>
       {/* First the call. It also tells the others who is on it; after that, writing down what was done is the next step. */}
       {!mine && phone && <Button size="small" href={`tel:${crisis.call}`} type={crisis.on_it ? 'default' : 'primary'} icon={<Icon name="phone" />} onClick={() => { if (can('task.edit')) void take(); }}>Call {phone}</Button>}
-      {!crisis.on_it && can('task.edit') && <Button size="small" type={phone ? 'default' : 'primary'} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>}
-      {crisis.on_it && can('task.complete') && <Button size="small" type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
+      {!mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button size="small" type={phone ? 'default' : 'primary'} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>}
+      {ends && crisis.on_it && can('task.complete') && <Button size="small" type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
       {mine && phone && <Button size="small" href={`tel:${crisis.call}`} icon={<Icon name="phone" />}>Call {phone}</Button>}
-      {can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: [...REASONS, 'Other reason'].map((label) => ({ key: label, label })), onClick: ({ key }) => (key === 'Other reason' ? setOther('') : wrong(key)) }}><Button size="small" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
+      {ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: [...REASONS, 'Other reason'].map((label) => ({ key: label, label })), onClick: ({ key }) => setOther(key === 'Other reason' ? '' : key) }}><Button size="small" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
       {!inTask && <Link to={`/tasks?task=${crisis.task_id}`}>Open task</Link>}
       <Modal open={other !== null} title="False alarm" okText="Close mark" okButtonProps={{ disabled: !other?.trim() }} confirmLoading={busy === 'wrong'} onOk={() => wrong(other!.trim())} onCancel={() => setOther(null)} width={480}>
         <Input.TextArea aria-label="Reason" placeholder="Reason" value={other ?? ''} onChange={(e) => setOther(e.target.value)} maxLength={250} autoSize={{ minRows: 2, maxRows: 5 }} />
