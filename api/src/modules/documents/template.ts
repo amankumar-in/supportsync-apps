@@ -146,7 +146,7 @@ const isEmpty = (value: unknown) => value === null || value === undefined || val
 
 type Token = { kind: 'path' | 'string' | 'number' | 'op'; value: string };
 
-function tokenize(condition: string): Token[] {
+export function tokenize(condition: string): Token[] {
   const tokens: Token[] = [];
   const pattern = /\s*(?:("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|“[^”]*”)|(-?\d+(?:\.\d+)?)|(==|!=|>=|<=|>|<)|([@A-Za-z_][A-Za-z0-9_.]*))\s*/y;
   let index = 0;

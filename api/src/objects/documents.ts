@@ -199,6 +199,8 @@ defineObject({
       }
       const kind = String(value('kind') ?? 'letter');
       if (value('status') === 'active') {
+        // A letter with a field that does not exist or a blank nobody filled in is not put in use (modules/documents/template-check.ts). What the product itself saves is not asked again.
+        if (!ctx.system && (next.body !== undefined || next.status !== undefined || next.kind !== undefined)) await (await import('../modules/documents/template-check.js')).refuseFaults(ctx.agencyId, { kind, consent_type: value('consent_type'), body: value('body') });
         if (kind === 'pdf_form' ? !value('blank_document_id') || !Array.isArray(value('mapping')) || !(value('mapping') as unknown[]).length : !String(value('body') ?? '').trim() && !(kind === 'signable' && value('blank_document_id'))) {
           if (kind === 'pdf_form') throw badRequest('Add the blank form and its mapping before putting this template in use.');
           throw fieldError('body', 'Write the text before putting this template in use.');

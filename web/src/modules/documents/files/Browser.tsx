@@ -15,7 +15,7 @@ import { useSize } from '../../../ui/size';
 import { DateInput, LookupInput, UserInput } from '../../../platform/FieldInput';
 import { act, bulkDocuments, downloadDocument, downloadZip, errorText, formatBytes, patchDocument, type DocumentRow, type Folder } from '../api';
 import { count, fileTypeLabel, isSearch, needsReason, useDocumentList, useOverview, useRefreshDocuments, type BrowserRow, type FileItem, type Filters, type FolderItem, type Scope, type Sort } from './data';
-import { CreateDocument } from './CreateDocument';
+import { CreateDocument, useLetterTemplates } from './CreateDocument';
 import { Details } from './Details';
 import { FileIcon, FolderIcon } from './FileIcon';
 import { FolderDialog } from './FolderDialog';
@@ -101,6 +101,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const [combining, setCombining] = useState<string[] | null>(null);
   const [scanning, setScanning] = useState(false);
   const [creating, setCreating] = useState(false);
+  const letters = useLetterTemplates(Boolean(scope.record) && can('document_template.view'));
   const [attach, setAttach] = useState(false);
   const [attachId, setAttachId] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -325,7 +326,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(!scope.record && scope.view === 'folder' && can('document_folder.create') ? [{ key: 'folder', label: 'New folder', onClick: () => setFolderEdit({ parentId: scope.folderId ?? null }) }] : []),
     ...(!scope.record ? [{ key: 'updir', label: 'Upload folder', onClick: () => folderInput.current?.click() }] : []),
     { key: 'scan', label: 'Scan with camera', onClick: () => setScanning(true) },
-    ...(scope.record && can('document_template.view') ? [{ key: 'template', label: 'Create from template', onClick: () => setCreating(true) }] : []),
+    // With no template in use the entry is not there for somebody who cannot add one.
+    ...(scope.record && can('document_template.view') && (letters.data?.length || can('document_template.create')) ? [{ key: 'template', label: 'Create from template', onClick: () => setCreating(true) }] : []),
     ...(scope.record && canEdit ? [{ key: 'attach', label: 'Link existing document', onClick: () => { setAttachId(null); setAttach(true); } }] : []),
   ];
 

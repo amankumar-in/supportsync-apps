@@ -98,7 +98,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const born = member?.date_of_birth ? String(member.date_of_birth).slice(0, 10) : null;
   const ctx = useMemo(() => ({ member: { age: born ? ageOn(born, agencyToday()) : null, sex_at_birth: member?.sex_at_birth ?? null } }), [born, member]);
   const local = useFormEvaluation(def, answers, { ctx, lang });
-  const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null), [local, view.evaluation, answers, r.status, r.scores]);
+  // The same work on the answers as they were last saved: what differs from it is what this person typed since, and that is told at once beside the server's part.
+  const savedAnswers = useMemo(() => r.answers ?? {}, [r.answers]); const asSaved = useFormEvaluation(def, savedAnswers, { ctx, lang });
+  const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null, { def, saved: asSaved, lang }), [local, view.evaluation, answers, r.status, r.scores, def, asSaved, lang]);
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
   const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.restricted || x.value !== null);
   const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);
