@@ -41,7 +41,7 @@
 .pg-count { display: inline-block; margin-inline-start: var(--ss-8); padding: 0 7px; border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .pg-count.is-fresh { background: var(--ss-coral-soft); color: var(--ss-coral-text); }
 .pg-count.is-late { background: var(--ss-bad-bg); color: var(--ss-bad); }
-.pg-tag { display: inline-block; padding: 1px 9px; border-radius: var(--ss-radius-pill); font-size: var(--ss-text-tag); font-weight: 600; line-height: 20px; white-space: nowrap; }
+.pg-tag { display: inline-block; padding: 1px 9px; border-radius: var(--ant-border-radius-sm); font-size: var(--ss-text-tag); font-weight: 600; line-height: 20px; white-space: nowrap; }
 .pg-tag.is-good { background: var(--ss-good-bg); color: var(--ss-good); }
 .pg-tag.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); }
 .pg-tag.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); }
