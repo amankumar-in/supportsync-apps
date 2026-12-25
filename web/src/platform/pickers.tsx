@@ -13,7 +13,7 @@ import { zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { useFieldProblem } from '../ui/field-problem';
-import { holdText } from '../lib/wrong-numbers';
+import { holdBox } from '../lib/save-gate';
 
 type Format = DatePickerProps['format'];
 const listed = (format: Format): string[] => (Array.isArray(format) ? format : [format]).filter((f): f is string => typeof f === 'string');
@@ -36,9 +36,9 @@ const halfTime = (text: string) => `“${text}” is not a full time. Type it wi
 /** What is wrong with what was typed: kept until the box is left with something that is taken, told to the form around it, and gone when the value changes from elsewhere. */
 function useNotTaken(value: unknown) {
   const [state, setState] = useState<{ said: string; box: Element } | null>(null);
-  const { id } = useFieldProblem(state?.said ?? null);
+  const { id, inForm } = useFieldProblem(state?.said ?? null);
   useEffect(() => { setState(null); }, [value]);
-  useEffect(() => { holdText(id, state?.box ?? null, state?.said ?? null); return () => holdText(id, null, null); }, [id, state]);
+  useEffect(() => { holdBox(id, inForm ? null : state?.box ?? null); return () => holdBox(id, null); }, [id, inForm, state]);
   return {
     wrong: state?.said ?? null, set: (said: string | null, box?: EventTarget | null) => setState(said && box instanceof Element ? { said, box } : null),
     /** Inside a form this stands in place of the form's own line (styles/app.css), so the reason is said once. */
