@@ -56,6 +56,7 @@ const LEFT_OUT: Record<string, string> = {
   'api/src/lib/nicknames.ts': 'Short forms of names, for finding a person',
   'api/src/modules/scheduling/demo-words.ts': 'Said to people who book a demo of the product, not to members',
   'api/src/modules/platform-console/sales/company.ts': 'Said to people who book a demo of the product, not to members',
+  'api/src/modules/clinical/instruments.ts': 'Questionnaires in the Spanish that their owners publish, word for word',
   'api/src/modules/crisis/words.ts': 'Words that a message is searched for, never shown',
   'api/src/scripts/ai-people.ts': 'Messages of made-up people, to try the AI with',
   'web/src/modules/clinical/builder/Import.tsx': 'Words that are recognized in a form somebody else wrote',

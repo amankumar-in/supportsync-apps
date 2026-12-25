@@ -1,7 +1,7 @@
 // A member writes something that may mean danger: to end their life, an overdose, an emergency, abuse, or harm to somebody else. Every message and every answer passes here the moment it arrives.
-// The word check (words.ts) works by itself, without any service. When it may be a crisis, the lead care manager, the backup and the supervisor each get an
+// First the word check (words.ts), which always works; then the assistant reads for meaning (meaning.ts). When it may be a crisis, the lead care manager, the backup and the supervisor each get an
 // urgent task and a notice at once, also outside working hours, and the conversation goes to the top with a mark. That stands until a person writes down what was done.
-// Nothing here answers the member in words of its own, and only a person takes the mark away.
+// The assistant only raises the mark. It never answers the member and never takes the mark away.
 // Precedents: the risk queue of Crisis Text Line, which puts conversations by risk and not by time, and Epic's best practice alert, which closes with an action or a reason.
 import { z } from 'zod';
 import { atOnce, query, whenKept } from '../../db/client.js';
@@ -9,7 +9,7 @@ import { inAgency, openTags, scopeNow } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { logFailure } from '../../lib/errors.js';
+import { ifMissing, logFailure } from '../../lib/errors.js';
 import { every, once } from '../../lib/jobs.js';
 import { defineAction } from '../../platform/actions.js';
 import { ableTo, holdersOf } from '../../platform/by-role.js';
@@ -21,6 +21,7 @@ import { callFacts, memberName, phoneWords } from '../messaging/call-instead.js'
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { isAway } from '../messaging/rules.js';
 import { userSetting } from '../messaging/settings.js';
+import { safeContactProblem } from '../programs/safe-contact.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { systemCtx } from '../workflow/store.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
@@ -37,9 +38,10 @@ export interface Heard {
   /** How it came, such as "Text" or "Answer on a form". */ where: string; /** The page where it is read. */ link?: { open: string; to: string } | null;
   threadId?: string | null; messageId?: string | null; /** The channel to answer on. */ channel?: string | null;
   /** Whose work it is when no care team is known. */ staffId?: string | null; links?: Partial<Record<'lead_id' | 'contact_id', string>>;
-  /** From a sensitive form or record: the task does not repeat the words. */ closed?: boolean;
+  /** What the answer of a form says, in one sentence. */ answer?: string | null;
+  /** From a sensitive form or record: the task does not repeat the words, and no AI reads them. */ closed?: boolean;
 }
-interface Kept extends Heard { text: string; at: string }
+interface Kept extends Heard { text: string; at: string; /** What unclear words may stand for, when nothing clear was found. */ maybe?: Danger }
 
 /** The people who take care of this member: the lead care manager, the backup and the supervisor. Somebody who left is not asked. Without a care team, whoever has the conversation and the supervisors. */
 export async function whoActs(agencyId: string, h: Pick<Heard, 'memberId' | 'staffId'>): Promise<string[]> {
@@ -62,9 +64,11 @@ const openTasks = (agencyId: string, mark: string) => query<{ id: string; number
 const link = (taskId: string) => `/tasks?task=${taskId}`;
 const TITLE = 'Act now: someone who wrote to us may be in danger';
 
+/** What raised it. Unclear words that nobody could read for meaning tell a person, but the member gets no answer by itself. */
+type By = 'words' | 'unclear' | 'assistant' | 'answer';
 /** Raises the mark, the tasks and the notices. While the mark of this person stands, what they write next joins it. */
-export const raise = (agencyId: string, h: Heard & { text?: string | null }, kind: Danger, by: 'words' | 'answer'): Promise<void> => atOnce(() => raiseIt(agencyId, h, kind, by));
-async function raiseIt(agencyId: string, h: Heard & { text?: string | null }, kind: Danger, by: 'words' | 'answer'): Promise<void> {
+export const raise = (agencyId: string, h: Heard & { text?: string | null }, kind: Danger, by: By): Promise<void> => atOnce(() => raiseIt(agencyId, h, kind, by));
+async function raiseIt(agencyId: string, h: Heard & { text?: string | null }, kind: Danger, by: By): Promise<void> {
   const ctx = await systemCtx(agencyId); const at = now(); const mark = markOf(h); const words = DANGERS[kind];
   if (h.messageId) await query(`update msg_message set meta = meta || $3::jsonb where agency_id = $1 and id = $2`, [agencyId, h.messageId, JSON.stringify({ danger: kind, danger_by: by })]);
   if (h.threadId) await query(`update o_conversation set status = 'open', closed_at = null, snoozed_until = null, spam_at = null, trashed_at = null where agency_id = $1 and id = $2`, [agencyId, h.threadId]);
@@ -76,7 +80,7 @@ async function raiseIt(agencyId: string, h: Heard & { text?: string | null }, ki
     const name = h.memberId ? await memberName(agencyId, h.memberId) : h.name?.trim() || (h.phone ? phoneWords(h.phone) : h.email) || 'the person who wrote'; const other = h.memberId && h.name && h.name !== name ? h.name : null;
     const protocol = resolveClinicalSettings(ctx.agency.settings).crisisProtocol.trim();
     const lines: Array<Line | null | false> = [
-      ['Why', `${words.mark}. ${by === 'answer' ? 'Their answer says so.' : 'Found by the words they used.'}`],
+      ['Why', `${words.mark}. ${by === 'assistant' ? 'The assistant read the message.' : by === 'answer' ? (h.answer && !h.closed ? h.answer : 'Their answer says so.') : by === 'unclear' ? 'Found by words that can also be harmless.' : 'Found by the words they used.'}`],
       // What stands in a sensitive conversation is read there.
       h.text && !thread?.closed && !h.closed ? ['They wrote', `“${h.text.replace(/\s+/g, ' ').trim().slice(0, 300)}”`] : null, ['How it came', other ? `${h.where}, from ${other}` : h.where],
       ...(h.memberId ? await callFacts(agencyId, h.memberId) : [h.phone ? ['Phone', phoneWords(h.phone)] as Line : null, h.email ? ['Email', h.email] as Line : null]),
@@ -94,10 +98,10 @@ async function raiseIt(agencyId: string, h: Heard & { text?: string | null }, ki
     const { addEvent, addParticipant } = await import('../messaging/service.js');
     // They follow the conversation, so that they can open it and hear of every answer.
     for (const t of tasks) if (t.assignee_id) await addParticipant(agencyId, h.threadId, { userId: t.assignee_id });
-    if (fresh) await addEvent(agencyId, h.threadId, `${words.mark}. ${by === 'answer' ? 'Raised by an answer on a form.' : 'Raised by the words in the message.'} Urgent tasks went to ${await namesOf(tasks.map((t) => t.assignee_id))}.`, null);
+    if (fresh) await addEvent(agencyId, h.threadId, `${words.mark}. ${by === 'assistant' ? 'The assistant raised this from the message.' : by === 'answer' ? 'Raised by an answer on a form.' : by === 'unclear' ? 'Raised by words that can also be harmless.' : 'Raised by the words in the message.'} Urgent tasks went to ${await namesOf(tasks.map((t) => t.assignee_id))}.`, null);
   }
   if (fresh) {
-    const made = tasks; await whenKept(async () => { await tellTeam(agencyId, made); await tellHelp(ctx.agency, h, made[0]!.created_at).catch(logFailure('Safety check: help numbers to the member')); });
+    const made = tasks; await whenKept(async () => { await tellTeam(agencyId, made); if (by !== 'unclear') await tellHelp(ctx.agency, h, made[0]!.created_at).catch(logFailure('Safety check: help numbers to the member')); });
   } else {
     // What they write next is a notice of its own, but not one for every line of a quick exchange.
     const [last] = await query<{ at: Date }>(`select max(created_at) as at from notification where agency_id = $1 and event = 'safety.crisis' and link = any($2::text[])`, [agencyId, tasks.map((t) => link(t.id))]);
@@ -106,11 +110,11 @@ async function raiseIt(agencyId: string, h: Heard & { text?: string | null }, ki
     const to = h.threadId ? `/inbox?c=${h.threadId}` : h.link?.to; const [shut] = h.threadId ? await query<{ closed: boolean }>(`select coalesce(sensitive, false) or coalesce(cardinality(sensitive_tags), 0) > 0 as closed from o_conversation where id = $1 and agency_id = $2`, [h.threadId, agencyId]) : [];
     if (to) for (const t of tasks) {
       const task = await getRecord(ctx, 'task', t.id, { audit: false }); const has = String(task.description_rich ?? ''); if (has.includes(to)) continue;
-      const more: Array<Line | null> = [['Then', `${words.mark}. ${h.where}`], h.text && !shut?.closed && !h.closed ? ['They wrote', `“${h.text.replace(/\s+/g, ' ').trim().slice(0, 300)}”`] : null, h.threadId ? { open: 'Open conversation', to } : h.link ?? null];
+      const more: Array<Line | null> = [['Then', `${words.mark}. ${h.where}${by === 'answer' && h.answer && !h.closed ? `. ${h.answer}` : ''}`], h.text && !shut?.closed && !h.closed ? ['They wrote', `“${h.text.replace(/\s+/g, ' ').trim().slice(0, 300)}”`] : null, h.threadId ? { open: 'Open conversation', to } : h.link ?? null];
       await updateRecord(ctx, 'task', t.id, { description_rich: has + taskLines(more) }, { system: true });
     }
     // They may have written on a form or the website first: a text or an email of theirs still gets the numbers, one time while the mark stands.
-    const since = tasks[0]!.created_at; await whenKept(() => tellHelp(ctx.agency, h, since).catch(logFailure('Safety check: help numbers to the member')));
+    const since = tasks[0]!.created_at; if (by !== 'unclear') await whenKept(() => tellHelp(ctx.agency, h, since).catch(logFailure('Safety check: help numbers to the member')));
   }
 }
 async function namesOf(ids: Array<string | null>): Promise<string> {
@@ -118,33 +122,43 @@ async function namesOf(ids: Array<string | null>): Promise<string> {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? 'nobody yet';
 }
 /** The notice names nobody and says nothing of health. It comes through quiet hours, and nobody can turn it off. */
-async function tellTeam(agencyId: string, tasks: Array<{ id: string; assignee_id: string | null }>, body = 'Open your urgent task to see who it is and how to reach them.'): Promise<void> {
+async function tellTeam(agencyId: string, tasks: Array<{ id: string; assignee_id: string | null }>, body = 'Open your urgent task to see how to reach them.'): Promise<void> {
   for (const t of tasks) await notifyMany(agencyId, [t.assignee_id], { event: 'safety.crisis', kind: 'crisis', urgent: true, title: TITLE, body, link: link(t.id) });
 }
 
 /** Everything a member writes comes through here. The answer says whether the word check found something, so that the page can show the help numbers at once. */
-export async function heard(agencyId: string, h: Heard, ...texts: Array<string | null | undefined>): Promise<Danger | null> { return hear(agencyId, h, texts); }
+export async function heard(agencyId: string, h: Heard, ...texts: Array<string | null | undefined>): Promise<Danger | null> { return hear(agencyId, h, texts, true); }
+/** While somebody is still typing (a form that saves itself) only the words are checked: half a sentence has no meaning yet. */
+export async function heardTyping(agencyId: string, h: Heard, ...texts: Array<string | null | undefined>): Promise<Danger | null> { return hear(agencyId, h, texts, false); }
 const found = new WeakMap<object, Danger>();
 /** What was found in the texts and answers of this request. */
 export const foundIn = (scope: { trace?: object } | undefined): Danger | null => (scope?.trace ? found.get(scope.trace) ?? null : null);
 /** Requests whose texts were given to `heard` by the place that took them. The door (door.ts) sees to the others. */
 const handed = new WeakSet<object>();
 export const wasHeard = (scope: { trace?: object } | undefined): boolean => Boolean(scope?.trace && handed.has(scope.trace));
-async function hear(agencyId: string, h: Heard, texts: Array<string | null | undefined>): Promise<Danger | null> {
+async function hear(agencyId: string, h: Heard, texts: Array<string | null | undefined>, meaning: boolean): Promise<Danger | null> {
   const trace = scopeNow()?.trace; if (trace) handed.add(trace);
   const said = [...new Set(texts.map((t) => t?.trim()).filter((t): t is string => Boolean(t && /\p{L}{2}/u.test(t))))]; if (!said.length) return null;
-  const hits = said.map((text) => ({ text, found: dangerIn(text) })).filter((x) => x.found); const kind = hits[0]?.found?.kind ?? null; if (kind && trace) found.set(trace, kind); if (!kind) return null;
-  const kept: Kept = { ...h, text: (hits[0]?.text ?? said.join('\n')).slice(0, 8000), at: now().toISOString() };
+  const hits = said.map((text) => ({ text, found: dangerIn(text) })); const clear = hits.find((x) => x.found && !x.found.unsure); const kind = clear?.found?.kind ?? null; if (kind && trace) found.set(trace, kind); if (!kind && !meaning) return null;
+  // Unclear words are read together with everything else that was sent, those words first.
+  const maybe = kind ? undefined : hits.find((x) => x.found)?.found?.kind;
+  const kept: Kept = { ...h, text: (clear?.text ?? [...hits].sort((x, y) => Number(Boolean(y.found)) - Number(Boolean(x.found))).map((x) => x.text).join('\n')).slice(0, 8000), at: now().toISOString(), ...(maybe ? { maybe } : {}) };
   const [line] = await query<{ id: string }>(`insert into crisis_check (agency_id, member_id, words, created_at, next_at) values ($1,$2,$3,$4,$4) returning id`, [agencyId, h.memberId ?? null, sealedJson(agencyId, kept), now()]);
-  // It is raised before the answer leaves. Should that fail, the line stays and is taken up again each minute.
-  await check(agencyId, line!.id, kept).catch(logFailure('Safety check'));
+  // Clear words raise the mark before the answer leaves. Reading for meaning takes a few seconds, so it goes on by itself.
+  if (kind) await check(agencyId, line!.id, kept).catch(logFailure('Safety check')); else void inAgency(agencyId, () => check(agencyId, line!.id, kept)).catch(logFailure('Safety check'));
   return kind;
 }
 const done = (id: string) => query(`delete from crisis_check where id = $1`, [id]);
 async function check(agencyId: string, id: string, h: Kept): Promise<void> {
   // Whoever takes the line has it for two minutes; after that somebody else may try, later each time and at least every ten minutes.
   const [mine] = await query(`update crisis_check set tries = tries + 1, next_at = $2::timestamptz + make_interval(mins => least(2 * tries, 8)) where id = $1 and next_at <= $3 returning 1`, [id, new Date(now().getTime() + 120_000), now()]); if (!mine) return;
-  const kind = dangerIn(h.text)?.kind; if (kind) await openTags('messages', () => raise(agencyId, h, kind, 'words')); await done(id);
+  const said = h.maybe ? null : dangerIn(h.text); if (said && !said.unsure) { await openTags('messages', () => raise(agencyId, h, said.kind, 'words')); await done(id); return; }
+  const { meaningOf } = await import('./meaning.js'); const read = await meaningOf(agencyId, h);
+  // Without the assistant, or when it is late, a person reads the unclear words. The rest is read later.
+  if ((read === 'off' || read === 'later') && h.maybe) await openTags('messages', () => raise(agencyId, h, h.maybe!, 'unclear'));
+  else if (read === 'later') return;
+  else if (read && read !== 'off') await openTags('messages', () => raise(agencyId, h, read, 'assistant'));
+  await done(id);
 }
 /** What failed is checked again: each minute at first, for a day. */
 export async function checkAgain(agencyId?: string): Promise<number> {
@@ -154,10 +168,12 @@ export async function checkAgain(agencyId?: string): Promise<number> {
 }
 
 /** The answers of a form that a member filled in: a safety question answered with yes raises the mark by itself, and what they wrote is read like a message. */
-export async function heardForm(agencyId: string, h: Heard, answers: Parameters<typeof ruleOfAnswers>[0], texts: string[]): Promise<Danger | null> {
+export async function heardForm(agencyId: string, h: Heard, answers: Parameters<typeof ruleOfAnswers>[0], texts: string[], sent: boolean): Promise<Danger | null> {
   const kind = ruleOfAnswers(answers); const trace = scopeNow()?.trace; if (kind && trace) found.set(trace, kind);
-  if (kind) await openTags('messages', () => raise(agencyId, h, kind, 'answer')).catch(logFailure('Safety check of a form'));
-  return (await hear(agencyId, h, texts)) ?? kind;
+  // "The member reported thoughts of … (question 9). Follow the procedure": the first sentence is the answer.
+  const first = answers.alerts.find((a) => a.severity === 'critical')?.message?.split(/(?<=[.!?])\s/)[0] ?? null;
+  if (kind) await openTags('messages', () => raise(agencyId, { ...h, answer: first }, kind, 'answer')).catch(logFailure('Safety check of a form'));
+  return (await hear(agencyId, h, texts, sent)) ?? kind;
 }
 
 // ---------- Nobody has started ----------
@@ -166,7 +182,7 @@ export async function heardForm(agencyId: string, h: Heard, answers: Parameters<
 export async function remindCrisis(agencyId?: string): Promise<number> {
   const at = now(); const ago = (minutes: number) => new Date(at.getTime() - minutes * 60_000);
   const rows = await query<{ agency_id: string; mark: string; ids: string[]; people: Array<string | null> }>(
-    `select agency_id, regexp_replace(source_key, ':[^:]*$', '') as mark, array_agg(id order by created_at) as ids, array_agg(assignee_id order by created_at) as people from o_task
+    `select agency_id, regexp_replace(source_key, ':[^:]*$', '') as mark, array_agg(id order by created_at, id) as ids, array_agg(assignee_id order by created_at, id) as people from o_task
       where source = $1 and status in ${OPEN_TASK} and deleted_at is null and ($4::uuid is null or agency_id = $4) group by 1, 2 having bool_and(status = 'open') and min(created_at) <= $2 and (max(reminded_at) is null or max(reminded_at) <= $3)`, [CRISIS, ago(15), ago(60), agencyId ?? null]);
   for (const r of rows) await inAgency(r.agency_id, async () => {
     await query(`update o_task set reminded_at = $2 where agency_id = $1 and id = any($3::uuid[])`, [r.agency_id, at, r.ids]);
@@ -196,20 +212,30 @@ onRecordEvent(async (event) => {
 });
 
 /** What stands above a conversation or a member while a possible crisis is open. */
-export interface OpenCrisis { task_id: string; mark: string; since: Date; on_it: string | null; people: string[] }
-export async function openCrisis(ctx: Ctx, of: { memberId?: string | null; threadId?: string | null }): Promise<OpenCrisis | null> {
-  const [first] = await query<{ source_key: string }>(of.threadId
+export interface OpenCrisis { task_id: string; mark: string; since: Date; on_it: string | null; /** The person who asks is on it. */ on_me: boolean; people: string[]; /** The number to call, unless calling it may do harm or this person may not see it: then the task says how to reach them. */ call: string | null }
+async function numberOf(ctx: Ctx, t: { subject: string; member_id: string | null; lead_id: string | null }, mark: string): Promise<string | null> {
+  if (t.subject.endsWith(DANGERS.abuse.task)) return null; const digits = (v: unknown) => (/^\+?[\d\s().-]{10,}$/.test(String(v ?? '')) ? String(v) : null);
+  if (t.member_id) {
+    const m = await getRecord(ctx, 'member', t.member_id, { audit: false }).catch(ifMissing(null)); if (!m || !digits(m.phone) || m.confidential_phone || m.safety_hold || (m.phone_no_calls && !m.safe_phone)) return null;
+    const number = digits(m.safe_phone) ?? digits(m.phone); return await safeContactProblem(ctx.agency.id, t.member_id, agencyToday(ctx), number) ? null : number;
+  }
+  if (t.lead_id) return digits((await getRecord(ctx, 'lead', t.lead_id, { audit: false }).catch(ifMissing(null)))?.phone);
+  const [m] = await query<{ from_address: string | null }>(`select x.from_address from msg_message x where x.agency_id = $1 and x.direction = 'in' and x.channel = 'sms' and x.thread_id = any($2::uuid[]) order by x.created_at desc limit 1`, [ctx.agency.id, await threadsOf(ctx.agency.id, mark)]);
+  return digits(m?.from_address);
+}
+export async function openCrisis(ctx: Ctx, of: { memberId?: string | null; threadId?: string | null; taskId?: string | null }): Promise<OpenCrisis | null> {
+  const [first] = await query<{ source_key: string }>(of.taskId ? `select source_key from o_task where agency_id = $1 and id = $2 and source = '${CRISIS}' and status in ${OPEN_TASK} and deleted_at is null` : of.threadId
     ? `select k.source_key from msg_thread_link l join o_task k on k.id = l.record_id where l.agency_id = $1 and l.thread_id = $2 and l.object = 'task' and k.source = '${CRISIS}' and k.status in ${OPEN_TASK} and k.deleted_at is null limit 1`
-    : `select source_key from o_task where agency_id = $1 and member_id = $2 and source = '${CRISIS}' and status in ${OPEN_TASK} and deleted_at is null limit 1`, [ctx.agency.id, of.threadId ?? of.memberId ?? null]);
+    : `select source_key from o_task where agency_id = $1 and member_id = $2 and source = '${CRISIS}' and status in ${OPEN_TASK} and deleted_at is null limit 1`, [ctx.agency.id, of.taskId ?? of.threadId ?? of.memberId ?? null]);
   if (!first) return null;
-  const rows = await query<{ id: string; assignee_id: string | null; name: string | null; status: string; subject: string; created_at: Date }>(`select t.id, t.assignee_id, u.name, t.status, t.subject, t.created_at from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.source = $2 and t.source_key like $3 and t.status in ${OPEN_TASK} and t.deleted_at is null order by t.created_at, t.id`, [ctx.agency.id, CRISIS, `${first.source_key.replace(/:[^:]*$/, '')}:%`]);
+  const rows = await query<{ id: string; assignee_id: string | null; name: string | null; status: string; subject: string; created_at: Date; member_id: string | null; lead_id: string | null }>(`select t.id, t.assignee_id, u.name, t.status, t.subject, t.created_at, t.member_id, t.lead_id from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.source = $2 and t.source_key like $3 and t.status in ${OPEN_TASK} and t.deleted_at is null order by t.created_at, t.id`, [ctx.agency.id, CRISIS, `${first.source_key.replace(/:[^:]*$/, '')}:%`]);
   const mine = rows.find((r) => r.assignee_id === ctx.user.id) ?? rows[0]!; const kind = Object.values(DANGERS).find((d) => mine.subject.endsWith(d.task));
-  return { task_id: mine.id, mark: kind?.mark ?? 'Possible crisis', since: rows[0]!.created_at, on_it: rows.find((r) => r.status === 'in_progress')?.name ?? null, people: rows.flatMap((r) => (r.name ? [r.name] : [])) };
+  return { task_id: mine.id, mark: kind?.mark ?? 'Possible crisis', since: rows[0]!.created_at, on_it: rows.find((r) => r.status === 'in_progress')?.name ?? null, people: rows.flatMap((r) => (r.name ? [r.name] : [])), on_me: rows.some((r) => r.status === 'in_progress' && r.assignee_id === ctx.user.id), call: await numberOf(ctx, mine, first.source_key.replace(/:[^:]*$/, '')) };
 }
 
 /** For the member's own page: whether to keep showing how to get help. True while a message of theirs has an open mark; a mark that staff closed takes it away. */
 export async function supportFor(agency: AgencyRow, personId: string): Promise<{ line: string | null } | null> {
-  const [hit] = await query(`select 1 from msg_message m where m.agency_id = $1 and m.direction = 'in' and m.author_ref_id = $2 and m.meta ? 'danger' and m.thread_id in ${crisisThreadsSql()} limit 1`, [agency.id, personId]);
+  const [hit] = await query(`select 1 from msg_message m where m.agency_id = $1 and m.direction = 'in' and m.author_ref_id = $2 and m.meta ? 'danger' and m.meta ->> 'danger_by' <> 'unclear' and m.thread_id in ${crisisThreadsSql()} limit 1`, [agency.id, personId]);
   return hit ? { line: ownLine(agency) } : null;
 }
 
@@ -219,13 +245,18 @@ defineAction({
 });
 
 defineAction({
+  name: 'get_crisis_of_task', title: 'Possible crisis of a task', effect: 'read', permission: ['task.view'], description: 'Who is on an urgent safety task, who else was told, and the number to call.',
+  input: z.object({ task_id: z.uuid().describe('The task') }), run: async (ctx, i) => { await getRecord(ctx, 'task', i.task_id, { audit: false }); return { crisis: await openCrisis(ctx, { taskId: i.task_id }) }; },
+});
+
+defineAction({
   name: 'list_my_open_crises', title: 'People who may be in danger', effect: 'read', permission: ['task.view'], description: 'The urgent tasks of the person who asks about somebody who may be in danger, with who is on it.',
   input: z.object({}), run: async (ctx) => {
-    const params: unknown[] = [ctx.agency.id, ctx.user.id]; const rows = await query<{ id: string; subject: string; source_key: string; created_at: Date; first_name: string | null; last_name: string | null }>(
-      `select t.id, t.subject, t.source_key, t.created_at, m.first_name, m.last_name from o_task t left join o_member m on m.id = t.member_id where t.agency_id = $1 and t.assignee_id = $2 and t.source = '${CRISIS}' and t.status in ${OPEN_TASK} and t.deleted_at is null and ${taskSeenSql(ctx, 't', (v) => `$${params.push(v)}`)} order by t.created_at limit 20`, params);
+    const params: unknown[] = [ctx.agency.id, ctx.user.id]; const rows = await query<{ id: string; subject: string; source_key: string; created_at: Date; member_id: string | null; lead_id: string | null; first_name: string | null; last_name: string | null }>(
+      `select t.id, t.subject, t.source_key, t.created_at, t.member_id, t.lead_id, m.first_name, m.last_name from o_task t left join o_member m on m.id = t.member_id where t.agency_id = $1 and t.assignee_id = $2 and t.source = '${CRISIS}' and t.status in ${OPEN_TASK} and t.deleted_at is null and ${taskSeenSql(ctx, 't', (v) => `$${params.push(v)}`)} order by t.created_at limit 20`, params);
     return { crises: await Promise.all(rows.map(async (r) => {
-      const all = await openTasks(ctx.agency.id, r.source_key.replace(/:[^:]*$/, ''));
-      return { subject: r.subject, first_name: r.first_name, last_name: r.last_name, task_id: r.id, mark: '', since: r.created_at, on_it: all.find((t) => t.status === 'in_progress')?.name ?? null, people: all.flatMap((t) => (t.name ? [t.name] : [])) };
+      const mark = r.source_key.replace(/:[^:]*$/, ''); const all = await openTasks(ctx.agency.id, mark);
+      return { subject: r.subject, who: /^(?:Call|Reach) (.+?)(?: safely)? now: /.exec(r.subject)?.[1] ?? null, on_me: all.some((t) => t.status === 'in_progress' && t.assignee_id === ctx.user.id), call: await numberOf(ctx, r, mark), first_name: r.first_name, last_name: r.last_name, task_id: r.id, mark: '', since: r.created_at, on_it: all.find((t) => t.status === 'in_progress')?.name ?? null, people: all.flatMap((t) => (t.name ? [t.name] : [])) };
     })) };
   },
 });

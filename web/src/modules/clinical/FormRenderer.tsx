@@ -515,8 +515,10 @@ export function ScoreDisplay({ evaluation, scoreKey, words, large }: { evaluatio
   if (!score || score.value === null) return <span className="ss-empty">{t.noScore}</span>;
   // A follow-up question that the answers never asked is not a question left open.
   const open = score.missing.filter((path) => evaluation?.visible[path.split('.')[0]!] !== false).length;
+  // A low total says nothing good while a safety answer was given: the number stands without a color.
+  const danger = evaluation?.alerts.some((a) => a.severity === 'critical') && (score.severity === 'none' || score.severity === 'low');
   return (
-    <div className={`cl-score cl-sev-${score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
+    <div className={`cl-score cl-sev-${danger ? 'unknown' : score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
       <span className="cl-score-value ss-num">{score.value}</span>
       {score.max !== null && <span className="cl-score-max">{t.outOf} {score.max}</span>}
       {score.band && <span className="cl-score-band">{score.band}</span>}

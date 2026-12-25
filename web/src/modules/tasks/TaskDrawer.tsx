@@ -24,11 +24,12 @@ import { EditableValue, isFilled } from '../../platform/RecordDetails';
 import type { RecordRow } from '../../lib/types';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
-import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
+import { describeRepeat, formatRepeat, parseRepeat, isSafety, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
 import { useRun } from './run';
 import { NoteEditor } from '../../platform/NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from '../../platform/Talk';
 import { htmlToText, RichTextEditor, RichTextView, textToHtml, type Choice } from '../../lib/richtext';
+import { TaskCrisis } from '../crisis/CrisisMark';
 import { findRecords } from '../../lib/lookup';
 import { uploadFile } from '../documents/api';
 import { WriteWithAi } from '../ai/WriteWithAi';
@@ -168,7 +169,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     catch { void message.error('The browser did not allow copying.'); }
   };
   const labels = (t?._labels ?? {}) as Record<string, string | null>;
-  const fromWorkflow = t?.source === 'workflow';
+  const fromWorkflow = t?.source === 'workflow'; const safety = Boolean(t && isSafety(t));
   const done = t?.status === 'done';
   const comments = (activity.data?.entries ?? []).filter((a) => a.type === 'comment' || a.type === 'note');
   const createdBy = t?.created_by ? meta.people.find((p) => p.id === t.created_by)?.name : null;
@@ -194,7 +195,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
           {editable && (done || fromWorkflow || can('task.complete')) && (
-            <Button type={done ? 'default' : 'primary'} icon={<CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
+            <Button type={done || safety ? 'default' : 'primary'} icon={<CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {fromWorkflow ? 'Complete step' : done ? 'Reopen' : 'Mark complete'}
             </Button>
           )}
@@ -216,9 +217,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             fromWorkflow && step.data?.stepId ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
             complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
           ]} />
-          {editable && !done && t.status !== 'cancelled' && <div className="tk-wait"><TaskWait taskId={t.id} size="small" overdue={Boolean(t.due_date) && String(t.due_date).slice(0, 10) < agencyToday()} onDone={() => void task.refetch()} /></div>}
+          {safety && <TaskCrisis taskId={t.id} onChanged={() => void task.refetch()} />}
+          {safety && <RichTextView html={rich} />}
+          {editable && !done && !safety && t.status !== 'cancelled' && <div className="tk-wait"><TaskWait taskId={t.id} size="small" overdue={Boolean(t.due_date) && String(t.due_date).slice(0, 10) < agencyToday()} onDone={() => void task.refetch()} /></div>}
           {t.member_id && can('member.view') && <MemberWork task={t} />}
-          {editable && !done && t.status !== 'cancelled' && t.member_id && can('member.view') && <div className="tk-wait"><StartSigningButton memberId={t.member_id} object="task" recordId={t.id} size="small">Request signature</StartSigningButton></div>}
+          {editable && !done && !safety && t.status !== 'cancelled' && t.member_id && can('member.view') && <div className="tk-wait"><StartSigningButton memberId={t.member_id} object="task" recordId={t.id} size="small">Request signature</StartSigningButton></div>}
           {(() => {
             // Filled fields stand in the panel; an empty one comes in from "Add field" (design rules: no rows of empty values).
             const fields: Array<{ label: string; set: boolean; when?: boolean; node: ReactNode }> = [
@@ -264,8 +267,9 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               </>
             );
           })()}
-          <Typography.Title level={5}>Description</Typography.Title>
-          {editable ? (
+          {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
+          {!safety && <Typography.Title level={5}>Description</Typography.Title>}
+          {safety ? null : editable ? (
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
               {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
               <WriteWithAi textOnly place="task" recordId={t.id} memberId={t.member_id} field="description" name="Description" value={htmlToText(rich)} onChange={(v) => setRich(textToHtml(v))} label={<span />} off={/<(table|img|ul|ol|h3|pre)|data-ref/.test(rich)}>
