@@ -55,11 +55,15 @@ async function assessments(q: (sql: string, v?: unknown[]) => Promise<any[]>, by
 }
 
 /** How many late tasks each person keeps. The rest were either done or moved to a coming day. */
-const LATE: Record<string, number> = { care_manager: 4, care_manager2: 5, care_manager3: 3, supervisor: 7, clinician: 3, intake: 3, billing: 2, privacy: 2, admin: 2, nurse: 1 };
+const LATE: Record<string, number> = { care_manager: 4, care_manager2: 3, care_manager3: 3, supervisor: 7, clinician: 3, intake: 3, billing: 2, privacy: 2, admin: 2, nurse: 1 };
 const WHY = ['Member asked to meet after the holidays.', 'Waiting for papers from the clinic.', 'Moved to the next home visit.', 'The plan has not answered yet.', 'Member was in the hospital this week.', 'Agreed with the supervisor.'];
 
 async function tasks(q: (sql: string, v?: unknown[]) => Promise<any[]>, byId: Map<string, string>) {
-  const late = await q(`select id, assignee_id from o_task where agency_id = $1 and deleted_at is null and status not in ('done', 'cancelled') and due_date < $2 order by assignee_id, due_date desc, id`, [state.agency, day(0)]);
+  const late = await q(`select id, assignee_id from o_task where agency_id = $1 and deleted_at is null and status not in ('done', 'cancelled') and due_date < $2
+    -- Holds, crisis and safety work, incidents, grievances, privacy work and anything urgent stay exactly as they are.
+    and coalesce(priority, '') <> 'urgent' and coalesce(subject, '') || ' ' || coalesce(source_key, '') !~* 'safety|crisis|incident|grievance|privacy|records_request|hold'
+    and not exists (select 1 from o_member m where m.id = o_task.member_id and m.safety_hold)
+    order by assignee_id, due_date desc, id`, [state.agency, day(0)]);
   const seen = new Map<string, number>(); let done = 0; let moved = 0;
   for (const [i, t] of late.entries()) {
     const as = byId.get(t.assignee_id) ?? 'supervisor';
