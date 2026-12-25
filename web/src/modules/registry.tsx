@@ -8,7 +8,7 @@ export interface ModuleRoute { path: string; element: LazyExoticComponent<Compon
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; /** Stands in the right column, above the activity. */ side?: ReactNode }
 /** What a record type puts in its own head: a picture, the line under the name, and its actions. `buttons` stand on the page (the last one is the
  *  main one); with a head of its own, every other action of the record goes into the menu, Edit included. */
-export interface RecordHead { photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** Fields the head already states, so Key facts leaves them out. */ shown?: string[]; /** Details too shows filled fields only and leaves out the ones in `shown`; the empty ones are behind a button. */ filledOnly?: boolean; /** What the record's rules never allow, or its own banner says better. */ without?: Array<'stages' | 'clone' | 'delete'>; /** Facts worked out from other records, at the end of Key facts. */ facts?: ReactNode }
+export interface RecordHead { /** The name in the head, when it reads differently there than in a list. */ title?: string; photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** Fields the head already states, so Key facts leaves them out. */ shown?: string[]; /** Details too shows filled fields only and leaves out the ones in `shown`; the empty ones are behind a button. */ filledOnly?: boolean; /** What the record's rules never allow, or its own banner says better. */ without?: Array<'stages' | 'clone' | 'delete'>; /** Facts worked out from other records, at the end of Key facts. */ facts?: ReactNode }
 type ExtrasFn = (record: import('../lib/types').RecordRow, def: import('../lib/types').ObjectDef, can: (permission: string) => boolean) => RecordExtras;
 const recordExtras = new Map<string, ExtrasFn[]>();
 /** Adds buttons, banners or tabs to the record page of one record type ("*" for every type). */
@@ -41,7 +41,7 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
 /** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */
-export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string> }
+export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string>; /** Looked at seldom: its parts open from the menu of the head, and it has no tab until one is open. */ menu?: boolean }
 const recordLayouts = new Map<string, RecordGroup[]>();
 export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
 /** A button inside one section of a record's form, such as “Copy from member” (ELIG-002). It reads and fills the form's fields. */
