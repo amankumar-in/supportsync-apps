@@ -1159,8 +1159,10 @@ defineObject({
   listColumns: ['number', 'session_date', 'supervisor_id', 'supervisee_id', 'format', 'duration_minutes', 'signed_at'],
   defaultSort: { field: 'session_date', dir: 'desc' },
   hooks: {
-    beforeSave: (ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
       if (existing?.signed_at && !isSystemWrite(next) && changed(next, existing, new Set(['next_session_on'])).length) throw badRequest('This supervision note is signed and locked.');
+      // A note says what took place: a session on a later day has not been held. Imports keep what a prior system had.
+      if (!ctx.system && next.session_date && (!existing || String(next.session_date) !== String(existing.session_date)) && String(next.session_date) > (await agencyToday(ctx))) throw fieldError('session_date', 'A session on a later day has not been held yet. Write the note when it is over.');
       if (existing && !isSystemWrite(next) && existing.supervisor_id !== ctx.userId && existing.created_by !== ctx.userId) throw badRequest('Only the supervisor who wrote this note can change it.');
     },
   },

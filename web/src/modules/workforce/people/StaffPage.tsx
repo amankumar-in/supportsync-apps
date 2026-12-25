@@ -176,7 +176,7 @@ export function StaffPage() {
   const more = [...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
   return (
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
-      actions={<>{more.length > 0 && <MoreActions items={more} />}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
+      actions={<>{more.length > 0 && <MoreActions items={more} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
       {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
         <div className="wf-alerts">
           {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}

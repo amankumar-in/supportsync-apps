@@ -44,7 +44,7 @@ export function ProductivityPage() {
                 <Select allowClear placeholder="Measure" aria-label="Measure" value={metric} onChange={setMetric} options={metrics.map((m) => ({ value: m, label: pick('wf_target_metric', m) }))} />
                 <Select allowClear placeholder="Period" aria-label="Period" value={period} onChange={setPeriod} options={[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
               </div>
-              <DataTable<Row> opens={null} rowKey={(r) => `${r.target_id}${r.user_id}`} size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: d.targets ? 'No productivity rows' : 'No productivity targets' }} cards={[]} scroll={{ x: 'max-content' }} />
+              <DataTable<Row> opens={null} rowKey={(r) => `${r.target_id}${r.user_id}`} size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: d.targets ? 'No productivity rows' : d.canManage ? 'No productivity targets' : 'No productivity targets. Whoever manages staff sets them.' }} cards={[]} scroll={{ x: 'max-content' }} />
               {d.canManage && <RecordsCard object="productivity_target" title="Targets" columns={['metric', 'period', 'target', 'role', 'user_id', 'effective_from', 'effective_to']} empty="No targets" addText="Add target" />}
             </div>
           );

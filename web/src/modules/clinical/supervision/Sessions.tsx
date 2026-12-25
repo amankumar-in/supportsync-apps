@@ -159,7 +159,7 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
               : <Form.Item name="supervisee_id" label="Supervisee" dependencies={['counts_toward_hours']} rules={[{ required: true, message: 'Supervisee is required.' }, supervised]}><Select showSearch optionFilterProp="label" options={groups} /></Form.Item>}
             <Form.Item name="session_date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
             <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>
-            <Form.Item name="duration_minutes" label="Duration (minutes)" dependencies={['counts_toward_hours']} rules={counts ? [{ required: true, message: 'Duration is required.' }] : []}><InputNumber min={0} max={600} className="ss-full" inputMode="numeric" /></Form.Item>
+            <Form.Item name="duration_minutes" label="Duration (minutes)" dependencies={['counts_toward_hours']} rules={[...(counts ? [{ required: true, message: 'Duration is required.' }] : []), { type: 'number' as const, max: 600, message: 'A session can be at most 600 minutes.' }]}><InputNumber min={0} className="ss-full" inputMode="numeric" /></Form.Item>
             <Form.Item name="format" label="Format"><PicklistInput picklist="supervision_format" /></Form.Item>
             <Form.Item name="other_attendees" label="Other attendees" className="cls-form-wide"><Input maxLength={300} /></Form.Item>
             <Form.Item name="topics" label="Topics" className="cls-form-wide"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} /></Form.Item>

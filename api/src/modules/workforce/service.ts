@@ -319,8 +319,10 @@ export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; 
   if (filters.role) people = people.filter((p) => p.role_key === filters.role || p.role_keys.includes(filters.role!));
   if (filters.programId) people = people.filter((p) => p.program_ids.includes(filters.programId!));
   if (filters.siteId) people = people.filter((p) => p.site_id === filters.siteId);
-  const courseIds = [...new Set(data.requirements.filter((r) => r.label !== 'ce').map((r) => r.course_id))];
-  const courses = data.courses.filter((c) => courseIds.includes(String(c.id))).map(courseBrief);
+  // What is asked for, and what these people took without anybody asking: training on file is shown either way.
+  const here = new Set(people.map((p) => p.user_id));
+  const courseIds = new Set([...data.requirements.filter((r) => r.label !== 'ce').map((r) => r.course_id), ...data.completions.filter((c) => here.has(c.user_id) && c.status !== 'rejected' && c.status !== 'superseded').map((c) => c.course_id)]);
+  const courses = data.courses.filter((c) => courseIds.has(String(c.id))).map(courseBrief);
   const totals: Record<string, number> = {};
   const rows = people.map((p) => {
     const mine = data.completions.filter((c) => c.user_id === p.user_id);
