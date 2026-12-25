@@ -12,6 +12,7 @@ import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
+import { AgencyTotals } from './AgencyTotals';
 import { MyWeek, MyWork, useLate, useMyWork, useNothingWaiting, useUnread } from './MyWork';
 import { HomeSteps, useSetupSteps } from '../modules/setup/home/HomeSteps';
 import { seesSetup } from '../shell/nav';
@@ -98,6 +99,7 @@ export function WorkHome({ below }: { below?: ReactNode }) {
           )}
         </>
       )}>
+        <AgencyTotals />
         {setup && <HomeSteps answer={setup} />}
         {schedule && (care || day.isPending || Boolean(day.error) || visits.length > 0) && (
           <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
