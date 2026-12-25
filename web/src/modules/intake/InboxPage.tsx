@@ -126,10 +126,11 @@ export function InboxPage() {
             { title: 'Status', dataIndex: 'status', render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
           ]} /> : view === 'status' ? <StatusWork /> : <>
           {selected.length > 0 && editable && (
-            <Space className="ri-bulk ss-gap-bottom">
+            <Space className="ss-bulk-bar">
               <Typography.Text>{selected.length} selected</Typography.Text>
               <Button onClick={() => void claim(selected)}>Claim</Button>
               <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
+              <Button type="text" onClick={() => setSelected([])}>Clear</Button>
             </Space>
           )}
           {timing && inbox.data && <Timing now={inbox.data.settings} onClose={(changed) => { setTiming(false); if (changed) void refresh(); }} />}

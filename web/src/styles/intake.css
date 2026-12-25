@@ -10,7 +10,6 @@
 .ri-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .ri-search { width: 300px; max-width: 100%; }
 .ri-program { width: 220px; }
-.ri-bulk { margin-left: auto; }
 .ri-person { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
 .ri-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ri-name { display: flex; align-items: center; gap: 6px; font-weight: 500; }

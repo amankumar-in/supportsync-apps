@@ -9,6 +9,7 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. A table without rows has no heads: it is only its `emptyText`. Ant's own Table is not to be imported anywhere else (eslint.config.js).
+import { offerChoosing } from '../ui/choosing';
 import { w } from '../lib/own-words';
 import { Dropdown, Button, Skeleton, Table, type TableProps } from 'antd';
 import { createPortal } from 'react-dom';
@@ -136,9 +137,21 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const chosen = props.rowSelection?.selectedRowKeys?.length ?? 0; const [choosing, setChoosing] = useState(false); const press = useRef<number | undefined>(undefined);
   useEffect(() => { if (!chosen) setChoosing(false); }, [chosen]);
   const keyOf = (record: T) => (typeof props.rowKey === 'function' ? props.rowKey(record) : (record as Record<string, unknown>)[String(props.rowKey ?? 'key')]) as React.Key;
-  const held = (record: T) => { const pick = props.rowSelection; if (!short || !pick?.onChange || pick.getCheckboxProps?.(record)?.disabled) return {}; const end = () => window.clearTimeout(press.current);
-    return { onTouchStart: () => { end(); press.current = window.setTimeout(() => { setChoosing(true); const keys = pick.selectedRowKeys ?? []; const key = keyOf(record); if (!keys.includes(key)) pick.onChange!([...keys, key], [record], { type: 'single' }); }, 550); }, onTouchEnd: end, onTouchMove: end, onTouchCancel: end }; };
+  // Choosing by finger, as in Gmail: hold a row (or "Select" in the list's menu), then a tap marks or unmarks a row and opens nothing.
+  const pick = props.rowSelection; const selecting = Boolean(short && pick?.onChange && (choosing || chosen > 0));
+  const known = useRef(new Map<React.Key, T>()); for (const r of props.dataSource ?? []) known.current.set(keyOf(r as T), r as T);
+  const mayPick = (record: T) => !pick?.getCheckboxProps?.(record)?.disabled;
+  const toggle = (record: T) => { const keys = pick!.selectedRowKeys ?? []; const key = keyOf(record); const next = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]; pick!.onChange!(next, next.map((k) => known.current.get(k) as T), { type: 'single' }); };
+  // The tap that ends the hold is not a second tap.
+  const justHeld = useRef(false);
+  const held = (record: T) => { if (!short || !pick?.onChange) return {}; const end = () => window.clearTimeout(press.current);
+    return { onTouchStart: () => { end(); justHeld.current = false; if (selecting || !mayPick(record)) return; press.current = window.setTimeout(() => { justHeld.current = true; setChoosing(true); toggle(record); }, 550); }, onTouchEnd: end, onTouchMove: end, onTouchCancel: end,
+      onClickCapture: (e: MouseEvent<HTMLElement>) => { const box = (e.target as Element).closest('.ant-table-selection-column'); if (justHeld.current) { justHeld.current = false; e.preventDefault(); e.stopPropagation(); return; }
+        if (!selecting || box) return; e.preventDefault(); e.stopPropagation(); if (mayPick(record)) toggle(record); } }; };
   const table = useRef<TableRef>(null);
+  const me = useRef({}).current; const offers = Boolean(short && pick?.onChange && props.dataSource?.length);
+  const clear = useRef(() => {}); clear.current = () => { setChoosing(false); if (chosen) pick?.onChange?.([], [], { type: 'all' }); };
+  useEffect(() => (offers ? offerChoosing(me, { on: selecting, start: () => setChoosing(true), stop: () => clear.current() }) : undefined), [offers, selecting, me]);
   // Two rows of one name (two authorizations of one member) are told apart by their number, which a phone row otherwise leaves out.
   useLayoutEffect(() => {
     if (!short) return; const names = [...table.current?.nativeElement.querySelectorAll('td[data-place="first"] .ls-name') ?? []]; const said = (el: Element) => el.firstElementChild?.textContent ?? '';
@@ -218,11 +231,18 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
     );
   }
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
+  // The one chosen row keeps its own menu within reach: it stands beside the count.
+  const ownActions = () => { const column = (props.columns ?? []).find((c) => /^(__actions|actions|act|menu|more)$/.test(String(c.key))) as { render?: (v: unknown, r: T, i: number) => unknown } | undefined; const record = known.current.get(pick!.selectedRowKeys![0]!); return column?.render && record ? <span className="ss-choose-own">{column.render(undefined, record, 0) as ReactNode}</span> : null; };
   return (
     <>
       {sorts.length > 0 && (slot
         ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined}>{sorted ? <b>1</b> : null}</Button></Dropdown>, slot)
         : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
+      {selecting && createPortal(<div className="ss-choose-line" role="status">
+        <b>{chosen ? `${chosen} selected` : 'Tap rows to select'}</b>
+        {chosen === 1 && ownActions()}
+        <Button type="link" onClick={() => clear.current()}>Done</Button>
+      </div>, document.body)}
       <Table<T>
         showSorterTooltip={false} {...props} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
@@ -231,7 +251,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         onRow={(record, index) => {
           const own = onRow?.(record, index) ?? {};
           const open = rowOpens(record, opens);
-          return { onContextMenu: menuOf, ...held(record), ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
+          return { onContextMenu: short && pick?.onChange ? (e: MouseEvent<HTMLElement>) => e.preventDefault() : menuOf, ...held(record), ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
         }}
       />
       {(hidden.length > 0 || (all && away.length > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}

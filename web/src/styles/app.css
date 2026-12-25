@@ -1025,3 +1025,9 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right { mask-image: linear-gradient(to right, var(--ant-color-text) 70%, transparent); }
 .ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right::after { display: none; }
 .ss-list.ls-led > .ls-about { margin-top: var(--ss-8); }
+/* Choosing rows by finger (platform/DataTable.tsx), as in a phone's mail app: the bar on top gives way to how many are chosen and the way out, so that no row moves under the finger. */
+.ss-choose-line { position: fixed; inset: 0 0 auto 0; z-index: 101; box-sizing: content-box; display: flex; align-items: center; gap: var(--ss-8); height: var(--ss-bar); padding: env(safe-area-inset-top) var(--ss-16) 0; background: var(--ss-surface); }
+.ss-choose-line > b { flex: 1; }
+/* The check takes the face's place. */
+:root[data-finish] .ss-stack.ss-choosing tbody > tr.ant-table-row .ls-who > .ss-face { visibility: hidden; }
+:root[data-finish] .ss-short.ss-choosing tbody > tr:has(.ls-who) > .ant-table-selection-column { width: var(--ss-face); padding-inline: 0; text-align: center; }
