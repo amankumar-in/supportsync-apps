@@ -217,7 +217,7 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     await projects.addNote({ agencyId }, { body: 'ZZTEST internal', internal: true }, { name: 'Zztest Operator', side: 'supportsync', operator });
     expect((await projects.projectView({ token }, 'client')).notes).toHaveLength(0);
     await expect(projects.projectView({ token: 'not-a-real-token-at-all' }, 'client')).rejects.toThrow();
-    await db.query(`update agency set legal_name = 'ZZTEST Harbor', npi = '1234567893', tax_id = '000000000', address = '{"street":"1 Test St"}' where id = $1`, [agencyId]);
+    await db.query(`update agency set legal_name = 'ZZTEST Harbor', npi = '1234567893', tax_id = '000000000', phone = '(805) 555-0100', address = '{"street":"1 Test St"}' where id = $1`, [agencyId]);
     expect((await projects.projectView({ agencyId }, 'client')).tasks.find((t) => t.key === 'identity')!.status).toBe('done');
     // Late steps are emailed once that day, in one message.
     const mail = () => one<{ n: number }>(`select count(*)::int as n from outbox_message where agency_id = $1 and kind = 'onboarding'`, [agencyId]);

@@ -12,10 +12,12 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
 import { messagingSettings } from '../messaging/settings.js';
+import { templateCounts } from '../messaging/template-versions.js';
+import { agencyCounts, profileLacks } from './agency-facts.js';
 
 interface Facts { sites: number; programs: number; payers: number; staff: number; invited: number; roles: number; layouts: number; lists: number; fields: number; templates: number; approved: number; rules: number; workflows: number; holidays: number; packages: string[]; security: boolean }
 interface Step { key: string; group: string; label: string; to: string; permission: string; /** What stands there now, and whether that finishes the step. A step without proof is finished by the person. */ now: (ctx: Ctx, f: Facts) => { done: boolean; words: string } }
-const lacks = (ctx: Ctx) => { const a = ctx.agency; const address = (a.address ?? {}) as Record<string, unknown>; return [!a.legal_name && 'legal name', !a.npi && 'NPI', !a.tax_id && 'tax ID', !a.phone && 'phone', !address.street && 'street address'].filter(Boolean) as string[]; };
+const lacks = (ctx: Ctx) => profileLacks(ctx.agency);
 const some = (n: number, noun: string, zero: string) => ({ done: n > 0, words: n ? count(n, noun) : zero });
 export const STEPS: Step[] = [
   { key: 'profile', group: 'Your agency', label: 'Agency profile', to: '/setup/agency', permission: 'setup.agency', now: (ctx) => { const l = lacks(ctx); return { done: !l.length, words: l.length ? `Missing: ${l.join(', ')}` : 'Complete' }; } },
@@ -37,11 +39,11 @@ export const STEPS: Step[] = [
 
 async function factsOf(ctx: Ctx): Promise<Facts> {
   const n = (sql: string) => `(select count(*)::int ${sql})`; const live = (t: string, more = '') => n(`from o_${t} where agency_id = $1 and deleted_at is null ${more}`);
-  const [r] = await query<Omit<Facts, 'packages' | 'security'>>(`select ${live('site')} as sites, ${live('program', `and status = 'active'`)} as programs, ${live('payer')} as payers, ${n(`from membership where agency_id = $1 and status = 'active'`)} as staff, ${n(`from membership where agency_id = $1 and status = 'invited'`)} as invited,
+  const [r] = await query<Pick<Facts, 'roles' | 'layouts' | 'lists' | 'fields' | 'rules' | 'workflows' | 'holidays'>>(`select
     (select count(distinct item)::int from setup_change where agency_id = $1 and kind = 'role' and user_id is not null) as roles, ${n('from object_override where agency_id = $1')} as layouts, ${n('from picklist_override where agency_id = $1')} as lists, ${n('from custom_field where agency_id = $1 and deleted_at is null')} as fields,
-    ${live('message_template')} as templates, ${live('message_template', 'and approved')} as approved, ${n('from auto_rule where agency_id = $1 and deleted_at is null and enabled')} as rules, ${n(`from wf_definition where agency_id = $1 and status = 'active' and published_version is not null`)} as workflows, ${live('agency_holiday')} as holidays`, [ctx.agency.id]);
+    ${n('from auto_rule where agency_id = $1 and deleted_at is null and enabled')} as rules, ${n(`from wf_definition where agency_id = $1 and status = 'active' and published_version is not null`)} as workflows, ${live('agency_holiday')} as holidays`, [ctx.agency.id]);
   const packages = (await queryAs<{ name: string }>('controls', `select distinct p.name from pc_pack_install i join pc_pack p on p.id = i.pack_id where i.agency_id = $1 and i.status = 'applied' order by 1`, [ctx.agency.id])).map((x) => x.name);
-  return { ...r!, packages, security: Boolean((ctx.agency.settings as Record<string, unknown> | null)?.security) };
+  return { ...r!, ...(await agencyCounts(ctx.agency.id, ['sites', 'programs', 'payers', 'staff', 'invited'])), ...(await templateCounts(ctx)), packages, security: Boolean((ctx.agency.settings as Record<string, unknown> | null)?.security) };
 }
 const marks = (ctx: Ctx) => ((ctx.agency.settings as { setup_steps?: Record<string, { by: string; at: string }> } | null)?.setup_steps ?? {});
 export async function setupSteps(ctx: Ctx) {

@@ -9,7 +9,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { createRecord, listRecords, type ListOptions } from '../../platform/engine.js';
-import { adapterFor } from './adapters.js';
+import { channelOf } from './channel.js';
 import { notify } from './notify.js';
 import { loadPerson, type PersonObject } from './people.js';
 import type { Purpose } from './rules.js';
@@ -89,8 +89,9 @@ export async function previewBroadcast(ctx: Ctx, input: BroadcastInput) {
     if (e.outcome !== 'send') for (const r of e.reasons) reasons.set(r, (reasons.get(r) ?? 0) + 1);
     if (sample.length < 25 || (e.outcome === 'skip' && sample.filter((s) => s.outcome === 'skip').length < 10)) sample.push({ personId: e.personId, name: p.name || e.name, address: maskAddress(e.address), language: e.language, outcome: e.outcome, reasons: e.reasons, body: e.body, subject: e.subject, sendAt: e.sendAt, fallback: e.fallback });
   }
+  const link = await channelOf(ctx.agency.id, input.channel);
   return {
-    total: people.length, noContact: none, send, hold, skip, languageFallback: fallback, connected: Boolean(adapterFor(input.channel)?.live), simulated: adapterFor(input.channel)?.key === 'simulator',
+    total: people.length, noContact: none, send, hold, skip, languageFallback: fallback, connected: link.connected, simulated: link.mode === 'simulator',
     reasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count), sample, template: { id: template.id, name: template.name, approved: template.approved === true },
   };
 }
@@ -130,10 +131,19 @@ export async function cancelBroadcast(ctx: Ctx, id: string): Promise<{ stopped: 
   return { stopped: stopped.length };
 }
 
+/** The numbers of a broadcast, from its recipients. A message that waits for its hour is not sent yet: it counts once it has left. */
 export async function recount(broadcastId: string): Promise<void> {
   await query(
-    `update o_broadcast b set delivered_count = s.delivered, sent_count = s.sent, skipped_count = s.skipped, failed_count = s.failed
-       from (select count(*) filter (where status in ('sent','queued','delivered'))::int as sent, count(*) filter (where status = 'delivered')::int as delivered, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
+    `update o_broadcast b set delivered_count = s.delivered, sent_count = s.sent, simulated_count = s.simulated, skipped_count = s.skipped, failed_count = s.failed
+       from (select count(*) filter (where status in ('sent','delivered') and exists (select 1 from outbox_message x where x.id = outbox_id and x.meta ->> 'simulated' = 'true'))::int as simulated, count(*) filter (where status in ('sent','delivered'))::int as sent, count(*) filter (where status = 'delivered')::int as delivered, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
+}
+
+const UNCOUNTED = `b.status in ('sending', 'sent', 'cancelled') and (b.simulated_count is null or b.sent_count > (select count(*) from msg_broadcast_recipient r where r.broadcast_id = b.id and r.status in ('sent', 'delivered')))`;
+/** At the start of the server: the numbers of a broadcast that was sent before they were counted from its recipients, before a simulated text was told apart from a real one, or while waiting messages counted as sent. */
+export async function countBroadcasts(): Promise<void> {
+  for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_broadcast b where b.deleted_at is null and ${UNCOUNTED}`)) await inAgency(a.id, async () => {
+    for (const b of await query<{ id: string }>(`select b.id from o_broadcast b where b.agency_id = $1 and b.deleted_at is null and ${UNCOUNTED}`, [a.id])) await recount(b.id);
+  });
 }
 
 /** Called by the background loop. Sends the next few messages of every running broadcast, at each broadcast's own pace. */

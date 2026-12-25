@@ -11,7 +11,7 @@ import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
 import { messagingSettings } from '../messaging/settings.js';
 export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
-import { count } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { query, queryAs, transaction } from '../../db/client.js';
 import { openTags, enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
@@ -196,8 +196,14 @@ export async function paperOnly(agency: Pick<AgencyRow, 'id' | 'timezone'>, sign
 
 // ---------- Suggested signers ----------
 
-export async function suggestSigners(ctx: Ctx, memberId: string | null) {
+export async function suggestSigners(ctx: Ctx, memberId: string | null, opportunityId: string | null = null) {
   const out: Array<Record<string, unknown>> = [];
+  // The paper of a sale is signed by the customer's main contact as well as by us.
+  if (opportunityId && ctx.can('opportunity.view') && ctx.can('contact.view')) {
+    const sale = await getRecord(ctx, 'opportunity', opportunityId).catch(ifMissing(null));
+    const contact = sale?.contact_id ? await getRecord(ctx, 'contact', String(sale.contact_id)).catch(ifMissing(null)) : null;
+    if (contact) out.push({ kind: 'outside', name: [contact.first_name, contact.last_name].filter(Boolean).join(' '), email: contact.email ?? null, phone: contact.phone ?? null, language: 'en', note: 'Main contact' });
+  }
   let safetyHold = false; let authority: Authority | null = null;
   if (memberId && ctx.can('member.view')) {
     const member = await getRecord(ctx, 'member', memberId).catch(ifMissing(null));
@@ -628,6 +634,7 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   // Signing on a device beside staff is electronic too.
   if (!how.paper) for (const signer of signers) if (await paperOnly(ctx.agency, signer)) throw paperError();
   if (!signers.some((s) => s.role !== 'copy' && s.role !== 'viewer' && s.role !== 'editor')) throw badRequest('Add at least one person who signs or approves.');
+  if (request.related_object === 'opportunity') { const why = (await import('../platform-console/sales/company.js')).bothSidesProblem(ctx.agency, request.category, signers); if (why) throw badRequest(why); }
   checkPath(request, signers, fields);
   if (how.paper) { const some = signers.find((s) => s.only_when); if (some) throw badRequest(`${some.name} is asked only for a certain answer, which paper cannot tell. Remove the condition to sign on paper.`); }
   { const why = await paymentProblem(ctx, request, signers, fields); if (why) throw badRequest(why); }
@@ -1245,8 +1252,9 @@ async function nextInPacket(request: RequestRow, signer: SignerRow): Promise<str
 // ---------- Paper instead, or a call ----------
 
 /** The signer asks for paper, or for someone to call. Staff get one task; reminders stop once paper is asked for. */
-export async function publicAsk(token: string, ask: 'paper' | 'call', language: string | null, ip: string) {
+export async function publicAsk(token: string, ask: 'paper' | 'call' | 'screen', language: string | null, ip: string) {
   const { signer, request, agency } = await ready(token);
+  if (ask === 'screen') { await backToScreen(agency, signer.id, ip); return { ok: true }; }
   const ctx = await systemCtx(agency.id, request.owner_id ? String(request.owner_id) : request.created_by);
   const first = ask === 'call' || !signer.wants_paper_at;
   if (ask === 'paper') await query(`update sig_signer set wants_paper_at = coalesce(wants_paper_at, $2) where id = $1`, [signer.id, now()]);
@@ -1272,7 +1280,9 @@ export async function backToScreen(agency: AgencyRow, signerId: string, ip: stri
   if (!['sent', 'viewed', 'partly_signed'].includes(request.status) || (request.expires_at && new Date(request.expires_at) <= now()) || ['signed', 'declined'].includes(signer.status)) throw conflict('This request is no longer waiting for your signature.');
   if (!signer.wants_paper_at) return;
   await query(`update sig_signer set wants_paper_at = null where id = $1`, [signer.id]);
-  await closeTask(await systemCtx(agency.id, request.created_by), `sign_paper:${request.id}`);
+  // One task covers every signer of the request who asked for paper, so it stays while another still waits for theirs.
+  const others = await query(`select 1 from sig_signer where request_id = $1 and agency_id = $2 and wants_paper_at is not null and status <> 'signed' limit 1`, [request.id, agency.id]);
+  if (!others.length) await closeTask(await systemCtx(agency.id, request.created_by), `sign_paper:${request.id}`);
   await record(agency.id, request.id, signer.id, 'screen_again', { ip });
 }
 
@@ -1388,7 +1398,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     const when = formatWhen(signer.signed_at, tz);
     if (f.type === 'signature') {
       const verbal = signer.method === 'verbal';
-      if (signer.method === 'paper') return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: 'Signed on paper', image: null, caption: `${signer.name} signed on paper on ${signer.verbal?.signed_on}. Scan ${signer.verbal?.scan_number}, recorded by ${signer.verbal?.by_name}` };
+      if (signer.method === 'paper') return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: 'Signed on paper', image: null, caption: `${signer.name} signed on paper on ${usDays(String(signer.verbal?.signed_on ?? ''))}. Scan ${signer.verbal?.scan_number}, recorded by ${signer.verbal?.by_name}` };
       return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: verbal ? `Verbal consent, recorded by ${signer.verbal?.by_name ?? 'staff'}` : signer.signature_text ?? (signer.method?.endsWith('tap') ? `${signer.language === 'es' ? 'Aceptado por' : 'Agreed by'} ${signer.name}` : 'signed'), image: verbal ? null : signer.signature_image, style: verbal ? null : signer.signature_style ?? null,
         caption: verbal ? `Not a signature. ${signer.name} agreed by voice on ${when}. Witness: ${signer.verbal?.witness ?? ''}` : `Signed electronically by ${signer.name} on ${when}${signer.meaning ? ` as ${signer.meaning}` : ''}` };
     }

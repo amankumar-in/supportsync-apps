@@ -1,5 +1,6 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { usesUnitsSql } from '../billing/authorization-units.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { mayNameProgram, programWordSql, RESTRICTED } from '../../platform/program-name.js';
 import { ifMissing } from '../../lib/errors.js';
@@ -602,7 +603,7 @@ async function unitsBooked(agencyId: string, authorizationId: string, auth: Auth
   const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
   const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status))); const byDay = new Map<string, number>(); let booked = 0;
   for (const i of open) { const units = computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units; booked += units; const d = localDate(new Date(i.start), tz); byDay.set(d, (byDay.get(d) ?? 0) + units); }
-  for (const l of await query<{ on: string; units: number }>(`select service_date::text as "on", sum(units)::float as units from o_service_line where agency_id = $1 and authorization_id = $2 and deleted_at is null and coalesce(auth_counted, false) and status <> 'non_billable' group by 1`, [agencyId, authorizationId])) byDay.set(l.on, (byDay.get(l.on) ?? 0) + l.units);
+  for (const l of await query<{ on: string; units: number }>(`select service_date::text as "on", sum(units)::float as units from o_service_line l where agency_id = $1 and authorization_id = $2 and ${usesUnitsSql('l')} group by 1`, [agencyId, authorizationId])) byDay.set(l.on, (byDay.get(l.on) ?? 0) + l.units);
   return { rule, committed: Number(auth.units_used ?? 0) + booked, booked, byDay };
 }
 

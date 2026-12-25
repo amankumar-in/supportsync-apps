@@ -50,14 +50,15 @@ for (const page of pages) {
 }
 
 // Every link, picture and address inside the site must exist.
-const known = new Set(pages.map((page) => page.path))
+// The learning site is its own small app under /learning/ (src/learning), not one of these pages.
+const known = new Set([...pages.map((page) => page.path), '/learning/'])
 for (const page of pages) {
   for (const [, at] of fill(layout(page)).matchAll(/(?:href|src)="(\/[^"]*)"/g)) {
     if (!known.has(at) && !['/styles.css', '/site.js', '/demo.js'].includes(at) && !/^\/(img|fonts)\//.test(at)) throw new Error(`${page.path} links to ${at}, which does not exist`)
   }
 }
 
-for (const name of ['styles.css', 'site.js', 'demo.js', 'fonts', 'img']) cpSync(join(src, name), join(dist, name), { recursive: true, filter: (from) => !from.endsWith('.md') })
+for (const name of ['styles.css', 'site.js', 'demo.js', 'fonts', 'img', 'learning']) cpSync(join(src, name), join(dist, name), { recursive: true, filter: (from) => !from.endsWith('.md') })
 writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n${settings.SITE_URL ? `Sitemap: ${settings.SITE_URL}/sitemap.xml\n` : ''}`)
 if (settings.SITE_URL) writeFileSync(join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.filter((page) => page.index !== false).map((page) => `<url><loc>${settings.SITE_URL}${page.path}</loc></url>`).join('\n')}\n</urlset>\n`)
 console.log(`Built ${pages.length} pages into site/dist`)

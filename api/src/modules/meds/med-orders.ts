@@ -15,8 +15,9 @@ import { takeStep, type Step } from '../compliance/flow.js';
 import { addBusinessDays } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { credentialGate } from '../workforce/checks.js';
-import { continueMatch, RESTRICTED_MATCH, sameOnChart } from './chart-check.js';
-import { amountText, chartWarnings, directions, frequency, planProblem, type Hold, type MedSettings, type Plan, type Warning } from './rules.js';
+import { continueMatch } from './chart-check.js';
+import { acknowledgeAllergies, allergyLine, allergyWarnings, goOn, medicationWarnings } from './safety.js';
+import { amountText, directions, frequency, planProblem, type Hold, type MedSettings, type Plan, type Warning } from './rules.js';
 import { assertMedsOn, mayDo, medManager } from './settings.js';
 
 export const MED_ORDER = 'med_order';
@@ -37,9 +38,7 @@ export const planOf = (r: Record<string, unknown>): Plan => ({
 export async function checkMedication(ctx: Ctx, memberId: string, name: string, same: { replaces_id?: string | null; medication_id?: string | null }): Promise<Warning[]> {
   if (!works(ctx) || !ctx.can('med_order.create')) throw forbidden('Your role does not allow you to write medication orders.');
   await getRecord(ctx, 'member', memberId);
-  const allergies = await query<{ allergen: string; reaction: string | null }>(`select allergen, reaction from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and no_known_allergies is not true`, [ctx.agency.id, memberId]);
-  const found = await sameOnChart(ctx, memberId, name, { order_id: same.replaces_id, medication_id: same.medication_id });
-  return [...chartWarnings(name, allergies, []), ...found.shown.map((t) => ({ kind: 'duplicate' as const, text: t.number ? `Already ordered: ${t.name}, ${t.number}` : `Already on the medication list: ${t.name}`, ...(t.sensitive ? { restricted: true as const } : {}) })), ...(found.restricted ? [{ kind: 'restricted' as const, text: RESTRICTED_MATCH, match_id: found.match_id!, restricted: true as const }] : [])];
+  return medicationWarnings(ctx, memberId, name, { order_id: same.replaces_id, medication_id: same.medication_id });
 }
 
 export interface OrderInput {
@@ -78,17 +77,17 @@ export async function createMedOrder(ctx: Ctx, input: OrderInput): Promise<Recor
     if (input.authorization_expires && input.authorization_expires < today) throw badRequest('This authorization has expired.');
   }
   const warnings = await checkMedication(ctx, member.id, input.name, input); const open = warnings.filter((w) => !w.restricted);
-  if (warnings.length && !input.override_reason?.trim()) throw badRequest(`${warnings.map((w) => w.text).join('. ')}. Enter a reason for continuing.`);
+  const reason = goOn(ctx, warnings, input.override_reason);
   const [unit, route] = [await label(ctx, 'med_unit', input.dose_unit, 'Dose unit'), await label(ctx, 'med_route', input.route, 'Route')];
   const prescriberName = staff ? (await query<{ name: string }>(`select name from "user" where id = $1`, [input.prescriber_id]))[0]!.name : input.prescriber_name!.trim();
   const [episode] = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and closed_on is null and stage <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, member.id, input.program_id]);
   const status = staff ? 'unsigned' : s.second_check ? 'unchecked' : 'active';
   const order = await sysCreate(ctx, MED_ORDER, {
     ...input, name: input.name.trim(), units_per_dose: input.units_per_dose ?? input.dose_amount, episode_id: episode?.id ?? null, prescriber_id: staff ? input.prescriber_id : null, prescriber_name: prescriberName, directions: directions({ ...plan, ...input } as Parameters<typeof directions>[0], unit, route),
-    signed_copy_due: input.origin === 'phone' && s.phone_sign_days ? addDays(input.ordered_on, s.phone_sign_days) : null, warnings: open, override_reason: open.length ? input.override_reason : null, holds: [], entered_by: ctx.user.id, status, steps: [], sensitive: input.sensitive === true || member.is_minor_consent === true,
+    signed_copy_due: input.origin === 'phone' && s.phone_sign_days ? addDays(input.ordered_on, s.phone_sign_days) : null, warnings: open, override_reason: open.length ? reason : null, holds: [], entered_by: ctx.user.id, status, steps: [], sensitive: input.sensitive === true || member.is_minor_consent === true,
   });
   // What is restricted stays out of the order, which more people read than the person who wrote it.
-  if (warnings.some((w) => w.kind === 'restricted')) await continueMatch(ctx, member.id, input.name, { object: MED_ORDER, id: order.id }, input.override_reason!.trim());
+  if (warnings.some((w) => w.kind === 'restricted')) await continueMatch(ctx, member.id, input.name, { object: MED_ORDER, id: order.id }, reason!);
   await onWaiting(ctx, order);
   if (status === 'active') await activate(ctx, order);
   if (input.authorization === 'emergency') await createTask(ctx, { subject: `Request court authorization for ${order.number}`, member_id: member.id, assignee_id: ctx.user.id, priority: 'urgent', due_date: addBusinessDays(input.ordered_on, 2, (await agencySetup(ctx.agency.id)).calendar), source: 'Medications', source_key: `${MED_ORDER}:${order.id}:authorization` });
@@ -124,21 +123,30 @@ export async function activate(ctx: Ctx, r: RecordRow): Promise<void> {
 }
 
 const past = { max: 0 } as const;
+/** What a signature or a second check is put on: the order in one line, for whom, and what the chart says against it. */
+async function read(ctx: Ctx, r: RecordRow, then: string): Promise<string> {
+  const [member] = await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]);
+  const [allergies, warnings] = [await allergyLine(ctx, String(r.member_id)), await allergyWarnings(ctx, String(r.member_id), String(r.name))];
+  return [`${[r.name, r.strength].filter(Boolean).join(' ')}: ${String(r.directions ?? '')}`, `For: ${String(r.indication ?? '')}`, `Member: ${member?.name ?? ''}`, allergies.text, ...warnings.map((w) => `Warning: ${w.text}`), '', then].join('\n');
+}
 const canCheck = (ctx: Ctx, r: RecordRow) => r.entered_by !== ctx.user.id && (ctx.can('meds.give') || ctx.can('meds.manage'));
 export const medSteps: MedStep[] = [
   {
     key: 'sign', label: 'Sign order', primary: true, open: (r, ctx) => r.status === 'unsigned' && r.prescriber_id === ctx.user.id && ctx.can('orders.sign'),
+    intro: (r, ctx) => read(ctx, r, `Sign order puts your signature on it as the prescriber, ${ctx.user.name}.`),
     run: async (ctx, r, _v, s) => {
       const gate = await credentialGate(ctx.agency.id, ctx.user.id, 'sign'); if (!gate.allowed) throw badRequest(gate.message ?? 'Your license on file does not allow you to sign.');
-      await closeTask(ctx, `${MED_ORDER}:${r.id}:sign`); const patch = { signed_by: ctx.user.id, signed_at: now().toISOString(), status: s.second_check ? 'unchecked' : 'active' };
+      const past = await acknowledgeAllergies(ctx, r, 'sign');
+      await closeTask(ctx, `${MED_ORDER}:${r.id}:sign`); const patch = { ...(past ? { acknowledged: past.acknowledged } : {}), signed_by: ctx.user.id, signed_at: now().toISOString(), status: s.second_check ? 'unchecked' : 'active' };
       if (s.second_check) await onWaiting(ctx, { ...r, ...patch } as RecordRow); else await activate(ctx, r);
       return { patch };
     },
   },
   {
     key: 'check', label: 'Confirm order', primary: true, open: (r, ctx) => r.status === 'unchecked' && canCheck(ctx, r),
+    intro: (r, ctx) => read(ctx, r, 'Compare it with the prescriber’s order before you confirm.'),
     asks: () => [bool('matches', 'Member, medication, dose, route and times match the prescriber’s order', { required: true })],
-    run: async (ctx, r) => { await activate(ctx, r); await closeTask(ctx, `${MED_ORDER}:${r.id}:check`); return { patch: { checked_by: ctx.user.id, checked_at: now().toISOString(), status: 'active' } }; },
+    run: async (ctx, r) => { const past = await acknowledgeAllergies(ctx, r, 'check'); await activate(ctx, r); await closeTask(ctx, `${MED_ORDER}:${r.id}:check`); return { patch: { ...(past ? { acknowledged: past.acknowledged } : {}), checked_by: ctx.user.id, checked_at: now().toISOString(), status: 'active' } }; },
   },
   {
     key: 'hold', label: 'Hold', open: (r, ctx) => r.status === 'active' && works(ctx),

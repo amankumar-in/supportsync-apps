@@ -69,9 +69,11 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   const bySection = useMemo(() => {
     const term = filter.q.trim().toLowerCase();
     const weekEnd = dayjs(board.data?.today).add(7, 'day').format('YYYY-MM-DD');
+    /** Snoozed until a later day: not of today, as on Home. */
+    const asleep = (t: TaskRow) => Boolean(t.snoozed_until && String(t.snoozed_until).slice(0, 10) > String(board.data?.today));
     const keep = (t: TaskRow) => (!term || [t.subject, t.description, (t._labels as Record<string, string | null> | undefined)?.member_id, ...(t.labels ?? [])].some((v) => v && String(v).toLowerCase().includes(term)))
       && (!filter.type || t.type === filter.type) && (!filter.priority || t.priority === filter.priority)
-      && (!filter.due || (filter.due === 'overdue' ? Boolean(t.due_date && t.due_date < String(board.data?.today)) : Boolean(t.due_date && t.due_date <= weekEnd)));
+      && (!filter.due || (filter.due === 'overdue' ? Boolean(t.due_date && t.due_date < String(board.data?.today) && !asleep(t)) : Boolean(t.due_date && t.due_date <= weekEnd)));
     const rows = new Map(((tasks.data?.records ?? []) as unknown as TaskRow[]).filter(keep).map((t) => [t.id, t]));
     const map = new Map<string, Array<TaskRow & { _pos: number }>>();
     for (const p of board.data?.placements ?? []) {
@@ -85,7 +87,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       const moving: Array<{ to: string; task: TaskRow & { _pos: number } }> = [];
       for (const [key, list] of map) {
         map.set(key, list.filter((t) => {
-          if (t.status === 'done' || !t.due_date || t.due_date > String(board.data?.today)) return true;
+          if (t.status === 'done' || !t.due_date || t.due_date > String(board.data?.today) || asleep(t)) return true;
           const to = t.due_date < String(board.data?.today) ? OVERDUE : todayId ?? key;
           if (to === key) return true;
           moving.push({ to, task: t });

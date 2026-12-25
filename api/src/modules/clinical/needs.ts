@@ -10,7 +10,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, sys, sysCreate, sysUpdate, todayOf, settingsOf } from './common.js';
-import { allFields, tr, type FormDefinition, type FormField } from './forms-eval.js';
+import { allFields, neutralWords, tr, type FormDefinition, type FormField, type Severity } from './forms-eval.js';
 import { codeOn } from './icd10.js';
 import { addDays, hashOf } from './rules.js';
 
@@ -37,14 +37,14 @@ export const isPriorityCode = (code: string) => PRIORITY.includes(code) || /^Z59
 const openEpisode = async (ctx: Ctx, memberId: string) => (await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, memberId]))[0]?.id ?? null;
 
 /** A screen's alert whose flag is need_<domain> is a need. One open need for each domain: a later screen does not pile up another. */
-export async function needsFrom(ctx: Ctx, response: RecordRow, alerts: Array<{ flag: string | null; message: string }>): Promise<number> {
+export async function needsFrom(ctx: Ctx, response: RecordRow, alerts: Array<{ flag: string | null; message: string; severity: Severity; restricted?: boolean }>): Promise<number> {
   let made = 0;
   for (const alert of alerts) {
     const domain = /^need_([a-z]+)$/.exec(alert.flag ?? '')?.[1];
     if (!domain || !(NEED_DOMAINS as readonly string[]).includes(domain)) continue;
     const there = await query(`select 1 from o_identified_need where agency_id = $1 and member_id = $2 and domain = $3 and deleted_at is null and (status <> 'dismissed' or response_id = $4)`, [ctx.agency.id, response.member_id, domain, response.id]);
     if (there.length) continue;
-    await sysCreate(ctx, 'identified_need', { member_id: response.member_id, episode_id: response.episode_id ?? (await openEpisode(ctx, String(response.member_id))), domain, detail: alert.message, status: 'identified', response_id: response.id, found_by: `${String(response.form_name)} ${String(response.number)}`, found_on: todayOf(ctx), sensitive: domain === 'safety' || response.sensitive === true });
+    await sysCreate(ctx, 'identified_need', { member_id: response.member_id, episode_id: response.episode_id ?? (await openEpisode(ctx, String(response.member_id))), domain, detail: alert.restricted ? neutralWords(alert.severity, alert.flag, 'en') : alert.message, status: 'identified', response_id: response.id, found_by: `${String(response.form_name)} ${String(response.number)}`, found_on: todayOf(ctx), sensitive: domain === 'safety' || response.sensitive === true });
     made += 1;
   }
   return made;

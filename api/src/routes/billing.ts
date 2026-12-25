@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import { fixLines, held } from '../modules/billing/blockers.js';
 import { dayRowId } from '../modules/scheduling/actions.js';
 import '../modules/billing/payer-credit.js';
 import '../modules/billing/member-refunds.js';
@@ -114,15 +115,14 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     // Each fix points at the record where it is made (the note or the attempt the charge came from, or the member),
     // because the person fixing it is often not a biller and cannot open charges.
-    const rows = await openTags('billing', () => query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; since: Date; note_id: string | null; note_number: string | null; note_status: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null; authorization_id: string | null; contract_id: string | null; coverage_id: string | null; episode_id: string | null; rendering_user_id: string | null }>(
-      `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, n.status as note_status, l.outreach_attempt_id as attempt_id,
-              f.created_at as since, l.authorization_id, l.contract_id, l.coverage_id, l.episode_id, l.rendering_user_id,
-              l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name
-         from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.id = l.note_id and n.deleted_at is null
-        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]));
+    const rows = await openTags('billing', () => fixLines(ctx, ctx.user.id));
     // A fix stays with its owner when the member moves to someone else. The name does not.
     const open = await mineOf(ctx, 'member', [...new Set(rows.map((r) => r.member_id).filter((m): m is string => Boolean(m)))]);
-    return { fixes: rows.map((r) => (r.member_id && !open.has(r.member_id) ? { ...r, member_id: null, member_name: 'Restricted' } : r)) };
+    return { fixes: rows.map((r) => {
+      const seen = r.member_id && !open.has(r.member_id) ? { ...r, member_id: null, member_name: 'Restricted' } : r;
+      // A problem that several members' charges share is not about one of them.
+      return r.charges < 2 ? seen : { ...seen, message: `${String(r.message)} ${held(r.charges)}.`, ...(/^(enrollment|contract):/.test(r.problem) ? { member_id: null, member_name: held(r.charges) } : {}) };
+    }) };
   });
 
   /** The codes to offer when someone records a service: for Community Supports, only the contracted service's rows. */
