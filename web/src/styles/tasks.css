@@ -338,3 +338,6 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-summary li { margin-bottom: var(--ss-8); }
 .tk-summary li > span, .tk-summary-note { color: var(--ant-color-text-secondary); }
 .tk-more.ant-btn { margin: 2px 8px 6px; padding-inline: 8px; }
+/* Tasks on a phone: the bar names the list, so the row of lists steps back. */
+@media (max-width: 600px) { .tk-phone .tk-views { display: none; } }
+@media (max-width: 600px) { .tk-phone .tk-list { border: 0; border-radius: 0; background: none; box-shadow: none; } .tk-phone .tk-list > * { padding-inline: 0; } }

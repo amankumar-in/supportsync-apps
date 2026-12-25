@@ -6,9 +6,9 @@ import { BarChartOutlined, AppstoreOutlined, CalendarOutlined, PlusOutlined, Pri
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography, Dropdown } from 'antd';
 import dayjs from 'dayjs';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { TaskSummaryButton } from './Summary';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { agencyToday, formatNumber } from '../../lib/format';
@@ -21,6 +21,8 @@ import { TaskCreate } from './TaskCreate';
 import { TaskDrawer } from './TaskDrawer';
 import { searchBox } from '../../ui/Choose';
 import { useSize } from '../../ui/size';
+import { ListHead, ListSearch, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { MoreActions } from '../../ui/Page';
 import { useRun } from './run';
 import { usePrintTasks } from './print';
 import { groupFields, type GroupField } from './grouping';
@@ -80,8 +82,44 @@ export function TasksPage() {
     <Select value={group ?? 'sections'} onChange={(v) => set({ group: v === 'sections' ? null : v, then: null })} aria-label="Group by" className="tk-filter-sm"
       options={[{ value: 'sections', label: 'My sections' }, ...fields.map((f) => ({ value: f.value, label: `By ${f.label.toLowerCase()}` }))]} />
   );
+  const filterBox = (
+            <div className="tk-filter-pop">
+              {phone && <label className="tk-filter-field"><span>Status</span>{showSelect}</label>}
+              {phone && layout !== 'calendar' && layout !== 'timeline' && <label className="tk-filter-field"><span>Sort</span>{sortSelect}</label>}
+              {phone && layout === 'list' && <label className="tk-filter-field"><span>Group by</span>{groupSelect}</label>}
+              {layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...fields.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
+              <label className="tk-filter-field"><span>Type</span><Select allowClear placeholder="Any" value={params.get('type') ?? undefined} onChange={(v) => set({ type: v ?? null })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} aria-label="Type" /></label>
+              <label className="tk-filter-field"><span>Priority</span><Select allowClear placeholder="Any" value={params.get('priority') ?? undefined} onChange={(v) => set({ priority: v ?? null })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} aria-label="Priority" /></label>
+              <label className="tk-filter-field"><span>Due</span><Select value={params.get('due') ?? 'any'} onChange={(v) => set({ due: v === 'any' ? null : v })} options={[{ value: 'any', label: 'Any due date' }, { value: 'week', label: 'Due this week' }, { value: 'overdue', label: 'Overdue' }]} aria-label="Due" /></label>
+              {filtered > 0 && <Button type="link" onClick={() => set({ type: null, priority: null, due: null, ...(phone ? { show: null, sort: null, group: null, then: null } : {}) })}>Clear filters</Button>}
+            </div>
+  );
+  // A phone (after Linear's list and our Members list): the bar names the list and adds; one search line with Filter; the rest under the dots.
+  const navigate = useNavigate(); const [first, setFirst] = useState(0); const [typed, setTyped] = useState(params.get('q') ?? '');
+  useEffect(() => { if (!phone) return undefined; const wait = window.setTimeout(() => { if ((params.get('q') ?? '') !== typed.trim()) set({ q: typed.trim() || null }); }, 300); return () => window.clearTimeout(wait); }, [typed, phone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lists = [{ key: 'my', name: 'My tasks', count: queues.data?.mine.open }, ...(queues.data?.queues ?? []).map((q) => ({ key: `queue:${q.id}`, name: q.name, count: q.open || undefined })), supervisor && { key: 'unassigned', name: 'Unassigned', count: queues.data?.unassigned || undefined }, supervisor && { key: 'workload', name: 'Workload' }, { key: 'deleted', name: 'Recently deleted' }, !['my', 'queue', 'unassigned', 'workload', 'deleted'].includes(view) && { key: view, name: title }];
+  const phoneHead = (
+    <>
+      <ListHead title={title} about={view === 'member' && member ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
+        view={<ViewSwitch label="List" views={lists} value={view === 'queue' ? `queue:${queueId}` : view === 'person' ? 'workload' : view} onChange={(key) => go(key === 'my' ? {} : key.startsWith('queue:') ? { view: 'queue', queue: key.slice(6) } : { view: key })} />}
+        actions={<>
+          {view === 'my' && <MoreActions items={[
+            { key: 'layout', label: layout === 'board' ? 'Show as a list' : 'Show as a board', onClick: () => set({ layout: layout === 'board' ? null : 'board' }) },
+            dueNow.length > 0 && !run ? { key: 'run', label: `Start queue (${formatNumber(dueNow.length)})`, onClick: () => start(dueNow) } : null,
+            dueNow.length > 0 ? { key: 'first', label: 'What needs me first', onClick: () => setFirst(first + 1) } : null,
+            layout === 'list' ? { key: 'select', label: selecting ? 'Stop selecting' : 'Select tasks', onClick: () => setSelecting(!selecting) } : null,
+            { key: 'all', label: 'Search all tasks', onClick: () => navigate('/o/task') },
+          ]} />}
+          {can('task.create') && <NewButton words="New task" onClick={() => setCreating(true)} />}
+        </>}>
+        {view === 'my' && <><ListSearch what="tasks" value={typed} onChange={setTyped} /><Popover trigger="click" placement="bottomLeft" content={filterBox}><Button type="text" icon={<Icon name="filter" />} className={filtered ? 'ls-on' : undefined} aria-label="Filter">{filtered > 0 && <b>{filtered}</b>}</Button></Popover></>}
+      </ListHead>
+      {view === 'my' && <TaskSummaryButton purpose="first" asked={first} />}
+    </>
+  );
   return (
-    <Page className="tk-page">
+    <Page className={phone ? 'tk-page ss-list ls-led tk-phone' : 'tk-page'}>
+      {phone ? phoneHead : <>
       <Head
         title={title}
         about={view === 'member' && member ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
@@ -103,23 +141,13 @@ export function TasksPage() {
           {!phone && showSelect}
           {!phone && sortSelect}
           {!phone && groupSelect}
-          <Popover trigger="click" placement="bottomLeft" content={(
-            <div className="tk-filter-pop">
-              {phone && <label className="tk-filter-field"><span>Status</span>{showSelect}</label>}
-              {phone && layout !== 'calendar' && layout !== 'timeline' && <label className="tk-filter-field"><span>Sort</span>{sortSelect}</label>}
-              {phone && layout === 'list' && <label className="tk-filter-field"><span>Group by</span>{groupSelect}</label>}
-              {layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...fields.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
-              <label className="tk-filter-field"><span>Type</span><Select allowClear placeholder="Any" value={params.get('type') ?? undefined} onChange={(v) => set({ type: v ?? null })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} aria-label="Type" /></label>
-              <label className="tk-filter-field"><span>Priority</span><Select allowClear placeholder="Any" value={params.get('priority') ?? undefined} onChange={(v) => set({ priority: v ?? null })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} aria-label="Priority" /></label>
-              <label className="tk-filter-field"><span>Due</span><Select value={params.get('due') ?? 'any'} onChange={(v) => set({ due: v === 'any' ? null : v })} options={[{ value: 'any', label: 'Any due date' }, { value: 'week', label: 'Due this week' }, { value: 'overdue', label: 'Overdue' }]} aria-label="Due" /></label>
-              {filtered > 0 && <Button type="link" onClick={() => set({ type: null, priority: null, due: null, ...(phone ? { show: null, sort: null, group: null, then: null } : {}) })}>Clear filters</Button>}
-            </div>
-          )}>
+          <Popover trigger="click" placement="bottomLeft" content={filterBox}>
             <Button icon={<Icon name="filter" />} className={filtered ? 'ls-on' : undefined}>Filter{filtered > 0 && <b>{filtered}</b>}</Button>
           </Popover>
           {layout === 'list' && <Button onClick={() => setSelecting(!selecting)} aria-pressed={selecting} className={selecting ? 'ls-on' : undefined}>Select</Button>}
         </div>
       )}
+      </>}
       <div className="tk-layout">
         <nav className="tk-views" aria-label="Task lists">
           <div className="tk-view-group">
