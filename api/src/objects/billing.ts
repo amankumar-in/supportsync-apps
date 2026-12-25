@@ -2,6 +2,8 @@
 // payer answered, payments and the follow-up work on rejections and denials.
 import { isSystemWrite } from './clinical.js';
 import { now } from '../lib/clock.js';
+import { query } from '../db/client.js';
+import { usDay } from '../lib/words.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist, getObject } from '../platform/registry.js';
 import { dayOfValue, stillToCome } from '../lib/agency-date.js';
@@ -148,11 +150,25 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Rate', columns: 3, fields: ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'service_group', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'telehealth', 'outreach', 'contract_clause'] }],
   listColumns: ['service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'description', 'staff_classification', 'payment_basis', 'amount', 'effective_from', 'effective_to'],
-  hooks: { beforeSave: (ctx, next, existing) => {
+  hooks: { beforeSave: async (ctx, next, existing) => {
     // A facility service may be priced by its revenue code alone; every other rate has a procedure code.
     const has = (key: string) => (next[key] !== undefined ? next[key] : existing?.[key]);
     if (!has('service_code') && !has('revenue_code')) throw badRequest('A rate needs a procedure code or a revenue code.');
     if (next.revenue_code && !/^\d{4}$/.test(String(next.revenue_code))) throw badRequest('A revenue code has 4 digits.');
+    // One service has one rate in a contract on any day, whichever way the rate comes in: a second one for the same days would price the same charge twice.
+    const day = (v: unknown) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
+    const from = day(has('effective_from')); const to = day(has('effective_to')); const same = ['service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'staff_classification', 'payment_basis', 'service_group'];
+    // Ending a rate earlier can make no second rate, and is how two that already stand on the same days are put right.
+    const onlyEnds = Boolean(existing) && ![...same, 'contract_id', 'telehealth', 'outreach'].some((k) => next[k] !== undefined && (next[k] ?? null) !== (existing?.[k] ?? null)) && (next.effective_from === undefined || day(next.effective_from) === day(existing?.effective_from))
+      && (next.effective_to === undefined || (to !== null && (!day(existing?.effective_to) || to <= day(existing?.effective_to)!)));
+    if (from && has('contract_id') && !onlyEnds) {
+      const [twin] = await query<{ effective_from: string; effective_to: string | null }>(
+        `select to_char(effective_from, 'YYYY-MM-DD') as effective_from, to_char(effective_to, 'YYYY-MM-DD') as effective_to from o_rate where agency_id = $1 and deleted_at is null and contract_id = $2 and id is distinct from $3
+            and ${same.map((k, n) => `coalesce(${k}, '') = coalesce($${n + 8}::text, '')`).join(' and ')} and coalesce(telehealth, false) = $4 and coalesce(outreach, false) = $5
+            and effective_from <= coalesce($7::date, 'infinity'::date) and coalesce(effective_to, 'infinity'::date) >= $6::date order by effective_from limit 1`,
+        [ctx.agencyId, has('contract_id'), existing?.id ?? null, has('telehealth') === true, has('outreach') === true, from, to, ...same.map((k) => (has(k) === undefined || has(k) === null ? null : String(has(k))))]);
+      if (twin) throw fieldError('effective_from', `This service already has a rate in this contract from ${usDay(twin.effective_from)}${twin.effective_to ? ` to ${usDay(twin.effective_to)}` : ', with no end'}. End that rate before this one starts, or start this one after it.`);
+    }
     return guardSetup('rate', { allowCreate: false })(ctx, next, existing);
   } },
 });

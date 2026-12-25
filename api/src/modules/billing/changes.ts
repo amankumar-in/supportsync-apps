@@ -166,6 +166,10 @@ defineAction({
   run: async (ctx, i) => {
     assertCan(ctx, 'rate.edit'); await getRecord(ctx, 'payer_contract', i.contract_id, { audit: false }); const last = addDays(i.day, -1);
     const current = await rows(ctx, 'rate', `t.contract_id = $2 and t.effective_from <= $3::date and (t.effective_to is null or t.effective_to >= $3::date)`, [i.contract_id, last], 'order by t.service_code, t.modifier_1'); if (!current.length) throw fieldError('day', 'No rate is in effect before that day.');
+    // A second copy to the same day would start every rate twice: refused while the first one waits and after it was approved.
+    const there = await rows(ctx, 'rate', `t.contract_id = $2 and t.effective_from = $3::date`, [i.contract_id, i.day]); if (there.length) throw fieldError('day', `Rates of this contract already start on ${usDay(i.day)}. Choose another day, or change those rates.`);
+    const waits = (await rows(ctx, 'billing_change', `t.status = 'pending' and t.object_key = 'rate' and t.action = 'create'`)).filter((c) => { const after = (c.after ?? {}) as Row; return after.contract_id === i.contract_id && String(after.effective_from ?? '').slice(0, 10) === i.day; });
+    if (waits.length) throw fieldError('day', `${waits.length === 1 ? 'A rate' : `${waits.length} rates`} of this contract for the period from ${usDay(i.day)} already ${waits.length === 1 ? 'waits' : 'wait'} for approval. Approve or withdraw ${waits.length === 1 ? 'it' : 'them'} first.`);
     const same = ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'service_group', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'telehealth', 'outreach'];
     await atOnce(async () => {
       for (const r of current) {
