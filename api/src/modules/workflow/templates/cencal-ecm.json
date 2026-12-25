@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 28",
+ "version": "1.0 (16 December 2026), revision 29",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -4463,6 +4463,7 @@
     "completion": {
      "mode": "field_value",
      "allowManual": true,
+     "orByPerson": true,
      "field": {
       "match": "all",
       "conditions": [
@@ -14645,11 +14646,12 @@
     "completion": {
      "mode": "record_event",
      "allowManual": true,
+     "orByPerson": true,
      "event": {
       "object": "care_plan",
       "on": "updated"
      },
-     "note": "Completes when the care plan is updated after the transition."
+     "note": "Completes when the care plan is updated after the transition, or when a person says that the follow-up is done."
     },
     "source": {
      "labels": [
@@ -14700,7 +14702,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the care plan is updated after the transition.",
+     "conversionNote": "Completes when the care plan is updated after the transition, or when a person says that the follow-up is done.",
      "open": {
       "label": "Open transitions",
       "path": "/clinical/hospital-follow-ups"

@@ -3,6 +3,7 @@
 // Precedent: the conditional tasks of an Epic care pathway, which stand on the list only for the patients they are meant for.
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
+import { SIGNS_FOR } from '../documents/who-signs.js';
 import { assessmentSource } from '../planforms/assessment.js';
 
 /** The answers a condition can read, as `case_needs.<key>`. */
@@ -35,6 +36,6 @@ async function somebodyMaySign(agencyId: string, memberId: unknown, today: strin
         or exists (select 1 from o_referral r where r.agency_id = $1 and r.member_id = m.id and r.deleted_at is null and (r.guardian_consent in ('yes', 'unsure') or r.referrer_relationship ~* $4))
         or exists (select 1 from o_foster_placement p where p.agency_id = $1 and p.member_id = m.id and p.deleted_at is null and coalesce(p.end_on > $3::date, true))
         or exists (select 1 from o_document d where d.agency_id = $1 and d.member_id = m.id and d.deleted_at is null and d.category = 'legal') as named
-     from o_member m where m.agency_id = $1 and m.id = $2`, [agencyId, memberId, today, 'guardian|conservator|representative|foster|attorney|court']));
+     from o_member m where m.agency_id = $1 and m.id = $2`, [agencyId, memberId, today, SIGNS_FOR]));
   return found?.adult !== true || found.named !== false;
 }

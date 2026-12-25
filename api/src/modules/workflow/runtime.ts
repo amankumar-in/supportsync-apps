@@ -1126,10 +1126,7 @@ export class Run {
     if (row.status === 'done' || row.status === 'skipped') throw badRequest('This step is already finished.');
     if (row.status === 'not_started' && !override) throw badRequest('This step is not ready yet. Earlier steps come first.');
     if (row.status === 'blocked' && !override) throw badRequest(row.blocked_reason ?? 'This step is blocked.');
-    if (!canTick(def) && !override) {
-      const how = typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : '';
-      throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step completes automatically when it’s on record.${how} A supervisor can override it with a reason.`);
-    }
+    if (!canTick(def) && !override) throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step ${provedHow(def)} A supervisor can override it with a reason.`);
     // An answer the records can check must agree with them: "Approved? Yes" needs the approved authorization on file.
     if ((def.kind === 'decision' || def.exclusive) && input.outcome && !override) {
       const branch = def.next.find((b) => b.kind !== 'reference' && b.label === input.outcome);
@@ -1313,6 +1310,9 @@ export function canTick(def: StepDef): boolean {
   return Boolean(def.completion.allowManual) && Boolean(def.evidence?.some((e) => e.required));
 }
 
+/** How a step that no person ticks is finished, said to somebody who tries. */
+const provedHow = (def: StepDef): string => `completes automatically when it’s on record.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''}`;
+
 export interface WorkflowEvent {
   type: 'created' | 'updated' | 'deleted' | 'restored';
   object: string;
@@ -1428,7 +1428,9 @@ registerSaveCheck('task', async (ctx, input, id) => {
   const wants = await withInstance(at.instance_id, actorOf(ctx), async (run) => {
     const def = run.def.steps.get(at.step_key); if (!def) return null; const { scope, options } = await run.context();
     if ((def.kind === 'decision' || def.exclusive) && chooseBranches(def, scope, null, options).waiting) return 'Choose the answer on the step. The task is then done by itself.';
-    const missing = (def.evidence ?? []).filter((e) => e.required).map((e) => e.label); return missing.length ? `Add to the step first: ${missing.join('; ')}. The task is then done by itself.` : null;
+    const missing = (def.evidence ?? []).filter((e) => e.required).map((e) => e.label); if (missing.length) return `Add to the step first: ${missing.join('; ')}. The task is then done by itself.`;
+    // What a record proves is done by that record: a tick with nothing on file would say that the assessment is there.
+    return canTick(def) ? null : `This task ${provedHow(def)} If it will not be done, cancel it with a reason.`;
   });
   if (wants) throw needs(wants, { to: `/tasks?task=${id}`, label: 'Open task' });
   return undefined;

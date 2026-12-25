@@ -548,6 +548,21 @@
     "create": true,
     "subject": "Record who must sign the consent form"
    },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "orByPerson": true,
+    "field": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "subject.consent_status",
+       "op": "is_not_empty"
+      }
+     ]
+    },
+    "note": "Completes when the consent or the refusal is recorded (the record names who signed), or when a person answers."
+   },
    "needed": {
     "when": {
      "match": "all",
@@ -1652,6 +1667,16 @@
    "task": {
     "create": true,
     "subject": "Follow up after the transition and update the care plan"
+   },
+   "completion": {
+    "mode": "record_event",
+    "allowManual": true,
+    "orByPerson": true,
+    "event": {
+     "object": "care_plan",
+     "on": "updated"
+    },
+    "note": "Completes when the care plan is updated after the transition, or when a person says that the follow-up is done."
    }
   },
   "m_type": {

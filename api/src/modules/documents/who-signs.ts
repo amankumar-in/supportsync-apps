@@ -11,6 +11,10 @@ export interface Authority { memberOnly: boolean; minor: boolean; /** A child un
 const PARENT = /parent|guardian|conservator|court|foster/i;
 /** For an adult: a conservator, a court order, or the agent the member named in a power of attorney. Being a parent gives no authority over an adult. */
 const REPRESENTATIVE = /guardian|conservator|court|attorney|\bpoa\b|health ?care agent|representative|surrogate/i;
+/** A relationship that by itself says somebody else may decide for the member, also when nobody ticked “Legal guardian” or “May sign” (SQL reads it with `~*`). It asks a question; it never gives authority. */
+export const SIGNS_FOR = 'guardian|conservator|representative|foster|attorney|court';
+/** Does this contact point to somebody who may sign for the member? A missing tick or a paper that has ended is a reason to ask. */
+export const pointsToSigner = (c: { is_guardian?: boolean | null; may_sign?: boolean | null; relationship?: string | null; authority_basis?: string | null }): boolean => c.is_guardian === true || c.may_sign === true || new RegExp(SIGNS_FOR, 'i').test(c.relationship ?? '') || Boolean(c.authority_basis?.trim());
 /** The one place the fact is read. Until a record holds it the answer is no: nobody is assumed to be safe. */
 const outsideHold = (helper: HelperFacts) => helper.outside_safety_hold === true;
 export const HOLD_WHY = 'Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign.';
