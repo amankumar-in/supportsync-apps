@@ -296,9 +296,10 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         {detail.messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
           <ol className="msg-list">
             {!whole && detail.messages.length > FOLD + 4 && <li className="msg-earlier"><Button size="small" onClick={() => setWhole(true)}>Show {detail.messages.length - FOLD} earlier</Button></li>}
+            {/* While the alarm stands above the talk, its line in the talk leaves out what the alarm already says. */}
             {grouped.map((g) => (
               <li key={g.day} className="msg-day"><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div>
-                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
+                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m.channel === 'event' && detail.crisis && m.body.startsWith(`${detail.crisis.mark}. `) ? { ...m, body: m.body.slice(detail.crisis.mark.length + 2) } : m} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
               </li>
             ))}
           </ol>

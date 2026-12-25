@@ -47,19 +47,19 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     const readAll = (ids: string[]) => void api('/api/notifications/read', { json: { ids } }).then(refresh).catch(() => undefined);
     // Somebody may be in danger: a red line of its own above the reminders, however old, until it is opened or a person closed it for everyone. Several people stand as one line.
     // It names them for whoever may see the task, and stays away while the page itself shows them with the buttons.
-    const taskOf = (n: Item) => /[?&]task=([\w-]+)/.exec(n.link ?? '')?.[1] ?? n.id; const said = shownHere.split(',');
+    const taskOf = (n: Item) => /[?&]task=([\w-]+)/.exec(n.link ?? '')?.[1] ?? n.id; const said = shownHere.split(','); const here = Boolean(shownHere);
     const all = (items ?? []).filter((n) => n.kind === 'crisis' && !n.read_at); const rung = all.some((n) => !seen.current.has(n.id)); for (const n of all) seen.current.add(n.id);
     const open = all.filter((n) => !said.includes(taskOf(n))); const tasks = [...new Set(open.map(taskOf))];
     const names = tasks.map((id) => crises?.find((c) => c.task_id === id)).flatMap((c) => (c?.who ? [privacy ? hideName(c.who, c.first_name, c.last_name) : c.who] : []));
-    const title = names.length && names.length === tasks.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const one = tasks.length === 1 && names.length === 1 ? crises?.find((c) => c.task_id === tasks[0]) : undefined; const key = `${open.map((n) => n.id).join()}|${title}|${one?.call ?? ''}|${one?.on_it ?? ''}`;
+    const title = names.length && names.length === tasks.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const one = tasks.length === 1 && names.length === 1 ? crises?.find((c) => c.task_id === tasks[0]) : undefined; const key = `${open.map((n) => n.id).join()}|${title}|${one?.call ?? ''}|${one?.on_it ?? ''}|${here}`;
     if (!open.length) notification.destroy(DANGER);
     else if (danger.current !== key) {
       const read = () => { notification.destroy(DANGER); readAll(open.map((n) => n.id)); }; const link = tasks.length > 1 ? '/tasks' : open[0]!.link;
       notification.open({
         key: DANGER, type: 'error', title, description: names.length === tasks.length ? undefined : tasks.length > 1 ? 'Open your urgent tasks to see how to reach them.' : open[0]!.body, duration: 0, onClose: read, className: 'cr-above',
-        // One person with a number: the call starts here, and the task opens beside it for what comes after.
+        // One person with a number: the call starts here, and the task opens beside it for what comes after. Where the page shows somebody else in danger, this call is the quieter one, so that nobody calls the wrong person.
         actions: link && <Space size={8}>
-          {one?.call && <Button size="small" type={one.on_it ? 'default' : 'primary'} href={`tel:${one.call}`} icon={<Icon name="phone" />} onClick={() => { read(); if (!one.on_it) void api(`/api/o/task/${one.task_id}`, { method: 'PATCH', json: { status: 'in_progress' } }).then(() => client.invalidateQueries({ queryKey: ['crisis'] })).catch(() => undefined); navigate(link); }}>Call {formatPhone(one.call)}</Button>}
+          {one?.call && <Button size="small" type={one.on_it || here ? 'default' : 'primary'} href={`tel:${one.call}`} icon={<Icon name="phone" />} onClick={() => { read(); if (!one.on_it) void api(`/api/o/task/${one.task_id}`, { method: 'PATCH', json: { status: 'in_progress' } }).then(() => client.invalidateQueries({ queryKey: ['crisis'] })).catch(() => undefined); navigate(link); }}>Call {formatPhone(one.call)}</Button>}
           <Button size="small" onClick={() => { read(); navigate(link); }}>Open</Button>
         </Space>,
       });
