@@ -1033,7 +1033,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await denials.runAlerts(ctx)).payerLate).toBe(1);
     expect((await denials.runAlerts(ctx)).payerLate).toBe(0);
     // An overpayment close to its return date: a reminder each day, not twice in a day.
-    const ovp = await make('overpayment_case', { amount: 25, claim_id: s.claimId, service_line_id: s.lineId, payer_id: payer.id, status: 'confirmed', assignee_id: ctx.user.id, identified_on: cal.addCalendarDays(now, -55) });
+    const ovp = await make('overpayment_case', { amount: 25, recouped: 10, claim_id: s.claimId, service_line_id: s.lineId, payer_id: payer.id, status: 'confirmed', assignee_id: ctx.user.id, identified_on: cal.addCalendarDays(now, -55) });
     expect((await denials.runAlerts(ctx)).overpayments).toBeGreaterThanOrEqual(1);
     expect((await denials.runAlerts(ctx)).overpayments).toBe(0);
     await sql(`update o_overpayment_case set last_alert_on = $2::date - 1 where id = $1`, [ovp.id, now]);
@@ -1050,7 +1050,8 @@ describe.skipIf(!url)('billing with a database', () => {
     await posting.approveOverpaymentReturn(approver, ovp.id);
     expect(await denials.recordReturn(ctx, ovp.id, { method: 'Check', on: now, proof: 'ZZTEST check 2002' })).toMatchObject({ status: 'repaid', proof: 'ZZTEST check 2002' });
     const [entry] = await sql(`select type, amount::float as amount, status from o_billing_transaction where service_line_id = $1 and type = 'refund' and reference = 'ZZTEST check 2002'`, [s.lineId]);
-    expect(entry).toMatchObject({ type: 'refund', amount: -25, status: 'posted' });
+    // The payer had taken 10 back already, so only the rest is sent.
+    expect(entry).toMatchObject({ type: 'refund', amount: -15, status: 'posted' });
     // Changing the checklist after approval takes the approval away (on a case still open).
     const other = await make('overpayment_case', { amount: 5, claim_id: s.claimId, payer_id: payer.id, status: 'open', reason_sent: 'ZZTEST', notice_checklist: denials.NOTICE_ITEMS.map((i) => i.key) });
     await denials.approveNotice(approver, other.id);

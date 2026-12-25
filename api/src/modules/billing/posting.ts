@@ -25,6 +25,18 @@ import { needSecond } from './second-person.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, sha256, today, twoPeopleRequired, update, type Row } from './store.js';
 import { remittanceDay } from './remittance-dates.js';
 
+/** Money a payer took back, set against the claim's open overpayments, oldest first. A case is settled only when all of it is back. False when none was open. */
+async function takeBack(ctx: Ctx, claimId: string, amount: number, on: string, remittanceId: string): Promise<boolean> {
+  const open = await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [claimId], 'order by t.identified_on, t.number');
+  let taken = amount;
+  for (const c of open) {
+    if (taken <= 0.005) break;
+    const due = round2(n(c.amount) - n(c.recouped)); const part = Math.min(due, taken); taken = round2(taken - part); const all = due - part <= 0.005;
+    await update(ctx, 'overpayment_case', c.id, { recouped: round2(n(c.recouped) + part), remittance_id: remittanceId, ...(all ? { status: 'recouped', returned_on: on, return_method: 'Recouped by the payer on a later remittance' } : {}) }, all ? 'Recouped by the payer' : `The payer took back ${part.toFixed(2)}; ${round2(due - part).toFixed(2)} is still to return`);
+  }
+  return open.length > 0;
+}
+
 export async function safePick(ctx: Ctx, list: string, value: string | null, fallback: string | null = null): Promise<string | null> {
   if (!value) return null;
   const options = (await agencyPicklists(ctx.agency.id)).find((p) => p.key === list)?.options ?? [];
@@ -185,9 +197,8 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
     });
   }
   if (plan.result === 'reversed') {
-    // Money the payer took back settles an open overpayment on the claim, if there is one.
-    const open = await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [claim.id], 'limit 1');
-    if (open[0]) await update(ctx, 'overpayment_case', open[0].id, { status: 'recouped', recouped: round2(n(open[0].recouped) + Math.abs(n(lineRow.paid))), returned_on: postedOn, return_method: 'Recouped by the payer on a later remittance', remittance_id: remit.id });
+    // Money the payer took back counts against the open overpayments on the claim.
+    await takeBack(ctx, claim.id, Math.abs(n(lineRow.paid)), postedOn, remit.id);
   }
   return plan;
 }
@@ -491,9 +502,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
     await postEntry(ctx, { type: a.reason === 'L6' ? 'interest' : a.reason === 'WO' ? 'recoupment' : 'provider_adjustment', amount: round2(-a.amount), posted_on: postedOn, payer_id: payerId, remittance_id: record.id, group_code: null, reason_code: a.reason.slice(0, 5), reason_text: `${meaning}${a.reference ? ` (reference ${a.reference})` : ''}`.slice(0, 250), reference: remit.payment.trace || null });
     if (a.reason === 'WO' && a.amount > 0) {
       const claim = a.reference ? (await rows(ctx, 'claim', 't.payer_claim_number = $2 or t.number = $2', [a.reference], 'limit 1'))[0] : null;
-      const open = claim ? (await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [claim.id], 'limit 1'))[0] : null;
-      if (open) await update(ctx, 'overpayment_case', open.id, { status: 'recouped', recouped: round2(n(open.recouped) + a.amount), returned_on: postedOn, return_method: 'Recouped by the payer on a later remittance', remittance_id: record.id });
-      else await create(ctx, 'overpayment_case', { status: 'recouped', cause: await safePick(ctx, 'overpayment_cause', 'payer_reversal', 'other'), amount: a.amount, recouped: a.amount, claim_id: claim?.id ?? null, member_id: claim?.member_id ?? null, payer_id: payerId, remittance_id: record.id, identified_on: postedOn, returned_on: postedOn, return_method: 'Taken back by the payer', notes: `The payer withheld ${a.amount.toFixed(2)} from payment ${remit.payment.trace || ''} to recover an overpayment${a.reference ? ` (reference ${a.reference})` : ''}. Check that this is correct.` });
+      if (!claim || !(await takeBack(ctx, claim.id, a.amount, postedOn, record.id))) await create(ctx, 'overpayment_case', { status: 'recouped', cause: await safePick(ctx, 'overpayment_cause', 'payer_reversal', 'other'), amount: a.amount, recouped: a.amount, claim_id: claim?.id ?? null, member_id: claim?.member_id ?? null, payer_id: payerId, remittance_id: record.id, identified_on: postedOn, returned_on: postedOn, return_method: 'Taken back by the payer', notes: `The payer withheld ${a.amount.toFixed(2)} from payment ${remit.payment.trace || ''} to recover an overpayment${a.reference ? ` (reference ${a.reference})` : ''}. Check that this is correct.` });
     }
   }
 
