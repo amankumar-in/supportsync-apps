@@ -232,3 +232,12 @@
 }
 @media print { :root[data-finish='soft'] .fr::after { display: none; } }
 :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main > .ss-face:first-child { display: inline-grid; }
+/* A general record on a phone: beside the face everything starts at one edge. The name, the star right behind its last word, then the state and the kind on one line, then the ways to reach it. */
+@media (max-width: 600px) {
+  :root[data-finish='soft'] .ss-record.pg-open.rc-whole > .pg-head > .pg-head-main { align-items: start; }
+  :root[data-finish='soft'] .ss-record.pg-open.rc-whole > .pg-head > .pg-head-main:has(> .ss-face) .pg-title { display: block; min-height: 0; padding-block: var(--ss-8) 0; }
+  :root[data-finish='soft'] .ss-record.pg-open.rc-whole > .pg-head > .pg-head-main:has(> .ss-face) .pg-title > h1 { display: inline; }
+  :root[data-finish='soft'] .ss-record.pg-open.rc-whole > .pg-head > .pg-head-main:has(> .ss-face) .pg-title > :not(h1) { display: inline-flex; vertical-align: middle; margin-block: calc(var(--ss-12) * -1); margin-inline-start: var(--ss-4); }
+  :root[data-finish='soft'] .ss-record.pg-open.rc-whole > .pg-head > .pg-head-main:has(> .ss-face) .pg-head-words > .pg-about { grid-column: 2; gap: 0 var(--ss-12); }
+  :root[data-finish='soft'] .ss-record.pg-open.rc-whole > .pg-head .rc-reach { margin-block: var(--ss-8) var(--ss-12); }
+}

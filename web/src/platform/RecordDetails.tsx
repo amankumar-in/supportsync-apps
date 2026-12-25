@@ -64,7 +64,7 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
     if (e.key === 'Enter' && el.tagName !== 'TEXTAREA') { e.preventDefault(); void apply(); }
   };
   return (
-    <div className="rd-edit" data-own-action onKeyDown={keys} role="group" aria-label={field.label}>
+    <div className="rd-edit" data-own-action onKeyDown={keys} role="group" aria-label={field.label} ref={(el) => { if (el && !el.dataset.led) { el.dataset.led = '1'; window.setTimeout(() => el.querySelector<HTMLElement>('input:not([type=hidden]), textarea, [contenteditable=true]')?.focus(), 0); } }}>
       <FieldInput id={`rd-${field.key}`} field={field} {...among} value={value as never} initialLabel={record._labels?.[field.key]} onChange={(v: unknown) => { setValue(v); setError(null); }} />
       {error && <p className="rd-error" role="alert">{error}</p>}
       <div><Button size="small" type="primary" loading={save.isPending} onClick={() => void apply()}>Save</Button><Button size="small" disabled={save.isPending} onClick={onClose}>Cancel</Button></div>
@@ -90,7 +90,9 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner, beside
   const { can } = useMeta(); const [all = false, setAll] = usePreference<boolean>('show_empty_fields');
   const given = sectionsOf(def, record, can).map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) }));
   // In the narrow column, how to reach it comes first: address, phone, email, website. The other facts follow in their groups; a group named like the record itself needs no title.
-  const reach = (f: FieldDef) => ['phone', 'email', 'url'].includes(f.type) || WRITTEN.includes(f.key) || f.key === 'county';
+  // Only a record that has a street, a city or a ZIP code has an address: a field named unit is elsewhere the unit of a result.
+  const placed = def.fields.some((f) => ['street', 'city', 'zip'].includes(f.key));
+  const reach = (f: FieldDef) => ['phone', 'email', 'url'].includes(f.type) || (placed && (WRITTEN.includes(f.key) || f.key === 'county'));
   const place = (f: FieldDef) => (WRITTEN.includes(f.key) ? 0 : f.key === 'county' ? 1 : 2);
   const left = beside ? [{ key: 'reach', label: 'Contact', columns: 1, fields: given.flatMap((s) => s.fields.filter(reach)).sort((a, b) => place(a) - place(b)) }, ...given.map((s) => ({ ...s, label: s.label === def.label ? '' : s.label, fields: s.fields.filter((f) => !reach(f)) }))] as typeof given : given;
   const empty = left.reduce((n, s) => n + s.fields.filter((f) => !isFilled(record, f, def.kept)).length, 0);
@@ -101,10 +103,13 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner, beside
   const value = (field: FieldDef): ReactNode => (record._masked?.includes(field.key) && (field.kind || field.display === 'masked') ? <CoveredValue field={field} object={def.key} record={record} /> : editable(field) ? <EditableValue def={def} field={field} record={record} onOwner={onOwner} /> : <FieldValue field={field} record={record} />);
   // In the narrow column an address stands as a person writes it: one line, not five facts. Each part is changed in the form.
   const part = (end: string) => left.flatMap((x) => x.fields).find((f) => f.key === end && isFilled(record, f));
-  const parts = beside && !all ? WRITTEN.map(part) : [];
+  const parts = beside && !all && placed ? WRITTEN.map(part) : [];
+  // A result and its unit are read together: "96 mg/dL".
+  const unitOf = beside && !all && !placed && isFilled(record, def.fields.find((f) => f.key === 'result' || f.key === 'value') ?? ({ key: '' } as FieldDef)) ? def.fields.find((f) => f.key === 'unit' && isFilled(record, f)) : undefined;
   const written = new Set(parts.filter((f): f is FieldDef => Boolean(f)).map((f) => f.key));
   const say = (f?: FieldDef) => (f ? String(record[f.key] ?? '') : '');
-  const address = [[say(parts[0]), say(parts[1])].filter(Boolean).join(' '), say(parts[2]), [say(parts[3]), say(parts[4])].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  // A line of the address breaks after a comma, never inside "CA 93454".
+  const address = [[say(parts[0]), say(parts[1])].filter(Boolean).join(' '), say(parts[2]), [say(parts[3]), say(parts[4])].filter(Boolean).join(' ')].filter(Boolean).map((x) => x.replace(/ /g, '\u00a0')).join(', ');
   return (
     <>
       <Collapse
@@ -118,11 +123,11 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner, beside
               size="small" layout={beside ? 'horizontal' : 'vertical'} colon={false}
               column={beside ? 1 : { xs: 1, sm: section.columns === 1 ? 1 : 2, lg: section.columns ?? 2, xl: section.columns ?? 2 }}
               items={[
-                ...section.fields.filter((f) => !written.has(f.key) || f.key === [...written][0]).map((field) => (written.has(field.key) ? { key: 'address', label: 'Address', span: 1, children: address } : {
+                ...section.fields.filter((f) => (!written.has(f.key) || f.key === [...written][0]) && f.key !== unitOf?.key).map((field) => (written.has(field.key) ? { key: 'address', label: 'Address', span: 1, children: address } : {
                   key: field.key,
                   label: field.help ? <Tooltip title={field.help}><span className="ss-help-label">{field.label}</span></Tooltip> : field.label,
-                  span: isLong(field) ? 'filled' as const : 1,
-                  children: value(field),
+                  span: isLong(field) ? 'filled' as const : 1, className: beside && isLong(field) ? 'rd-under' : undefined,
+                  children: unitOf && (field.key === 'result' || field.key === 'value') ? <span className="rd-pair">{value(field)}<span>{String(record[unitOf.key])}</span></span> : value(field),
                 })),
               ]}
             />
