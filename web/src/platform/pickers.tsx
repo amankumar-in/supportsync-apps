@@ -76,6 +76,8 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledD
   const keys = (e: KeyboardEvent<HTMLSpanElement>) => {
     if (!plain || (e.key !== 'Tab' && e.key !== 'Enter') || !(e.target instanceof HTMLInputElement)) return;
     const text = e.target.value.trim(); const typed = text ? typedDate(e.target, formats, wallNow(showTime)) ?? dayShortcut(text, wallNow(showTime)) ?? timeToday(text) : null;
+    // Enter on an emptied field takes the date out, as leaving it does.
+    if (!text && value && e.key === 'Enter' && rest.allowClear !== false && !rest.disabled && !rest.inputReadOnly) { not.set(null); take(null); return; }
     const said = typed ? refused(typed) : null; if (!said) return; e.stopPropagation(); if (e.key === 'Enter') e.preventDefault(); not.set(said, e.target);
   };
   return (<span className="ss-contents" onKeyDownCapture={keys}>
@@ -135,7 +137,9 @@ export function TimePicker({ format, onBlur, onFocus, onChange, value, status, .
       {...rest} status={not.wrong ? 'error' : status} value={value} format={formats as unknown as string} preserveInvalidOnBlur
       onFocus={(e, i) => { once.clear(); chooseAll(e); onFocus?.(e, i); }}
       // Enter says at once what is wrong, before it can send off the form around the box.
-      onKeyDown={(e, stop) => { const text = textOf(e); if (e.key === 'Enter' && text && !typedDate(e.target as HTMLInputElement, formats)) { e.preventDefault(); not.set(halfTime(text), e.target); } rest.onKeyDown?.(e, stop); }}
+      onKeyDown={(e, stop) => { const text = textOf(e); if (e.key === 'Enter' && text && !typedDate(e.target as HTMLInputElement, formats)) { e.preventDefault(); not.set(halfTime(text), e.target); }
+        // Enter on an emptied field takes the time out, as leaving it does.
+        if (e.key === 'Enter' && !text && value && rest.allowClear !== false && !rest.disabled && !rest.inputReadOnly) { once.tell(null); not.set(null); onChange?.(null, ''); } rest.onKeyDown?.(e, stop); }}
       onBlur={(e, i) => { if (!rest.disabled && !rest.inputReadOnly) { const text = textOf(e); const typed = typedDate(e.target, formats);
           if (text && !typed) not.set(halfTime(text), e.target);
           else if (!text && value && rest.allowClear === false) not.set('Enter a time.', e.target);
