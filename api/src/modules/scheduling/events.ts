@@ -471,6 +471,12 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
 
   const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
+  // A colleague who can't open the member would find no address, phone or coverage on the day. It is asked about, never refused: the booking may be what comes first.
+  const { opensRecord } = await import('../../platform/opens.js'); const asked = new Set<string>();
+  for (const c of list.filter((x) => x.kind === 'appointment')) for (const staff of c.staff_ids) for (const member of c.member_ids) {
+    if (staff === ctx.user.id || asked.has(`${staff}:${member}`)) continue; asked.add(`${staff}:${member}`);
+    if (!(await opensRecord(agencyId, staff, 'member', member))) out.push({ code: 'cannot_open', ask: true, subject_id: staff, subject_name: names[staff], message: `${names[staff] ?? 'This person'} can’t open this member. Add them to the care team on the member’s page, or choose somebody else.` });
+  }
   // Working-hours blocks kept for certain appointment types, programs or health plans: names for the messages, and the
   // member's own plan (their active primary coverage on the day).
   const limited = Object.values(working).flatMap((blocks) => blocks ?? []).filter((b) => b.block.appointment_type_ids?.length || b.block.program_ids?.length || b.block.payer_ids?.length);
