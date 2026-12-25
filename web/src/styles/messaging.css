@@ -459,7 +459,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside, .chat, .chat-thread, .notice-page) :is(.ant-btn, .ant-segmented-item-label, .ant-select, .ant-input-affix-wrapper, .dc-tool, .msg-view, .msg-quoted-toggle) { min-height: 44px; }
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside, .chat, .chat-thread) :is(.ant-btn-icon-only, .dc-tool) { min-width: 44px; }
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside) :is(.ant-segmented-item-label, .ant-select, .ant-btn, .dc-tool) { display: inline-flex; align-items: center; }
-  .notice-page .ant-btn { min-width: 44px; } .notice-page .notice-title { min-height: 44px; margin-block: -10px; }
+  .notice-page .ant-btn { min-width: 44px; } .notice-page .notice-title { min-height: 44px; padding-block: 10px; margin-block: -10px; }
   :is(.notice-email-select.ant-select, .notice-from.ant-select, .notice-field :is(.ant-select, .ant-picker)) { min-height: 44px; }
   .chat-writer textarea { min-height: 44px !important; }
   .msg-conv-title .ant-typography.msg-conv-subject .ant-typography-edit { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin-block: -10px; } .msg-conv-who a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }

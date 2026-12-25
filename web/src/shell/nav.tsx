@@ -189,10 +189,22 @@ export function buildAdmin(objects: ObjectDef[], can: (permission: string) => bo
   }).filter((g) => g.pages.length > 0);
 }
 
+/** Whoever does not manage staff presses Staff to find a colleague: the area opens the Directory, and the overview of their own counts stays under More. */
+function findColleagues(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
+  if (can('workforce.manage')) return areas;
+  return areas.map((area) => {
+    const directory = area.key === 'staff' ? area.pages.find((p) => p.path === '/workforce/staff') : undefined;
+    if (!directory) return area;
+    const pages = [{ ...directory, own: true as const }, ...area.pages.filter((p) => p !== directory).map((p) => (p.path === '/workforce' ? { ...p, own: undefined, more: true as const } : p))];
+    return { ...area, path: directory.path, pages };
+  });
+}
+
 /** The Billing area follows the work: whoever sees no charges, claims or payments finds only the grants there, under that name, if they keep them, and otherwise no such area (a list of payers alone is no work of theirs). */
 export function followWork(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
-  if (['service_line.view', 'claim.view', 'remittance.view'].some((p) => can(p))) return areas;
-  return areas.flatMap((area) => {
+  const staffed = findColleagues(areas, can);
+  if (['service_line.view', 'claim.view', 'remittance.view'].some((p) => can(p))) return staffed;
+  return staffed.flatMap((area) => {
     if (area.key !== 'billing') return area;
     // Grants are read by everybody; the area is offered to who keeps or decides them.
     const keeps = ['grants.manage', 'grants.budget', 'grants.flag_review', 'funding.manage', 'contracts.manage'].some((p) => can(p));
