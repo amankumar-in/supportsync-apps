@@ -9,6 +9,7 @@ import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { act } from '../documents/api';
 import { useMeta } from '../../lib/meta';
@@ -61,9 +62,9 @@ function useSubtasks(): Record<string, [number, number]> {
 
 const done_ = (task: TaskRow) => task.status === 'done';
 
-export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true, onAddBelow, selected, onSelect }: {
+export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, columns, canComplete = true, onAddBelow, selected, onSelect }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
-  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
+  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; /** The member and the assigned person stand in columns of their own (Attio's tasks). */ columns?: boolean; canComplete?: boolean;
   /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
   /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
 }) {
@@ -108,7 +109,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           {from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
           {priority && <span className="tk-priority-inline">{priority.label} priority</span>}
-          {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
+          {columns ? null : showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
           {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
@@ -130,6 +131,10 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}
       />}
+      {columns && !phone && <>
+        <span className="tk-col-member">{task.member_id && <Link to={`/o/member/${task.member_id}`}>{labels.member_id ?? 'Member'}</Link>}</span>
+        <span className="tk-col-person">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span>
+      </>}
       {trailing}
     </div>
   );

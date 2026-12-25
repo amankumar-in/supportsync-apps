@@ -2,9 +2,9 @@
 // tasks, in sections), the team queues I belong to with their counts (Salesforce queues; counts beside names as in
 // Epic In Basket folders), Unassigned for supervisors, and Workload for supervisors (Asana Workload). Recently deleted
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
-import { BarChartOutlined, AppstoreOutlined, CalendarOutlined, PlusOutlined, PrinterOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
+import { UserAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography, Dropdown } from 'antd';
+import { App, Button, Checkbox, Input, Modal, Popover, Select, Skeleton, Space, Tag, Dropdown } from 'antd';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useState } from 'react';
 import { TaskSummaryButton } from './Summary';
@@ -14,7 +14,7 @@ import { useMeta } from '../../lib/meta';
 import { agencyToday, formatNumber } from '../../lib/format';
 import { listEvery, useRecord } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Page } from '../../ui/Page';
+import { Nothing, Page } from '../../ui/Page';
 import { MyTasks, type MyFilter, type MyLayout, type MyShow, type MySort } from './MyTasks';
 import { Deleted, Workload } from './TaskExtras';
 import { TaskCreate } from './TaskCreate';
@@ -100,89 +100,49 @@ export function TasksPage() {
   const navigate = useNavigate(); const [first, setFirst] = useState(0); const [typed, setTyped] = useState(params.get('q') ?? '');
   useEffect(() => { const wait = window.setTimeout(() => { if ((params.get('q') ?? '') !== typed.trim()) set({ q: typed.trim() || null }); }, 300); return () => window.clearTimeout(wait); }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
   const lists = [{ key: 'my', name: 'My tasks', count: queues.data?.mine.open }, ...(queues.data?.queues ?? []).map((q) => ({ key: `queue:${q.id}`, name: q.name, count: q.open || undefined })), supervisor && { key: 'unassigned', name: 'Unassigned', count: queues.data?.unassigned || undefined }, supervisor && { key: 'workload', name: 'Workload' }, { key: 'deleted', name: 'Recently deleted' }, !['my', 'queue', 'unassigned', 'workload', 'deleted'].includes(view) && { key: view, name: title }];
-  const phoneHead = (
+  // One bar (the shared list bar): the lists are one drop-down where the title stands, then search and the tools; what starts work stands with New task.
+  const layouts = ['list', 'board', 'calendar', 'timeline'] as const;
+  const others = [{ key: 'all', name: 'Search all tasks' }, supervisor && can('setup.customize') && { key: 'new-queue', name: 'New queue' }];
+  const openList = (key: string) => (key === 'all' ? navigate('/o/task') : key === 'new-queue' ? navigate('/o/task_queue') : go(key === 'my' ? {} : key.startsWith('queue:') ? { view: 'queue', queue: key.slice(6) } : { view: key }));
+  const filterButton = <Popover trigger="click" placement="bottomLeft" content={filterBox}><Button type="text" icon={<Icon name="filter" />} className={filtered ? 'ls-on' : undefined} aria-label="Filter">{!phone && 'Filter'}{filtered > 0 && <b>{filtered}</b>}</Button></Popover>;
+  const head = (
     <>
       <ListHead title={title} about={view === 'member' && member ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
-        view={<ViewSwitch label="List" views={lists} value={view === 'queue' ? `queue:${queueId}` : view === 'person' ? 'workload' : view} onChange={(key) => go(key === 'my' ? {} : key.startsWith('queue:') ? { view: 'queue', queue: key.slice(6) } : { view: key })} />}
+        view={<ViewSwitch label="List" views={[...lists, ...others]} value={view === 'queue' ? `queue:${queueId}` : view === 'person' ? 'workload' : view} onChange={openList} />}
         actions={<>
-          {view === 'my' && <MoreActions items={[
-            ...(['list', 'board', 'calendar', 'timeline'] as const).filter((l) => l !== layout).map((l) => ({ key: `layout-${l}`, label: `Show as a ${l}`, onClick: () => set({ layout: l === 'list' ? null : l }) })),
+          {view === 'my' && phone && <MoreActions items={[
+            ...layouts.filter((l) => l !== layout).map((l) => ({ key: `layout-${l}`, label: `Show as a ${l}`, onClick: () => set({ layout: l === 'list' ? null : l }) })),
             dueNow.length > 0 && !run ? { key: 'run', label: `Start queue (${formatNumber(dueNow.length)})`, onClick: () => start(dueNow) } : null,
             dueNow.length > 0 ? { key: 'first', label: 'What needs me first', onClick: () => setFirst(first + 1) } : null,
-            layout === 'list' && view === 'my' ? { key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange sections and tasks', onClick: () => setArranging(!arranging) } : null,
+            layout === 'list' ? { key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange sections and tasks', onClick: () => setArranging(!arranging) } : null,
             layout === 'list' ? { key: 'select', label: selecting ? 'Stop selecting' : 'Select tasks', onClick: () => setSelecting(!selecting) } : null,
-            { key: 'all', label: 'Search all tasks', onClick: () => navigate('/o/task') },
             can('feature.print') ? { key: 'print', label: 'Print', onClick: () => window.print() } : null,
           ]} />}
+          {!phone && !['workload', 'deleted'].includes(view) && <MoreActions items={[
+            view === 'my' && layout === 'list' ? { key: 'select', label: selecting ? 'Stop selecting' : 'Select tasks', onClick: () => setSelecting(!selecting) } : null,
+            can('feature.print') ? { key: 'print', label: 'Print', onClick: () => window.print() } : null,
+          ]} />}
+          {!phone && view === 'my' && dueNow.length > 0 && <TaskSummaryButton purpose="first" />}
+          {!phone && view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({formatNumber(dueNow.length)})</Button>}
           {can('task.create') && <NewButton words="New task" onClick={() => setCreating(true)} />}
         </>}>
-        {view === 'my' && <><ListSearch what="tasks" value={typed} onChange={setTyped} /><Popover trigger="click" placement="bottomLeft" content={filterBox}><Button type="text" icon={<Icon name="filter" />} className={filtered ? 'ls-on' : undefined} aria-label="Filter">{filtered > 0 && <b>{filtered}</b>}</Button></Popover></>}
+        {view === 'my' && <>
+          <ListSearch what="tasks" value={typed} onChange={setTyped} />
+          {filterButton}
+          {!phone && showSelect}
+          {!phone && sortSelect}
+          {!phone && groupSelect}
+          {!phone && <Select value={layout} onChange={(v) => set({ layout: v === 'list' ? null : v })} aria-label="View" variant="borderless" popupMatchSelectWidth={false} options={layouts.map((l) => ({ value: l, label: l[0]!.toUpperCase() + l.slice(1) }))} />}
+        </>}
       </ListHead>
-      {view === 'my' && <TaskSummaryButton purpose="first" asked={first} />}
+      {view === 'my' && phone && <TaskSummaryButton purpose="first" asked={first} />}
     </>
   );
   return (
-    <Page className={phone ? `tk-page ss-list ls-led tk-phone${arranging ? ' is-arranging' : ''}` : 'tk-page'}>
-      {phone ? phoneHead : <>
-      <Head
-        title={title}
-        about={view === 'member' && member ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
-        actions={(
-          <>
-            {view === 'my' && <Segmented value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="View"
-              options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }, { value: 'timeline', icon: <BarChartOutlined />, label: 'Timeline', className: 'tk-cal-option' }]} />}
-            {view === 'my' && dueNow.length > 0 && <TaskSummaryButton purpose="first" />}
-            {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({formatNumber(dueNow.length)})</Button>}
-            {can('feature.print') && !['workload', 'deleted'].includes(view) && <Button icon={<PrinterOutlined />} aria-label="Print" onClick={() => window.print()} />}
-            {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
-          </>
-        )}
-      />
+    <Page className={`tk-page ss-list ls-led${phone ? ` tk-phone${arranging ? ' is-arranging' : ''}` : ''}`}>
+      {head}
       <h2 className="tk-print-title">{title}</h2>
-      {view === 'my' && (
-        <div className="ss-list-toolbar tk-filterbar">
-          {showSelect}
-          {sortSelect}
-          {groupSelect}
-          <ListSearch what="tasks" value={typed} onChange={setTyped} />
-          <Popover trigger="click" placement="bottomLeft" content={filterBox}>
-            <Button type="text" icon={<Icon name="filter" />} className={filtered ? 'ls-on' : undefined}>Filter{filtered > 0 && <b>{filtered}</b>}</Button>
-          </Popover>
-          {layout === 'list' && <Button type="text" onClick={() => setSelecting(!selecting)} aria-pressed={selecting} className={selecting ? 'ls-on' : undefined}>Select</Button>}
-        </div>
-      )}
-      </>}
       <div className="tk-layout">
-        <nav className="tk-views" aria-label="Task lists">
-          <div className="tk-view-group">
-            <button type="button" className={`tk-view${view === 'my' ? ' is-on' : ''}`} onClick={() => go({})} aria-current={view === 'my' ? 'page' : undefined}>
-              <span>My tasks</span>{queues.data ? <span className="tk-count">{queues.data.mine.open}</span> : null}
-            </button>
-          </div>
-          {(queues.data?.queues.length || supervisor) ? (
-            <div className="tk-view-group" role="group" aria-label="Team queues">
-              <Typography.Text type="secondary" className="tk-view-title">Team queues</Typography.Text>
-              {queues.data?.queues.map((q) => (
-                <button key={q.id} type="button" className={`tk-view${view === 'queue' && queueId === q.id ? ' is-on' : ''}`} onClick={() => go({ view: 'queue', queue: q.id })} aria-current={view === 'queue' && queueId === q.id ? 'page' : undefined}>
-                  <span>{q.name}</span>{q.open ? <span className="tk-count">{q.open}</span> : null}
-                </button>
-              ))}
-              {supervisor && (
-                <button type="button" className={`tk-view${view === 'unassigned' ? ' is-on' : ''}`} onClick={() => go({ view: 'unassigned' })} aria-current={view === 'unassigned' ? 'page' : undefined}>
-                  <span>Unassigned</span>{queues.data?.unassigned ? <span className="tk-count">{queues.data.unassigned}</span> : null}
-                </button>
-              )}
-              {!queues.data?.queues.length && supervisor && <Typography.Text type="secondary" className="tk-view-note">No team queues. {can('setup.customize') && <Link to="/o/task_queue">New queue</Link>}</Typography.Text>}
-            </div>
-          ) : null}
-          {supervisor && (
-            <div className="tk-view-group">
-              <button type="button" className={`tk-view${view === 'workload' || view === 'person' ? ' is-on' : ''}`} onClick={() => go({ view: 'workload' })} aria-current={view === 'workload' ? 'page' : undefined}><span>Workload</span></button>
-            </div>
-          )}
-          <Link className="tk-view tk-view-minor" to="/o/task"><span>Search all tasks</span></Link>
-          <button type="button" className={`tk-view tk-view-minor${view === 'deleted' ? ' is-on' : ''}`} onClick={() => go({ view: 'deleted' })} aria-current={view === 'deleted' ? 'page' : undefined}><span>Recently deleted</span></button>
-        </nav>
         <section className="tk-content">
           {view === 'my' ? <MyTasks layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={openId} onOpen={(id) => open(id)} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />
             : view === 'queue' && queueId ? <QueueList filter={{ field: 'queue_id', op: 'eq', value: queueId }} label={queue?.name ?? 'queue'} canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />

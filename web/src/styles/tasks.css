@@ -1,5 +1,5 @@
 /* Tasks. Tokens only. */
-.tk-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }
+.tk-layout { display: block; }
 .tk-views { display: grid; gap: 16px; position: sticky; top: 72px; align-content: start; }
 .tk-view-group { display: grid; gap: 2px; }
 .tk-view-title { padding: 0 12px 4px; font-size: 12px; font-weight: 600; }
@@ -124,7 +124,6 @@
 .tk-repeat { display: grid; gap: 10px; max-width: 320px; }
 .tk-weekdays { display: flex; gap: 4px; }
 @media (min-width: 992px) and (max-width: 1199px) {
-  .tk-layout { grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
   .tk-row { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(160px, 1fr) 92px 120px; }
   .tk-row .tk-priority-cell { display: none; }
 }
@@ -364,3 +363,22 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-detail .pg-notice li:has(.pg-notice-do) { flex-wrap: wrap; }
 .tk-detail .pg-notice li:has(.pg-notice-do) > div:first-of-type { flex: 1 1 80%; }
 .tk-detail .pg-notice-do { padding-inline-start: 28px; }
+
+/* My tasks on a wide screen (Attio's): one list across the page, with due day, member and assigned person in columns. */
+@media (min-width: 601px) {
+  .tk-cols .tk-row.tk-row-my { grid-template-columns: var(--ant-control-height) minmax(14rem, 1fr) 6rem 6.5rem minmax(5rem, 10rem) minmax(6rem, 9rem) 2rem; }
+  .tk-cols .tk-row.tk-row-my:has(> .tk-select), .tk-cols .tk-row.tk-heads.is-selecting { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(14rem, 1fr) 6rem 6.5rem minmax(5rem, 10rem) minmax(6rem, 9rem) 2rem; }
+  .tk-row.tk-heads { min-height: var(--ss-32); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); border-bottom: 1px solid var(--ant-color-border-secondary); }
+  .tk-row.tk-heads:hover { background: none; }
+  .tk-col-member, .tk-col-person { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tk-empty-line { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-4) var(--ss-12); }
+  .tk-empty-line > .tk-section-name { flex: none; width: 10rem; font-weight: 600; }
+  .tk-empty-line > .tk-inline-add { flex: 1; padding-inline-start: 0; }
+}
+/* A narrower desktop gives the name the room of the priority, which the task itself still says. */
+@media (min-width: 601px) and (max-width: 1280px) {
+  .tk-cols .tk-row .tk-priority-cell { display: none; }
+  .tk-cols .tk-row.tk-row-my { grid-template-columns: var(--ant-control-height) minmax(12rem, 1fr) 6.5rem minmax(5rem, 9rem) minmax(6rem, 8rem) 2rem; }
+  .tk-cols .tk-row.tk-row-my:has(> .tk-select), .tk-cols .tk-row.tk-heads.is-selecting { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(12rem, 1fr) 6.5rem minmax(5rem, 9rem) minmax(6rem, 8rem) 2rem; }
+}
+.ss-list-toolbar .tk-filter-sm.ant-select { min-width: 0; }
