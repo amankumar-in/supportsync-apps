@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { useNavigate } from 'react-router';
 import { CheckInDialog } from './CheckInDialog';
 import { useMeta } from '../../lib/meta';
-import { calendarApi, ConflictError, errorText, EVENTS_KEY, useBootstrap, useRefreshCalendar, type WriteExtra } from './api';
+import { calendarApi, ConflictError, errorText, EVENTS_KEY, openedAs, useBootstrap, useRefreshCalendar, type WriteExtra } from './api';
 import { timeRange, whenText, shortDate, dayOf } from './time';
 import type { ActionResult, CalEvent, EventsResult, Scope, WaitlistMatch, Warning } from './types';
 import { SlotOfferModal, type OpenSlot } from './SlotOffer';
@@ -159,7 +159,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
       scope = answer.scope; notify = answer.notify;
     }
     return run({
-      request: (extra) => calendarApi.move(event.instance_id, { ...change }, { ...extra, scope, notify, version: event.version }),
+      request: (extra) => calendarApi.move(event.instance_id, { ...change }, { ...extra, scope, notify, ...openedAs(event, { ...change }) }),
       optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? patched : e)),
       done: options.what ?? (change.staff_id !== undefined && change.start_at === undefined ? 'Reassigned' : 'Moved'),
     });

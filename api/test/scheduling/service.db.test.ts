@@ -269,6 +269,34 @@ describe.skipIf(!url)('scheduling with a database', () => {
     await db.query(`delete from o_note where id = any($1::uuid[])`, [[noteId, l.note_id, q.note_id, ahead.id, m.note_id]]); await db.query(`delete from o_calendar_event where id = any($1::uuid[])`, [[one, late, quiet, missed]]); setNow('2027-02-25T18:00:00Z');
   });
 
+  it('an open note takes in the end of its visit by itself, and nothing that was typed is lost', async () => {
+    const memberId = (await make('member', { first_name: 'Zztest', last_name: 'Open', date_of_birth: '1980-02-02', care_manager_id: ana.user.id })).id; const notes = await import('../../src/modules/clinical/notes.js'); const { runAction } = await import('../../src/platform/actions.js');
+    const id = String((await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', appointment_type_id: typeId, member_id: memberId, start_at: at(15, 10), end_at: at(15, 11), location_type: 'phone' }, { override_reason: 'Test' })).event!.id);
+    setNow(at(15, 10, 1)); const noteId = String((await runAction(ana, 'start_visit', { event_id: id }) as any).note_id); const words = (text: string) => [{ field: 'narrative', doc: [{ type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'bold' }] }] }] }] as never;
+    const page = (await notes.saveDraft(ana, noteId, {}, { parts: words('ZZTEST first words') })).note; const version = new Date(page.updated_at).toISOString(); const was = { narrative: page.narrative };
+    // The front desk ends it while the note is open and something is typed.
+    setNow(at(15, 10, 30)); await actions.changeStatus(admin, id, 'complete'); const { runAction: run } = await import('../../src/platform/actions.js'); const pen = await run(ana, 'hold_pen', { object: 'note', record_id: noteId, tab: 'zztest-window' }) as { mine: boolean; version: string }; expect(pen.mine).toBe(true); expect(Date.parse(pen.version)).toBeGreaterThan(Date.parse(version));
+    const saved = await notes.saveDraft(ana, noteId, {}, { parts: words('ZZTEST first words and more'), version, was }); expect({ ...saved.note, end_time: String(saved.note.end_time).slice(0, 5) }).toMatchObject({ narrative: 'ZZTEST first words and more', end_time: '10:30', duration_minutes: 29 });
+    // Added by a session meanwhile: it stands under the typed words, also in their kept form.
+    await engine.updateRecord(ana, 'note', noteId, { narrative: 'ZZTEST first words and more\n\nZZTEST from the session' }, { system: true });
+    const both = await notes.saveDraft(ana, noteId, {}, { parts: words('ZZTEST first words and more, typed on'), version, was: { narrative: 'ZZTEST first words and more' } }); expect(both.note.narrative).toBe('ZZTEST first words and more, typed on\n\nZZTEST from the session'); expect(Object.keys((await notes.getNote(ana, noteId)).words.parts)).toEqual([`note:${noteId}:narrative`]);
+    // A typed end stays when the visit says another one, and the length follows it.
+    const typed = await notes.saveDraft(ana, noteId, { end_time: '10:25' }, { version, was: { end_time: null } }); expect({ end: String(typed.note.end_time).slice(0, 5), minutes: typed.note.duration_minutes }).toEqual({ end: '10:25', minutes: 24 });
+    // The same words changed twice is the one thing a person decides, and nothing is saved over.
+    await engine.updateRecord(ana, 'note', noteId, { narrative: 'ZZTEST other words' }, { system: true }); await expect(notes.saveDraft(ana, noteId, { narrative: 'ZZTEST mine' }, { version, was: { narrative: 'ZZTEST before' } })).rejects.toMatchObject({ statusCode: 409 }); expect((await engine.getRecord(ana, 'note', noteId)).narrative).toBe('ZZTEST other words');
+    setNow(at(15, 11)); await notes.signNote(ana, noteId); await db.query(`delete from o_calendar_event where id = $1`, [id]); await db.query(`delete from o_note where id = $1`, [noteId]); setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('an open calendar entry can be saved after a reminder or a note changed it, but not over somebody’s new time', async () => {
+    const event = (await actions.createEvent(ana, { kind: 'appointment', title: 'ZZTEST Open entry', appointment_type_id: typeId, member_id: memberId, start_at: at(16, 10), end_at: at(16, 11), location_type: 'phone' }, { override_reason: 'Test' })).event! as Record<string, any>; const id = String(event.id); const version = String(event.version);
+    await new Promise((r) => setTimeout(r, 5)); await engine.updateRecord(ana, 'calendar_event', id, { confirmation_status: 'confirmed' }, { system: true });
+    await actions.updateEvent(ana, id, { title: 'ZZTEST New title', start_at: event.start_at, end_at: event.end_at }, { version, was: { title: event.title, start_at: event.start_at, end_at: event.end_at } }); await actions.updateEvent(ana, id, { start_at: at(16, 12), end_at: at(16, 13) }, { notify: false, override_reason: 'Test' });
+    // The form still holds the old time but the person did not touch it: the new one stays.
+    await actions.updateEvent(ana, id, { description: 'ZZTEST bring papers', start_at: event.start_at, end_at: event.end_at }, { version, was: { description: null, start_at: event.start_at, end_at: event.end_at } }); const [row] = await db.query<any>(`select title, description, start_at from o_calendar_event where id = $1`, [id]); expect(row).toMatchObject({ title: 'ZZTEST New title', description: 'ZZTEST bring papers' }); expect(row.start_at.toISOString()).toBe(at(16, 12));
+    await expect(actions.updateEvent(ana, id, { title: 'ZZTEST Stale' }, { version, was: { title: 'ZZTEST Open entry' } })).rejects.toThrow(/Someone else changed title/); await expect(actions.rescheduleEvent(ana, id, { start_at: at(16, 15), version, was: { start_at: event.start_at, staff_id: event.staff_id } })).rejects.toThrow(/moved this appointment/);
+    await db.query(`delete from o_calendar_event where id = $1`, [id]);
+  });
+
   it('a shared appointment has one note for each member, found again and never made twice', async () => {
     const other = String((await make('member', { first_name: 'Zztest', last_name: 'Second', date_of_birth: '1975-02-03', status: 'active' })).id); await make('episode', { member_id: other, program_id: (await make('program', { name: 'ZZTEST Family program', type: 'other', status: 'active' })).id, stage: 'enrolled', care_manager_id: ana.user.id });
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Family visit', appointment_type_id: typeId, member_id: memberId, member_ids: [other], start_at: at(5, 14), end_at: at(5, 15), location_type: 'member_home', override_reason: 'Test' }, { override_reason: 'Test' }); const id = String(visit.event!.id);

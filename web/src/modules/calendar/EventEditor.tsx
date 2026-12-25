@@ -12,7 +12,7 @@ import { RichTextEditor } from '../../lib/richtext';
 import { uploadFile } from '../documents/api';
 import { act } from '../cards/data';
 import { isLocked, isRepeating, useCalActions } from './actions';
-import { calendarApi, errorText, fetchEvent, useCalContext, useFreeBusy } from './api';
+import { calendarApi, errorText, fetchEvent, openedAs, useCalContext, useFreeBusy } from './api';
 import { cv, cx } from './dyncss';
 import type { EditorTarget } from './host';
 import { buildRule, describe, parseRule, presets, BYDAY, type Rule } from './recurrence';
@@ -229,7 +229,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       if (scope === 'this') delete changed.rrule;
       const result = await actions.run({
         request: (extra) => (event
-          ? calendarApi.update(event.instance_id, changed, { ...extra, scope, version: event.version, notify, ...(notifyNote ? { notify_note: notifyNote } as never : {}) })
+          ? calendarApi.update(event.instance_id, changed, { ...extra, scope, ...openedAs(event, changed), notify, ...(notifyNote ? { notify_note: notifyNote } as never : {}) })
           : calendarApi.create(body, { ...extra, notify })),
         done: event ? 'Saved' : `${KINDS.find((k) => k.value === v.kind)?.label ?? 'Entry'} saved`,
         canSkip: !event && Boolean(v.rrule),

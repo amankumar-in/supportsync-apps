@@ -18,7 +18,7 @@ registerDdl(`create table if not exists writing_pen (agency_id uuid not null ref
 /** Quiet for this long, the pen is free. The screen says it is still there every 15 seconds. */
 export const PEN_SECONDS = 45;
 const OBJECTS = ['note', 'care_plan', 'form_response', 'plan_form', 'case_closing', 'form_definition'] as const;
-export interface Pen { mine: boolean; holder: { id: string; name: string; since: string } | null }
+export interface Pen { mine: boolean; holder: { id: string; name: string; since: string } | null; /** When the draft was last saved, by whomever: the open page takes in what came from elsewhere, such as the end of the visit. */ version: string | null }
 
 const input = {
   object: z.enum(OBJECTS).describe('Kind of draft: a note, a care plan, a form or assessment, a plan’s own form, a case closing or a form being built.'), record_id: z.uuid().describe('The draft.'),
@@ -39,7 +39,7 @@ defineAction({
   input: z.object({ ...input, take: z.boolean().optional().describe('True to take the pen from the person who holds it.') }),
   run: async (ctx, i): Promise<Pen> => {
     // Reading the draft is checked by the record itself; writing needs the right to edit it.
-    const { record, edit, kind } = await documentOf(ctx, i.object, i.record_id); const at = now();
+    const { record, edit, kind } = await documentOf(ctx, i.object, i.record_id); const at = now(); const version = i.object === 'case_closing' || !record.updated_at ? null : new Date(record.updated_at).toISOString();
     if (ctx.can(edit)) {
       const before = i.take ? await holderOf(ctx, i.object, i.record_id) : null;
       const [mine] = await query(`insert into writing_pen (agency_id, object, record_id, user_id, user_name, tab, taken_at, seen_at) values ($1, $2, $3, $4, $5, $6, $7, $7)
@@ -47,9 +47,9 @@ defineAction({
         where (writing_pen.user_id = excluded.user_id and writing_pen.tab = excluded.tab) or writing_pen.seen_at <= $8 or $9 returning 1`, [ctx.agency.id, i.object, i.record_id, ctx.user.id, ctx.user.name, i.tab, at, free(), i.take === true]);
       // Taking the pen from another person is part of the record's history.
       if (mine && before && before.user_id !== ctx.user.id) await logEvent(ctx, kind, record, 'update', `Took over writing from ${before.user_name}`);
-      if (mine) return { mine: true, holder: null };
+      if (mine) return { mine: true, holder: null, version };
     }
-    const h = await holderOf(ctx, i.object, i.record_id); return { mine: false, holder: h ? { id: h.user_id, name: h.user_name, since: new Date(h.taken_at).toISOString() } : null };
+    const h = await holderOf(ctx, i.object, i.record_id); return { mine: false, holder: h ? { id: h.user_id, name: h.user_name, since: new Date(h.taken_at).toISOString() } : null, version };
   },
 });
 defineAction({

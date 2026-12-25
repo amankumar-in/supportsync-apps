@@ -159,7 +159,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => forms.getResponse(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => {
-    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional(), answerSource: z.enum(['in_person', 'phone', 'video', 'paper']).nullish(), confirmed: z.array(z.string().max(120)).max(400).optional() }).parse(request.body);
+    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional(), was: answers.optional(), answerSource: z.enum(['in_person', 'phone', 'video', 'paper']).nullish(), confirmed: z.array(z.string().max(120)).max(400).optional() }).parse(request.body);
     return forms.saveResponse(await requireMember(request), id.parse(request.params).id, body.answers, body);
   });
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/complete', async (request) => forms.completeResponse(await requireMember(request), id.parse(request.params).id, ...(({ answers: a, unanswered: u }) => [a, u] as const)(z.object({ answers: answers.optional(), unanswered: z.array(z.object({ field: z.string().max(120), state: z.enum(['declined', 'not_asked']), reason: z.string().trim().max(500).nullish() })).max(400).default([]) }).parse(request.body ?? {}))));
@@ -206,7 +206,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/notes/copy-forward', async (request, reply) => reply.code(201).send(await notes.copyForwardNote(await requireMember(request), z.object({ memberId: z.uuid(), fromNoteId: z.uuid().optional(), serviceDate: day.optional() }).parse(request.body))));
   app.get<{ Params: { id: string } }>('/api/clinical/notes/:id', async (request) => notes.getNote(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/notes/:id/draft', async (request) => {
-    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional(), tab: z.string().max(64).optional(), parts: z.array(NotePart).max(80).optional() }).parse(request.body);
+    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), was: z.record(z.string(), z.unknown()).optional(), keepVersion: z.boolean().optional(), tab: z.string().max(64).optional(), parts: z.array(NotePart).max(80).optional() }).parse(request.body);
     const ctx = await requireMember(request); const noteId = id.parse(request.params).id; await requirePen(ctx, 'note', noteId, body.tab);
     return notes.saveDraft(ctx, noteId, body.patch, body);
   });

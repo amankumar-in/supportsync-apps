@@ -21,7 +21,7 @@ describe.skipIf(!url)('one person writes a draft at a time', () => {
   afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
   it('gives the pen to the first, shows the second who is writing, and hands it over when asked', async () => {
-    expect(await hold(ana, A)).toEqual({ mine: true, holder: null }); expect(await hold(ben, B)).toMatchObject({ mine: false, holder: { id: ana.user.id, name: 'ZZTEST Ana Rios' } });
+    expect(await hold(ana, A)).toEqual({ mine: true, holder: null, version: new Date(note.updated_at as string).toISOString() }); expect(await hold(ben, B)).toMatchObject({ mine: false, holder: { id: ana.user.id, name: 'ZZTEST Ana Rios' } });
     // The same person in a second window does not write over the first either.
     expect((await hold(ana, 'window-ana-2')).mine).toBe(false);
     expect((await hold(ben, B, true)).mine).toBe(true); expect(await hold(ana, A)).toMatchObject({ mine: false, holder: { name: 'ZZTEST Ben Cole' } });

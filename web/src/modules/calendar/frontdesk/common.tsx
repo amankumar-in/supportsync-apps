@@ -11,7 +11,7 @@ import { useRowOpens, type RowOpens } from '../../../platform/DataTable';
 import { Link } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { useCalActions } from '../actions';
-import { calendarApi, useCalContext } from '../api';
+import { calendarApi, openedAs, useCalContext } from '../api';
 import { useCalHost } from '../host';
 import { ColorDot, DayPicker, StaffSelect, TimeSelect } from '../shared';
 import { dayOf, durationText, instantAt, minuteOf, minutesBetween, shortDate, timeOf, timeRange, today, type Day, type TimeFormat, zoneLabel } from '../time';
@@ -176,7 +176,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
     const result = await actions.run({
       request: (extra) => calendarApi.reschedule(event.instance_id, {
         start_at: start.toISOString(), end_at: end.toISOString(), ...(staff && staff !== event.staff_id ? { staff_id: staff } : {}), reason: reason ?? null, rescheduled_by: askedBy, notify,
-        override_reason: extra.override_reason ?? null, version: event.version,
+        override_reason: extra.override_reason ?? null, ...openedAs(event, { start_at: 0, staff_id: 0 }),
       }),
       done: proposing ? 'New time proposed' : 'Rescheduled',
     });

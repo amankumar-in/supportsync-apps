@@ -11,7 +11,7 @@ import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { useRecords } from '../../../lib/records';
+import { basedOn, useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { RecordForm } from '../../../platform/RecordForm';
 import { Loading, useActions, usePick, useRefreshOnSave } from './helpers';
@@ -170,7 +170,7 @@ function StepsDialog({ template, onClose, onDone }: { template: RecordRow; onClo
       onOk={() => void form.validateFields().then(async (v) => {
         setBusy(true);
         const items = (v.items ?? []).map((s) => ({ title: s.title.trim(), owner: s.owner, due_days: Number(s.due_days) || 0, ...(s.access_removal ? { access_removal: true } : {}), ...(s.details?.trim() ? { details: s.details.trim() } : {}) }));
-        const ok = await act.save(() => api(`/api/o/staff_checklist_template/${template.id}`, { method: 'PATCH', json: { items, _version: template.updated_at } }), 'Items saved');
+        const ok = await act.save(() => api(`/api/o/staff_checklist_template/${template.id}`, { method: 'PATCH', json: basedOn(template, { items }) }), 'Items saved');
         setBusy(false);
         if (ok) { onDone(); onClose(); }
       }).catch(() => null)}>
