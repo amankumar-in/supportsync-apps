@@ -110,7 +110,7 @@ export function EventEditor({ target, onClose }: { target: EditorTarget; onClose
   }, [boot, loaded, target, tz]);
 
   const body = loadError ? <Alert type="error" showIcon title="Could not open this entry" description={errorText(loadError)} /> : !initial ? <Skeleton active paragraph={{ rows: 10 }} /> : (
-    <EditorForm initial={initial} event={isEdit ? loaded?.event ?? null : null} duplicateOf={'duplicate' in target && target.duplicate ? loaded?.event ?? null : null} startTab={'draft' in target && ((target.draft as Record<string, unknown>)._tab === 'find' || target.tab === 'find') ? 'find' : 'details'} memberLabel={'draft' in target ? (target.draft as Record<string, unknown>)._memberName as string | undefined : undefined} onClose={onClose} />
+    <EditorForm initial={initial} event={isEdit ? loaded?.event ?? null : null} duplicateOf={'duplicate' in target && target.duplicate ? loaded?.event ?? null : null} noTime={'draft' in target && !(target.draft as Record<string, unknown>).start_at && !(target.draft as Record<string, unknown>).all_day} startTab={'draft' in target && ((target.draft as Record<string, unknown>)._tab === 'find' || target.tab === 'find') ? 'find' : 'details'} memberLabel={'draft' in target ? (target.draft as Record<string, unknown>)._memberName as string | undefined : undefined} onClose={onClose} />
   );
   return (
     <Drawer open placement="right" size={screens.lg ? 860 : screens.md ? '90%' : '100%'} closable={false} onClose={() => document.dispatchEvent(new CustomEvent('cal-editor-close'))} destroyOnHidden className="cal-editor-drawer" title={null}>
@@ -119,7 +119,7 @@ export function EventEditor({ target, onClose }: { target: EditorTarget; onClose
   );
 }
 
-function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClose }: { initial: Values; event: CalEvent | null; duplicateOf: CalEvent | null; startTab: 'details' | 'find'; memberLabel?: string; onClose: () => void }) {
+function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel, onClose }: { initial: Values; event: CalEvent | null; duplicateOf: CalEvent | null; startTab: 'details' | 'find'; noTime?: boolean; memberLabel?: string; onClose: () => void }) {
   const { boot, tz, format, typeById, calendarById } = useCalContext();
   const { picklist, can } = useMeta();
   const actions = useCalActions();
@@ -283,7 +283,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const staffGuests = v.attendees.filter((a) => a.type === 'staff').map((a) => a.user_id!).filter(Boolean);
   // Each colleague on a visit can have a role (the person the visit is "with" leads it).
   const staffRoles = (picklist('appointment_staff_role')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
-  const warnings = conflicts.data?.warnings ?? [];
+  // An entry opened without a time stands at the next half hour, which nobody chose: nothing is said against that time until the person picks one. The save still asks.
+  const unchosen = Boolean(noTime) && v.start_day === initial.start_day && v.start_min === initial.start_min;
+  const warnings = unchosen ? [] : conflicts.data?.warnings ?? [];
   const hasMemberOrGuests = Boolean(v.member_id) || v.attendees.length > 0;
 
   const details = (

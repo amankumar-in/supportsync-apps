@@ -124,11 +124,11 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const object = objectProp ?? params.object!;
   const id = params.id!;
   const [searchParams, setSearchParams] = useSearchParams();
-  // Without a tab in the address the page opens on the one this person used last for this kind of record.
-  const [kept, keep] = usePreference<string>(`tab:${object}`); const asked = searchParams.get('tab'); const [lastTab, lastSub] = asked ? [] : (kept ?? '').split('|');
+  // Without a tab in the address a record opens on its first tab, where the next step stands. Only coming back to the same record opens the tab used last.
+  const [kept, keep] = usePreference<string>(`tab:${object}`); const asked = searchParams.get('tab'); const [lastId, lastTab, lastSub] = asked ? [] : (kept ?? '').split('|'); const same = lastId === id;
   // A link to a part of the Case tab (workflow steps: …#authorization) opens that tab, not the one used last.
   const { hash } = useLocation(); const anchored = hash === '#authorization' || hash === '#plan-forms' ? 'case' : null;
-  const tabKey = asked ?? anchored ?? (lastTab || null); const sub = searchParams.get('sub') ?? (lastSub || null);
+  const tabKey = asked ?? anchored ?? ((same && lastTab) || null); const sub = searchParams.get('sub') ?? ((same && lastSub) || null);
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
   const { message, modal } = App.useApp(); const undo = useUndo();
@@ -257,7 +257,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
         <GroupedTabs
           object={object} tabKey={tabKey} subKey={sub}
-          onChange={(tab, sub) => { keep(`${tab ?? ''}|${sub ?? ''}`); const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
+          onChange={(tab, sub) => { keep(`${id}|${tab ?? ''}|${sub ?? ''}`); const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
             { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
             ...(extra.tabs ?? []).filter((t) => !leftOut.includes(String(t.key))),

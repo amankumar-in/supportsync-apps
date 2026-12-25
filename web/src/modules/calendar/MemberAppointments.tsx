@@ -58,7 +58,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
         <StatLine items={[{ label: 'completed', value: data!.counts.completed }, { label: 'no-shows', value: data!.counts.no_show, tone: 'warn' as const }, { label: data!.counts.late_cancel ? `canceled (${data!.counts.late_cancel} late)` : 'canceled', value: data!.counts.cancelled }].filter((x) => x.value > 0)} />
         <span className="ss-toolbar-spacer" />
         <Segmented value={which} onChange={(w) => setWhich(w as 'upcoming' | 'past')} options={[{ value: 'upcoming', label: `Upcoming (${data!.upcoming.length})` }, { value: 'past', label: `Past (${data!.past.length})` }]} />
-        {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: only ?? undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
+        {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', _tab: 'find', member_id: memberId, episode_id: only ?? undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
       </Space>
       <DataTable opens={{ run: (e) => host.showEvent(e) }}
         size="small" rowKey="instance_id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 720 }}
@@ -90,5 +90,5 @@ export function BookAppointment({ memberId }: { memberId: string }) {
 }
 function Book({ memberId }: { memberId: string }) {
   const host = useCalHost();
-  return <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId })}>Book appointment</Button>;
+  return <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'appointment', _tab: 'find', member_id: memberId })}>Book appointment</Button>;
 }
