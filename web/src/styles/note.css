@@ -100,3 +100,7 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 .nt-aside.pg-side { grid-template-columns: minmax(0, 1fr); align-content: start; }
 @media (max-width: 900px) { .dc.has-margin.nt-group .dc-cols { grid-template-columns: minmax(0, 1fr); } .nt-aside { order: -1; } }
 @media (max-width: 600px) { .nt-three { grid-template-columns: minmax(0, 1fr); } }
+
+/* The note as a part of another page (the visit): its state and its actions in one row, where its own page has the head. */
+.nt-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
+.nt-in-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-left: auto; }
