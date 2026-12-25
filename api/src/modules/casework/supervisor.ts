@@ -9,6 +9,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { caseCounts, NO_CASES, OPEN_CASE } from '../workforce/caseloads.js';
+import { rowsToFixSql } from '../exchange/keys.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { ECM_TYPES } from './program-rules.js';
 import { authEndingSql, caseOfAuthSql, contactsSql, noContactSql } from './standing.js';
@@ -100,9 +101,9 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
                 where s.agency_id = $1 and s.due_date is not null and s.due_date <= $6::date and (s.status in ('available','in_progress','blocked') or s.due_date >= $5::date)
                   and (${whole} or exists (select 1 from o_episode ce where i.subject_object = 'episode' and ce.id::text = i.subject_id::text and ${mine('ce')}))) s
         group by 1, 2) x where due + overdue + met + missed > 0 order by confirmed desc, label`, monthStart, addDays(today, DUE_DAYS)),
-    query<{ status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null }>(
-      `select id, status, number, error_count, warning_count, to_char(period_start, 'YYYY-MM-DD') as period_start from o_exchange_file
-        where agency_id = $1 and deleted_at is null and kind = 'ECM_RTF' and direction = 'outbound' order by created_at desc limit 1`, [A]),
+    query<{ status: string; number: string; rows_to_fix: number; period_start: string | null }>(
+      `select f.id, f.status, f.number, ${rowsToFixSql('f')} as rows_to_fix, to_char(f.period_start, 'YYYY-MM-DD') as period_start from o_exchange_file f
+        where f.agency_id = $1 and f.deleted_at is null and f.kind = 'ECM_RTF' and f.direction = 'outbound' order by f.created_at desc limit 1`, [A]),
     query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and deleted_at is null and exists (select 1 from o_episode e where e.agency_id = $1 and e.program_id = o_program.id and ${OPEN_CASE}) order by name`, [A]),
     caseCounts(A),
   ]);
