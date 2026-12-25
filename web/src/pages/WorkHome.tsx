@@ -12,7 +12,7 @@ import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
-import { MyWeek, MyWork, useLate, useMyWork } from './MyWork';
+import { MyWeek, MyWork, useLate, useMyWork, useUnread } from './MyWork';
 import { HomeSteps, useSetupSteps } from '../modules/setup/home/HomeSteps';
 import { seesSetup } from '../shell/nav';
 import '../styles/home.css';
@@ -57,7 +57,7 @@ function FirstDays() {
 
 /** Home of every role: the day, then one list of what waits. `below` holds what only some roles read, such as the supervisor's figures. */
 export function WorkHome({ below }: { below?: ReactNode }) {
-  const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const [privacy, setPrivacy] = usePrivacy();
+  const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const unread = useUnread(); const [privacy, setPrivacy] = usePrivacy();
   const steps = useSetupSteps(seesSetup(can)); const setup = steps.data && steps.data.done < steps.data.total ? steps.data : null;
   const at = day.dataUpdatedAt || zoned().valueOf(); const hour = zoned().hour();
   // Who works with members sees visits; everybody else sees their whole day, meetings too.
@@ -72,7 +72,7 @@ export function WorkHome({ below }: { below?: ReactNode }) {
   const said = !day.data && schedule ? null : [
     !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
       : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
-    late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
+    unread.failed ? 'Some of your work could not be loaded.' : late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
   ].filter(Boolean).join(' ');
   return (
     <Page open className="hm-page">
