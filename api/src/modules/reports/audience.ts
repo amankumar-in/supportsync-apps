@@ -59,5 +59,30 @@ export function assertTotals(def: ReportDefinition, objects: Map<string, Resolve
  */
 export const totalsCtx = (ctx: Ctx): Ctx => ({
   ...ctx, user: { id: '', name: 'Agency totals', email: '' }, membership: { ...ctx.membership, id: '', team_id: null }, role: { ...ctx.role, record_access: 'all' }, permissions: new Set(),
-  can: (permission) => permission.endsWith('.view') && !ctx.withheld?.has(permission),
+  // Appointments on colleagues' calendars count only for a reader whose own role sees those calendars; private entries stay out as for everybody.
+  can: (permission) => (permission.endsWith('.view') || (permission === 'scheduling.view_others' && ctx.can(permission))) && !ctx.withheld?.has(permission),
 });
+
+/**
+ * Ready-made reports that leadership follows without opening a record (R-3002): appointments and visits, leads and money. A reader who cannot open the
+ * records behind one gets the agency's totals, as with an audience of totals. Whoever opens some of the records keeps their own view of it.
+ */
+const LEADERSHIP_OBJECTS = new Set(['calendar_event', 'lead', 'service_line', 'claim', 'claim_submission', 'billing_transaction', 'remittance', 'remittance_line', 'work_item', 'bank_deposit', 'payer_balance', 'payer_appeal', 'overpayment_case']);
+/** Of those, the ones that list single members, claims, days or free text: nobody reads them as totals (the run refuses the same, group by group). */
+const SINGLE_RECORDS = new Set(['appeals', 'ar_detail', 'ar_detail_all', 'ar_detail_members', 'ar_detail_unpaid', 'ar_summary_with_credits', 'balances_by_member', 'balances_denied', 'balances_unpaid', 'billable_units_per_staff_week', 'booked_hours', 'daily_charges',
+  'daily_charges_entered', 'daily_payments', 'daily_reconciliation', 'denials_by_code', 'deposit_slip_both', 'deposit_slip_payers', 'diagnosis_utilization', 'drug_code_use', 'member_financial_summary', 'member_visits', 'payer_credits', 'payer_payments_received',
+  'reconciliation_by_site', 'rejections_by_attempt']);
+/** Leadership: a role that reaches the whole agency, opens no member and approves the agency's reports (the Executive Director, and a role an agency made like it). */
+const leads = (ctx: Ctx): boolean => ctx.role.record_access === 'all' && !ctx.can('member.view') && ctx.can('reports.approve');
+export const forLeadership = (ctx: Ctx, report: { library_key?: string | null; audience: string; kind?: string }, object: string | null | undefined): boolean =>
+  leads(ctx) && Boolean(report.library_key) && !SINGLE_RECORDS.has(report.library_key!) && report.audience === 'internal' && report.kind !== 'pack' && LEADERSHIP_OBJECTS.has(object ?? '');
+
+/** Whether this person opens none of the records behind a report: a record type is closed to the role, or the records are about members and the role opens no member. */
+export function opensNone(ctx: Ctx, def: ReportDefinition, objects: Map<string, ResolvedObject>): boolean {
+  const read = [...objectsRead(def, objects)];
+  // A lead about a person who asks for care is closed to a role that opens no members (objects/crm.ts).
+  return read.some((key) => !mayRead(ctx, key)) || (!ctx.can('member.view') && read.some((key) => key === 'lead' || objects.get(key)?.fieldMap.has('member_id')));
+}
+
+/** A report that names single members in its groups is never read as totals. */
+export const namesMembers = (def: ReportDefinition): boolean => [...(def.rows ?? []), ...(def.cols ?? [])].some((g) => g.field === 'member_id' || g.field.endsWith('.member_id'));

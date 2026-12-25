@@ -124,6 +124,8 @@ export interface ReportResult {
   threshold: number | null;
   /** Set when the reader may not open the records and gets the agency's totals instead. */
   totalsOnly?: true;
+  /** The reader opens only part of the records behind the report: the numbers are of those, and the page says so. */
+  partial?: true;
   fiscalStart: number;
   /** Dashboard filters that could not be applied to this report's record type. */
   notApplied: string[];

@@ -9,7 +9,7 @@ import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { CONTENT_TYPES, describeFilters, PHI_NOTE, encodeText, pagesOf, toCsv, toPdf, toXlsx, type Contents, type Encoding, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
-import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
+import { assertTotals, forLeadership, namesMembers, opensNone, seesAll, totalsCtx, totalsProblem, type Audience } from './audience.js';
 import { ATTEMPT_COUNTS, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
 import { addDays, namedRange, previousRange, samePart, todayIn } from './period.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
@@ -39,8 +39,14 @@ export function periodText(ctx: Ctx, date: DashboardFilters['date'], fiscalStart
  */
 export async function readAs(ctx: Ctx, report: ReportRow, options: RunOptions = {}): Promise<{ ctx: Ctx; options: RunOptions; totalsOnly: boolean }> {
   const settings = await getSettings(ctx.agency.id); const own = { ...options, fiscalStart: settings.fiscalStart, suppress: null };
-  if (report.kind === 'pack' || report.audience === 'internal') return { ctx, options: own, totalsOnly: false };
+  if (report.kind === 'pack') return { ctx, options: own, totalsOnly: false };
   const objects = await loadObjects(ctx.agency.id); if (!objects.has(report.definition.object)) return { ctx, options: own, totalsOnly: false };
+  if (report.audience === 'internal') {
+    // Leadership reads the ready-made reports about appointments, leads and money as agency totals when it opens none of their records (R-3002).
+    if (!forLeadership(ctx, report, report.definition.object) || !opensNone(ctx, report.definition, objects)) return { ctx, options: own, totalsOnly: false };
+    if (namesMembers(report.definition) || totalsProblem(report.definition, objects)) throw forbidden('Your role sees agency totals, and this report lists single records.');
+    return { ctx: totalsCtx(ctx), options: { ...own, details: false as const, drill: null, suppress: settings.suppressThreshold, hideZeros: report.hide_zeros, dashboard: null, extraFilters: undefined }, totalsOnly: true };
+  }
   if (report.audience === 'totals' && seesAll(ctx, report.definition, objects)) return { ctx, options: own, totalsOnly: false };
   assertTotals(report.definition, objects); const hidden = { ...own, details: false as const, drill: null, suppress: settings.suppressThreshold, hideZeros: report.hide_zeros };
   return { ctx: totalsCtx(ctx), options: report.audience === 'totals' ? { ...hidden, dashboard: null, extraFilters: undefined } : hidden, totalsOnly: report.audience === 'totals' };

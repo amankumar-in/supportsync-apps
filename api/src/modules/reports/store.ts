@@ -22,6 +22,7 @@ import { checkFolder, FOLDER_DDL, folderLevelOf, folderOpenSql, listFolders, typ
 import { agingDays } from '../billing/figure-rules.js';
 import { fiscalStartMonth } from './period.js';
 import { NAMED_WIDER } from './library-views.js';
+import { forLeadership } from './audience.js';
 import { mayRead } from './sources.js';
 import { suppressionThreshold } from './suppress.js';
 import { usualFor, usualRoles } from './usual.js';
@@ -153,7 +154,7 @@ export async function listReports(ctx: Ctx) {
     params,
   );
   // A report about records that the role may not open is no use to the person: it would only refuse. One that shows totals to everybody stays.
-  const open = rows.filter((r) => r.kind === 'pack' || r.audience !== 'internal' || !r.object || mayRead(ctx, r.object)); const usual = await usualFor(ctx, open); const levels = new Map((await listFolders(ctx)).map((f) => [f.id, f.level]));
+  const open = rows.filter((r) => r.kind === 'pack' || r.audience !== 'internal' || !r.object || mayRead(ctx, r.object) || forLeadership(ctx, r, r.object)); const usual = await usualFor(ctx, open); const levels = new Map((await listFolders(ctx)).map((f) => [f.id, f.level]));
   // A view whose report this person cannot open stands in the list by itself.
   const read = await said(ctx, open); const names = new Map(read.map((r) => [r.id, r.name]));
   return read.map((r) => ({ ...r, folder_level: r.folder_id ? levels.get(r.folder_id) ?? null : 'manage', view_of: r.view_of && names.has(r.view_of) ? r.view_of : null, full_name: r.filters_only && r.view_of && names.has(r.view_of) ? `${names.get(r.view_of)}: ${r.name}` : cutName(r), usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));

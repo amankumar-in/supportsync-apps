@@ -30,6 +30,8 @@ type Source = { id?: string; definition?: ReportDefinition };
 const sourceOf = (w: WidgetSpec): Source => (w.reportId ? { id: w.reportId } : { definition: w.definition });
 /** A filter that a widget's records do not have: said under it, so that nobody reads a figure of today as one of last month. */
 const scopeNote = (notApplied: string[], people?: 'provider') => [notApplied.includes('date range') ? 'As of today' : null, ...notApplied.filter((x) => x !== 'date range').map((x) => `All ${x === 'care manager' && people ? people : x}s`)].filter(Boolean).join(', ');
+/** What a widget's numbers leave out, in a few words: filters that do not apply, and records this person cannot open. */
+const noteOf = (r: { notApplied: string[]; partial?: true }, people?: 'provider') => [scopeNote(r.notApplied, people), r.partial ? 'Only records you can open' : ''].filter(Boolean).join(', ');
 
 // ---------- Widgets ----------
 
@@ -73,7 +75,7 @@ function WidgetBody({ widget, reading, onDrill }: { widget: WidgetSpec; reading:
   if (error) return <WidgetFailed why={error.message} final={refused(error)} retry={() => void run.refetch()} />;
   if (!definition || !result) return <Skeleton active paragraph={{ rows: widget.kind === 'metric' ? 1 : 3 }} />;
   if (result.missing) return <p className="ss-chart-empty">{result.missing.message}</p>;
-  const note = scopeNote(result.notApplied, reading.board?.definition.people); const target = result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
+  const note = noteOf(result, reading.board?.definition.people); const target = result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
   return (
     <div className={`ss-widget-body${run.isFetching ? ' ss-widget-loading' : ''}`}>
       <div className={isChart(type) || type === 'gauge' || type === 'metric' ? 'ss-widget-visual' : 'ss-widget-scroll'}>
@@ -87,7 +89,7 @@ function WidgetBody({ widget, reading, onDrill }: { widget: WidgetSpec; reading:
 
 /** A widget opened large: the chart, the figures under it, and the way to its report. */
 function LargeWidget({ widget, title, reading, onClose, onDrill }: { widget: WidgetSpec; title: ReactNode; reading: Reading; onClose: () => void; onDrill: (target: DrillTarget, source: Source) => void }) {
-  const { definition, run, result: r, type, error } = useWidget(widget, reading, true); const phone = !Grid.useBreakpoint().md; const drill = r?.suppressed || r?.totalsOnly ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget)); const note = r ? scopeNote(r.notApplied) : '';
+  const { definition, run, result: r, type, error } = useWidget(widget, reading, true); const phone = !Grid.useBreakpoint().md; const drill = r?.suppressed || r?.totalsOnly ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget)); const note = r ? noteOf(r) : '';
   return (
     <Drawer open onClose={onClose} size={960} title={title} extra={<span className="rp-ways"><QueueLink object={definition?.object} />{widget.reportId && !reading.board?.run_as && <Link to={`/reports/${widget.reportId}`}>Open report</Link>}</span>}>
       {error ? <Nothing title="Could not load" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{error.message}</Nothing> : !r || !definition ? <Skeleton active /> : r.missing ? <MissingModule result={r} /> : (

@@ -761,6 +761,8 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
   const rowSpecs = (def.rows ?? []).slice(0, 3);
   const colSpecs = (def.cols ?? []).slice(0, 2);
   const result: ReportResult = { ...emptyResult(def, fiscalStart), objectLabel: root.label, objectPlural: root.plural, threshold, suppressed: Boolean(threshold) };
+  // Somebody who opens only part of the records is told so: a number is never read as the agency's when it is their own, and never as 0 when it is not theirs to see (R-3002).
+  if (!options.system && !threshold && (ctx.role.record_access !== 'all' || ctx.within || (root.fieldMap.has('member_id') && !ctx.can('member.view')))) result.partial = true;
   if (open.left.length) result.warnings.push(`Your role does not show amounts. Left out: ${open.left.join(', ')}.`);
 
   try {
