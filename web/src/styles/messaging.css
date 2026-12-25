@@ -508,3 +508,22 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-inbox-phone .msg-row { border: 0; }
 .msg-inbox-phone .msg-row-button { padding: var(--ss-12) var(--ss-16); }
 .msg-inbox-phone .msg-row-check { padding: var(--ss-12) 0 0 var(--ss-16); }
+
+/* A conversation on a phone: the person in the bar, one narrow strip, the messages, the field at the foot. */
+.msg-bar-who { display: inline-flex; align-items: center; gap: var(--ss-8); min-width: 0; font-weight: 600; color: var(--ss-ink); }
+.msg-bar-who a { min-width: 0; color: inherit; }
+.msg-strip { padding: var(--ss-4) var(--ss-16) var(--ss-8); display: grid; gap: 2px; }
+.msg-strip > p { display: flex; align-items: baseline; gap: var(--ss-8); min-width: 0; margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.msg-strip > p > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ss-ink); font-weight: 600; font-size: var(--ss-text-body); }
+.msg-strip > p > span { flex: none; }
+.msg-strip > p > button { flex: none; margin-inline-start: auto; padding: 0; border: 0; background: none; color: var(--ant-color-primary); font: inherit; cursor: pointer; }
+.msg-strip > .msg-rules { color: var(--ss-ink); font-weight: 500; align-items: center; }
+:root:has(.ss-inside) .fr-back > span { display: none; }
+.msg-bar-who :is(a, b) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The time and how a message stands are small under the bubble; one's own name and the usual way (a secure message) are not said again. */
+.ss-inside .msg-bubble-wrap { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--ss-8); }
+.ss-inside .msg-bubble-wrap > * { flex: 0 0 100%; }
+.ss-inside .msg-bubble-wrap > .msg-meta:first-child { order: 8; flex: 0 0 auto; margin: 0; }
+.ss-inside .msg-bubble-wrap > .msg-foot { order: 9; flex: 0 1 auto; margin: 0; }
+.ss-inside .msg-item-out .msg-bubble-wrap { justify-content: flex-end; }
+.ss-inside .msg-item-out .msg-author, .ss-inside .msg-meta-channel.is-usual { display: none; }

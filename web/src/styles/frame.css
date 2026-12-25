@@ -346,3 +346,5 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
   .tk-run-hide .ss-icon { display: inline-block; }
   .tk-run-hide > span:not(.ss-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/* Inside one thing that has a field of its own at the foot (a conversation), a phone shows no bottom menu and no places above: the way back is in the bar. */
+@media (max-width: 600px) { :root:has(.ss-inside) { --ss-bottom: 0px; } :root:has(.ss-inside) :is(.fr-bottom, .pt-bottom, .pt, .fr-ask) { display: none; } :root:has(.ss-inside) .fr::after { display: none; } }
