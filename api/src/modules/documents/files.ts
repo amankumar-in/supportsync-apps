@@ -134,7 +134,7 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   if (!canSeeSensitive(ctx)) where.push(`(coalesce(d.sensitive, false) = false${orOpened('d')})`);
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
-  if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not ${aboutProspectSql('d.id')})`); }
+  if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not ${aboutProspectSql('d.id')})`); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not exists (select 1 from o_consent oc where oc.agency_id = d.agency_id and oc.document_id = d.id))`); }
   // What waits in the unfiled queue may be about anyone: only the people who file, and whoever added it.
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);

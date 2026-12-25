@@ -5,6 +5,8 @@ import type { Ctx } from '../../lib/context.js';
 import { agencyToday, addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { onRecordEvent } from '../../platform/engine.js';
+import { approvedStaff } from '../../platform/sensitive.js';
+import { officerFor } from '../compliance/settings.js';
 import { count } from '../../lib/words.js';
 import { careManagerOf, closeTask, createTask, supervisorOf } from '../clinical/common.js';
 import { conflictsFor, expandRows, instanceId, loadRows, type Instance } from './events.js';
@@ -18,7 +20,20 @@ async function visitsStanding(ctx: Ctx, where: string, params: unknown[], after:
   return instances.filter((i) => i.start >= from && (!after || dayIn(ctx.agency.timezone, i.start) > after));
 }
 
-async function ask(ctx: Ctx, visits: Instance[], task: { key: string; subject: (n: string) => string; assignee: string; member_id?: string | null; episode_id?: string | null }): Promise<void> {
+type Asked = { key: string; subject: (n: string) => string; assignee: string; member_id?: string | null; episode_id?: string | null };
+const tagsOf = (v: Instance): string[] => (v.row as { sensitive_tags?: string[] | null }).sensitive_tags ?? [];
+
+/** A task that names a member never links to a restricted visit of theirs. Those go, without a word of whose they are, to somebody approved for them. */
+async function ask(ctx: Ctx, visits: Instance[], task: Asked): Promise<void> {
+  if (!task.member_id) return put(ctx, visits, task);
+  await put(ctx, visits.filter((v) => !tagsOf(v).length), task);
+  const closed = visits.filter((v) => tagsOf(v).length); const tags = [...new Set(closed.flatMap(tagsOf))];
+  const may = tags.length ? await approvedStaff(ctx.agency.id, tags, agencyToday(ctx)) : new Set<string>();
+  const who = !tags.length ? task.assignee : [task.assignee, await supervisorOf(ctx, task.assignee, task.episode_id)].find((p) => p && may.has(p)) ?? [...may][0] ?? await officerFor(ctx.agency.id) ?? task.assignee;
+  await put(ctx, closed, { key: `${task.key}:restricted`, subject: (n) => `Check ${n} under restricted records after a change of coverage or authorization`, assignee: who });
+}
+
+async function put(ctx: Ctx, visits: Instance[], task: Asked): Promise<void> {
   if (!visits.length) return closeTask(ctx, task.key);
   await createTask(ctx, {
     subject: task.subject(count(visits.length, 'visit')), assignee_id: task.assignee, due_date: agencyToday(ctx), priority: 'high', type: 'follow_up', source: 'Calendar', source_key: task.key, member_id: task.member_id ?? undefined, episode_id: task.episode_id ?? undefined,
@@ -46,7 +61,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
     await ask(ctx, visits, { key: `authorization:${record.id}:visits`, subject: (n) => `Move or cancel ${n} left without authorization ${String(record.number)}`, assignee: p.who, member_id: memberId, episode_id: p.episode });
   }
   if (object === 'coverage') {
-    if (!end) return closeTask(ctx, `coverage:${record.id}:visits`);
+    if (!end) { await closeTask(ctx, `coverage:${record.id}:visits:restricted`); return closeTask(ctx, `coverage:${record.id}:visits`); }
     const all = await visitsStanding(ctx, 't.member_id = $1', [memberId], end);
     // A visit that another coverage of the member carries is not left without one.
     const others = await query<{ from: string | null; to: string | null }>(`select effective_date::text as from, end_date::text as to from o_coverage where agency_id = $1 and member_id = $2 and id <> $3 and deleted_at is null and status = 'active'`, [ctx.agency.id, memberId, record.id]);
