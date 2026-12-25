@@ -15,6 +15,7 @@ mkdir -p "$dir"; chmod 711 "$dir"
 [ -d "$root/web/node_modules" ] || (cd "$root/web" && npm ci --no-audit --no-fund)
 
 # The database: one of our own, or the one in DEMO_DATABASE_URL (an account that may make tables and accounts).
+own=; [ -z "${DEMO_DATABASE_URL:-}" ] && own=1
 url=${DEMO_DATABASE_URL:-postgres://demo:demo@127.0.0.1:$pg_port/supportsync_demo}
 if [ -z "${DEMO_DATABASE_URL:-}" ]; then
   bin=$(dirname "$(command -v pg_ctl || ls -d /usr/lib/postgresql/*/bin/pg_ctl /opt/homebrew/opt/postgresql*/bin/pg_ctl /usr/local/opt/postgresql*/bin/pg_ctl 2>/dev/null | tail -1)")
@@ -42,13 +43,31 @@ export PLATFORM_ADMIN_EMAIL=admin@harbor.example.test OPERATOR_TWO_STEP=off
 unset ZEPTOMAIL_TOKEN ZEPTOMAIL_API_URL MAIL_FROM MAIL_TEST_RECIPIENTS RESEND_API_KEY STEDI_API_KEY DEEPSEEK_API_KEY
 
 today=$(TZ=America/Los_Angeles date +%F)
-[ "$(cat "$dir/filled-on" 2>/dev/null)" = "$today" ] || fresh=1
-if [ -n "$fresh" ]; then
-  echo "Filling the demonstration agency (about 10 minutes) ..."
-  rm -rf "$dir/filled-on" "$dir/uploads" "$dir/kept"
+# A saved copy of a filled agency, restored in about a minute. It serves the day it was filled and the code that filled it.
+copy=${DEMO_COPY:-}; [ -z "$copy" ] && [ -d /mnt/project-files/one-app ] && copy=/mnt/project-files/one-app/copy
+version=$(cat "$root"/api/src/scripts/demo-agency.ts "$root"/api/src/scripts/demo/*.ts | cksum | cut -d' ' -f1)
+stamp="$today $version"
+dump_tool() { if [ -n "$own" ]; then "$bin/$1" -h 127.0.0.1 -p "$pg_port" -U demo "${@:2}"; else "$1" "${@:2}"; fi; }
+[ "$(cat "$dir/filled-on" 2>/dev/null)" = "$stamp" ] || need=1
+if [ -n "$fresh${need:-}" ]; then
+  rm -rf "$dir/filled-on" "$dir/uploads" "$dir/kept"; mkdir -p "$dir/uploads" "$dir/kept"
   run_sql "drop database if exists $db with (force)"; run_sql "create database $db"
-  (cd "$root/api" && npx tsx src/scripts/demo-agency.ts)
-  echo "$today" > "$dir/filled-on"
+  if [ -z "$fresh" ] && [ -n "$own" ] && [ -n "$copy" ] && [ "$(cat "$copy/filled-on" 2>/dev/null)" = "$stamp" ]; then
+    echo "Restoring the saved copy ..."
+    for role in "${db}_app" "${db}_app_system"; do run_sql "select 1 from pg_roles where rolname = '$role'" | grep -q 1 || run_sql "create role $role"; done
+    dump_tool pg_restore -d "$db" --exit-on-error "$copy/database.dump"
+    tar -C "$dir" -xzf "$copy/files.tar.gz"
+  else
+    echo "Filling the demonstration agency (about 10 minutes) ..."
+    (cd "$root/api" && npx tsx src/scripts/demo-agency.ts)
+    if [ -n "$own" ] && [ -n "$copy" ]; then
+      mkdir -p "$copy"; rm -f "$copy/filled-on"
+      dump_tool pg_dump -Fc -f "$dir/database.dump" "$db"; cp "$dir/database.dump" "$copy/database.dump"
+      tar -C "$dir" -czf "$dir/files.tar.gz" uploads kept; cp "$dir/files.tar.gz" "$copy/files.tar.gz"
+      echo "$stamp" > "$copy/filled-on"
+    fi
+  fi
+  echo "$stamp" > "$dir/filled-on"
 fi
 [ -n "$only_fill" ] && exit 0
 
