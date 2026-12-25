@@ -46,4 +46,18 @@ describe.skipIf(!url)('what ends', () => {
     const { tellEndingContracts } = await import('../../src/modules/billing/contract-ending.js');
     expect(await tellEndingContracts(admin)).toBe(1); expect(await tellEndingContracts(admin)).toBe(0);
   });
+
+  it('freezes an unsigned note only after its author was told days before, in one notice', async () => {
+    await q(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{clinical}', '{"noteFreezeDays": 5}') where id = $1`, [admin.agency.id]);
+    const ctx = { ...admin, agency: { ...admin.agency, settings: { ...admin.agency.settings, clinical: { noteFreezeDays: 5 } } } } as Ctx;
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) ids.push((await s.engine.createRecord(admin, 'note', { member_id: member, type: 'administrative', service_date: '2026-01-05', author_id: cm.user.id, status: 'draft' }, { system: true, skipHooks: true, incomplete: true })).id);
+    const rules = await import('../../src/modules/clinical/note-rules.js');
+    expect(await rules.freezeOverdue(ctx)).toBe(0);
+    const told = await q<{ title: string }>(`select title from notification where user_id = $1 and title like '%frozen%'`, [cm.user.id]);
+    expect(told.map((t) => t.title)).toEqual(['2 unsigned notes will be frozen soon']);
+    expect(await rules.freezeOverdue(ctx)).toBe(0);
+    await q(`update o_note set freeze_warned_at = freeze_warned_at - interval '4 days' where id = any($1::uuid[])`, [ids]);
+    expect(await rules.freezeOverdue(ctx)).toBe(2);
+  });
 });
