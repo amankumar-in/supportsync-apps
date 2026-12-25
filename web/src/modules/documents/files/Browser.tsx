@@ -416,7 +416,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       {sharing && <ShareDialog target={sharing} onClose={() => setSharing(null)} onMove={!scope.record && sharing.type === 'file' ? () => { setMoving({ ids: [sharing.id], as: 'move' }); setSharing(null); } : undefined} />}
       {toSign && <StartSigningButton documentId={toSign.id} memberId={toSign.member_id} shown={{ open: true, onClose: () => setToSign(null) }} />}
       {sharingMany && <ShareMany docs={sharingMany} onClose={(done) => { setSharingMany(null); if (done) setSelected([]); }} />}
-      {creating && scope.record && <CreateDocument record={scope.record} onClose={(made) => { setCreating(false); if (made) setDetails({ id: made }); }} />}
+      {creating && scope.record && <CreateDocument record={scope.record} onDetails={(made) => { setCreating(false); setDetails({ id: made }); }} onClose={(made) => { setCreating(false); if (made) setDetails({ id: made }); }} />}
       {scanning && <ScanDialog target={target} onClose={() => setScanning(false)} />}
       {moving && <MoveDialog folders={overview.data?.folders ?? []} count={moving.ids.length} current={scope.folderId ?? null} title={moving.as === 'shortcut' ? 'Add shortcut' : undefined} ok={moving.as === 'shortcut' ? 'Add shortcut' : 'Move'} onCancel={() => setMoving(null)}
         onMove={async (folderId) => {
