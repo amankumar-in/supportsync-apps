@@ -15,6 +15,7 @@ import type { Ctx } from '../../lib/context.js';
 import { createRecord, deleteRecord, getRecord, picklistOptions, resolveObject, updateRecord } from '../../platform/engine.js';
 import { tableOf } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
+import type { RecordRow } from '../../platform/types.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { isAway, type OutOfOffice } from '../messaging/rules.js';
 import type { BusinessCalendar } from './calendar.js';
@@ -27,6 +28,7 @@ import { accessRefusal, type NamedAccess } from './rule-access.js';
 import { forbiddenIn, keepsRecords, noticeFields } from './rule-safety.js';
 import { notify as notifyPerson, registerNotificationEvent } from '../messaging/notify.js';
 import { badRequest, ifMissing, HttpError } from '../../lib/errors.js';
+import { refuseAfterLimit } from '../tasks/limit.js';
 import { fieldName, lengthWords, valueName, workflowName } from './words.js';
 
 registerNotificationEvent({ key: 'automation.notice', group: 'Automation', label: 'Automation or workflow alert', defaults: { push: true } });
@@ -289,6 +291,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const locked = await refused(actionEnv, 'change', targetObject, targetId, values); if (locked) return fail(locked, 'locked_field');
       const said = await settingWords(agencyId, targetObject, values);
       if (dryRun) return done(`Would set ${said}.`, { values });
+      if (targetObject === 'task' && values.due_date) await refuseAfterLimit(query, agencyId, await getRecord(ctx, 'task', targetId, { system: true }), values.due_date);
       await updateRecord(ctx, targetObject, targetId, values, { ...how(actionEnv), reason: actionEnv.source.label });
       return done(`Set ${said}.`, { values });
     }
@@ -432,6 +435,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const from = action.from === 'due_date' ? stringOrNull(record.due_date) : null; if (action.from === 'due_date' && !from) return { ...base, status: 'skipped', detail: 'The task has no due date to count from.' };
       const due = addDuration(from ? new Date(`${from}T20:00:00Z`) : now(), action.dueIn, actionEnv.calendar, actionEnv.timezone).date;
       const no = object !== 'task' ? 'This action works on tasks only.' : await refused(actionEnv, 'change', 'task', recordId, { due_date: due }); if (no) return fail(no, 'locked_field'); if (dryRun) return done(`Would set the due date to ${await valueName(agencyId, 'task', 'due_date', due)}.`);
+      await refuseAfterLimit(query, agencyId, record as RecordRow, due);
       await updateRecord(ctx, 'task', recordId, { due_date: due }, { ...how(actionEnv), reason: actionEnv.source.label }); record.due_date = due; return done(`Set the due date to ${await valueName(agencyId, 'task', 'due_date', due)}.`);
     }
     case 'move_section': {
