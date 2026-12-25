@@ -1211,6 +1211,7 @@
  {"key":"documents.public.words.WORDS.send","part":"public","en":"Send","es":"Enviar","file":"web/src/modules/documents/public/words.ts"},
  {"key":"documents.public.words.WORDS.failed","part":"public","en":"It could not be sent. Try again.","es":"No se pudo enviar. Intente de nuevo.","file":"web/src/modules/documents/public/words.ts"},
  {"key":"documents.public.words.dayWords.dateStyle","part":"public","en":"medium","es":"long","file":"web/src/modules/documents/public/words.ts"},
+ {"key":"shell.Service.WORDS.updating","part":"public","en":"Updating, one moment","es":"Actualizando, un momento","file":"web/src/shell/Service.tsx"},
  {"key":"shell.Service.WORDS.reading","part":"public","en":"Read-only for now. You can look up, print and export, but not save.","es":"Por ahora solo se puede leer. Puede buscar, imprimir y descargar, pero no guardar.","file":"web/src/shell/Service.tsx"},
  {"key":"shell.Service.WORDS.readingPlain","part":"public","en":"You can read everything here, but nothing can be sent or changed right now. Please call if it cannot wait.","es":"Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.","file":"web/src/shell/Service.tsx"},
  {"key":"shell.Service.WORDS.planned","part":"public","en":"Planned maintenance","es":"Mantenimiento programado","file":"web/src/shell/Service.tsx"},

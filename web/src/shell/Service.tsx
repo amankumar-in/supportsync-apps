@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { API_URL } from '../config';
 import { reopened, useClosed } from '../lib/closed';
+import { useUpdating } from '../lib/connection';
 import { formatClock, formatDate, zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import '../styles/lock.css';
@@ -14,8 +15,8 @@ import { hearSpanish, useSpanish } from '../lib/spanish';
 export interface ServiceNotice { /** Nobody can save, all can look up. */ read_only?: boolean; maintenance: Array<{ id: string; title: string; text: string | null; starts_at: string; ends_at: string; closed: boolean; now: boolean }>; incidents: Array<{ id: string; title: string; severity: number }> }
 type Lang = 'en' | 'es';
 const WORDS = {
-  en: { reading: 'Read-only for now. You can look up, print and export, but not save.', readingPlain: 'You can read everything here, but nothing can be sent or changed right now. Please call if it cannot wait.', planned: 'Planned maintenance', running: 'Maintenance is under way until', closed: 'The app will be closed.', slow: 'Some pages may be slow.', hide: 'Dismiss', status: 'System status', trouble: 'Some pages may not work right now. We are working on it.', to: 'to' },
-  es: { reading: 'Por ahora solo se puede leer. Puede buscar, imprimir y descargar, pero no guardar.', readingPlain: 'Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.', planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
+  en: { updating: 'Updating, one moment', reading: 'Read-only for now. You can look up, print and export, but not save.', readingPlain: 'You can read everything here, but nothing can be sent or changed right now. Please call if it cannot wait.', planned: 'Planned maintenance', running: 'Maintenance is under way until', closed: 'The app will be closed.', slow: 'Some pages may be slow.', hide: 'Dismiss', status: 'System status', trouble: 'Some pages may not work right now. We are working on it.', to: 'to' },
+  es: { updating: 'Actualizando, un momento', reading: 'Por ahora solo se puede leer. Puede buscar, imprimir y descargar, pero no guardar.', readingPlain: 'Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.', planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
 };
 const HIDDEN = 'ss.maintenanceSeen';
 const seen = (): string[] => { try { return JSON.parse(localStorage.getItem(HIDDEN) ?? '[]') as string[]; } catch { return []; } };
@@ -39,6 +40,12 @@ export function ServiceLines({ notice, lang = 'en', plain }: { notice: ServiceNo
 export function PublicService({ lang: wanted = 'en' }: { lang?: Lang }) {
   const lang = useSpanish<Lang>('public', wanted);
   const query = useQuery({ queryKey: ['service-notice'], queryFn: ask, refetchInterval: 60_000, retry: false }); return <ServiceLines notice={query.data} lang={lang} plain />;
+}
+
+/** A new version starts and every request waits for it (lib/connection.ts). What was typed stays, and nothing has to be pressed again. */
+export function Updating() {
+  const now = useUpdating(); const lang = useSpanish<Lang>('public', document.documentElement.lang === 'es' ? 'es' : 'en');
+  return <div className="ss-updating" role="status">{now && <span><Icon name="sync" />{WORDS[lang].updating}</span>}</div>;
 }
 
 /** The app is closed: the whole page says until when, and opens again by itself. */

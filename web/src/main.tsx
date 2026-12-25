@@ -15,6 +15,7 @@ import { BrowserRouter } from 'react-router';
 import { App } from './App';
 import { fetchAuthPhotoEarly } from './pages/auth-photo';
 import { ApiError } from './lib/api';
+import { waitForServer } from './lib/connection';
 import { refreshOnChange } from './lib/refresh';
 import { showChangesAtOnce } from './lib/at-once';
 
@@ -35,7 +36,7 @@ const queryClient = new QueryClient({
 refreshOnChange(queryClient); showChangesAtOnce(queryClient);
 // The release, readable in the browser for support (document.documentElement.dataset.release).
 document.documentElement.dataset.release = __RELEASE__;
-installCrashHandlers();
+waitForServer(); installCrashHandlers();
 fetchAuthPhotoEarly();
 // Back never brings a page out of the browser's memory: after signing out there is nothing to go back to.
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
