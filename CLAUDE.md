@@ -309,6 +309,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **The agency's API** (`/api/v1`, page Admin, API) offers every record type by itself, through the engine and with the access of its key; what is only read or left out, and why, is in `developer/catalog.ts`. The reference comes from the same code (`openapi.ts`).
   A change of what an answer holds is a line in `CHANGES` (`versions.ts`) in the same commit; a field is removed only in a new version.
 - **Calendar**: anything with a time is a `calendar_event` made through `modules/scheduling/actions.ts`, so conflicts,
+  Whatever checks a time and then books it does both inside one `atOnce` that begins with `oneBookingAtATime` (`scheduling/events.ts`), or two people saving at the same moment both get it. What a member's record says against a visit (coverage ended, a death, a stay) is one question there, `memberOnDay`.
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
   A page that prints calls `usePrintRecord`, so the print is in the audit log. Every PDF made for print gets who printed it and when from `platform/print-marks.ts`; a paper that must leave as made is named there with the reason.
