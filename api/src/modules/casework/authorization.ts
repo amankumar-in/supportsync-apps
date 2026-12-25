@@ -425,7 +425,7 @@ export async function askAfterFirstService(ctx: Ctx, line: RecordRow): Promise<v
 }
 /** The referral form went to the plan, and a service was given before that: now the request is asked for. */
 export async function askAfterReferral(ctx: Ctx, task: RecordRow): Promise<void> {
-  if (!task.episode_id || !(await query(`select 1 from wf_step where agency_id = $1 and task_id = $2 and work = 'referral_to_plan'`, [ctx.agency.id, task.id])).length) return;
+  if (!task.episode_id || !(await query(`select 1 from wf_step where agency_id = $1 and task_id = $2 and step_key = $3`, [ctx.agency.id, task.id, (await import('../tasks/same-work.js')).REFERRAL_STEP])).length) return;
   const [first] = await query<{ id: string }>(`select id from o_service_line where agency_id = $1 and episode_id = $2 and deleted_at is null and status <> 'void' order by service_date, created_at limit 1`, [ctx.agency.id, task.episode_id]);
   if (first) await askAfterFirstService(ctx, await getRecord(ctx, 'service_line', first.id, { system: true }));
 }

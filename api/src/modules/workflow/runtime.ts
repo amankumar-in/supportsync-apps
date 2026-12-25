@@ -5,7 +5,7 @@ import { caseNeeds } from './case-needs.js';
 import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
-import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
+import { earlier, REFERRAL_STEP, taskToAdopt, workOfStep } from '../tasks/same-work.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -600,7 +600,7 @@ export class Run {
       row.task_id = task.id;
       await this.save(row);
       // Charges that wait for an authorization are told on this task from now on, not on one of their own.
-      if ((work?.startsWith('authorization') || work === 'referral_to_plan') && subject.payer_id) await (await import('../billing/blockers.js')).syncBlockers(this.ctx, [`authorization:${this.inst.subject_id}:${String(subject.payer_id)}`]);
+      if ((work?.startsWith('authorization') || def.key === REFERRAL_STEP) && subject.payer_id) await (await import('../billing/blockers.js')).syncBlockers(this.ctx, [`authorization:${this.inst.subject_id}:${String(subject.payer_id)}`]);
     } catch (error) {
       await this.log('task_failed', def.key, { message: error instanceof Error ? error.message : String(error) });
     }

@@ -8,6 +8,7 @@ import { count } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
+import { REFERRAL_STEP } from '../tasks/same-work.js';
 
 registerDdl(
   `create table if not exists billing_fix (
@@ -63,7 +64,7 @@ type Asked = { id: string; subject: string; source_key: string };
 /** Work that already asks for the same thing: the step of the workflow, the request after a first service, the one of a streamlined period or a new plan, the renewal, and the follow-up of an enrollment. It then says what waits for it, and the problem gets no second task. */
 async function askedElsewhere(ctx: Ctx, b: Pick<Blocker, 'kind' | 'member_id' | 'episode_id' | 'user_id' | 'payer_id'>): Promise<Asked | null> {
   const open = `select t.id, t.subject, t.source_key from o_task t`; const live = `t.agency_id = $1 and t.deleted_at is null and t.status not in ('done', 'cancelled')`;
-  if (b.kind === 'authorization') return (await query<Asked>(`${open} where ${live} and t.member_id = $2 and (t.episode_id is null or $3::uuid is null or t.episode_id = $3::uuid) and (t.source_key like 'authorization:%:request' or t.source_key like 'authorization:%:renew' or t.source_key like 'coverage_change:%:authorization' or exists (select 1 from wf_step s where s.agency_id = t.agency_id and s.task_id = t.id and s.work in ('referral_to_plan', 'authorization_request', 'authorization_renewal'))) order by t.due_date nulls last, t.created_at limit 1`, [ctx.agency.id, b.member_id, b.episode_id]))[0] ?? null;
+  if (b.kind === 'authorization') return (await query<Asked>(`${open} where ${live} and t.member_id = $2 and (t.episode_id is null or $3::uuid is null or t.episode_id = $3::uuid) and (t.source_key like 'authorization:%:request' or t.source_key like 'authorization:%:renew' or t.source_key like 'coverage_change:%:authorization' or exists (select 1 from wf_step s where s.agency_id = t.agency_id and s.task_id = t.id and (s.work in ('authorization_request', 'authorization_renewal') or s.step_key = $4))) order by t.due_date nulls last, t.created_at limit 1`, [ctx.agency.id, b.member_id, b.episode_id, REFERRAL_STEP]))[0] ?? null;
   if (b.kind === 'enrollment') return (await query<Asked>(`${open} join o_payer_enrollment e on t.source_key = 'payer_enrollment:' || e.id where ${live} and e.user_id = $2 and e.payer_id = $3 order by t.created_at limit 1`, [ctx.agency.id, b.user_id, b.payer_id]))[0] ?? null;
   return null;
 }

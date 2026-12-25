@@ -9,8 +9,6 @@ import { isFictionalOnly } from '../platform-console/tenant-info.js';
 
 interface Work { key: string; /** The field, and a value it must allow, by which a step of a workflow finishes. */ step: [field: string, value?: string]; /** The step finishes with a record of this type instead, which has this value. */ event?: string; /** Or it finishes with a field that has this value, beside or in place of the record. */ field?: [field: string, value: string]; /** Steps of our templates that ask for it, where nothing of this kind finishes them. */ at?: string[]; /** Keys of tasks that rules make for the same thing. {episode} stands for the case. */ tasks: string[] }
 export const SAME_WORK: Work[] = [
-  // The plan's referral form goes out before the request for authorization. While this step is open, nothing asks for the request (casework/authorization.ts, `askAfterFirstService`).
-  { key: 'referral_to_plan', at: ['b_refsend'], step: [''], tasks: [] },
   { key: 'authorization_request', step: ['authorization.status', 'submitted'], tasks: ['authorization:episode:{episode}:request', 'authorization:%:request', 'coverage_change:%:authorization'] },
   // The plan pended the request and wants more: recorded on the authorization, asked for by the workflow. The reply or the decision ends it.
   { key: 'plan_information', step: ['authorization.info_replied_on'], tasks: ['authorization:%:reply'] },
@@ -63,8 +61,9 @@ export async function taskToAdopt(agencyId: string, work: string | null, episode
   const w = SAME_WORK.find((x) => x.key === work); return w ? (await openFor(agencyId, w, episodeId)).find((t) => !t.step) ?? null : null;
 }
 
-/** The task of a case that sends the plan's referral form, while it is open. */
-export const referralToSend = async (agencyId: string, episodeId: string): Promise<OpenTask | null> => (await openFor(agencyId, SAME_WORK.find((w) => w.key === 'referral_to_plan')!, episodeId)).find((t) => t.step) ?? null;
+/** The step of a case that sends the plan's referral form. The form goes out before the request for authorization, so nothing asks for the request while the task of this step is open. A step that sends keeps its state in `work`, so it is known by its key. */
+export const REFERRAL_STEP = 'b_refsend';
+export const referralToSend = async (agencyId: string, episodeId: string): Promise<boolean> => (await query(`select 1 from wf_step s join o_task t on t.id = s.task_id and t.agency_id = s.agency_id where s.agency_id = $1 and s.step_key = $3 and t.episode_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') limit 1`, [agencyId, episodeId, REFERRAL_STEP])).length > 0;
 
 /** At the start: names the work of the open steps on file, and leaves one task where two asked for the same. Finds nothing the second time. */
 export async function joinSameWork(): Promise<void> {
@@ -76,7 +75,7 @@ export async function joinSameWork(): Promise<void> {
     let ctx: Ctx | null = null;
     // The request for authorization is asked for once the referral form went out: until then the case has one of the two tasks.
     for (const t of await query<{ id: string }>(`select t.id from o_task t where t.agency_id = $1 and t.source_key = 'authorization:episode:' || t.episode_id || ':request' and t.deleted_at is null and t.status not in ('done', 'cancelled')
-        and exists (select 1 from wf_step s join o_task r on r.id = s.task_id and r.agency_id = s.agency_id and r.deleted_at is null and r.status not in ('done', 'cancelled') where s.agency_id = t.agency_id and s.work = 'referral_to_plan' and r.episode_id = t.episode_id)`, [g.id])) {
+        and exists (select 1 from wf_step s join o_task r on r.id = s.task_id and r.agency_id = s.agency_id and r.deleted_at is null and r.status not in ('done', 'cancelled') where s.agency_id = t.agency_id and s.step_key = $2 and r.episode_id = t.episode_id)`, [g.id, REFERRAL_STEP])) {
       ctx ??= await systemCtx(g.id); await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The referral form goes to the plan first' }, { system: true, quiet: true, reason: 'The referral form goes to the plan first' });
     }
     // Example data used to ask for the assessment by hand, beside the workflow and with a date of its own.
