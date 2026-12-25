@@ -17,7 +17,7 @@ import { cleanDoc, docHtml, docText, isFormatted, textDoc, withPictures, type Ri
 import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
 import { agreementFacts, agreementsOf } from './agreements.js';
-import { discreetWords, NO_NAME } from './discreet.js';
+import { discreetBecause, discreetWords, noName } from './discreet.js';
 import { callFacts, memberName, phoneWords, tellInstead } from './call-instead.js';
 import { taskLines, type Line } from '../../platform/task-lines.js';
 import { createTask } from '../clinical/common.js';
@@ -685,7 +685,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   // Discreet notifications: only the product's own words leave. Words that somebody typed, or an announcement, would be lost, so they do not go at all.
   const discreet = outsideChannel && person?.discreet === true;
   const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
-  const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? 'The member has discreet notifications, so a message with its own words does not go by text or email. Send a secure message, or call.' : channel === 'sms' && !settings.discreetName?.trim() ? NO_NAME : 'The member has discreet notifications, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.';
+  const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? `${discreetBecause(agency)}, so a message with its own words does not go by text or email. Send a secure message, or call.` : channel === 'sms' && !settings.discreetName?.trim() ? noName(agency) : `${discreetBecause(agency)}, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.`;
   const mailing = contactOf(agency).mailing; const postal = channel === 'email' && (input.recipients ?? 1) > 1 ? addressLine(mailing?.street ? mailing : (agency as { address?: Record<string, string> | null }).address) || null : null;
   // Members and helpers agree to texts per number and topic. Business contacts and leads have one yes or no on their record.
   const topic = use?.topic ?? input.topic ?? topicOf(purpose); const agreed = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper') ? await agreementFacts(agency.id, person, channel, address) : null; const onNumber = agreed !== null && restsOnNumber(agreed, topic);

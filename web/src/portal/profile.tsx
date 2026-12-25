@@ -34,6 +34,9 @@ export function ProfilePage() {
   if (!p) return <Trouble error={q.error} retry={() => void q.refetch()} />;
   const named = (list: Choice[], words: Record<string, string>) => list.map((o) => ({ value: o.value, label: (o.own ? null : words[o.value]) ?? o.label }));
   const save = async ({ same: isSame, emergency, ...values }: Record<string, unknown> & { emergency: { first_name?: string; last_name?: string; relationship?: string; phone?: string } }) => {
+    // An emergency contact that was begun needs its name and number: the empty boxes are marked where they stand, not told at the top of a long page.
+    const lacks = emergency.first_name || emergency.last_name || emergency.phone ? (['first_name', 'last_name', 'phone'] as const).filter((k) => !emergency[k]?.trim()) : [];
+    if (lacks.length) { form.setFields(lacks.map((k) => ({ name: ['emergency', k], errors: [t.required] }))); form.scrollToField(['emergency', lacks[0]!], { block: 'center' }); return; }
     setBusy(true); setProblem(null);
     const body: Record<string, unknown> = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ?? null]));
     if (isSame) for (const k of HOME) body[`mailing_${k}`] = null;

@@ -1,6 +1,7 @@
 // The Health page of the member app: medications, shared test results, allergies and vaccines.
 // Precedent: MyChart (Medications with a refill request, Test Results, Allergies, Immunizations).
 // A refill request goes to the care team as a task. Nothing is sent to a pharmacy from here.
+import { frequencyInSpanish } from '../meds/rules.js';
 import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -65,7 +66,7 @@ export async function health(view: View) {
   const scores = await releasedScores(view, rules);
   return {
     available: true as const, scores,
-    medications: seen(view, medications).map((m) => ({ id: m.id, name: m.name, dose: m.dose, how_often: m.frequency, how_taken: m.route ? routes.get(m.route)?.label ?? null : null, own_words: m.route ? routes.get(m.route)?.own : undefined, route: m.route, as_needed: m.as_needed === true, why: m.indication, prescriber: m.prescriber, pharmacy: m.pharmacy, on_hold: m.status === 'on_hold', refill_asked_at: m.asked_at })),
+    medications: seen(view, medications).map((m) => ({ id: m.id, name: m.name, dose: m.dose, how_often: view.lang === 'es' && m.frequency ? frequencyInSpanish(m.frequency) : m.frequency, how_taken: m.route ? routes.get(m.route)?.label ?? null : null, own_words: m.route ? routes.get(m.route)?.own : undefined, route: m.route, as_needed: m.as_needed === true, why: m.indication, prescriber: m.prescriber, pharmacy: m.pharmacy, on_hold: m.status === 'on_hold', refill_asked_at: m.asked_at })),
     results: shared, allergies: allergies.filter((a) => !a.no_known_allergies).map((a) => ({ id: a.id, name: a.allergen, reaction: a.reaction })),
     conditions: problems?.map((d) => ({ id: d.id, name: d.description })) ?? null,
     no_known_allergies: allergies.length > 0 && allergies.every((a) => a.no_known_allergies), vaccines,

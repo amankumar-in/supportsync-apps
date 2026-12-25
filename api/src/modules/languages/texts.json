@@ -260,6 +260,8 @@
  {"key":"calendar.public.BookingPublicPage.W.needLast","part":"booking","en":"Last name is required.","es":"El apellido es obligatorio.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
  {"key":"calendar.public.BookingPublicPage.W.badEmail","part":"booking","en":"Enter a valid email address.","es":"Escriba un correo electrónico válido.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
  {"key":"calendar.public.BookingPublicPage.W.needContact","part":"booking","en":"Enter an email or a phone number.","es":"Escriba un correo o un teléfono.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
+ {"key":"calendar.public.BookingPublicPage.W.needOrganization","part":"booking","en":"Organization is required.","es":"La organización es obligatoria.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
+ {"key":"calendar.public.BookingPublicPage.W.badPhone","part":"booking","en":"Enter a 10-digit phone number.","es":"Escriba un teléfono de 10 dígitos.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
  {"key":"calendar.public.BookingPublicPage.W.oneContact","part":"booking","en":"Enter an email, a mobile phone, or both.","es":"Escriba un correo, un teléfono celular o ambos.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
  {"key":"calendar.public.BookingPublicPage.W.needPhone","part":"booking","en":"Enter a phone number for callbacks.","es":"Escriba un teléfono para devolverle la llamada.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
  {"key":"calendar.public.BookingPublicPage.W.answer","part":"booking","en":"Answer is required.","es":"La respuesta es obligatoria.","file":"web/src/modules/calendar/public/BookingPublicPage.tsx"},
