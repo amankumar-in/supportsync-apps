@@ -16,7 +16,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, inOwnWords, listRecords, openSql, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, inOwnWords, listRecords, openSql, registerPresenter, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
   allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, HIDDEN_ANSWER, isEmpty, isHidden, neutralAlerts, neutralStop, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
@@ -309,6 +309,19 @@ function maskAnswers(hidden: Set<string>, answers: Answers): Answers {
   for (const key of hidden) if (!isEmpty(out[key])) { out[key] = HIDDEN_ANSWER; delete out[otherKey(key)]; }
   return out;
 }
+/** A list, an export and the agency's API read responses through the engine: the warnings they carry are said there in the same neutral words. */
+registerPresenter('form_response', async (ctx, rows) => {
+  if (ctx.can('phi.sensitive') && !assistantScope()) return;
+  const told = rows.filter((r) => (Array.isArray(r.alerts) && r.alerts.length) || r.stop_reason);
+  if (!told.length) return;
+  const versions = new Map((await query<{ id: string; definition: FormDefinition }>(`select id, definition from o_form_version where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(told.map((r) => String(r.form_version_id)))]])).map((v) => [v.id, v.definition]));
+  for (const row of told) {
+    const def = versions.get(String(row.form_version_id)); if (!def) continue; const lang = asLang(row.language);
+    if (Array.isArray(row.alerts)) row.alerts = neutralAlerts(def, row.alerts as FormEvaluation['alerts'], lang);
+    const stop = row.stop_reason ? def.stops?.find((s) => tr(s.message, lang) === row.stop_reason) : undefined;
+    if (stop) row.stop_reason = neutralStop(def, { key: stop.key, severity: stop.severity ?? 'high', message: String(row.stop_reason) }, lang).message;
+  }
+});
 function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation | null) {
   const { link_token_hash: _hash, restricted_by: _by, ...rest } = response;
   // Only what has an answer is hidden: a question still open is asked of everybody.
@@ -514,8 +527,8 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
   const practice = response.practice_mode === true;
   const episodeId = response.episode_id as string | null;
   const items = [
-    ...evaluation.alerts.filter((a) => a.task).map((a) => ({ key: a.key, task: a.task!, severity: a.severity, urgent: flagged(a.severity, a.notifySupervisor) })),
-    ...(evaluation.stop?.task ? [{ key: `stop_${evaluation.stop.key}`, task: evaluation.stop.task, severity: evaluation.stop.severity, urgent: flagged(evaluation.stop.severity ?? 'none') }] : []),
+    ...evaluation.alerts.filter((a) => a.task).map((a) => ({ key: a.key, task: a.task!, severity: a.severity, urgent: flagged(a.severity, a.notifySupervisor), restricted: a.restricted })),
+    ...(evaluation.stop?.task ? [{ key: `stop_${evaluation.stop.key}`, task: evaluation.stop.task, severity: evaluation.stop.severity, urgent: flagged(evaluation.stop.severity ?? 'none'), restricted: evaluation.stop.restricted }] : []),
   ];
   const tasks: RecordRow[] = []; const fresh: typeof items = [];
   if (!practice && !onlyCrisis) await needsFrom(ctx, response, evaluation.alerts);
@@ -530,7 +543,8 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
     fresh.push(item);
     const assignee = item.urgent && named ? named : await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
     tasks.push(await createTask(ctx, {
-      subject: tr(item.task.subject), priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
+      // A task is read by whoever sees the list, so its subject never says what a sensitive answer was.
+      subject: item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? 'Follow up today on a safety concern in a restricted answer' : 'Follow up on a restricted answer') : tr(item.task.subject), priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
       due_date: item.task.dueInHours ? addDays(todayOf(ctx), Math.floor(item.task.dueInHours / 24)) : todayOf(ctx),
       description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, source: 'Form result', source_key: `form_response:${response.id}:${item.key}`,
     }));
