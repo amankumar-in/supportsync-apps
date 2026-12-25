@@ -87,7 +87,7 @@ export function useFormEvaluation(def: FormDefinition | undefined, answers: Answ
  */
 export function withHiddenAnswers(local: FormEvaluation | null, server: FormEvaluation | null | undefined, answers: Answers, stored?: FormEvaluation['scores'] | null): FormEvaluation | null {
   if (!server || !Object.values(answers).some(isHidden)) return local ?? server ?? null;
-  const worked = Object.fromEntries(Object.entries(server.values).filter(([key]) => !(key in answers)));
+  const worked = Object.fromEntries(Object.entries(server.values).filter(([key, value]) => !(key in answers) && !isHidden(value)));
   return { ...server, ...(stored ? { scores: stored } : {}), values: { ...worked, ...answers }, ...(local ? { errors: local.errors.filter((e) => server.visible[e.field.split('.')[0]!] !== false), required: local.required, complete: local.complete } : {}) };
 }
 

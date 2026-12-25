@@ -74,6 +74,13 @@ describe.skipIf(!url)('restricted answers', () => {
     expect([...words(paper).values()]).toContain('Not asked: ZZTEST member was tired');
     const full = await forms.printResponse(supervisor, id);
     expect(words(full).get('suicide_thoughts')).toBe('Yes');
+    // The list, which an export and the agency's API read too, says the same neutral words to who may not read the answer.
+    const listed = async (ctx: Ctx) => JSON.stringify((await engine.listRecords(ctx, 'form_response', { filters: [{ field: 'member_id', op: 'eq', value: member.id }] })).records.map((r) => [r.alerts, r.stop_reason]));
+    expect(await listed(cm)).toContain('Safety concern in a restricted answer'); expect(await listed(cm)).not.toContain('reported thoughts');
+    expect(await listed(supervisor)).toContain('reported thoughts of suicide');
+    // The task it raised is read by whoever sees the list of tasks.
+    const raised = await db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and source_key = $2`, [admin.agency.id, `form_response:${id}:suicide`]);
+    expect(raised.map((t) => t.subject)).toEqual(['Follow up today on a safety concern in a restricted answer']);
     expect(full.alerts.map((a) => a.message).join(' ')).toContain('reported thoughts of suicide');
   });
 });
