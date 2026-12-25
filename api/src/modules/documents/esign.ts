@@ -143,7 +143,7 @@ const METHOD_LABEL: Record<string, string> = {
   verbal: 'Gave verbal consent, recorded by staff', paper: 'Signed on paper',
 };
 const EVENT_LABEL: Record<string, string> = {
-  created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_visit_started: 'Signing started during a video visit', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
+  created: 'Request created', sent: 'Opened for signing', portal_opened: 'Opened from the member website', link_issued: 'New private link issued', in_visit_started: 'Signing started during a video visit', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', summary_read: 'Read what the document is about', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
   seal_waiting: 'Waiting for the digital seal', screen_again: 'Chose to sign on a screen after all', signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
@@ -499,7 +499,7 @@ function publicSigner(s: SignerRow, active: Set<string>) {
     id: s.id, kind: s.kind, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, status: s.status, language: s.language,
     role: s.role, message: s.message, sees: s.sees, wants: s.wants, attached: s.attached, identity: s.identity_want, only_when: s.only_when, wait_days: s.wait_days, not_before: s.not_before, has_access_code: Boolean(s.access_hash), proof: s.proof?.words ?? null, host_id: s.host_id, meaning: s.meaning, identity_check: s.identity_check, identity_verified_at: s.identity_verified_at, explained_at: s.explained_at, staff_explain_needed: s.staff_explain_needed, check_tries: s.check_tries, consent_at: s.consent_at, viewed_at: s.viewed_at,
     signed_at: s.signed_at, method: s.method, method_label: s.method ? METHOD_LABEL[s.method.replace(/^(in_person|visit)_/, '')] ?? s.method : null, in_person: Boolean(s.method?.startsWith('in_person_')), visit: Boolean(s.method?.startsWith('visit_')), ip: s.ip, decline_reason: s.decline_reason, verbal: s.verbal,
-    wants_paper_at: s.wants_paper_at, last_notified_at: s.last_notified_at, not_sent: s.not_sent, has_link: Boolean(s.token_hash), link_expires_at: s.token_expires_at, active: active.has(s.id), locked: s.identity_attempts >= MAX_IDENTITY_ATTEMPTS,
+    typed_other: typedOther(s) ? s.signature_text : null, wants_paper_at: s.wants_paper_at, last_notified_at: s.last_notified_at, not_sent: s.not_sent, has_link: Boolean(s.token_hash), link_expires_at: s.token_expires_at, active: active.has(s.id), locked: s.identity_attempts >= MAX_IDENTITY_ATTEMPTS,
   };
 }
 
@@ -533,6 +533,16 @@ export async function requestDetail(ctx: Ctx, id: string) {
     settings: documentSettings(ctx.agency), ways: await identityWays(ctx.agency),
   };
 }
+
+/** A typed signature that is another name: the last name and the first name (or its initial) must both be there. */
+export function otherName(typed: string | null | undefined, name: string): boolean {
+  const words = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const want = words(name); const got = words(typed ?? '');
+  if (!got.length || !want.length) return false;
+  const first = want[0]!; const last = want[want.length - 1]!;
+  return !(got.includes(last) && (got.includes(first) || got.includes(first[0]!)));
+}
+const typedOther = (s: Pick<SignerRow, 'method' | 'signature_text' | 'name'>) => Boolean(s.method?.endsWith('type')) && otherName(s.signature_text, s.name);
 
 function eventDetail(e: StoredEvent): string | null {
   const basis = e.body.consent_basis ? `Consent basis: ${String(e.body.consent_basis)}` : null;
@@ -661,7 +671,7 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   await query(`update o_document set signature_status = 'out' where id = $1 and agency_id = $2`, [document.id, ctx.agency.id]);
   await setRequestBasis(ctx.agency, id, request.member_id);
   await record(ctx.agency.id, id, null, 'sent', { by: ctx.user.id, by_name: ctx.user.name, document_sha256: document.sha256, order: request.order_mode, signers: signers.map((s) => ({ id: s.id, name: s.name, kind: s.kind, role: s.role, position: s.position, identity_check: s.identity_check })) });
-  await logAccess(ctx, document, 'sign_request', `Sent for signature (${request.number})`);
+  await logAccess(ctx, document, 'sign_request', `Asked for signature (${request.number})`);
   const sent = { ...request, status: 'sent' as RequestStatus };
   if (!how.paper) { await openTurns(ctx.agency, sent, await loadSigners(ctx.agency.id, id)); signers.splice(0, signers.length, ...await loadSigners(ctx.agency.id, id)); }
   const active = new Set(activeSigners(turns(signers), request.order_mode));
@@ -822,7 +832,7 @@ export async function voidRequest(ctx: Ctx, id: string, reason: string) {
 export async function inbox(ctx: Ctx) {
   if (!ctx.can('signature_request.view')) throw forbidden();
   const open = `('sent','viewed','partly_signed')`;
-  const columns = `r.id, r.number, r.title, r.status, r.progress, r.member_id, r.sent_at, r.expires_at, r.completed_at, r.owner_id, r.order_mode, r.consent_basis,
+  const columns = `r.id, r.number, r.title, r.status, r.progress, (r.status = 'sent' and exists (select 1 from sig_signer n where n.request_id = r.id and n.not_sent is not null) and not exists (select 1 from sig_signer n where n.request_id = r.id and n.last_notified_at is not null)) as nothing_went, r.member_id, r.sent_at, r.expires_at, r.completed_at, r.owner_id, r.order_mode, r.consent_basis,
     (select concat_ws(' ', m.first_name, m.last_name) from o_member m where m.id = r.member_id and m.agency_id = r.agency_id) as member_name`;
   const mine = await query(`select ${columns}, s.id as signer_id, s.role as my_role from o_signature_request r join sig_signer s on s.request_id = r.id where r.agency_id = $1 and r.deleted_at is null and r.status in ${open} and s.kind = 'staff' and s.user_id = $2 and s.role <> 'copy' and s.status not in ('signed', 'skipped') order by r.sent_at`, [ctx.agency.id, ctx.user.id]);
   const params: unknown[] = [ctx.agency.id, ctx.user.id]; const scope = `and (r.created_by = $2 or ${openSql(ctx, 'signature_request', 'r.id', (v) => `$${params.push(v)}`)})`;
@@ -1140,6 +1150,8 @@ export interface SignInput {
   meaning?: (typeof MEANINGS)[number];
   /** PNG image as a data URL (drawn or uploaded). */
   image?: string | null;
+  /** The signer was asked and keeps a typed name that is not theirs. */
+  other_name?: boolean;
   /** The name the signer typed themselves. */
   typed?: string | null; /** The handwriting they chose for it. */ style?: number | null;
   values?: Record<string, string>;
@@ -1177,6 +1189,7 @@ export async function publicSign(token: string, input: SignInput & { language?: 
     typed = String(input.typed ?? '').replace(/\s+/g, ' ').trim();
     if (typed.length < 2 || !/\p{L}/u.test(typed)) throw badRequest('Type your full name to sign.');
     if (typed.length > 120) throw badRequest('That name is too long.');
+    if (otherName(typed, signer.name) && input.other_name !== true) throw new HttpError(409, 'other_name', `The name you typed is not “${signer.name}”.`);
   } else if (input.method === 'draw' || input.method === 'upload') {
     image = await pngFrom(input.image, input.method === 'draw' ? 'Draw your signature in the box.' : 'Choose a picture of your signature.');
   } else if (input.method === 'saved') {
@@ -1407,20 +1420,25 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const [creator] = await query<{ name: string }>(`select name from "user" where id = $1`, [request.created_by]);
   const completedAt = now();
   const relation = await relationWords(agency.id);
-  const identityText = (s: SignerRow) => (s.method?.startsWith('visit_') ? 'Seen by staff during the video visit' : s.method === 'paper' ? 'Signed on paper; the scan is on file' : s.method === 'verbal' ? `Spoke with ${s.verbal?.by_name ?? 'staff'} by phone or in person` : s.in_person_host ? 'Signed in person on a staff device, with a staff member present' : s.kind === 'staff' ? 'Signed in to SupportSync with their own account' : s.identity_check === 'dob_phone' ? 'Private link, plus date of birth and last 4 digits of phone' : s.identity_check === 'code' ? 'Private link, plus a one-time code sent to them' : 'Private link sent to them');
+  // Only what happened: how the person got to the document, and what they then had to show.
+  const checkPassed = (s: SignerRow) => (s.identity_check === 'password' ? `entered their password again${s.identity_verified_at ? ` on ${formatWhen(s.identity_verified_at, tz)}` : ''}` : s.identity_check === 'dob_phone' ? 'gave their date of birth and the last 4 digits of their phone'
+    : s.identity_check === 'code' ? 'entered a one-time code sent to them' : s.identity_check === 'phone_code' ? 'entered a code given to them by phone call' : s.identity_check === 'access_code' ? 'entered the access code from the sender' : s.identity_check === 'sso' ? 'signed in with single sign-on' : s.identity_check === 'id_check' ? 'passed the identity check of an outside service' : null);
+  const reached = (s: SignerRow) => (events.some((e) => e.signerId === s.id && e.kind === 'portal_opened') ? 'Signed in to the member website' : s.last_notified_at ? 'Private link sent to them' : 'Private link given to them by staff, not sent');
+  const identityText = (s: SignerRow) => (s.method?.startsWith('visit_') ? 'Seen by staff during the video visit' : s.method === 'paper' ? 'Signed on paper; the scan is on file' : s.method === 'verbal' ? `Spoke with ${s.verbal?.by_name ?? 'staff'} by phone or in person` : s.in_person_host ? 'Signed in person on a staff device, with a staff member present' : s.kind === 'staff' ? 'Signed in to SupportSync with their own account'
+    : [reached(s), checkPassed(s)].filter(Boolean).join(', then '));
   const names = new Map(signers.map((s) => [s.id, s.name]));
   const [sourceDoc] = await query<DocumentRow>(`select * from o_document where id = $1 and agency_id = $2`, [request.document_id, agency.id]);
   const template = request.template_id ? (await query<{ name: string }>(`select name from o_document_template where id = $1 and agency_id = $2`, [request.template_id, agency.id]))[0] : undefined;
   const drawn = await sealPdf(source, placed, {
     documentNumber: String(sourceDoc?.number ?? ''), template: request.template_id ? `${template?.name ?? 'Template'}, ID ${request.template_id}, version ${request.template_version ?? 1}` : null, templateHash: request.explanation?.template_body_sha256 ?? null, sealed: (await sealBy(agency.id)) ? SEAL_LABEL : null,
-    agencyName: agency.name, requestNumber: request.number, title: request.title, documentHash: String(request.source_sha256), createdBy: creator?.name ?? 'Staff', createdAt: formatWhen(request.sent_at ?? request.created_at, tz), completedAt: formatWhen(completedAt, tz), timezone: tz,
+    agencyName: agency.name, requestNumber: request.number, title: request.title, documentHash: String(request.source_sha256), createdBy: creator?.name ?? 'Staff', createdAt: formatWhen(request.sent_at ?? request.created_at, tz), sent: signers.some((s) => s.last_notified_at), completedAt: formatWhen(completedAt, tz), timezone: tz,
     signers: signers.filter((s) => s.role !== 'copy').map((s) => ({
       // A Spanish-speaking member reads it in Spanish too.
       basis: !givesConsent(request.member_id, s) ? null : s.basis ? `${s.basis.words}${s.language === 'es' ? ` / ${s.basis.words_es}` : ''}` : `${NOT_RECORDED}${s.language === 'es' ? ` / ${NOT_RECORDED_ES}` : ''}`,
       name: s.name, role: `${s.role === 'signer' ? '' : `${ROLE_LABEL[s.role]}, `}${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''}`, status: s.status === 'skipped' ? 'Not needed' : s.role === 'editor' ? 'Edited' : s.method === 'verbal' ? 'Gave verbal consent' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed',
-      meaning: s.meaning, attachments: (s.attached ?? []).map((a) => `${a.name} (SHA-256 ${a.sha256})`), signedAt: s.method === 'paper' ? String(s.verbal?.signed_on) : formatWhen(s.signed_at, tz), ip: s.method === 'paper' || s.method === 'verbal' ? null : s.ip, email: s.email,
+      meaning: s.meaning, attachments: (s.attached ?? []).map((a) => `${a.name} (SHA-256 ${a.sha256})`), signedAt: s.method === 'paper' ? String(s.verbal?.signed_on) : formatWhen(s.signed_at, tz), ip: s.method === 'paper' || s.method === 'verbal' ? null : s.ip, email: s.last_notified_at ? s.email : null,
       method: `${METHOD_LABEL[(s.method ?? '').replace(/^(in_person|visit)_/, '')] ?? s.method ?? ''}${s.method?.startsWith('visit_') ? ' (during a video visit)' : s.method?.startsWith('in_person_') ? ' (in person)' : ''}`, identity: identityText(s),
-      note: s.method === 'verbal' ? `Recorded by ${s.verbal?.by_name ?? ''}. Witness: ${s.verbal?.witness ?? ''}.${s.verbal?.recording_reference ? ` Recording reference: ${s.verbal.recording_reference}.` : ''}` : s.method === 'paper' ? `Recorded by ${s.verbal?.by_name ?? ''}. Scan of the signed paper: ${s.verbal?.scan_number ?? ''}.` : null,
+      note: s.method === 'verbal' ? `Recorded by ${s.verbal?.by_name ?? ''}. Witness: ${s.verbal?.witness ?? ''}.${s.verbal?.recording_reference ? ` Recording reference: ${s.verbal.recording_reference}.` : ''}` : s.method === 'paper' ? `Recorded by ${s.verbal?.by_name ?? ''}. Scan of the signed paper: ${s.verbal?.scan_number ?? ''}.` : typedOther(s) ? `The name typed, “${s.signature_text}”, is not the signer’s name. They were asked and kept it.` : null,
     })),
     events: events.map((e) => ({ at: formatWhen(e.at, tz), kind: eventLabel(e.kind), who: e.signerId ? names.get(e.signerId) ?? 'A signer' : String(e.body.by_name ?? 'SupportSync'), hash: e.hash })),
   });
