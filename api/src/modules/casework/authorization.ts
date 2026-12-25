@@ -320,7 +320,7 @@ const sentValues = (i: { on: string; via: unknown; due: string | null }): Record
   status: 'submitted', requested_on: i.on, submitted_via: i.via, decision_due: i.due, decision_on: null, decision_overdue_flagged_at: null, info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null,
 });
 /** The plan has the request and has not decided. */
-export const markPended = (ctx: Ctx, authorizationId: string, words: string) => updateRecord(ctx, 'authorization', authorizationId, { status: 'pended' }, { system: true, reason: `Plan’s answer to the 278: ${words}` });
+export const markPended = (ctx: Ctx, authorizationId: string, words: string) => updateRecord(ctx, 'authorization', authorizationId, { status: 'pended', info_replied_on: null }, { system: true, reason: `Plan’s answer to the 278: ${words}` });
 
 async function openRequest(ctx: Ctx, authorizationId: string, statuses: string[]) {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
