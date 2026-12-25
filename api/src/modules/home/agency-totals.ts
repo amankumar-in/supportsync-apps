@@ -31,14 +31,15 @@ export async function agencyTotals(ctx: Ctx): Promise<Total[]> {
   return Promise.all(FIGURES.filter((x) => !ctx.withheld?.has(`${x.object}.view`)).map(async (x) => {
     const measure = x.claims ? { id: 'count', fn: 'count_distinct' as const, field: 'claim_id', label: 'Claims' } : count(x.label);
     const definition = normalizeDefinition({ object: x.object, filters: x.filters(today), rows: [g(x.by)], measures: [measure], sort: { by: 'count', dir: 'desc' } });
-    const result = await runReport(reader, definition, { details: false, fiscalStart: settings.fiscalStart, suppress: settings.suppressThreshold });
+    const who = x.key === 'late' ? { ...reader, countsRegisterWork: true } : reader;
+    const result = await runReport(who, definition, { details: false, fiscalStart: settings.fiscalStart, suppress: settings.suppressThreshold });
     const value = (row: (typeof result.rows)[number]) => { const cell = row.cells.total; const v = cell?.v[0]; return cell?.s ? null : typeof v === 'number' ? v : 0; };
     const total = result.rows.find((r) => r.total); const parts = result.rows.filter((r) => !r.total && r.level === 1).map((r) => ({ label: r.labels.at(-1) || 'Not recorded', value: value(r) }));
     const shown = total ? value(total) : 0;
     // "Under 11" is said only of a figure that is small itself: the same count, unsplit, is then left out too. One left out for its parts' sake reads "Not shown".
     let under: number | undefined;
     if (shown === null) {
-      const whole = await runReport(reader, normalizeDefinition({ ...definition, rows: [], sort: undefined }), { details: false, fiscalStart: settings.fiscalStart, suppress: settings.suppressThreshold });
+      const whole = await runReport(who, normalizeDefinition({ ...definition, rows: [], sort: undefined }), { details: false, fiscalStart: settings.fiscalStart, suppress: settings.suppressThreshold });
       if (whole.rows.some((r) => r.cells.total?.s)) under = settings.suppressThreshold;
     }
     return { key: x.key, label: x.label, value: shown, by: x.byLabel, parts, under };

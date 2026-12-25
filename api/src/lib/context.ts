@@ -58,6 +58,8 @@ export interface Ctx {
   ownMembers?: string[];
   /** The programs and sites this person is held to, beside their role (platform/within.ts). */
   within?: Within | null;
+  /** Set for one figure of late work (modules/home/agency-totals.ts): tasks of the compliance and referral registers are counted, never read. */
+  countsRegisterWork?: boolean;
   support?: { id: string; name: string; /** True: they work in Admin and see no member. */ setup?: boolean; members: string[] | null; tags: SensitiveTag[]; ends: Date };
   /** A system that calls the agency's API with a key (modules/developer). It never sees a tagged record or a code that gives one away. */
   api?: { keyId: string };
