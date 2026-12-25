@@ -118,7 +118,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const { message, modal } = App.useApp();
   const [urlParams, setUrlParams] = useSearchParams();
   const urlState = !embedded;
-  const wide = Boolean(Grid.useBreakpoint().md);
+  const wide = Boolean(Grid.useBreakpoint().md); const full = Boolean(Grid.useBreakpoint().xl);
 
   const viewsQuery = useQuery({ queryKey: ['views', object], queryFn: () => api<{ views: SavedView[] }>(`/api/o/${object}/views`), enabled: urlState });
   const location = useLocation(); const [linked] = useState(() => (embedded ? null : (location.state as { list?: { name: string; ids: string[] } } | null)?.list ?? null));
@@ -281,6 +281,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       align: ['number', 'currency', 'percent'].includes(field.type) ? 'right' : undefined,
       ellipsis: ['text', 'textarea', 'richtext'].includes(field.type),
       width: index === 0 && wide ? 220 : undefined,
+      // Who the person is at the plan and where they stand: on a full-size screen a member list puts none of these away.
+      className: full && object === 'member' && ['date_of_birth', 'cin', 'status', 'case_stages'].includes(key) ? 'ls-keep' : undefined,
       fixed: (index === 0 || pinned.includes(key)) && wide ? 'left' : undefined,
       // The column name rides on each cell so phones can show every row as a labelled card.
       onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index > 0 && (field.type === 'lookup' || field.type === 'text') ? 'ls-text' : index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-keep ss-card-repeat' : key === 'member_id' ? 'ss-keep' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
@@ -295,7 +297,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     };
   }).filter(Boolean) as ColumnsType<RecordRow>;
 
-  if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
+  if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide ls-wraps' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide ls-wraps' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
   if (!inRecord) tableColumns.push(...origin as ColumnsType<RecordRow>);
   tableColumns.push({

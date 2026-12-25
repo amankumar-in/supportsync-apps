@@ -49,10 +49,9 @@ const VIEWS: Array<{ key: View; label: string; hint: string }> = [
 ];
 
 /** The second line of a row on a phone: what the referral lacks, from the checks on file; else where it came from. */
-const needs = (r: InboxRow) => { const lacks = [r.ack_late && 'Acknowledgment late', r.not_opened && r.status === 'new' && 'Not opened', r.duplicates.length > 0 && 'Possible duplicate', r.missing > 0 && `${r.missing} missing`, !r.owner_id && 'No owner'].filter(Boolean) as string[]; return { words: lacks.join(' · ') || r.source_name || r.number, late: past(r) }; };
-/** Past one of the agency's own times (acknowledge by, opened within): such a row leads the list, the longest wait first. */
-const past = (r: InboxRow) => r.ack_late || (r.not_opened && r.status === 'new');
-const pastFirst = (rows: InboxRow[]) => [...rows.filter(past).sort((a, b) => b.age_hours - a.age_hours), ...rows.filter((r) => !past(r))];
+const needs = (r: InboxRow) => { const lacks = [r.ack_late && 'Acknowledgment late', r.not_opened && r.status === 'new' && 'Not opened', r.duplicates.length > 0 && 'Possible duplicate', r.missing > 0 && `${r.missing} missing`, !r.owner_id && 'No owner'].filter(Boolean) as string[]; return { words: lacks.join(' · ') || r.source_name || r.number, late: r.ack_late }; };
+/** What is late stands first; within each, the order stays as it came. */
+const lateFirst = <T extends { late: boolean }>(rows: T[]) => [...rows].sort((x, y) => Number(y.late) - Number(x.late));
 /** In the bar a view says what it lists: "Open" alone could be anything. */
 const NAMED: Partial<Record<View, string>> = { open: 'Open referrals', new: 'Unassigned referrals', mine: 'My referrals', backup: 'My backup referrals', late: 'Late referrals', decided: 'Decided referrals', all: 'All referrals', restricted: 'Restricted referrals' };
 export const ageText = (hours: number) => (hours < 1 ? 'Just now' : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`);
@@ -137,7 +136,7 @@ export function InboxPage() {
           {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
           <DataTable<InboxRow> opens={{ to: (r) => `/referrals/${r.id}` }}
-            rowKey="id" size="middle" cards={['Received']} loading={inbox.isLoading} dataSource={pastFirst(filterRows(inbox.data?.rows ?? [], filters))} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1560 }}
+            rowKey="id" size="middle" cards={['Received']} loading={inbox.isLoading} dataSource={lateFirst(filterRows(inbox.data?.rows ?? [], filters))} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1560 }}
             rowSelection={editable && view !== 'decided' ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
             rowClassName={(r) => `${r.late ? 'ri-row-late' : ''}${!r.opened_at && r.status === 'new' ? ' ri-row-unread' : ''}`.trim()}
             locale={{ emptyText: view === 'open' ? 'No open referrals' : view === 'new' ? 'No unassigned referrals' : view === 'mine' ? 'No referrals assigned to you' : view === 'late' ? 'No late referrals' : 'No referrals' }}
@@ -158,7 +157,7 @@ export function InboxPage() {
                 </span>
               ) },
               ...(view === 'waitlist' ? [{ title: 'Place', key: 'place', width: 90, sorter: (a: InboxRow, b: InboxRow) => (a.place ?? 0) - (b.place ?? 0), defaultSortOrder: 'ascend' as const, render: (_: unknown, r: InboxRow) => r.place ?? '' }] : []),
-              { title: 'Status', dataIndex: 'status', width: 150, render: (v: string, r) => { const o = option('referral_status', v); return <><Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag><span className={past(r) ? 'ri-age ri-late' : 'ri-age'}>{ageText(r.age_hours)}</span></>; } },
+              { title: 'Status', dataIndex: 'status', width: 150, render: (v: string, r) => { const o = option('referral_status', v); return <><Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag><span className={r.late ? 'ri-age ri-late' : 'ri-age'}>{ageText(r.age_hours)}</span></>; } },
               { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting', 'waitlisted'].includes(r.status) ? (
                 <span>
                   <Dropdown trigger={['click']} menu={{ items: [{ key: 'claim', label: 'Claim', disabled: Boolean(r.owner_id) }, { key: 'assign', label: 'Assign' }, { key: 'open', label: 'Open' }], onClick: ({ key }) => { if (key === 'claim') void claim([r.id]); else if (key === 'assign') { setOwner(r.owner_id); setBackup(r.backup_owner_id); setAssigning([r.id]); } else navigate(`/referrals/${r.id}`); } }}>
