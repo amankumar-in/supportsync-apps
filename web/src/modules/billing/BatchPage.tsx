@@ -54,6 +54,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
 
   const at = status === 'cancelled' || status === 'simulated' ? null : status === 'acknowledged' ? (claims.length && claims.every((c) => ['accepted', 'rejected', 'cancelled'].includes(c.status)) ? 4 : 3) : status === 'rejected' && !now.refused ? 3 : batch.sent_at ? 2 : 1;
   const situations = [
+    Boolean((batch as { _file_missing?: boolean })._file_missing) && { tone: 'bad' as const, title: 'The claim file is missing', why: 'It is no longer in the file store. Ask SupportSync support to restore it.' },
     status === 'cancelled' && { tone: 'info' as const, title: 'Canceled, nothing was sent', why: batch.error },
     status === 'simulated' && { tone: 'warn' as const, title: 'Simulated, not sent', why: `${batch.error ?? ''} The claims stay approved.`.trim() },
     now.refused && { tone: 'bad' as const, title: 'The payer refused this file', why: `${batch.error ?? ''}. Its claims are approved again and can go in a new batch.`, action: <Link to={`${paths.claims}?tab=approved`}><Button size="small">Approved claims</Button></Link> },

@@ -8,7 +8,7 @@
 // Precedents: Epic break-the-glass with segmented records; column sealing as in SQL Server Always Encrypted.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
-import { fileIn, filesOut, hasFile, withFiles } from './files.js';
+import { fileIn, filesOut, hasFile, readingAnswers, withFiles } from './files.js';
 import { keyOfVersion, keyReady, matchingKeyOf, sealingKeyOf } from './keyring.js';
 
 /** The database's answer to "is this row open?". Without a setting nothing is open. A row written about a record looks at that record's real tags (`ss_tags_of`), also when it is closed to the writer: its words are then refused, or sealed in the audit trail, never kept in plain text. `*` is work that a named way opened (scope.ts, TAG_WAYS). */
@@ -180,7 +180,7 @@ function unsealValue(v: unknown): unknown {
 export const openWords = (json: string): unknown => { const v = JSON.parse(json) as unknown; return hasFile(json) ? unsealValue(v) : v; };
 /** Every text and JSON value of an answer passes here. A value without a sealed part costs one search in it. */
 export function openAnswers(): void {
-  for (const type of [25, 1043]) pg.types.setTypeParser(type, openText as never);
-  for (const type of [114, 3802]) pg.types.setTypeParser(type, (v) => (MARK.test(v) ? unsealValue(JSON.parse(v)) : JSON.parse(v)) as never);
-  const list = pg.types.getTypeParser(1009 as never) as (v: string) => unknown; pg.types.setTypeParser(1009 as never, ((v: string) => (MARK.test(v) ? unsealValue(list(v)) : list(v))) as never);
+  for (const type of [25, 1043]) pg.types.setTypeParser(type, ((v: string) => readingAnswers(() => openText(v))) as never);
+  for (const type of [114, 3802]) pg.types.setTypeParser(type, (v) => (MARK.test(v) ? readingAnswers(() => unsealValue(JSON.parse(v))) : JSON.parse(v)) as never);
+  const list = pg.types.getTypeParser(1009 as never) as (v: string) => unknown; pg.types.setTypeParser(1009 as never, ((v: string) => (MARK.test(v) ? readingAnswers(() => unsealValue(list(v))) : list(v))) as never);
 }

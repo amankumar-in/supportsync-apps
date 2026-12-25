@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { showingGaps } from '../db/files.js';
 import { releasedFor } from '../modules/platform-console/switches.js';
 import { recentOutages } from '../modules/compliance/outages.js';
 import { isTrainee } from './staff-roles.js';
@@ -179,7 +180,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string } }>('/api/o/:object/query', async (request) => {
     const ctx = await requireMember(request);
     const body = listSchema.parse(request.body ?? {});
-    const found = await listRecords(ctx, request.params.object, body as ListOptions); return { ...found, records: withoutOwnScreen(ctx, request.params.object, found.records) };
+    const found = await showingGaps(() => listRecords(ctx, request.params.object, body as ListOptions)); return { ...found, records: withoutOwnScreen(ctx, request.params.object, found.records) };
   });
 
   /** All records of a list, to choose every one of them. */
@@ -291,7 +292,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
-    const record = await getRecord(ctx, request.params.object, request.params.id, { audit: true }).catch(async (e: unknown) => {
+    const record = await showingGaps(() => getRecord(ctx, request.params.object, request.params.id, { audit: true })).catch(async (e: unknown) => {
       // A task that is there but closed to this person says so. The refusal is kept by itself, like every other one (audit-requests.ts, TASK-015).
       if (request.params.object === 'task' && isUuid(request.params.id) && ctx.can('task.view')) {
         const [there] = await query(`select 1 from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);

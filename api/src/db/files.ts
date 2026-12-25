@@ -5,6 +5,7 @@
 //  - f0: a text that is a file (a claim file, a table to download). f1: anything else, which arrives as a Buffer. f2: a picture or other file inside a larger value (`data:...;base64,...`); `query`
 //    takes it out by itself, whoever writes it, because such a value comes from many places (a form with a picture, a message with a drawing).
 // Precedent: what PostgreSQL and AWS recommend for large objects, a reference in the row and the object in a store.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, utimesSync, writeSync } from 'node:fs';
 import path from 'node:path';
@@ -52,8 +53,26 @@ export const attachedFiles = <T extends { content: string }>(agencyId: string, f
 
 /** The file is not where it was put. The row is never answered without it, because a save would then write the gap back. */
 export class FileMissing extends HttpError { constructor(readonly agency: string, readonly file: string) { super(404, 'file_missing', 'This file is no longer in the file store. Ask SupportSync support to restore it.'); } }
+// A list or a page that only shows records stands without a lost file and says which row lost it (`showingGaps`). Everything else is refused, so that nothing
+// is sent, filed or saved with a gap in it. The answers of the database are read away from the work that asked, so the reading leaves a mark and `withGaps` decides.
+const GAP = '\u0001file-missing\u0001';
+const shows = new AsyncLocalStorage<boolean>();
+export const showingGaps = <T>(work: () => Promise<T>): Promise<T> => shows.run(true, work);
+let answering = 0; let lost = 0; let last = { agency: '', id: '' };
+export const lostFiles = (): number => lost;
+export function readingAnswers<T>(work: () => T): T { answering += 1; try { return work(); } finally { answering -= 1; } }
+const isGap = (v: unknown) => (typeof v === 'string' ? v.includes(GAP) : Buffer.isBuffer(v) ? v.length === GAP.length && v.toString('utf8') === GAP : Boolean(v) && typeof v === 'object' && !(v instanceof Date) && JSON.stringify(v).includes('file-missing'));
+/** The rows of an answer during whose reading a file was not there. */
+export function withGaps<T>(rows: T[]): T[] {
+  for (const row of rows as Array<Record<string, unknown>>) for (const [key, value] of Object.entries(row)) {
+    if (!isGap(value)) continue;
+    if (!shows.getStore()) throw new FileMissing(last.agency, last.id);
+    row[key] = null; row._file_missing = true;
+  }
+  return rows;
+}
 function read(agencyId: string, id: string): Buffer {
-  let data: Buffer; try { data = readFileSync(keptPath(agencyId, id)); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; console.error('A kept file is missing', { agency: agencyId, file: id }); throw new FileMissing(agencyId, id); }
+  let data: Buffer; try { data = readFileSync(keptPath(agencyId, id)); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; console.error('A kept file is missing', { agency: agencyId, file: id }); if (!answering) throw new FileMissing(agencyId, id); lost += 1; last = { agency: agencyId, id }; return Buffer.from(GAP); }
   return openFile(agencyId, id, data);
 }
 export interface Reference { agency: string; version: number; kind: Kept; id: string }

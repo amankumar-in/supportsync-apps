@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import { showingGaps } from '../db/files.js';
 import { fixLines, held } from '../modules/billing/blockers.js';
 import { dayRowId } from '../modules/scheduling/actions.js';
 import '../modules/billing/payer-credit.js';
@@ -464,7 +465,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id', async (request) => {
     const ctx = await member(request, 'claim.view');
-    const detail = await claims.claimDetail(ctx, params(request));
+    const detail = await showingGaps(() => claims.claimDetail(ctx, params(request)));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'claim', recordId: detail.claim.id, recordLabel: String(detail.claim.number), ip: ctx.ip, userAgent: ctx.userAgent });
     return detail;
   });
@@ -751,9 +752,9 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/billing/batches/:id', async (request) => {
     const ctx = await member(request, 'claim.view');
-    const { file_content: content, ...batch } = await get(ctx, 'billing_batch', params(request));
-    const named = await getRecord(ctx, 'billing_batch', batch.id);
-    return { batch: { ...batch, _labels: named._labels }, ...(await batchClaims(ctx, batch.id)), can: await batchState(ctx, { ...batch, file_content: content } as RecordRow) };
+    const { file_content: content, ...batch } = await showingGaps(() => get(ctx, 'billing_batch', params(request)));
+    const named = await showingGaps(() => getRecord(ctx, 'billing_batch', batch.id));
+    return { batch: { ...batch, _labels: named._labels }, ...(await showingGaps(() => batchClaims(ctx, batch.id))), can: await batchState(ctx, { ...batch, file_content: content } as RecordRow) };
   });
 
   /** Any file sent to or received from a payer, exactly as it was. */
@@ -829,10 +830,10 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/billing/remittances/:id', async (request) => {
     const ctx = await member(request, 'remittance.view');
-    const { raw_835: _raw, ...remittance } = await get(ctx, 'remittance', params(request));
+    const { raw_835: _raw, ...remittance } = await showingGaps(() => get(ctx, 'remittance', params(request)));
     const every = await rows(ctx, 'remittance_line', 't.remittance_id = $2', [remittance.id], 'order by t.created_at asc'); const open = await mineOf(ctx, 'remittance_line', every.map((l) => String(l.id))); const all = every.filter((l) => open.has(String(l.id)));
     const describe = (l: Row) => ({ ...l, adjustments: ((l.adjustments ?? []) as Row[]).map((a) => ({ ...a, meaning: ref.carcText(String(a.reason)), groupMeaning: ref.groupCodes[String(a.group)] ?? null })), remarks: String(l.remark_codes ?? '').split(/\s+/).filter(Boolean).map((code) => ({ code, meaning: ref.rarcText(code) })), claimStatusMeaning: ref.CLP_STATUS[String(l.claim_status_code)] ?? null });
-    return { remittance, hasFile: Boolean(_raw), hidden: every.length - all.length, lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), proposals: await posting.proposals(ctx, remittance, all), auto_post: posting.postsByItself(ctx, remittance.payer_id), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
+    return { remittance, hasFile: Boolean(_raw), fileMissing: Boolean((remittance as Row)._file_missing), hidden: every.length - all.length, lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), proposals: await posting.proposals(ctx, remittance, all), auto_post: posting.postsByItself(ctx, remittance.payer_id), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/remittances/:id/post', async (request) => {

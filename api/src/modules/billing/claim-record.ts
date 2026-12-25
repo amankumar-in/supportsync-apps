@@ -1,5 +1,6 @@
 // What stands behind a claim: which record each value came from and its version at approval, where a finding of the checks is fixed,
 // and one history of the claim from the signed service to the last posting. Reading only: nothing here changes a claim.
+import { showingGaps } from '../../db/files.js';
 import { withWords } from '../../platform/audit-words.js';
 import { cellWords, changeLines } from '../../platform/readable.js';
 import { z } from 'zod';
@@ -218,7 +219,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
 defineAction({
   name: 'get_claim_history', title: 'Show the history of a claim', effect: 'read', permission: ['claim.view'],
   description: 'Everything that happened to one claim, in order: the signed service, holds, each run of the checks, the approval, each file with its fingerprint, submissions, answers, remittances, postings, corrections and follow-up.',
-  input: z.object({ claim_id: z.uuid().describe('The claim.') }), run: async (ctx, i) => ({ items: await claimHistory(ctx, i.claim_id) }),
+  input: z.object({ claim_id: z.uuid().describe('The claim.') }), run: async (ctx, i) => ({ items: await showingGaps(() => claimHistory(ctx, i.claim_id)) }),
 });
 
 defineAction({

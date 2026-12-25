@@ -17,7 +17,7 @@ import { useDeleteRecord, useRecord } from '../lib/records';
 import { restore, useUndo } from '../lib/undo';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Panel, Side } from '../ui/Page';
+import { Columns, Count, Facts, Head, MoreActions, Nothing, Panel, Side, Notice } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
@@ -210,6 +210,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
           </>
         )}
       />
+      {Boolean(record._file_missing) && <Notice of={[{ tone: 'bad', title: 'A file of this record is missing', why: 'It is no longer in the file store. Ask SupportSync support to restore it.' }]} />}
       {extra.banner && <div className="rc-notices">{extra.banner}</div>}
       <Columns side={(
         <>

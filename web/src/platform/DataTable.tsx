@@ -17,6 +17,7 @@ import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type HTML
 import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
 import { Icon } from '../ui/Icon';
+import { Status } from '../ui/Page';
 import { HeadCell, type Widths } from './list/widths';
 import { useSize } from '../ui/size';
 
@@ -122,8 +123,12 @@ const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
   return ORDER.find(([words]) => words.test(column.title as string))?.[1] ?? (column.align === 'right' ? 4 : 5);
 };
 
+/** A row whose stored file is gone says so beside its name (db/files.ts): the list itself still opens. */
+const sayingGaps = <T,>(columns: Columns<T> | undefined): Columns<T> | undefined => columns?.map((c, i) => (i || 'children' in c ? c : { ...c, render: (value: unknown, record: T, index: number) => { const cell = c.render ? (c.render(value as never, record, index) as ReactNode) : (value as ReactNode); return (record as { _file_missing?: boolean })._file_missing ? <>{cell} <Status tone="warn">File missing</Status></> : cell; } }));
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, ...props }: DataTableProps<T>) {
+export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, ...given }: DataTableProps<T>) {
+  const props = given.dataSource?.some((r) => (r as { _file_missing?: boolean })._file_missing) ? { ...given, columns: sayingGaps<T>(given.columns) } : given;
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone' || Boolean(aside);
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.

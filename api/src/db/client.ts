@@ -8,6 +8,7 @@ import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
 import { across, operatorOf, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
 import { filesOutOf } from './files.js';
+import { lostFiles, withGaps } from './files.js';
 import { openAnswers, sealingKey } from './tags.js';
 
 // Dates stay as "YYYY-MM-DD" text (no time zone shifts), numbers come back as numbers.
@@ -107,7 +108,7 @@ function scoped(): Scope {
 }
 /** One question on one connection, as the agency or the named way of the work that asks. */
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown; alone?: boolean } = {}): Promise<pg.QueryResult> {
-  const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more; if (text.length > LONG_TEXT) nameLong(text);
+  const from = new Error(); const lostBefore = lostFiles(); const tags = tagsOf(scope); const { alone = false, ...form } = more; if (text.length > LONG_TEXT) nameLong(text);
   return new Promise((resolve, reject) => {
     // A picture or another file inside a value goes to the file store, whoever writes it (db/files.ts).
     client.query(new ScopedQuery({ text, values: params.map((v) => filesOutOf(scope.agency, v)), ...form }, [scope.agency || scope.way === 'shared-data' ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? '', limitOf(scope)], alone, (error, result) => {
@@ -115,7 +116,7 @@ function ask(client: Client, scope: Scope, text: string, params: unknown[], more
       if (tookTooLong(error)) console.error('A question to the database was stopped at its time limit', { characters: text.length, starts: text.slice(0, 120).replace(/\s+/g, ' ') });
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);
-  });
+  }).then((result) => { if (lostFiles() !== lostBefore) withGaps((result as pg.QueryResult).rows); return result as pg.QueryResult; });
 }
 
 const busy = (): never => { console.error('No database connection came free in time', { all: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount, transactions: turns.taken, before: turns.waiting.length }); throw new HttpError(503, 'busy', 'SupportSync is busy right now. Try again in a moment.'); };
