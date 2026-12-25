@@ -4,7 +4,6 @@ import type { ComponentType } from 'react';
 import { later, lazy } from '../../lib/ahead';
 import { registerListAction, registerModule, registerRecordExtras } from '../registry';
 import '../../styles/calendar.css';
-import { NextAppointmentBanner } from './MemberAppointments';
 import { HolidayListButton } from './HolidayLists';
 
 const MemberAppointmentsTab = later(() => import('./MemberAppointments'), 'MemberAppointmentsTab');
@@ -15,7 +14,6 @@ const CalendarPage = page(() => import('./CalendarPage'), 'CalendarPage');
 // Members and episodes: upcoming and past appointments, the next one at a glance, and booking from the record.
 registerListAction('agency_holiday', () => <HolidayListButton />);
 registerRecordExtras('member', (record) => ({
-  banner: <NextAppointmentBanner member={record} />,
   tabs: [{ key: 'appointments', label: 'Appointments', children: <MemberAppointmentsTab member={record} /> }],
 }));
 registerRecordExtras('episode', (record) => ({
