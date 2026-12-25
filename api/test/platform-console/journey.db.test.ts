@@ -152,16 +152,6 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
   }, 120_000);
 
   let agencyId: string;
-  it('makes a demo whose package starts in a week, with its fictional records', async () => {
-    const { dayIn, addDays } = await import('../../src/lib/agency-date.js'); const later = addDays(dayIn('America/Los_Angeles'), 7);
-    const input = { name: `ZZTEST Later ${tag}`, slug: `zztest-later-${tag}`, kind: 'demo' as const, packageKey: 'full', packageFrom: later, demoRecords: true, endsOn: addDays(later, 14) };
-    const demo = await provision.provisionAgency(input, operator); made.push(demo.id);
-    const lines = () => one<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1`, [demo.id]);
-    expect((await lines()).n).toBeGreaterThan(0);
-    await provision.resetDemo(demo.id, input.name, operator);
-    expect((await lines()).n).toBeGreaterThan(0);
-  });
-
   it('keeps member information out of the sales workspace and shows nothing of members on an account', async () => {
     await expect(engine.createRecord(sales, 'member', { first_name: 'ZZTEST', last_name: 'Nobody' }, { system: true })).rejects.toThrow('no member information');
     const lead = await engine.resolveObject(companyId, 'lead');

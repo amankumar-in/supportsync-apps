@@ -2,7 +2,6 @@
 // module of the catalog, or to the floor that every agency always has. A permission of a module the agency does not hold is taken
 // out of a person's access when a request starts, so routes, lists, search, exports, menus and the assistant all give the same answer.
 // Precedents: Salesforce editions and permission set licenses; Atlassian product access. Research: PL-133, PL-142.
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -58,12 +57,7 @@ export const CLOSING: Record<string, string[]> = {
 function standing(agency: AgencyLike, module: string): Holding { const a = checkEntitlement(agency, module); return a.allowed ? 'held' : a.reason !== 'ended' ? 'absent' : module in CLOSING && !entitlementsOf(agency)?.modules[module]?.closed ? 'closing' : 'read_only'; }
 /** Read-only for the days the contract gives after the last day, then hidden (CONS-203). No days recorded: it stays readable, because the period is not confirmed.
  *  The agency's own full export holds everything either way. */
-// The fictional records of a demonstration are dated around today and fill every area, whatever days and modules its package has: a package that
-// starts next week, or has no billing, gets them too. What the package holds still decides what anybody can open or do afterwards.
-const fictional = new AsyncLocalStorage<true>();
-export const settingUpFictional = <T>(run: () => Promise<T>): Promise<T> => fictional.run(true, run);
 export function holding(agency: AgencyLike, module: string): Holding {
-  if (fictional.getStore()) return 'held';
   const h = standing(agency, module); if (h !== 'read_only') return h;
   const days = platformInfo(agency).graceDays; const grant = entitlementsOf(agency)?.modules[module]; const last = [grant?.to, grant?.closed].filter((d): d is string => Boolean(d)).sort().at(-1);
   return days != null && last && addDays(last, days) < dayIn(agency.timezone ?? undefined) ? 'absent' : h;
