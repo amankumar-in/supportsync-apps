@@ -60,6 +60,8 @@
 .tk-detail { display: grid; gap: 10px; }
 .tk-detail-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tk-detail-title.ant-input { font-size: 20px; font-weight: 600; padding-inline: 0; }
+/* The browser itself gives the title as many lines as it needs. The measured height was sometimes that of one line, and the rest was cut. */
+@supports (field-sizing: content) { .tk-detail-title.ant-input { field-sizing: content; height: auto !important; } }
 .tk-step-alert.ant-alert { margin: 0; }
 .tk-fields { display: grid; gap: 8px; margin: 0; }
 .tk-fields > div { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }

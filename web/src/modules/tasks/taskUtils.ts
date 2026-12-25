@@ -33,9 +33,12 @@ export function dueGroup(due: string | null, today: string): string {
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 /** Somebody may be in danger (crisis/rule.ts on the server). It stands above everything else, whatever the dates. */
 export const isSafety = (t: { source?: unknown }) => t.source === 'Safety check';
-/** Danger first, then due date, then priority (urgent first, not alphabetical), then time, then title. */
+/** A message that nobody has checked for danger yet. It stands right below, above all late work. */
+export const isToRead = (t: { source_key?: unknown }) => String(t.source_key ?? '').startsWith('read:');
+/** Danger first, then messages to read, then due date, then priority (urgent first, not alphabetical), then time, then title. */
 export function compareTasks(a: TaskRow, b: TaskRow): number {
   if (isSafety(a) !== isSafety(b)) return isSafety(a) ? -1 : 1;
+  if (isToRead(a) !== isToRead(b)) return isToRead(a) ? -1 : 1;
   const due = (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999');
   if (due) return due;
   const p = (PRIORITY_RANK[a.priority ?? 'normal'] ?? 2) - (PRIORITY_RANK[b.priority ?? 'normal'] ?? 2);

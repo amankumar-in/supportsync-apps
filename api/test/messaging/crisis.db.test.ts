@@ -93,6 +93,12 @@ describe.skipIf(!url)('a possible crisis', () => {
     expect((await toRead(later.id))[0]).toMatchObject({ status: 'done', outcome: expect.stringContaining('urgent task') }); expect((await toRead(plain.id))[0]).toMatchObject({ status: 'done', outcome: expect.stringContaining('found no danger') });
   });
 
+  it('puts messages to read below danger and above all late work', async () => {
+    const m = await member(); const risk = await member(); const late = await make('task', { subject: 'ZZTEST late work', status: 'open', priority: 'high', due_date: '2020-01-01', assignee_id: people.ana!.id }); const task = await make('task', { subject: 'Please read the message from ZZTEST', status: 'open', priority: 'high', due_date: '2099-01-01', assignee_id: people.ana!.id, member_id: m.id, source: 'Message', source_key: `read:late:order:${m.id}` }); await text(risk, 'I want to die');
+    const { TASK_ORDER } = await import('../../src/modules/tasks/standing.js'); const danger = (await tasks(risk.id)).find((t) => t.assignee_id === people.ana!.id)!;
+    const order = (await db.query<{ id: string }>(`select t.id from o_task t where t.id = any($1::uuid[]) order by ${TASK_ORDER('t')}`, [[late.id, task.id, danger.id]])).map((r) => r.id); expect(order).toEqual([danger.id, task.id, late.id]);
+  });
+
   it('keeps the task to read a stranger’s message open while another one of theirs waits', async () => {
     const phone = '8055550177'; const from = (body: string) => svc.receiveInbound(agencyId, { channel: 'sms', from: phone, body }); const open = () => db.query<any>(`select status from o_task where agency_id = $1 and member_id is null and source_key like 'read:late:%' order by created_at`, [agencyId]);
     const other = (body: string) => svc.receiveInbound(agencyId, { channel: 'sms', from: '8055550178', body });
