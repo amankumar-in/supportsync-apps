@@ -26,7 +26,7 @@
 .wf-events small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 .wf-link-button { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--ant-color-link); cursor: pointer; text-align: start; overflow-wrap: break-word; }
-.wf-link-button:hover { color: var(--ant-color-link-hover); text-decoration: underline; }
+@media (hover: hover) { .wf-link-button:hover { color: var(--ant-color-link-hover); text-decoration: underline; } }
 
 .wf-ask { display: grid; gap: var(--ss-8); min-width: 0; }
 

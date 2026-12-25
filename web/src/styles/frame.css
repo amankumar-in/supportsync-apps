@@ -129,7 +129,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-back:not(.is-bare) + .fr-crumbs { padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-line); }
 @media (min-width: 901px) { .fr-back.is-bare > span { display: none; } }
 .fr-crumbs a { color: var(--ant-color-text-secondary); }
-.fr-crumbs a:hover { color: var(--ss-ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .fr-crumbs a:hover { color: var(--ss-ink); text-decoration: underline; text-underline-offset: 3px; } }
 @media (max-width: 900px) { .fr-crumbs { display: none; } }
 /* Favorites under the areas */
 .fr-stars { margin-top: var(--ss-16); }

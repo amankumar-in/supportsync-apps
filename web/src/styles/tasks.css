@@ -244,7 +244,7 @@
 .tk-wl-header > * { font-size: 12px; font-weight: 600; color: var(--ant-color-text-secondary); }
 .tk-wl-header .is-today { color: var(--ant-color-primary-text); }
 .tk-wl-person { justify-content: flex-start !important; gap: 8px; border: 0; background: none; font: inherit; color: var(--ant-color-text); cursor: pointer; text-align: start; }
-.tk-wl-person:hover span { text-decoration: underline; }
+@media (hover: hover) { .tk-wl-person:hover span { text-decoration: underline; } }
 .tk-wl-overdue { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-wl-zero { color: var(--ant-color-text-quaternary); }
 .tk-wl-cell { position: relative; border: 0; border-inline-start: 1px solid var(--ant-color-border-secondary); background: none; font: inherit; cursor: pointer; }
@@ -274,7 +274,7 @@
 .tk-cal-tray { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); max-height: 640px; overflow-y: auto; }
 .tk-cal-tray-hint.ant-typography { font-size: 12px; }
 .tk-cal-add { border: 0; background: none; padding: 0; text-align: start; cursor: pointer; font: inherit; }
-.tk-cal-add:hover { color: var(--ant-color-primary-text); text-decoration: underline; }
+@media (hover: hover) { .tk-cal-add:hover { color: var(--ant-color-primary-text); text-decoration: underline; } }
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
