@@ -168,6 +168,8 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
+/* On a phone the notifications fill their sheet, which scrolls itself: a height of their own ended the list at two thirds of the screen and cut a line. */
+.ant-modal .ss-notifications { width: auto; max-height: none; overflow: visible; }
 .ss-notice { cursor: pointer; }
 
 /* Pages. The title starts at the same place on every screen and the content ends at the same right edge. */

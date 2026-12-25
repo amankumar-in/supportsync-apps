@@ -39,6 +39,11 @@
 :root[data-finish='soft'] .ant-segmented .ant-segmented-item-label { min-height: var(--ss-tab); padding: 0 var(--ss-pill-pad); line-height: var(--ss-tab); }
 :root[data-finish='soft'] .ant-segmented :is(.ant-segmented-item-selected, .ant-segmented-thumb) { border-radius: var(--ss-radius-pill); background: var(--ss-selected); box-shadow: none; }
 /* A switch that stands under a title lines its words up with the title, like tabs. */
+/* A switch between two ways of showing the same thing (Day or List): one joined piece on a grey ground, lower than the tabs of a place, so that it never reads as a second row of tabs (after Jobber's schedule). */
+:root[data-finish='soft'] .ant-segmented.ss-joined { padding: 2px; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+:root[data-finish='soft'] .ant-segmented.ss-joined .ant-segmented-group { gap: 0; max-width: 100%; margin: 0; padding: 0; overflow: visible; }
+:root[data-finish='soft'] .ant-segmented.ss-joined .ant-segmented-item-label { min-height: var(--ss-32); line-height: var(--ss-32); }
+:root[data-finish='soft'] .ant-segmented.ss-joined :is(.ant-segmented-item-selected, .ant-segmented-thumb) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
 :root[data-finish='soft'] .pg-panel > header > .ant-segmented { margin-inline-start: calc(var(--ss-pill-pad) * -1); }
 
 /* A title of a part of the page is quiet, and its count is a plain number beside it (Linear's "Backlog 4"). */
