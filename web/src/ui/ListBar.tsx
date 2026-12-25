@@ -2,7 +2,7 @@
 // icons, and nothing with a border. On a phone the top bar names the view and adds, and one quiet row stands under the tabs. The
 // record lists (platform/ObjectListPage.tsx) and the work queues look the same because both use these parts.
 import { Button, Dropdown, Input, Popover } from 'antd';
-import { useContext, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { w } from '../lib/own-words';
 import { formatNumber } from '../lib/format';
@@ -12,15 +12,27 @@ import { Head } from './Page';
 
 export interface ViewChoice { key: string; name: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean; /** What the listed ones add up to, beside the count. */ sum?: string | null }
 
+/** The name of a view in the room it has: a long one is written a little smaller (two steps, set by the finish) before it may end in dots. */
+export function Fits({ children }: { children: string }) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const fit = () => { el.removeAttribute('data-fit'); for (const step of ['small', 'smaller']) { if (el.scrollWidth <= el.clientWidth) break; el.setAttribute('data-fit', step); } };
+    // The bar gives the name its room only after the first drawing, and again when the window turns: measure whenever that room changes.
+    let room = -1; const box = el.parentElement ?? el; const watch = new ResizeObserver(() => { const now = box.clientWidth; if (now !== room) { fit(); room = box.clientWidth; } }); watch.observe(box); fit(); return () => watch.disconnect();
+  }, [children]);
+  return <b ref={ref}>{children}</b>;
+}
+
 export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: Array<ViewChoice | false | null | undefined>; value: string; onChange?: (key: string) => void; label?: string }) {
   const bar = useContext(NameSlot);
   const all = views.filter((v): v is ViewChoice => Boolean(v)); const now = all.find((v) => v.key === value) ?? all[0];
   if (!now) return null;
   const counted = (v: ViewChoice) => (v.count !== undefined ? <><small className={v.late && v.count ? 'is-late' : undefined}>{formatNumber(v.count)}</small>{v.sum ? <small className="ls-sum-by">· {v.sum}</small> : null}</> : null);
   // A list with one view has nothing to switch: its name is the title.
-  const shown = all.length < 2 ? <span className="ls-view is-one"><b>{w(now.name)}</b>{counted(now)}</span> : (
+  const shown = all.length < 2 ? <span className="ls-view is-one"><Fits>{w(now.name)}</Fits>{counted(now)}</span> : (
     <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [now.key], onClick: ({ key }) => onChange?.(key), items: all.map((v) => ({ key: v.key, label: <span className="ls-view-line"><span>{w(v.name)}</span>{counted(v)}</span> })) }}>
-      <button type="button" className="ls-view" aria-label={`${label}: ${w(now.name)}`}><b>{w(now.name)}</b>{counted(now)}<Icon name="down" size={12} /></button>
+      <button type="button" className="ls-view" aria-label={`${label}: ${w(now.name)}`}><Fits>{w(now.name)}</Fits>{counted(now)}<Icon name="down" size={12} /></button>
     </Dropdown>
   );
   return bar ? createPortal(shown, bar) : shown;
