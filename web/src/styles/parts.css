@@ -569,3 +569,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .sp-note .is-late { color: var(--ss-bad); font-weight: 600; }
 .lh-health { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); margin-inline-start: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); vertical-align: middle; cursor: pointer; }
 @media (max-width: 600px) { .rc-whole .sp-line { flex-wrap: nowrap; } .rc-whole .sp-line > .sp-note { flex: 1 1 0; min-width: 0; } .rc-whole .sp-line > button:not(.ant-btn) { flex: none; } }
+/* A member's head on a phone holds four buttons at the right: the name keeps clear of all four and goes on in a second line. */
+@media (max-width: 600px) {
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title { padding-inline-end: calc(var(--ss-touch) * 4); }
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title > :is(h1, .pg-name) { min-width: 0; overflow-wrap: anywhere; }
+}

@@ -340,7 +340,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   (do not call, no voicemail, confidential) is `phoneNotes` (`web/src/lib/phone-note.ts`), which `FieldValue` shows wherever a number appears. A head that states a field lists it in `shown`, so Key facts does not repeat it.
 - **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and
   `registerRecordLayout('member', …)` in `modules/members/index.tsx` says which group shows it. A tab in no group is
-  hidden. What blocks the case belongs on the Case tab; what happened belongs on the timeline.
+  hidden. A tab or place that moves or gets another name leaves its old name in `registerMovedTabs(object, { old: new })`, so that links in old emails, tasks and notices still arrive; an address names a tab by its key (`?tab=chart-consents`), never by a place inside another tab (`#…`). What blocks the case belongs on the Case tab; what happened belongs on the timeline.
 - **Step pages**: an item worked through fixed steps (compliance) lists its steps on the server (`compliance/flow.ts`: who may
   take it, what it asks, what it changes) and shows them on one page (`CasePage`, `StepDialog`). Reuse this before writing another. Another area passes its own
   settings to the same `takeStep` and `listSteps` (`modules/foster/homes.ts`, `modules/meds/med-orders.ts`), and its page is
