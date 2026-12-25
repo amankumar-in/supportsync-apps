@@ -16,11 +16,11 @@ const span = (from: string | null, to: string | null) => (from && to ? `${readab
 const meets = (from: string, to: string, a: string, b: string) => `coalesce(${from}, '-infinity'::date) <= coalesce(${b}::date, 'infinity'::date) and coalesce(${to}, 'infinity'::date) >= coalesce(${a}::date, '-infinity'::date)`;
 
 /** Asks before it is saved. With a reason the save goes on, and the reason is kept with the record. */
-export function askAbout(ctx: Ctx, object: string, found: Other[]): { after?: (saved: { id: string }) => Promise<string | undefined> } | undefined {
+export function askAbout(ctx: Ctx, object: string, found: Other[], kept = 'Saved beside another one for the same days'): { after?: (saved: { id: string }) => Promise<string | undefined> } | undefined {
   if (!found.length) return undefined;
   if (!ctx.goAhead) throw Object.assign(new HttpError(409, 'already_on_file', `${found.map((f) => f.text).join(' ')} Enter a reason for continuing.`), { details: { warnings: found.map((f) => ({ text: f.text, to: `/o/${object}/${f.id}` })) } });
   const reason = ctx.goAhead;
-  return { after: async (saved) => { await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object, recordId: saved.id, summary: 'Saved beside another one for the same days', reason, ip: ctx.ip, userAgent: ctx.userAgent }); return undefined; } };
+  return { after: async (saved) => { await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object, recordId: saved.id, summary: kept, reason, ip: ctx.ip, userAgent: ctx.userAgent }); return undefined; } };
 }
 /** What this person may not open is not told of. */
 async function onlySeen<T extends { id: string }>(ctx: Ctx, object: string, rows: T[]): Promise<T[]> { if (!rows.length) return rows; const seen = await visibleIds(ctx, object, rows.map((r) => r.id)); return rows.filter((r) => seen.has(r.id)); }
@@ -59,6 +59,22 @@ export function installOnFile(): void {
     if (other) throw needs(`${other.name} is already on file as a ${word}.`, { to: `/o/${object}/${other.id}`, label: `Open ${word}` }); return undefined;
   });
   once('program', 'program'); once('payer', 'payer'); once('site', 'site');
+  // A person or an organization twice: the form warns, and whatever else saves one (the assistant, the API) is asked here.
+  registerSaveCheck('member', async (ctx, input, id) => {
+    const was = await before(ctx, 'o_member', id); const m = { ...was, ...input }; const born = day(m.date_of_birth); const first = String(m.first_name ?? '').trim(); const last = String(m.last_name ?? '').trim();
+    if (!first || !last || !born || !changed(input, was, ['first_name', 'last_name', 'date_of_birth'], id)) return undefined;
+    const others = await query<{ id: string; number: string }>(`select id, number from o_member where agency_id = $1 and deleted_at is null and lower(btrim(first_name)) = lower($2) and lower(btrim(last_name)) = lower($3) and date_of_birth = $4::date and ($5::uuid is null or id <> $5) limit 3`, [ctx.agency.id, first, last, born, id]);
+    const seen = await visibleIds(ctx, 'member', others.map((o) => o.id));
+    return askAbout(ctx, 'member', others.map((o) => ({ id: o.id, text: `${first} ${last}, born ${readableDay(born)}, is already on file${seen.has(o.id) ? ` as ${o.number}` : ''}.` })), 'Saved beside a member with the same name and date of birth');
+  });
+  registerSaveCheck('organization', async (ctx, input, id) => {
+    const was = await before(ctx, 'o_organization', id); const o = { ...was, ...input }; const name = String(o.name ?? '').trim();
+    if (!name || !changed(input, was, ['name'], id)) return undefined;
+    // The parent and the branches of an organization often carry its name.
+    const others = await onlySeen(ctx, 'organization', await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and deleted_at is null and lower(btrim(name)) = lower($2) and ($3::uuid is null or id <> $3)
+      and ($4::uuid is null or (id <> $4 and parent_id is distinct from $4)) and ($3::uuid is null or parent_id is distinct from $3) limit 3`, [ctx.agency.id, name, id, o.parent_id ?? null]));
+    return askAbout(ctx, 'organization', others.map((x) => ({ id: x.id, text: `${x.name} is already on file.` })), 'Saved beside an organization with the same name');
+  });
   registerSaveCheck('service_code', async (ctx, input, id) => {
     const keys = ['code', 'revenue_code', 'modifier_1', 'modifier_2', 'program_type', 'staff_classification', 'telehealth', 'outreach', 'variation_payer_id', 'effective_from', 'effective_to', 'status'];
     const was = await before(ctx, 'o_service_code', id); const c = { ...was, ...input }; if (!c.code || (c.status ?? 'active') !== 'active' || !changed(input, was, keys, id)) return undefined;

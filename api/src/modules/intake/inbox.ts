@@ -391,7 +391,7 @@ export async function linkMember(ctx: Ctx, id: string, input: { memberId?: strin
   const member = await createRecord(ctx, 'member', {
     first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin ?? null, phone: r.person_phone ?? null,
     county: r.person_county ?? null, spoken_language: r.person_language ?? null, written_language: r.person_language ?? null, status: 'prospect',
-  }, { reason: `Created from referral ${String(r.number)}` });
+  }, { reason: `Created from referral ${String(r.number)}`, decided: true });
   await carryToMember(ctx, r, String(member.id));
   await matchDecided(ctx, id);
   return updateRecord(ctx, 'referral', id, { member_id: member.id, ...(matches.length ? { not_same_ids: [...new Set([...(Array.isArray(r.not_same_ids) ? (r.not_same_ids as string[]) : []), ...matches.map((m) => m.id)])] } : {}), identity_confirmed_at: now().toISOString(), identity_confirmed_how: how.slice(0, 500) }, { system: true, reason: 'Member created from the referral' });
