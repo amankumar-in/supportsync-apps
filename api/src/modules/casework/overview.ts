@@ -10,7 +10,7 @@ import { clockSources } from './due-dates.js';
 import { contactSource } from './engine.js';
 import { ifMissing } from '../../lib/errors.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
-import { count, longDay } from '../../lib/words.js';
+import { count, longDay, usDays } from '../../lib/words.js';
 import { authSettings } from './auth-use.js';
 import { query } from '../../db/client.js';
 import { caseDocuments } from './case-documents.js';
@@ -39,7 +39,7 @@ const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().ca
 /** A task whose day has passed comes before the step the records ask for. One answer for the member's page and for the assistant. */
 async function lateTask(ctx: Ctx, tasks: RecordRow[], today: string): Promise<NextStep | null> {
   const t = tasks.find((x) => x.due_date && String(day(x.due_date)) < today); if (!t) return null; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
-  return { key: 'late_task', tone: 'bad', title: String(t.subject), detail: `Due ${day(t.due_date)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
+  return { key: 'late_task', tone: 'bad', title: String(t.subject), detail: `Due ${usDays(day(t.due_date) ?? '')}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
 }
 /** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
 const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Record<string, string> | undefined)?.episode_id !== RESTRICTED && (r._labels as Record<string, string> | undefined)?.program_id !== RESTRICTED);

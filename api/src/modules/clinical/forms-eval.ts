@@ -254,6 +254,8 @@ export const isSignature = (field: FormField) => field.type === 'signature' || f
 export const otherKey = (key: string) => `${key}__other`;
 export const isInput = (field: FormField) => inputTypes.has(field.type);
 
+/** A question as a message names it: without its colon at the end, and a long one cut between two words, never inside one. */
+const asNamed = (label: string, most: number): string => { const t = label.trim().replace(/[\s:.]+$/, ''); return t.length <= most ? t : `${t.slice(0, most).replace(/\s+\S*$/, '').replace(/[\s,;:(]+$/, '')}…`; };
 export function isEmpty(value: unknown): boolean {
   if (value === undefined || value === null) return true;
   if (typeof value === 'string') return value.trim() === '';
@@ -1077,7 +1079,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
   const sectionOf = new Map(def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.map((f) => [f.key, tr(s.title ?? p.title ?? '', lang)] as const))));
   for (const field of fields) {
     if (!isInput(field) || !visible[field.key] || isSignature(field)) continue;
-    const own = tr(field.label, lang).slice(0, 80) || field.key; const label = (seen.get(tr(field.label, lang)) ?? 0) > 1 && sectionOf.get(field.key) ? `${sectionOf.get(field.key)}, ${own}` : own;
+    const own = asNamed(tr(field.label, lang), 80) || field.key; const label = (seen.get(tr(field.label, lang)) ?? 0) > 1 && sectionOf.get(field.key) ? `${sectionOf.get(field.key)}, ${own}` : own;
     const value = effective[field.key];
     const must = !stop && (field.type === 'terms' && field.required !== false ? true : Boolean(field.required) || (field.requiredIf ? testCondition(field.requiredIf, scope) : false));
     required[field.key] = must;
@@ -1104,11 +1106,11 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
     }
     if (field.type === 'matrix' && must) {
       const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
-      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', tr(missingRow.label, lang).slice(0, 60))}`, level: 'error' });
+      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', asNamed(tr(missingRow.label, lang), 60))}`, level: 'error' });
     }
     if (field.type === 'grid' && must) {
       const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
-      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', tr(missingRow.label, lang).slice(0, 60))}`, level: 'error' });
+      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', asNamed(tr(missingRow.label, lang), 60))}`, level: 'error' });
     }
     const chosen = Array.isArray(value) ? value.map(String) : [String(value)];
     if (field.options?.some((o) => o.other && chosen.includes(String(o.value))) && isEmpty(effective[otherKey(field.key)])) errors.push({ field: field.key, message: `${label}: ${w('v_other')}`, level: 'error' });

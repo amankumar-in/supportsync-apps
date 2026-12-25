@@ -1,5 +1,6 @@
 // The one next step of a case, shown first on the member's page. It is worked out from the records themselves, not from the dates copied to the
 // episode, so it never asks for work that is on file. When nothing certain can be said it says nothing: a wrong next step is worse than none.
+import { usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -74,7 +75,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
   }
   if (stage !== 'enrolled') return null;
   const { assessment: a, plan: p, last } = work; const late = (due: unknown) => Boolean(due && String(day(due)) < today);
-  const by = (due: unknown) => (due ? `Due ${day(due)}.` : null); const seesForms = ctx.can('form_response.view'); const seesPlans = ctx.can('care_plan.view');
+  const by = (due: unknown) => (due ? `Due ${usDays(day(due) ?? '')}.` : null); const seesForms = ctx.can('form_response.view'); const seesPlans = ctx.can('care_plan.view');
   // Only a program with the plan's own clocks (ECM) must have an assessment and a care plan. For the others nothing is asked that no rule asks.
   // The plan's assessment form is filled on its approved authorization. Until the plan decided, the step is the authorization, not a form that does not apply yet.
   if (rules.planClocks && a.state === 'none' && a.planName && episode.payer_id) {
@@ -98,7 +99,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };
     const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], detail: by(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
   }
-  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', detail: `Due ${day(episode.next_contact_due)}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${last}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
+  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
   return null;
 }
 

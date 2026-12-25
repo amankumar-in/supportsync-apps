@@ -4,7 +4,7 @@
 import { holdersOf } from '../../platform/by-role.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn, dayOfValue } from '../../lib/agency-date.js';
-import { count, settingWords, usDay } from '../../lib/words.js';
+import { count, settingWords, usDay, usDays } from '../../lib/words.js';
 import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -446,7 +446,7 @@ export async function recordCompletion(ctx: Ctx, input: CompletionInput) {
       // An attestation is the person's own act in their own signed-in session. Nobody can attest for someone else.
       if (!self) throw badRequest('Only the staff member can attest to their own training.');
       if (!input.attest) throw badRequest('Confirm the statement to continue.');
-      values.attestation_text = String(course?.attestation_text || `I confirm that I completed "${String(course!.title)}"${course?.version ? `, version ${String(course.version)}` : ''}, on ${completedOn}.`);
+      values.attestation_text = String(course?.attestation_text || `I confirm that I completed "${String(course!.title)}"${course?.version ? `, version ${String(course.version)}` : ''}, on ${usDays(String(completedOn))}.`);
       break;
     }
     case 'certificate':

@@ -10,7 +10,7 @@ import { jobMayRun, moduleOn } from '../platform-console/holdings.js';
 import { applyAnswer } from './apply.js';
 import { coverageInUseSql } from './in-use.js';
 import { belongsTo, identityDifferences } from './match.js';
-import { escalateChanges } from './reviews.js';
+import { escalateChanges, takeBack } from './reviews.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { addDays as addCalendarDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { openCoverage } from '../billing/lines.js';
@@ -626,7 +626,7 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
   }, { system: true });
 
   // The corrected check keeps its words and its result, and proves nothing any more: every reader of coverage asks for "active".
-  if (wrong) await updateRecord(ctx, 'eligibility_check', wrong.id, { replaced_by_id: check.id, active: null }, { system: true, reason: input.correctionReason!.trim() });
+  if (wrong) { await updateRecord(ctx, 'eligibility_check', wrong.id, { replaced_by_id: check.id, active: null }, { system: true, reason: input.correctionReason!.trim() }); await takeBack(ctx, wrong, input.correctionReason!.trim()); }
   const previous = await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
   const changes = compareResults(previous?.result ?? null, summaryLike, await coverageOnFile(ctx.agency.id, String(member.id), String(payer.id)));
   check = await updateRecord(ctx, 'eligibility_check', check.id, { previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null }, { system: true });

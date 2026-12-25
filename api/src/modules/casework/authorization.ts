@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { usDays } from '../../lib/words.js';
 import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { taskLines } from '../../platform/task-lines.js';
@@ -55,8 +56,8 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const finalForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['finalized', 'sent', 'acknowledged'].includes(f.status));
   const formsPath = (kind: string) => `/plan-forms/for?episode=${String(episode.id)}&kind=${kind}`;
   const items: Array<{ key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm'; tickable?: boolean }> = [
-    { key: 'engaged', label: 'The member was reached and agreed to take part', done: hasAgreed(episode), detail: hasAgreed(episode) ? `Recorded ${day(episode.engagement_status_date) ?? ''}`.trim() : 'Engagement status is not “Accepted” yet.', fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
-    { key: 'eligible', label: 'Coverage is active with this plan', done: check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= 30 * 86_400_000, detail: check ? `Last checked ${agencyDay(ctx, check.run_at)}${check.active === true ? '' : ': not active'}` : 'Never checked.', fix: { label: 'Check eligibility', path: `/eligibility?member=${memberId}` } },
+    { key: 'engaged', label: 'The member was reached and agreed to take part', done: hasAgreed(episode), detail: hasAgreed(episode) ? usDays(`Recorded ${day(episode.engagement_status_date) ?? ''}`.trim()) : 'Engagement status is not “Accepted” yet.', fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
+    { key: 'eligible', label: 'Coverage is active with this plan', done: check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= 30 * 86_400_000, detail: check ? `Last checked ${usDays(agencyDay(ctx, check.run_at) ?? '')}${check.active === true ? '' : ': not active'}` : 'Never checked.', fix: { label: 'Check eligibility', path: `/eligibility?member=${memberId}` } },
     { key: 'pof', label: 'A qualified reviewer confirmed at least one Population of Focus', done: Array.isArray(episode.populations_confirmed) && episode.populations_confirmed.length > 0, fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
   ];
   if (kind === 'initial' && referral?.origin !== 'plan_assignment_file') items.push({ key: 'referral_form', label: 'The plan’s ECM referral form was sent (the agency found this member)', done: sentForm('referral'), detail: sentForm('referral') ? undefined : finalForm('referral') ? 'Final, not yet recorded as sent.' : 'Not prepared yet.', fix: { label: 'Open the referral form', path: formsPath('referral,screening') } });
@@ -79,7 +80,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
     const [draft] = await query<{ continue_decision: string | null; continue_decided_on: string | null }>(
       `select continue_decision, to_char(continue_decided_on, 'YYYY-MM-DD') as continue_decided_on from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and type = 'reauthorization' and status = 'draft' order by created_at desc limit 1`, [A, memberId]);
     items.push({ key: 'still_needs', label: 'Someone recorded that the member still needs the service', done: draft?.continue_decision === 'continue', state: draft?.continue_decision === 'continue' ? 'ready' : 'missing',
-      detail: draft?.continue_decision === 'continue' ? `Recorded ${draft.continue_decided_on ?? ''}`.trim() : 'Look at goal progress below and record the decision.' });
+      detail: draft?.continue_decision === 'continue' ? usDays(`Recorded ${draft.continue_decided_on ?? ''}`.trim()) : 'Look at goal progress below and record the decision.' });
     // Anything else the plan wants is shown as not confirmed until the plan's written answer is on the payer record. It never blocks.
     const [extra] = await query<{ items: string | null; ref: string | null }>(`select renewal_items as items, renewal_items_confirmed_ref as ref from o_payer where agency_id = $1 and id = $2`, [A, episode.payer_id ?? null]);
     for (const [index, line] of String(extra?.items ?? '').split('\n').map((l) => l.trim()).filter(Boolean).entries()) {
@@ -401,7 +402,7 @@ export async function startStreamlined(ctx: Ctx, memberId: string, startedOn?: s
   const { arrangementFor } = await import('./auth-use.js'); const populations = (episode.populations_confirmed as string[] | null) ?? []; const arrangement = await arrangementFor(ctx, String(payer.id), populations, start);
   if (!arrangement) throw badRequest(`No confirmed streamlined arrangement is on file for ${String(payer.name)}${populations.length ? ' and this population of focus' : '. Confirm the member’s population of focus first'}. An administrator adds it under Streamlined arrangements, with the plan’s confirmation.`);
   const end = addCalendarDays(start, Number(arrangement.days ?? PRESUMPTIVE_DAYS) - 1); const requestBy = subtractBusinessDays(end, REQUEST_LEAD_WORKDAYS, await calendarFor(ctx.agency.id));
-  const made = await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: 'presumptive', status: 'approved', start_date: start, end_date: end, notes: `Under the arrangement for ${String(arrangement.provider_type)}, confirmed ${day(arrangement.confirmed_on)}.` }, { system: true });
+  const made = await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: 'presumptive', status: 'approved', start_date: start, end_date: end, notes: `Under the arrangement for ${String(arrangement.provider_type)}, confirmed ${usDays(day(arrangement.confirmed_on) ?? '')}.` }, { system: true });
   const { createTask } = await import('../clinical/common.js');
   await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: requestBy, priority: 'high', source: 'Authorization', source_key: `authorization:${made.id}:request`, description: `The streamlined period ends on ${end.slice(5, 7)}/${end.slice(8, 10)}/${end.slice(0, 4)}. Without the plan’s decision by then, later services are outside an authorization.` });
   return { authorizationId: made.id, ends_on: end, request_by: requestBy };
@@ -516,7 +517,7 @@ export async function flagExpiring(): Promise<number> {
     if (stage === undefined || (a.sent !== null && a.sent <= stage)) return;
     const people = await holdersOf(a.agency_id, ['supervisor', 'billing_specialist']);
     const title = left < 0 ? `Authorization ${a.number} has ended with no renewal approved` : `Authorization ${a.number} ends in ${left} ${left === 1 ? 'day' : 'days'}`;
-    const body = left < 0 ? 'Care continues. Record services after the end date; their charges are held until the plan approves a new period.' : `It ends on ${a.end_date}. Start or finish the renewal on the member’s case. This reminder follows your agency’s own setting (${stages.join(', ')} days).`;
+    const body = left < 0 ? 'Care continues. Record services after the end date; their charges are held until the plan approves a new period.' : `It ends on ${usDays(String(a.end_date))}. Start or finish the renewal on the member’s case. This reminder follows your agency’s own setting (${stages.join(', ')} days).`;
     for (const userId of new Set([a.owner, ...people.map((p) => p.user_id)].filter(Boolean) as string[])) await notify(a.agency_id, userId, { event: 'authorization.expiring', kind: left < 0 || left <= 7 ? 'warning' : 'info', title, body, link: `/o/member/${a.member_id}?tab=case` });
     if (a.sent === null && left >= 0) await (await import('./auth-use.js')).renewalTask(a.agency_id, a);
     await query(`update o_authorization set expiry_alert_days = $2 where id = $1`, [a.id, stage]);

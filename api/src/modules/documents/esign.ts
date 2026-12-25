@@ -11,7 +11,7 @@ import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
 import { messagingSettings } from '../messaging/settings.js';
 export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
-import { count } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { query, queryAs, transaction } from '../../db/client.js';
 import { openTags, enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
@@ -1388,7 +1388,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     const when = formatWhen(signer.signed_at, tz);
     if (f.type === 'signature') {
       const verbal = signer.method === 'verbal';
-      if (signer.method === 'paper') return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: 'Signed on paper', image: null, caption: `${signer.name} signed on paper on ${signer.verbal?.signed_on}. Scan ${signer.verbal?.scan_number}, recorded by ${signer.verbal?.by_name}` };
+      if (signer.method === 'paper') return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: 'Signed on paper', image: null, caption: `${signer.name} signed on paper on ${usDays(String(signer.verbal?.signed_on ?? ''))}. Scan ${signer.verbal?.scan_number}, recorded by ${signer.verbal?.by_name}` };
       return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: verbal ? `Verbal consent, recorded by ${signer.verbal?.by_name ?? 'staff'}` : signer.signature_text ?? (signer.method?.endsWith('tap') ? `${signer.language === 'es' ? 'Aceptado por' : 'Agreed by'} ${signer.name}` : 'signed'), image: verbal ? null : signer.signature_image, style: verbal ? null : signer.signature_style ?? null,
         caption: verbal ? `Not a signature. ${signer.name} agreed by voice on ${when}. Witness: ${signer.verbal?.witness ?? ''}` : `Signed electronically by ${signer.name} on ${when}${signer.meaning ? ` as ${signer.meaning}` : ''}` };
     }

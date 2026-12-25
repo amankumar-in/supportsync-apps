@@ -10,7 +10,7 @@ import { REVEAL } from '../../platform/confidential-address.js';
 import { notTakingPart } from '../casework/engagement.js';
 import { memberReach } from '../members/contact-use.js';
 import { closeTask } from '../clinical/common.js';
-import { count } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { entriesOf, entriesToReport, markReported, type StatusEntry } from '../intake/loop.js';
 import { query } from '../../db/client.js';
@@ -102,7 +102,7 @@ async function referralColumns(b: BuildContext, ids: LoopIds, e: Record<string, 
   const past = (await entriesOf(b.ctx.agency.id, String(e.referral_id))).filter((x) => !x.replaced); const last = past.at(-1);
   if (last?.source === 'plan') say({ level: 'warning', message: 'The plan closed this referral when it denied the service, so no status is reported back.', fix });
   else if (last && b.settings.repeatReferralStatus[String(b.payer.id)]) return { values: loopValues(b, ids, last), used: [], more: [], notes: reasonNotes(ids, last, e.referral_id) };
-  else if (last) say({ level: 'warning', message: `No new referral status in this period. The last one, ${STATUS_NAME[last.status]} on ${last.on_date}, was already reported.`, fix });
+  else if (last) say({ level: 'warning', message: `No new referral status in this period. The last one, ${STATUS_NAME[last.status]} on ${usDays(String(last.on_date))}, was already reported.`, fix });
   else say({ message: 'No referral status is recorded (Accepted, Declined, Pending, Outreach Initiated or Referral Loop Closed).', fix });
   return { values: empty, used: [], more: [], notes: [] };
 }
