@@ -10,11 +10,15 @@ import { Icon } from '../ui/Icon';
 import '../styles/lock.css';
 
 interface Paused { key: string; name: string; message: string; instead: string; to: { label: string; path: string } | null }
-/** What is paused, in the bell: nobody at an agency can change it, so it takes no line above the page. Each one says what to do meanwhile. */
-export function PausedLines() {
-  const query = useQuery({ queryKey: ['paused-services'], queryFn: () => act<{ paused: Paused[] }>('list_paused_services'), refetchInterval: 30_000, retry: false });
+/** What is paused: first in the bell, above the notifications, and in one line wherever somebody is about to use it. Each one says what to do meanwhile. */
+/** What is paused for this person right now: one question for the bell, its mark and every place that is about to send. */
+export function usePaused(): Paused[] {
+  return useQuery({ queryKey: ['paused-services'], queryFn: () => act<{ paused: Paused[] }>('list_paused_services'), refetchInterval: 30_000, retry: false }).data?.paused ?? [];
+}
+export function PausedLines({ only }: { /** Only these services, where one is about to be used. */ only?: string[] } = {}) {
+  const paused = usePaused();
   return <>
-    {(query.data?.paused ?? []).map((p) => <section key={p.key} className="tk-run is-inside" aria-label={`${p.name} paused`} role="status"><Icon name="warning" /><span>{p.message.replace(/[.\s]*$/, '.')} {p.instead}</span>{p.to && <span className="tk-run-do"><Link to={p.to.path}>{p.to.label}</Link></span>}</section>)}
+    {paused.filter((p) => !only || only.includes(p.key)).map((p) => <section key={p.key} className="tk-run is-inside" aria-label={`${p.name} paused`} role="status"><Icon name="warning" /><span>{p.message.replace(/[.\s]*$/, '.')} {p.instead}</span>{p.to && <span className="tk-run-do"><Link to={p.to.path}>{p.to.label}</Link></span>}</section>)}
   </>;
 }
 

@@ -1,5 +1,6 @@
 // The notification centre: everything that needs the person's attention, with read, unread, snooze
 // and archive, and their choices of how to hear about each kind of event.
+import { nowWords } from '../../lib/notice-now';
 import { Stopped } from '../../platform/Stopped';
 import { BellOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -100,9 +101,9 @@ function Centre() {
           <li key={n.id} className={`notice-row ${n.read_at ? '' : 'is-new'}`}>
             <Checkbox checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
             <div className="notice-words">
-              <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{n.title}</button>
-              {n.body && <p>{n.body}</p>}
-              {(n.more?.length ?? 0) > 0 && <details className="notice-more"><summary>{n.more!.length} earlier about the same record</summary><ul>{n.more!.map((m) => <li key={m.id}>{m.title}, {fromNow(m.created_at)}</li>)}</ul></details>}
+              <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{nowWords(n.title, n.created_at)}</button>
+              {n.body && <p>{nowWords(n.body, n.created_at)}</p>}
+              {(n.more?.length ?? 0) > 0 && <details className="notice-more"><summary>{n.more!.length} earlier about the same record</summary><ul>{n.more!.map((m) => <li key={m.id}>{nowWords(m.title, m.created_at)}, {fromNow(m.created_at)}</li>)}</ul></details>}
               {replying === n.id && (
                 <form className="notice-reply" onSubmit={(e) => { e.preventDefault(); void send(n); }}>
                   <Input autoFocus value={reply} maxLength={5000} aria-label={`Comment on the task: ${n.title}`} placeholder="Comment on the task" onChange={(e) => setReply(e.target.value)} />

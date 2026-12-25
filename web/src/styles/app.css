@@ -167,9 +167,12 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-user-menu-head { display: flex; flex-direction: column; color: var(--ant-color-text); line-height: 1.4; }
 .ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
-.ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
+.ss-notifications { display: flex; flex-direction: column; width: min(380px, 86vw); max-height: 60vh; overflow: hidden; }
+.ss-notifications > .bl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.ss-notifications > :not(.bl-scroll) { flex: none; }
+.ss-new-dot.is-paused .ant-badge-dot { background: var(--ant-color-warning); }
 /* On a phone the notifications fill their sheet, which scrolls itself: a height of their own ended the list at two thirds of the screen and cut a line. */
-.ant-modal .ss-notifications { width: auto; max-height: none; overflow: visible; }
+.ant-modal .ss-notifications { width: auto; max-height: calc(100dvh - 14rem); }
 .ss-notice { cursor: pointer; }
 
 /* Pages. The title starts at the same place on every screen and the content ends at the same right edge. */
