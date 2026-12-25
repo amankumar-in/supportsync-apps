@@ -18,3 +18,7 @@ it('a date field reads only what a person typed, never what its box shows', () =
   const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); const reads = [...pickers.matchAll(/typedDate\(([^,()]+(\([^()]*\))?)/g)].map((m) => m[1]!);
   expect(reads.length).toBeGreaterThan(2); expect(reads.filter((what) => !/^said\b/.test(what))).toEqual([]);
 });
+it('a day or a time that the pointer only rests on never stands in the box, and Escape and the cross forget what was typed', () => {
+  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); const drawn = [...pickers.matchAll(/<Ant(Date|Time)(\.RangePicker)?\s+previewValue=\{false\}/g)].length;
+  expect(drawn).toBe(3); expect(pickers).toContain("e.key === 'Escape'"); expect(pickers).toContain('.ant-picker-clear');
+});
