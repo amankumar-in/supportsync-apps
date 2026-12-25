@@ -1182,6 +1182,8 @@ const dayOnly = (v: unknown) => (v === undefined || v === null || v === '' ? nul
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export interface WriteOptions {
+  /** A person decided exactly this on a page of its own, with the other record beside it: nothing is asked again. */
+  decided?: boolean;
   /** What the changed fields held when the person opened them. With it, somebody else's change to other fields is kept beside theirs, and only the same field asks (NFR-124). */
   was?: Record<string, unknown>;
   system?: boolean; reason?: string; skipHooks?: boolean; version?: string;
@@ -1294,7 +1296,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
   if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
   const def = object.base;
   const table = tableOf(def);
-  const checked = !options.system && !options.quiet && !options.incomplete && !options.checkOnly ? await saveChecks.get(def.key)?.(ctx, input, id) : undefined;
+  const checked = !options.system && !options.quiet && !options.incomplete && !options.checkOnly && !options.decided ? await saveChecks.get(def.key)?.(ctx, input, id) : undefined;
 
   const result = await transaction(async (q) => {
     let existing: RecordRow | null = null;
