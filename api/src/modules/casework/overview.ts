@@ -90,7 +90,13 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     next = needs.length ? { stage: 'assessed and planned', needs } : null;
   }
 
-  const tasks = await safe(async () => (await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 })), { records: [] as RecordRow[], total: 0 } as { records: RecordRow[]; total: number });
+  // Urgent work stands first: the three shown are never three that leave an urgent one out.
+  const tasks = await safe(async () => {
+    const open: Array<{ field: string; op: 'eq' | 'in'; value: unknown }> = [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }];
+    const ask = (filters: typeof open) => listRecords(ctx, 'task', { filters, sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 });
+    const [all, urgent] = await Promise.all([ask(open), ask([...open, { field: 'priority', op: 'eq', value: 'urgent' }])]);
+    return { records: [...urgent.records, ...all.records.filter((t) => !urgent.records.some((u) => u.id === t.id))].slice(0, 3), total: all.total };
+  }, { records: [] as RecordRow[], total: 0 } as { records: RecordRow[]; total: number });
 
   const consents = await safe(async () => withoutClosed((await listRecords(ctx, 'consent', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records), [] as RecordRow[]);
   const ascmi = consents.find((c) => String(c.type ?? '').startsWith('ascmi')) ?? null;

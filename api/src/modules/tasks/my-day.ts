@@ -50,7 +50,7 @@ export async function myDay(ctx: Ctx, date?: string | null) {
     const rows = await query<Record<string, unknown>>(
       `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
          from o_task t where t.agency_id = $1 and t.assignee_id = $2 and ${dueNowSql('t', '$3::date')} and ${seenTasks}
-        order by ${TASK_ORDER('t')} limit 200`, params);
+        order by (t.priority is not distinct from 'urgent') desc, ${TASK_ORDER('t')} limit 200`, params);
     // The numbers are counted, not taken from the 200 lines that are shown: somebody with 1,207 late tasks reads 1,207.
     const n = await myTaskCounts(ctx, day); counted.due = n.due_today; counted.late = n.late;
     const memberIds = [...new Set(rows.map((r) => r.member_id).filter(Boolean))] as string[];
