@@ -1,6 +1,7 @@
 // Rules applied to every calendar event before it is saved, whichever door it came in through
 // (the calendar screens, the generic record API, an import or a sync). Keeps times, time zones,
 // repeat rules, guests and reminders in one consistent shape.
+import { registerPresenter } from '../../platform/engine.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { badRequest } from '../../lib/errors.js';
 import { formatRRule, lastStart, parseRRule, RecurrenceError } from './rrule.js';
@@ -163,3 +164,8 @@ export function normalizeEvent(next: Record<string, unknown>, existing: Record<s
 
 /** The local calendar date an instant falls on, as "YYYY-MM-DD" (re-exported for callers that only need this). */
 export const eventLocalDate = (instant: Date | string, tz: string) => dateOf(toLocal(instant instanceof Date ? instant : new Date(instant), tz));
+
+/** The private link of a visit, the key of its video room and the address of a calendar feed let their holder in. No list, record or file carries them; the calendar hands them to whoever may use them. */
+const keepBack = (keys: string[]) => async (_ctx: unknown, records: Array<Record<string, unknown>>) => { for (const r of records) for (const k of keys) if (r[k] !== undefined) Object.defineProperty(r, k, { value: r[k], enumerable: false, configurable: true, writable: true }); };
+registerPresenter('calendar_event', keepBack(['confirm_token', 'telehealth_room']));
+registerPresenter('calendar', keepBack(['feed_token']));
