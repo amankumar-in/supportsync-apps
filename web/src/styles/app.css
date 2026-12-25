@@ -842,7 +842,10 @@ main:focus { outline: none; }
 body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 
 /* A list (platform/ObjectListPage.tsx): its view is one control, and a row is one line high where its words fit. */
-.ls-view { gap: var(--ss-8); font-weight: 600; }
+.ls-view { display: inline-flex; align-items: baseline; gap: var(--ss-8); min-width: 0; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
+.ls-view > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.ls-view:hover > b { text-decoration: underline; text-underline-offset: 4px; }
+.ls-view:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 4px; border-radius: var(--ant-border-radius-sm); }
 .ls-view > small, .ls-view-line > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ls-view-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-24); }
 .ss-page > .ss-table .ant-table-tbody > tr > td, .ss-page .ant-table-wrapper .ant-table-tbody > tr > td { white-space: nowrap; }
@@ -881,3 +884,28 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-short tbody > tr > td[data-place='under'] a:not(.ant-btn) { color: inherit; text-decoration: none; }
 .ss-short.ss-choosing tbody > tr.ant-table-row:has(> .ant-table-selection-column) { padding-inline-start: 36px; }
 .ss-short.ss-choosing tbody > tr > .ant-table-selection-column { position: absolute; display: block; }
+
+/* The head of a list (platform/ObjectListPage.tsx). One row leads: the view is the title, and beside it stand plain tools without borders (Linear, Attio). The page's own title is kept for a screen reader and the top bar.
+   A filter shows as a second line only once one is set. `ls-plain` is the other version under trial: the title stays and the view is a small word. */
+.ls-led > .pg-head > .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ls-led > .pg-head { min-height: 0; margin: 0; padding: 0; }
+.ls-led > .ss-list-toolbar { flex-wrap: nowrap; gap: var(--ss-4); min-height: var(--ss-48); margin-bottom: var(--ss-4); }
+.ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.01em; }
+.ls-led .ls-view > small { font-size: var(--ss-text); font-weight: 400; }
+.ls-plain > .ss-list-toolbar { gap: var(--ss-4); }
+.ls-plain .ls-view { font-size: var(--ss-text); }
+.ss-list > .ss-list-toolbar > .ant-btn-variant-text { color: var(--ant-color-text-secondary); }
+.ss-list > .ss-list-toolbar > .ls-plus.ant-btn { margin-inline-start: var(--ss-4); }
+.ls-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }
+.ls-set:empty { display: none; }
+.ls-star { display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-4) var(--ss-12); }
+@media (max-width: 600px) {
+  .ss-list > .ss-list-toolbar { gap: 0; margin-inline-end: calc(var(--ss-8) * -1); }
+  .ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+  .ss-list > .ss-list-toolbar > .ls-find { display: none; }
+  .ss-list > .ss-list-toolbar .ant-btn-icon-only, .ss-list > .ss-list-toolbar > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
+  .ss-list > .ss-list-toolbar .ls-plus.ant-btn { margin: 0; color: var(--ss-ink); }
+}
+.ls-plain > .pg-head { margin-bottom: 0; }
+.ls-plain > .ss-list-toolbar > .ls-view { color: var(--ant-color-text-secondary); }
+.ls-plain > .ss-list-toolbar > .ls-view > b { font-weight: 500; }
