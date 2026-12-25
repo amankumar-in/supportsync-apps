@@ -1,5 +1,6 @@
 // Supervisor dashboard (research appendix A, CM-S19 and CM-101; TASK-233 to TASK-239, REPT-181 to REPT-184; screen-precedents.md "Home: Supervisor"). Counts only, never member names. Each count
 // holds what this person may open, and opens the list of it. Precedent: the follow-up lists of a Salesforce Health Cloud home, grouped by the work they belong to and not by a wall of tiles.
+import { useMyWork } from './MyWork';
 import { useQuery } from '@tanstack/react-query';
 import { Avatar, Button, Segmented, Select, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -27,6 +28,7 @@ const kept = (): { scope: 'team' | 'all'; program: string | null; site: string |
 export function SupervisorHome() {
   const { personName, option, can } = useMeta();
   const [choice, setChoice] = useState(kept); const choose = (next: Partial<ReturnType<typeof kept>>) => { const v = { ...choice, ...next }; setChoice(v); try { localStorage.setItem(KEPT, JSON.stringify(v)); } catch { /* private window */ } };
+  const work = useMyWork();
   const q = useQuery({ queryKey: ['home', 'supervisor', choice.scope, choice.program, choice.site], queryFn: () => api<Data>(`/api/home/supervisor?scope=${choice.scope}${choice.program ? `&program=${choice.program}` : ''}${choice.site ? `&site=${choice.site}` : ''}`), refetchInterval: 120_000, placeholderData: (before) => before });
   if (q.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Nothing title="Dashboard could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
@@ -63,10 +65,11 @@ export function SupervisorHome() {
           { key: 'carePlansDue', label: 'Care plans due in 7 days', to: '/o/episode' },
           { key: 'authWindows', label: 'Authorizations ending in 30 days', to: '/o/authorization' },
           { key: 'transitions', label: 'Open hospital follow-ups', to: '/clinical/hospital-follow-ups' },
+          { key: 'backup', label: 'Cases you back up', n: work.data?.backup ?? 0 },
         ])}
+        {/* Quality gaps beside deadlines and stalled cases (TELE-210). The quality pages show what this person's role may see. */}
+        {can('reports.view') && can('member.view') && <p className="hm-more"><Link to="/reports/quality">Care gaps by measure</Link></p>}
       </Section>
-      {/* Quality gaps beside deadlines and stalled cases (TELE-210). The quality pages show what this person's role may see. */}
-      {can('reports.view') && can('member.view') && <Section title="Quality"><Link to="/reports/quality">Care gaps by measure</Link></Section>}
       <div className="hm-two hm-below">
         <Section title="Open referrals">
           {lines([
