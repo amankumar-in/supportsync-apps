@@ -108,6 +108,9 @@ describe.skipIf(!url)('note rules', () => {
     const { addDays } = await import('../../src/modules/clinical/rules.js');
     const note = await draft({ ...full, service_date: addDays(today, -10) });
     await setting({ noteFreezeDays: 5 });
+    // Never a surprise: not frozen until the author has been told, three days before.
+    expect((await rules('ana', note.id)).frozen).toBeNull();
+    await db.query(`update o_note set freeze_warned_at = $2 where id = $1`, [note.id, new Date(Date.now() - 4 * 86_400_000)]);
     expect((await rules('ana', note.id)).frozen).toMatchObject({ canReopen: false });
     const refused = await request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { narrative: 'More' } }); expect(refused.b.message).toMatch(/frozen/);
     expect((await request('ana', 'PATCH', `/api/o/note/${note.id}`, { narrative: 'More' })).s).toBe(400);

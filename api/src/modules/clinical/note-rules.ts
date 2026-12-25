@@ -12,10 +12,12 @@ import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { codeOptions, loadCodes, resolveContract } from '../billing/lines.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
-import { createTask, settingsOf, supervisorOf, sysUpdate, todayOf } from './common.js';
+import { createTask, notify, settingsOf, supervisorOf, sysUpdate, todayOf } from './common.js';
 import { allFields, displayValue, isEmpty, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { addDays, toDay } from './rules.js';
 import { frozenMessage } from './note-guard.js';
+import { count } from '../../lib/words.js';
+import { authorGone } from './note-corrections.js';
 
 type Row = Record<string, unknown>;
 export interface Problem { path: string; message: string }
@@ -236,7 +238,30 @@ export function freezeDue(ctx: Ctx, note: Row): boolean {
   if (!days || !serviced || note.status !== 'draft' || note.frozen_at) return false;
   // A note that was reopened or returned gets the days again from then.
   const again = [note.reopened_at, note.returned_at].map((v) => toDay(v)).filter((v): v is string => Boolean(v));
-  return addDays([serviced, ...again].sort().at(-1)!, days) < todayOf(ctx);
+  if (addDays([serviced, ...again].sort().at(-1)!, days) >= todayOf(ctx)) return false;
+  // Never a surprise: the author was told at least this many days before, and told again after the note was reopened or returned.
+  const told = toDay(note.freeze_warned_at);
+  return Boolean(told) && told! <= addDays(todayOf(ctx), -FREEZE_WARNING_DAYS) && !again.some((d) => d > told!);
+}
+export const FREEZE_WARNING_DAYS = 3;
+/** Tells each author, in one notice for all their notes, which drafts will be frozen, at least three days before. Where the author can no longer sign, their supervisor hears it. */
+export async function warnBeforeFreezing(ctx: Ctx): Promise<number> {
+  const days = settingsOf(ctx).noteFreezeDays; if (!days) return 0;
+  const today = todayOf(ctx);
+  const rows = await query<{ id: string; number: string; author_id: string; episode_id: string | null }>(
+    `select id, number, author_id, episode_id from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and frozen_at is null and author_id is not null
+       and greatest(service_date, agency_day(agency_id, reopened_at), agency_day(agency_id, returned_at)) < $2::date
+       and (freeze_warned_at is null or agency_day(agency_id, freeze_warned_at) < greatest(agency_day(agency_id, reopened_at), agency_day(agency_id, returned_at)))`, [ctx.agency.id, addDays(today, FREEZE_WARNING_DAYS - days)]);
+  const by = new Map<string, typeof rows>();
+  for (const n of rows) {
+    const who = (await authorGone(ctx.agency.id, n.author_id)) ? await supervisorOf(ctx, n.author_id, n.episode_id) : n.author_id;
+    if (who) by.set(who, [...(by.get(who) ?? []), n]);
+  }
+  for (const [who, notes] of by) {
+    await notify(ctx, who, `${count(notes.length, 'unsigned note')} will be frozen soon`, `Sign within ${FREEZE_WARNING_DAYS} days: ${notes.map((n) => n.number).join(', ')}`.slice(0, 1500), notes.length === 1 ? `/notes/${notes[0]!.id}` : '/notes');
+    await query(`update o_note set freeze_warned_at = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, notes.map((n) => n.id), now()]);
+  }
+  return rows.length;
 }
 /** Freezes a draft that is past the agency's days and puts it in front of the author's supervisor. It is not signed by this. */
 export async function freezeIfDue<T extends RecordRow>(ctx: Ctx, note: T): Promise<T> {
@@ -251,6 +276,7 @@ export async function freezeIfDue<T extends RecordRow>(ctx: Ctx, note: T): Promi
 }
 export async function freezeOverdue(ctx: Ctx): Promise<number> {
   const days = settingsOf(ctx).noteFreezeDays; if (!days) return 0;
+  await warnBeforeFreezing(ctx);
   const rows = await query<{ id: string }>(`select id from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and frozen_at is null and service_date < $2::date`, [ctx.agency.id, addDays(todayOf(ctx), -days)]);
   let n = 0;
   for (const row of rows) if ((await freezeIfDue(ctx, await getRecord(ctx, 'note', row.id, { system: true }))).frozen_at) n++;
