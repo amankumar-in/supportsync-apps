@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { query } from '../../db/client.js';
 import { enterAgency, enterTagsBy, requestScope, runScope } from '../../db/scope.js';
+import { endsAsking } from '../../lib/ask-first.js';
 import { now } from '../../lib/clock.js';
 import { audit } from '../../platform/audit.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
@@ -73,7 +74,7 @@ function readStroke(raw: unknown, by: string): Stroke | null {
 const rooms = new Map<string, Room>();
 const live = (visitId: string) => rooms.get(visitId);
 
-const send = (conn: Conn | undefined, message: Record<string, unknown>) => { if (conn && conn.socket.readyState === 1) conn.socket.send(JSON.stringify(message)); };
+const send = (conn: Conn | undefined, message: Record<string, unknown>) => { endsAsking(); if (conn && conn.socket.readyState === 1) conn.socket.send(JSON.stringify(message)); };
 const isHost = (seat: SeatRow) => seat.role === 'host';
 const admitted = (room: Room) => [...room.conns.values()].filter((c) => c.seat.state === 'admitted');
 const nameFor = (room: Room, viewer: Conn, subject: Conn) => shownName(room.names, viewer.seat, subject.seat);

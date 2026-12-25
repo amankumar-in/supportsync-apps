@@ -5,6 +5,7 @@ import { query } from '../../db/client.js';
 import { HttpError } from '../../lib/errors.js';
 import { processorProblem, type Service } from './processors.js';
 import { assertNotOff, type SwitchKey } from './switches.js';
+import { endsAsking } from '../../lib/ask-first.js';
 import { isFictionalOnly, platformInfo } from './tenant-info.js';
 
 export type Door = 'text' | 'email' | 'call' | 'fax' | 'plan_files' | 'claims' | 'eligibility' | 'registry' | 'webhook' | 'prescribing' | 'identity' | 'seal';
@@ -14,6 +15,7 @@ export const SWITCH_AT: Record<Door, SwitchKey> = { text: 'texting', email: 'ema
 
 /** Read from the database each time: a caller may hold a row from before the agency changed. A question that fails is passed on, and nothing leaves. */
 export async function reachesOutside(agencyId: string, door: Door): Promise<boolean> {
+  endsAsking();
   // A development or staging server reaches nobody, whatever its agencies are marked (CONS-253). Set ENVIRONMENT on such a server.
   // This only ever holds back: the list of approved test addresses (MAIL_TEST_RECIPIENTS) is decided in messaging/sender.ts, after this.
   // One exception, only where the server says SALES_EMAIL=on: the email of SupportSync's own workspace to people who asked about the product.

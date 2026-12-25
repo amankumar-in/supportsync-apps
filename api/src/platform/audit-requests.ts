@@ -5,6 +5,7 @@ import { an } from '../lib/words.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { query } from '../db/client.js';
 import { across, inAgency, scopeNow } from '../db/scope.js';
+import { onlyAsking } from '../lib/ask-first.js';
 import { now } from '../lib/clock.js';
 import { HttpError, logFailure } from '../lib/errors.js';
 import { isUuid } from '../lib/context.js';
@@ -53,6 +54,7 @@ const by = (request: FastifyRequest) => ({ ...(request.staff!.support ? { reason
 
 /** A refusal is kept whoever refused: the role, the caseload, another agency's ID, access hours. To the person it reads like every other "not found". */
 export async function noteRefusal(request: FastifyRequest, error: HttpError): Promise<void> {
+  if (onlyAsking()) return; // the assistant asked, nobody tried
   const who = request.staff; const rule = ruleOf(error); if (rule && who?.agencyId) return inAgency(who.agencyId, () => audit({ agencyId: who.agencyId, ...by(request), action: 'refused', object: 'protected_rule', recordId: rule, recordLabel: GUARDRAILS[rule].name, summary: `Refused by a protected rule: ${GUARDRAILS[rule].name}` }));
   const out = request.outsider;
   // On the member website and a partner's page: who, where, and the record the address names. A code or proof asked for again is no refusal.
@@ -111,7 +113,7 @@ export function registerAuditOfRequests(app: FastifyInstance, scopeOf: (request:
     }
   });
   app.addHook('onResponse', async (request, reply) => {
-    if (reply.statusCode >= 400 || !request.staff?.agencyId || (OWN.test(request.url.split('?')[0]!) && !(request.staff.support && !/^\/api\/(meta|session|notifications|client-errors)/.test(request.url))) || scopeOf(request)?.trace?.audited) return;
+    if (onlyAsking() || reply.statusCode >= 400 || !request.staff?.agencyId || (OWN.test(request.url.split('?')[0]!) && !(request.staff.support && !/^\/api\/(meta|session|notifications|client-errors)/.test(request.url))) || scopeOf(request)?.trace?.audited) return;
     await inAgency(request.staff.agencyId, () => noteStep(request)).catch(logFailure('A step could not be written to the audit trail'));
   });
 }

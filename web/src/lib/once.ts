@@ -4,8 +4,10 @@ import { announceChanged } from './refresh';
 
 const under = new Map<string, Promise<unknown>>(); const unanswered = new Map<string, string>();
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** The server did answer, and the answer is no: the AI could not write it or is away, a service is switched off, a question took too long. Sent again it costs the same again and keeps the person waiting. */
+const SAID = /^(ai_|switched_off|speech_off|scan_failed|no_storage|took_too_long)/;
 /** Without an answer nobody knows whether it was saved: no connection, or a server that is being replaced. */
-const lost = (e: unknown) => [0, 502, 503, 504].includes((e as { status?: number } | null)?.status ?? -1);
+const lost = (e: unknown) => [0, 502, 503, 504].includes((e as { status?: number } | null)?.status ?? -1) && !SAID.test((e as { code?: string } | null)?.code ?? '');
 
 /** Without any answer it is asked twice more. A server that is being replaced is back within seconds, so then it is asked for longer. */
 const patience = (e: unknown) => ((e as { status?: number }).status ? 5 : 2);

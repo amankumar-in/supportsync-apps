@@ -17,6 +17,7 @@ import { audit } from '../../platform/audit.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { prove, proofWays } from '../portal/step-up.js';
 import { wrongEntries } from './signals.js';
+import { onlyAsking } from '../../lib/ask-first.js';
 import { registerDdl } from '../../platform/ddl.js';
 
 registerDdl(
@@ -104,6 +105,7 @@ const hasSecret = async (userId: string) => (await passwordOf(userId)) !== null 
 
 export function registerSigning(app: FastifyInstance): void {
   app.addHook('preHandler', async (request) => {
+    if (onlyAsking()) return; // the password is asked when the step is done
     const step = guarded(request); const release = step || RELEASE_ROUTES.has(request.routeOptions.url ?? ''); if (request.method !== 'POST' || !checked(request)) return;
     const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); const meaning = meaningAsked(ctx.agency, request.routeOptions.url ?? ''); if (signingCheck === 'off' && !release && !meaning) return;
     // Returning work to its author signs nothing.
@@ -118,6 +120,7 @@ export function registerSigning(app: FastifyInstance): void {
     if (!ok) throw new HttpError(403, 'identity_needed', step ? 'Enter your password or signing PIN to continue.' : release ? 'Enter your password or signing PIN to download this file.' : 'Enter your password or signing PIN to sign.');
   });
   app.addHook('preHandler', async (request) => {
+    if (onlyAsking()) return; // the password is asked when the step is done
     if (!risky(request) || (await provenLately(request))) return; await requireMember(request);
     if (ABOUT_ONE_RECORD.has((request.params as { name?: string } | undefined)?.name ?? '') && (await enoughInDemo(request))) return;
     throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to go on.');
