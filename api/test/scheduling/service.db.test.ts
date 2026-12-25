@@ -529,6 +529,12 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(event).toMatchObject({ status: 'requested', staff_id: ana.user.id, booked_online: true, title: 'Care plan visit: Zztest Caller' });
     const [lead] = await db.query<any>(`select * from o_lead where id = $1`, [event.lead_id]);
     expect(lead).toMatchObject({ first_name: 'Zztest', last_name: 'Caller', email: 'zztest.caller@example.test', status: 'new', source: 'website_form' });
+    // Until they are a member only the person booked and who takes in new people see who it is; others see a taken time.
+    const seenBy = async (ctx: Ctx) => (await range(ctx, at(2, 0), at(3, 0))).events.find((e) => e.id === event.id)!;
+    const director = { ...cara, can: (p: string) => p !== 'member.view' && p !== 'intake.mailbox' && p !== 'scheduling.manage_others' && cara.can(p), role: { ...cara.role, record_access: 'all' as const } };
+    expect(await seenBy(director)).toMatchObject({ title: 'Busy', access: 'busy' });
+    expect(JSON.stringify(await seenBy(director))).not.toMatch(/Caller|Housing/);
+    expect((await seenBy(ana)).title).toBe('Care plan visit: Zztest Caller');
     // The 15-minute buffer works both ways: 9:00 would end right at the booking, and 11:00 would start right after it.
     const after = await booking.publicSlots(agencySlug, 'intro-call', { type: typeId, from: '2027-03-02', to: '2027-03-02' });
     expect(after.slots.map((s) => local(s.start))).toEqual(['3/2, 12:00', '3/2, 13:00', '3/2, 14:00', '3/2, 15:00', '3/2, 16:00']);

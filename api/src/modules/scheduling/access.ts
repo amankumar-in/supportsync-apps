@@ -82,13 +82,19 @@ export function canWriteOn(ctx: Ctx, calendar: CalendarRow, level: Level, kind: 
 
 export interface EventLike {
   calendar_id: string; kind?: string | null; organizer_id?: string | null; staff_id?: string | null; created_by?: string | null; visibility?: string | null;
-  group_service?: unknown; attendees?: Array<{ user_id?: string; rsvp?: string | null }> | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
+  booked_online?: boolean | null; member_id?: string | null; group_service?: unknown; attendees?: Array<{ user_id?: string; rsvp?: string | null }> | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
 }
 
 export interface EventAccess { see: 'details' | 'busy' | 'none'; edit: boolean; involved: boolean }
 
+/** Somebody who booked online and is not yet a member asked for help, and is kept like a member from that moment. */
+export const fromVisitor = (event: Pick<EventLike, 'booked_online' | 'member_id'>) => event.booked_online === true && !event.member_id;
+/** Besides the people on the booking, who it is is read by whoever takes in new people or hands their requests to others. */
+export const mayKnowVisitors = (ctx: Ctx) => ctx.can('intake.mailbox') || ctx.can('scheduling.manage_others');
+
 export function eventAccess(ctx: Ctx, level: Level, event: EventLike): EventAccess {
   const access = accessOf(ctx, level, event);
+  if (access.see === 'details' && !access.involved && fromVisitor(event) && !mayKnowVisitors(ctx)) return { see: 'busy', edit: false, involved: false };
   // A domestic violence group has a roster of its own: without that permission even its own staff see only that the time is taken.
   return isDvService(event.group_service) && !ctx.can('dv.roster') && access.see === 'details' ? { see: 'busy', edit: false, involved: false } : access;
 }
@@ -176,7 +182,8 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
   const any = [shareIs(null), ...(view ? [`coalesce(c.agency_access, 'details') <> 'none'`] : [])].join(' or ');
   const involved = `t.organizer_id = ${me} or t.staff_id = ${me} or t.created_by = ${me} or (jsonb_typeof(t.attendees) = 'array' and t.attendees @> jsonb_build_array(jsonb_build_object('user_id', ${me}::text)))`;
   const open = ctx.can('dv.roster') ? 'true' : `coalesce(t.group_service, '') not in (${DV.map((s) => `'${s}'`).join(', ')})`;
-  return `${open} and (${involved} or exists (select 1 from o_calendar c where c.id = t.calendar_id and c.deleted_at is null and ((${edit}) or ((${details}) and coalesce(t.visibility, 'default') <> 'private') or ((${any}) and t.visibility = 'public'))))`;
+  const known = mayKnowVisitors(ctx) ? 'true' : `not (t.booked_online is true and t.member_id is null)`;
+  return `${open} and (${involved} or ${known} and exists (select 1 from o_calendar c where c.id = t.calendar_id and c.deleted_at is null and ((${edit}) or ((${details}) and coalesce(t.visibility, 'default') <> 'private') or ((${any}) and t.visibility = 'public'))))`;
 }
 
 /** Calendars this person can see at all, as SQL, for the generic record routes. */
