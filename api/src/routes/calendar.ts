@@ -27,7 +27,7 @@ import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
 import { feedbackPage, giveFeedback } from '../modules/scheduling/feedback.js';
 import { checkedRules, keyedStatuses, renameStatuses } from '../modules/scheduling/status-config.js';
 import { stepsFrom } from '../modules/scheduling/actions.js';
-import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, rescheduleEvent, rsvp, ScheduleConflict, scheduleConflictBody, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
+import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, keptDays, rescheduleEvent, rsvp, ScheduleConflict, scheduleConflictBody, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicBookingCode, publicContactRequest, publicScreen, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
 import { normalizeEvent, normalizeReminders } from '../modules/scheduling/event-rules.js';
@@ -46,7 +46,7 @@ import { voiceMode } from '../modules/scheduling/voice.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
 const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
-const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
+const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish(), skip_occurrences: z.array(z.string().regex(/^\d{8}T\d{6}$/)).max(400).optional() };
 const fields = z.record(z.string(), z.unknown());
 const instant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Enter a valid date and time.');
 const idList = z.array(z.string().min(1).max(64)).max(200);
@@ -368,7 +368,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if (row.rrule && !body.occurrence) {
       const tz = row.time_zone || ctx.agency.timezone;
       const duration = row.end_at.getTime() - row.start_at.getTime();
-      candidates = expand({ rrule: row.rrule, dtstart: toLocal(row.start_at, tz), tz, from: row.start_at, to: new Date(row.start_at.getTime() + 370 * 86_400_000), exdates: row.exdates ?? [], limit: 60 }).map((o) => ({ ...base, start: o.start, end: new Date(o.start.getTime() + duration), occurrence: o.key }));
+      candidates = expand({ rrule: row.rrule, dtstart: toLocal(row.start_at, tz), tz, from: row.start_at, to: new Date(row.start_at.getTime() + 370 * 86_400_000), exdates: existing?.rrule ? await keptDays(ctx, existing.id, existing, row) : row.exdates ?? [], limit: 60 }).map((o) => ({ ...base, start: o.start, end: new Date(o.start.getTime() + duration), occurrence: o.key }));
     }
     const warnings = await conflictsFor(ctx, candidates);
     return { warnings, can_override: canOverrideConflicts(ctx), occurrences_checked: candidates.length };

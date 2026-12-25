@@ -58,6 +58,7 @@ function RevokeDialog({ consent, onClose }: { consent: ConsentRow | null; onClos
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (consent) { setSignedOn(today); setReceivedOn(today); setMethod(null); setNotes(''); setError(null); } }, [consent, today]);
+  useEffect(() => setError(null), [signedOn, receivedOn, method]);
   const ascmi = isAscmiType(consent?.type);
   const applies = later(signedOn, receivedOn);
   const save = async () => {
@@ -102,6 +103,7 @@ function EndDialog({ consent, onClose }: { consent: ConsentRow | null; onClose: 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (consent) { setEndedOn(today); setReason(''); setGuardianship(false); setError(null); } }, [consent, today]);
+  useEffect(() => setError(null), [endedOn, reason]);
   const save = async () => {
     if (!consent) return;
     if (!endedOn) { setError('End date is required.'); return; }

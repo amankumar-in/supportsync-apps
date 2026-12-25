@@ -210,14 +210,16 @@ function movesIt(row: EventRow, patch: Record<string, unknown>): boolean {
 }
 
 /** The times a stored or proposed entry would take up, for the conflict check (a repeating entry gives its next occurrences). */
-function candidatesOf(ctx: Ctx, row: EventRow, options: { excludeId?: string | null; seriesId?: string | null; skip?: string[] } = {}): Candidate[] {
+function candidatesOf(ctx: Ctx, row: EventRow, options: { excludeId?: string | null; seriesId?: string | null; skip?: string[]; /** The series whose visits from this moment on these dates stand in place of. */ replaces?: { id: string; from: Date } } = {}): Candidate[] {
   const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, service_code: (row as { service_code?: string | null }).service_code ?? null, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
   if (!row.rrule) return [{ ...base, start: row.start_at, end: row.end_at }];
   const tz = tzOf(row, ctx.agency.timezone);
   const duration = row.end_at.getTime() - row.start_at.getTime();
   const from = new Date(Math.max(row.start_at.getTime(), now().getTime() - 86_400_000));
   const occurrences = expand({ rrule: row.rrule, dtstart: toLocal(row.start_at, tz), tz, from, to: new Date(from.getTime() + 370 * 86_400_000), exdates: [...(row.exdates ?? []), ...(options.skip ?? [])], limit: 60 });
-  return occurrences.map((o) => ({ ...base, start: o.start, end: new Date(o.start.getTime() + duration), occurrence: o.key }));
+  // What the series already holds from there on is not counted a second time against an authorization.
+  const replaces = options.replaces && { id: options.replaces.id, from: new Date(Math.max(options.replaces.from.getTime(), now().getTime() - 86_400_000)), to: occurrences.length >= 60 ? occurrences[occurrences.length - 1]!.start : null };
+  return occurrences.map((o) => ({ ...base, start: o.start, end: new Date(o.start.getTime() + duration), occurrence: o.key, ...(replaces ? { replaces } : {}) }));
 }
 
 /** A row as it would be after a change, with times normalised the same way the save will do it. */
@@ -447,7 +449,8 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
   if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), after.start_at, after.end_at);
   let warnings: ConflictWarning[] = [];
   if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data)) {
-    warnings = await conflictsFor(ctx, candidatesOf(ctx, after, { excludeId: row.id, seriesId: conflictOptions.seriesId ?? (row.rrule ? row.id : null) }));
+    const series = row.rrule ? { replaces: { id: row.id, from: after.start_at < row.start_at ? after.start_at : row.start_at }, skip: [...await keptDays(ctx, row.id, row, after), ...(options.skip_occurrences ?? [])] } : {};
+    warnings = await conflictsFor(ctx, candidatesOf(ctx, row.rrule ? { ...after, exdates: [] } : after, { excludeId: row.id, seriesId: conflictOptions.seriesId ?? (row.rrule ? row.id : null), ...series }));
     warnings = keptLength(warnings, after, row);
     enforceWarnings(ctx, warnings, options);
     // The note on the entry describes the current time and people: an earlier override no longer applies once nothing conflicts.
@@ -457,6 +460,23 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
   await undo.touch(row.id);
   await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined, options.version);
   return { row: (await freshRow(ctx.agency.id, row.id))!, warnings };
+}
+
+const toLocalKey = (ctx: Ctx, row: EventRow, at: Date) => localKey(toLocal(at, tzOf(row, ctx.agency.timezone)));
+
+/** Where a date of a series stands after the series as a whole has moved. */
+function keyShift(ctx: Ctx, before: EventRow, after: EventRow): (key: string) => string {
+  const b = toLocal(before.start_at, tzOf(before, ctx.agency.timezone));
+  const a = toLocal(after.start_at, tzOf(after, ctx.agency.timezone));
+  const days = daysBetween(b, a);
+  return (key) => localKey({ ...addDays(parseLocalKey(key), days), h: a.h, mi: a.mi, s: a.s });
+}
+
+/** The dates of a series that the pattern does not fill, as they stand after a change: taken out, or with a row of their own. */
+export async function keptDays(ctx: Ctx, seriesId: string, before: EventRow, after: EventRow, from?: Date): Promise<string[]> {
+  const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start is not null ${from ? 'and original_start >= $3' : ''}`, from ? [ctx.agency.id, seriesId, from] : [ctx.agency.id, seriesId]);
+  const tz = tzOf(before, ctx.agency.timezone);
+  return [...(before.exdates ?? []).filter((k) => !from || k >= toLocalKey(ctx, before, from)), ...rows.map((o) => overrideKey(o, tz)!)].map(keyShift(ctx, before, after));
 }
 
 /** Gives one occurrence of a series its own stored row, so it can differ from the rest. */
@@ -573,10 +593,8 @@ async function reconcileExceptions(ctx: Ctx, before: EventRow, after: EventRow, 
     if (Object.keys(propagate).length) for (const o of overrides) { await undo.touch(o.id); await save(ctx, o.id, propagate); }
     return;
   }
-  const b = toLocal(before.start_at, tzBefore);
   const a = toLocal(after.start_at, tzAfter);
-  const days = daysBetween(b, a);
-  const shift = (key: string) => localKey({ ...addDays(parseLocalKey(key), days), h: a.h, mi: a.mi, s: a.s });
+  const shift = keyShift(ctx, before, after);
   const oldKeys = [...(before.exdates ?? []), ...overrides.map((o) => overrideKey(o, tzBefore)!)];
   let valid = new Set<string>();
   if (after.rrule && oldKeys.length) {
@@ -601,6 +619,12 @@ async function updateSeries(ctx: Ctx, master: EventRow, key: string | null, patc
   const propagate = Object.fromEntries(Object.entries(patch).filter(([k]) => !TIME_FIELDS.includes(k) && !['calendar_id', 'status', 'roster', 'attendees'].includes(k)));
   if ('calendar_id' in patch) propagate.calendar_id = patch.calendar_id;
   await reconcileExceptions(ctx, master, result.row, undo, propagate);
+  // Dates the person chose to leave out because they cannot be booked.
+  if (options.skip_occurrences?.length) {
+    const stored = (await freshRow(ctx.agency.id, result.row.id))!;
+    await save(ctx, stored.id, { exdates: [...new Set([...(stored.exdates ?? []), ...options.skip_occurrences])] });
+    return { ...result, row: (await freshRow(ctx.agency.id, stored.id))! };
+  }
   return result;
 }
 
@@ -657,7 +681,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
       const virtualTail = merged(ctx, null, tailData).row;
       virtualTail.id = t.master.id;
       const preview = merged(ctx, virtualTail, shiftSeriesPatch(ctx, virtualTail, t.key, patch)).row;
-      if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in patch)) enforceWarnings(ctx, keptLength(await conflictsFor(ctx, candidatesOf(ctx, preview, { seriesId: t.master.id })), preview, t.master), options);
+      if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in patch)) enforceWarnings(ctx, keptLength(await conflictsFor(ctx, candidatesOf(ctx, { ...preview, exdates: [] }, { seriesId: t.master.id, replaces: { id: t.master.id, from: occurrence.start }, skip: [...await keptDays(ctx, t.master.id, virtualTail, preview, occurrence.start), ...(options.skip_occurrences ?? [])] })), preview, t.master), options);
 
       await undo.touch(t.master.id);
       await save(ctx, t.master.id, { rrule: split.head, exdates: (t.master.exdates ?? []).filter((k) => k < t.key!) });
