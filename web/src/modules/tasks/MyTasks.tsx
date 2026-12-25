@@ -18,7 +18,7 @@ import { MonthCalendar, Timeline } from './ScheduleViews';
 import { useTaskCovers } from './TaskCover';
 import { TaskRowView, useTaskActions } from './TaskRowView';
 import { useSaidHere } from '../../lib/said-here';
-import { compareTasks, isSafety, type TaskRow } from './taskUtils';
+import { compareTasks, isSafety, isToRead, type TaskRow } from './taskUtils';
 
 export type MyLayout = 'list' | 'board' | 'calendar' | 'timeline';
 export type MyShow = 'incomplete' | 'completed' | 'all';
@@ -26,7 +26,7 @@ export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'upda
 interface Section { id: string; name: string; builtin: string | null; position: number }
 interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
 
-const SAFETY = 'safety'; const OVERDUE = 'overdue'; const fixed = (id: string) => id === OVERDUE || id === SAFETY; const STEP = 100;
+const SAFETY = 'safety'; const READ = 'read'; const OVERDUE = 'overdue'; const fixed = (id: string) => id === OVERDUE || id === SAFETY || id === READ; const STEP = 100;
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, b: TaskRow) => number> = {
   due: compareTasks,
@@ -89,7 +89,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       for (const [key, list] of map) {
         map.set(key, list.filter((t) => {
           if (t.status === 'done' || (!isSafety(t) && (!t.due_date || t.due_date > String(board.data?.today) || asleep(t)))) return true;
-          const to = isSafety(t) ? SAFETY : String(t.due_date) < String(board.data?.today) ? OVERDUE : todayId ?? key;
+          const to = isSafety(t) ? SAFETY : isToRead(t) ? READ : String(t.due_date) < String(board.data?.today) ? OVERDUE : todayId ?? key;
           if (to === key) return true;
           moving.push({ to, task: t });
           return false;
@@ -105,10 +105,11 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;
   const sections = board.data!.sections;
-  // Overdue (when there is any) and Today stand first; the person's own order of the others is kept.
+  // Danger, messages to read, Overdue (each when there is any) and Today stand first; the person's own order of the others is kept.
   const urgent = bySection.get(SAFETY)?.length ? [{ id: SAFETY, name: 'Someone may be in danger', builtin: SAFETY, position: 0 }] : [];
+  const read = bySection.get(READ)?.length ? [{ id: READ, name: 'Messages to read first', builtin: READ, position: 0 }] : [];
   const late = bySection.get(OVERDUE)?.length ? [{ id: OVERDUE, name: 'Overdue', builtin: OVERDUE, position: 0 }] : [];
-  const ordered: Section[] = [...urgent, ...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
+  const ordered: Section[] = [...urgent, ...read, ...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
   const movable = sections.filter((s) => s.builtin !== 'today');
 
   const place = async (taskId: string, sectionId: string, beforeId?: string) => {
