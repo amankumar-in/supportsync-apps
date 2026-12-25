@@ -2,7 +2,7 @@
 // stored for it and every dose recorded from it. Precedents: PointClickCare order view, Epic MAR order report.
 import { Reasons } from './Reasons';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -32,14 +32,14 @@ export function MedOrderPage() {
 }
 
 function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; label: string } }) {
-  const r = d.record; const { personName, option } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const file = useFile();
+  const r = d.record; const { personName, option } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const file = useFile();
   const [changing, setChanging] = useState(false); const [seen, setSeen] = useState<Dose | null>(null); const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = String(r.status); const prn = r.schedule === 'prn';
   const holds = ((r.holds as Array<{ from: string; until: string | null; reason: string }> | null) ?? []).filter((h) => status === 'held' || (h.until ? new Date(h.until).getTime() : Infinity) > new Date(h.from).getTime());
   const hold = holds.at(-1); const day = (v: unknown) => String(v ?? '').slice(0, 10); const today = agencyToday();
   const paperLate = Boolean(r.signed_copy_due) && !r.signed_copy_on && day(r.signed_copy_due) < today && status !== 'cancelled';
   const authorized = !r.authorization_expires || day(r.authorization_expires) >= today; const open = ['unsigned', 'unchecked', 'active', 'held'].includes(status);
-  const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/meds/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success(`${s.label}: saved`); if (done.go) navigate(done.go); } });
+  const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/meds/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success(`${s.label}: saved`); /* The page shows the new status at once, not the one before the step. */ await client.invalidateQueries({ queryKey: ['meds'] }); if (done.go) navigate(done.go); } });
   const main = d.steps.find((s) => s.primary && !s.danger);
   const sensitive = useSensitiveTags('med_order', { id: String(r.id), memberId: r.member_id, tags: r.sensitive_tags });
   const menu = [

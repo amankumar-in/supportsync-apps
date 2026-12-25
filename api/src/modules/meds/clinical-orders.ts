@@ -109,6 +109,14 @@ async function log(ctx: Ctx, id: string, step: string, label: string, note: stri
   return sysUpdate(ctx, ORDER, id, { ...patch, steps: [...((r.steps as unknown[] | null) ?? []), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, step, label, note }] }, label);
 }
 
+/** "above" or "below" when a plain number lies outside a range written as "4.0-5.6", "4.0 to 5.6", "< 5.7", "<= 5.6", "> 40" or ">= 40". Anything else (words, titers, a range
+ *  that cannot be read) answers null: nothing is guessed. */
+export function outsideRange(value: string, range: string | null | undefined): 'above' | 'below' | null {
+  const v = /^\s*(-?\d+(?:\.\d+)?)\s*%?\s*$/.exec(String(value ?? '')); const r = String(range ?? '').trim(); if (!v || !r) return null; const n = Number(v[1]); const num = '(-?\\d+(?:\\.\\d+)?)';
+  const both = new RegExp(`^${num}\\s*(?:-|–|to)\\s*${num}\\s*%?$`, 'i').exec(r); if (both) { const lo = Number(both[1]), hi = Number(both[2]); return lo <= hi ? (n < lo ? 'below' : n > hi ? 'above' : null) : null; }
+  const one = new RegExp(`^(<=|>=|<|>|≤|≥)\\s*${num}\\s*%?$`).exec(r); if (!one) return null; const at = Number(one[2]);
+  if (one[1] === '<') return n >= at ? 'above' : null; if (one[1] === '<=' || one[1] === '≤') return n > at ? 'above' : null; if (one[1] === '>') return n <= at ? 'below' : null; return n < at ? 'below' : null;
+}
 export interface ResultLine { test_name: string; loinc_code?: string | null; value: string; unit?: string | null; reference_range?: string | null; flag: string; /** Of a protected kind: restricted even when the order is not. */ sensitive?: boolean }
 export interface ResultInput { lines: ResultLine[]; status: 'partial' | 'final' | 'corrected'; collected_on?: string | null; resulted_on: string; lab_name?: string | null; lot_number?: string | null; kit_expires_on?: string | null; document_id?: string | null; notes?: string | null }
 export async function enterResults(ctx: Ctx, id: string, input: ResultInput, from?: { electronic: true }): Promise<RecordRow> {
@@ -126,6 +134,8 @@ export async function enterResults(ctx: Ctx, id: string, input: ResultInput, fro
   const poc = r.type === 'point_of_care'; if (poc && (!input.lot_number?.trim() || !input.kit_expires_on)) throw badRequest('Test kit lot and expiration date are required.');
   if (poc && input.kit_expires_on! < (input.collected_on ?? input.resulted_on)) throw badRequest('This test kit had expired.');
   const flags = (await picklistOptions(ctx.agency.id, 'lab_flag')).map((o) => o.value); if (input.lines.some((l) => !flags.includes(l.flag))) throw badRequest('Choose a flag for each result.');
+  // A number outside its own reference range is never recorded as Normal: the member and the reviewer read the flag, not the range.
+  for (const l of input.lines) { const out = l.flag === 'normal' ? outsideRange(l.value, l.reference_range) : null; if (out) throw badRequest(`${l.test_name}: ${l.value.trim()} is ${out} the reference range ${String(l.reference_range).trim()}. Choose another flag than Normal, or correct the value or the range.`); }
   const earlier = await query<{ id: string; test_name: string }>(`select id, test_name from o_lab_result where agency_id = $1 and order_id = $2 and deleted_at is null and replaced_by_id is null`, [ctx.agency.id, id]);
   let shown = false;
   for (const { sensitive: protectedKind, ...l } of input.lines) {

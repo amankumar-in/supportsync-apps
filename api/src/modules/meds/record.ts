@@ -16,6 +16,7 @@ import { DOSE_COLUMNS, ordersFor } from './doses.js';
 import { iso, planOf } from './med-orders.js';
 import { dosesADay, doseState, dueTimes, isTaken } from './rules.js';
 import { medSettings } from './settings.js';
+import { allergyName, worstAllergySql } from '../clinical/allergy-words.js';
 
 export const monthOf = (month: string) => { const from = `${month}-01`; return { from, to: addDays(addMonths(from, 1), -1) }; };
 const on = (o: RecordRow, from: string, to: string, tz: string) => dayIn(tz, new Date(iso(o.start_at))) <= to && (!o.stopped_at || dayIn(tz, new Date(iso(o.stopped_at))) >= from) && (!o.end_at || dayIn(tz, new Date(iso(o.end_at))) >= from);
@@ -58,10 +59,10 @@ const shortTime = (at: string | Date, tz: string) => new Intl.DateTimeFormat('en
 export async function marPdf(ctx: Ctx, memberId: string, month: string, blank: boolean): Promise<Buffer> {
   const m = await marMonth(ctx, memberId, month); const { doc, tags, font, bold, safe } = await pens(); const tz = ctx.agency.timezone; const routes = await picklistOptions(ctx.agency.id, 'med_route');
   const W = 792; const H = 612; const X = 28; const left = 190; const days = Number(m.to.slice(8)); const cell = (W - X * 2 - left - 44) / days; const ROW = 15; const title = `${blank ? 'Medication log' : 'Medication administration record'}, ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${m.from}T00:00:00Z`))}`; doc.setTitle(title);
-  let pen!: Pen; let y = 0; const allergies = await query<{ allergen: string; no: boolean | null }>(`select allergen, no_known_allergies as no from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active'`, [ctx.agency.id, memberId]);
+  let pen!: Pen; let y = 0; const allergies = await query<{ allergen: string; severity: string | null; no: boolean | null }>(`select allergen, severity, no_known_allergies as no from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by ${worstAllergySql()}`, [ctx.agency.id, memberId]);
   const sheet = () => {
     pen = { page: doc.addPage([W, H]), font, bold, safe }; y = H - 34; put(pen, title, X, y, 13, true); put(pen, ctx.agency.name, W - X - font.widthOfTextAtSize(safe(ctx.agency.name), 9), y, 9); y -= 15;
-    put(pen, `${m.member.name}   ${m.member.number ?? ''}   Date of birth ${usDay(m.member.date_of_birth)}   Allergies: ${allergies.filter((a) => !a.no).map((a) => a.allergen).join(', ') || (allergies.some((a) => a.no) ? 'No known allergies' : 'Not recorded')}`, X, y, 8); y -= 14;
+    put(pen, `${m.member.name}   ${m.member.number ?? ''}   Date of birth ${usDay(m.member.date_of_birth)}   Allergies: ${allergies.filter((a) => !a.no).map((a) => allergyName(a)).join(', ') || (allergies.some((a) => a.no) ? 'No known allergies' : 'Not recorded')}`, X, y, 8); y -= 14;
     pen.page.drawRectangle({ x: X, y: y - 3, width: W - X * 2, height: 12, color: SOFT }); put(pen, 'Medication and directions', X + 3, y, 7, true); put(pen, 'Time', X + left + 3, y, 7, true); for (let d = 1; d <= days; d++) put(pen, String(d), X + left + 44 + (d - 1) * cell + 3, y, 6, true); y -= 3;
   };
   sheet(); const people = new Map<string, string>(); const notes: string[] = [];
