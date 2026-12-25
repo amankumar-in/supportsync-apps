@@ -63,7 +63,7 @@ export async function oneReaderProblem(ctx: Ctx, definition: DashboardDefinition
 
 // ---------- Running ----------
 
-export interface WidgetAsk { filters?: DashboardFilters | null; compare?: 'previous' | 'year' | null; fresh?: boolean }
+export interface WidgetAsk { filters?: DashboardFilters | null; compare?: 'previous' | 'year' | 'none' | null; fresh?: boolean }
 
 async function trendOf(ctx: Ctx, def: ReportDefinition, grain: Exclude<Grain, 'day' | 'year'>, filters: DashboardFilters, fiscalStart: number, suppress: number | null): Promise<WidgetAnswer['trend']> {
   const objects = await loadObjects(ctx); const root = objects.get(def.object); const field = root && dashboardField(objects, root, def, 'date'); const first = def.measures[0]; if (!field || !first) return undefined;
@@ -88,7 +88,7 @@ async function run(ctx: Ctx, widget: WidgetSpec, ask: WidgetAsk, single: Dashboa
   let report: ReportRow | null = null; if (widget.reportId) { report = await getReport(ctx, widget.reportId); if (report.kind === 'pack') throw badRequest('A report pack holds several reports. Choose one of them.'); }
   if (report?.audience === 'outside') throw forbidden('This report is for readers outside the agency. It is opened by itself.');
   const base = report?.definition ?? widget.definition; if (!base) throw badRequest('Choose what this widget shows.');
-  const settings = await getSettings(ctx.agency.id); const definition = shaped(base, widget); const filters = ask.filters ?? {}; const against = ask.compare ?? (widget.compare ? 'previous' : null);
+  const settings = await getSettings(ctx.agency.id); const definition = shaped(base, widget); const filters = ask.filters ?? {}; const against = ask.compare === 'none' ? null : ask.compare ?? (widget.compare ? 'previous' : null);
   if (single) { const problem = await oneReaderProblem(ctx, { ...single.definition, widgets: [widget] }); if (problem) throw badRequest(problem); }
   const key = keyFor(ctx, [definition, report?.audience, report?.preset, report?.hide_zeros, filters, against, widget.trend, settings, Boolean(single)]); const found = key && !ask.fresh ? recall(key) : null; if (found) return { ...found, title: widget.title ?? (report ? fullName(report) : found.title) };
   const started = Date.now(); const options = { dashboard: filters, details: false as const, fiscalStart: settings.fiscalStart }; const small = settings.suppressThreshold; let result: ReportResult; let trend: WidgetAnswer['trend'];

@@ -45,9 +45,12 @@ function TasksWidget() {
 
 const WidgetFailed = ({ retry, why }: { retry: () => void; why?: string }) => <div className="rp-failed"><p>{why ?? 'Could not load'}</p><Button size="small" onClick={retry}>Try again</Button></div>;
 
+/** What the board compares with before the reader chooses: tiles that compare by themselves do so with the period before, and the box says it. */
+const startsWith = (d: DashboardDefinition) => (d.compare !== undefined ? d.compare : d.widgets.some((w) => w.compare) ? 'previous' as const : null);
+const asked = (compare: 'previous' | 'year' | null | undefined) => (compare === null ? 'none' as const : compare);
 interface Reading { filters: DashboardFilters; board: SavedDashboard | null; compare?: 'previous' | 'year' | null }
 function useWidget(widget: WidgetSpec, { filters, board, compare }: Reading, table = false) {
-  const run = useWidgetRun(widget, board, { filters, compare: compare ?? undefined }); const definition = run.data?.definition; const result = run.data?.result;
+  const run = useWidgetRun(widget, board, { filters, compare: asked(compare) }); const definition = run.data?.definition; const result = run.data?.result;
   const wanted: ChartType = widget.kind === 'metric' ? 'metric' : definition?.chart.type ?? 'table';
   // A list of records without groups has only its total to show in a tile.
   const type: ChartType = !table && wanted === 'table' && result && !result.rowGroups.length && !result.colGroups.length ? 'metric' : wanted;
@@ -100,7 +103,7 @@ function CountRow({ widget, title, reading, onDrill, more }: { widget: WidgetSpe
 }
 
 function WidgetTitle({ widget, reading }: { widget: WidgetSpec; reading: Reading }) {
-  const run = useWidgetRun(widget, reading.board, { filters: reading.filters, compare: reading.compare ?? undefined }, !widget.title);
+  const run = useWidgetRun(widget, reading.board, { filters: reading.filters, compare: asked(reading.compare) }, !widget.title);
   return <>{widget.title ?? run.data?.title ?? (widget.kind === 'tasks' ? 'My tasks' : widget.reportId ? 'Report' : '')}</>;
 }
 
@@ -110,10 +113,10 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
   const { message, modal } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const phone = !Grid.useBreakpoint().md; const { width, containerRef, mounted } = useContainerWidth(); const frame = useRef<HTMLDivElement>(null);
   const [filters, setFilters] = useState<DashboardFilters>(dashboard.definition.filters ?? {}); const [editing, setEditing] = useState(false); const [draft, setDraft] = useState<DashboardDefinition>(dashboard.definition);
   const [adding, setAdding] = useState<{ widget: WidgetSpec | null } | null>(null); const [settings, setSettings] = useState(false); const [saving, setSaving] = useState(false); const [full, setFull] = useState(false); const [refreshed, setRefreshed] = useState(() => new Date());
-  const [drill, setDrill] = useState<{ target: DrillTarget; source: Source } | null>(null); const [large, setLarge] = useState<WidgetSpec | null>(null); const [how, setHow] = useState<WidgetSpec | null>(null); const [compare, setCompare] = useState<'previous' | 'year' | null>(dashboard.definition.compare ?? null); const [panel, setPanel] = useState<'versions' | 'reader' | null>(null); const queueOf = useQueue(); 
+  const [drill, setDrill] = useState<{ target: DrillTarget; source: Source } | null>(null); const [large, setLarge] = useState<WidgetSpec | null>(null); const [how, setHow] = useState<WidgetSpec | null>(null); const [compare, setCompare] = useState<'previous' | 'year' | null>(startsWith(dashboard.definition)); const [panel, setPanel] = useState<'versions' | 'reader' | null>(null); const queueOf = useQueue(); 
   const reading: Reading = { filters, compare, board: editing ? null : dashboard };
 
-  useEffect(() => { setDraft(dashboard.definition); setFilters(dashboard.definition.filters ?? {}); setCompare(dashboard.definition.compare ?? null); setEditing(false); }, [dashboard.id, dashboard.definition]);
+  useEffect(() => { setDraft(dashboard.definition); setFilters(dashboard.definition.filters ?? {}); setCompare(startsWith(dashboard.definition)); setEditing(false); }, [dashboard.id, dashboard.definition]);
   useEffect(() => { const onChange = () => setFull(document.fullscreenElement === frame.current); document.addEventListener('fullscreenchange', onChange); return () => document.removeEventListener('fullscreenchange', onChange); }, []);
   const refresh = useCallback(() => { askAgain(); void client.invalidateQueries({ queryKey: ['reports', 'run'] }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); setRefreshed(new Date()); }, [client]);
   const refreshSeconds = dashboard.definition.refreshSeconds ?? (full ? 300 : null);
@@ -126,7 +129,7 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     try { await api(`/api/dashboards/${dashboard.id}`, { method: 'PATCH', json: patch }); void message.success('Dashboard saved'); await client.invalidateQueries({ queryKey: ['reports'] }); onChanged?.(); return true; }
     catch (error) { void message.error((error as Error).message); return false; } finally { setSaving(false); }
   }, [dashboard.id, client, message, onChanged]);
-  const changed = JSON.stringify(draft) !== JSON.stringify(dashboard.definition) || JSON.stringify(filters) !== JSON.stringify(dashboard.definition.filters ?? {}) || compare !== (dashboard.definition.compare ?? null);
+  const changed = JSON.stringify(draft) !== JSON.stringify(dashboard.definition) || JSON.stringify(filters) !== JSON.stringify(dashboard.definition.filters ?? {}) || compare !== startsWith(dashboard.definition);
   const stop = () => { const leave = () => { setDraft(dashboard.definition); setEditing(false); }; if (changed) void modal.confirm({ title: 'Discard changes?', content: 'Your changes to this dashboard will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: leave }); else leave(); };
   const place = (widget: Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> & Partial<Pick<WidgetSpec, 'w' | 'h'>>) => {
     setDraft((now) => {
