@@ -114,12 +114,15 @@
 /* The phone's short form of the head. */
 .hm-hello .hm-menu, .hm-narrow { display: none; }
 @media (max-width: 600px) { .hm-hello .hm-menu { display: inline-flex; } .hm-narrow { display: inline; } }
-/* Nothing booked is one line, not a part of the page. */
-.hm-empty { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-16); margin: 0; padding-inline: var(--ss-sheet); color: var(--ant-color-text-secondary); }
+/* Nothing booked is one quiet line, not a part of the page. */
+.hm-hello p a.hm-empty, .hm-page a.hm-empty { display: inline-flex; align-items: center; gap: var(--ss-4); color: var(--ant-color-text-secondary); text-decoration: none; }
+.hm-quiet-day { margin: 0; padding-inline: var(--ss-sheet); }
 .hm-kinds { margin: 0; padding: 0 var(--ss-sheet); color: var(--ant-color-text-secondary); }
 .hm-phone { display: none; }
 @media (max-width: 600px) { .hm-phone { display: inline; } }
 /* Home leaves no part of the width empty: without anything for the right column the work takes it all. */
 .hm-page .pg-columns:has(> .pg-side:empty) { grid-template-columns: minmax(0, 1fr); }
-.hm-empty { align-items: center; min-height: var(--ss-32); }
-.mw-rest { display: inline-block; margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); font-weight: 500; }
+.hm-quiet-day { display: flex; align-items: center; min-height: var(--ss-32); }
+@media (max-width: 600px) { .hm-page a.hm-empty { font-size: var(--ss-text-small); } }
+.mw-rest { display: inline-block; margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-face) + var(--ss-12)); font-weight: 500; }
+:root .hm-page a.hm-empty { font-size: var(--ant-font-size); line-height: var(--ant-line-height); text-decoration: none; }

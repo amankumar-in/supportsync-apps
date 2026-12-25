@@ -18,14 +18,6 @@ const useTotals = () => {
   return { director, q: useQuery({ queryKey: ['home', 'agency-totals'], queryFn: () => api<{ totals: Total[] }>('/api/home/agency-totals'), enabled: director }) };
 };
 const PRESSING = ['late', 'unpaid'];
-const counted = (t: Total | undefined) => (!t ? null : t.value ? formatNumber(t.value) : t.under ? `Under ${t.under}` : null);
-
-/** The director's greeting names what is worst in the agency: what is late, in red, then what is not paid. Null for everybody else and where nothing presses; '' in `late` while it is not known. */
-export function useAgencyWorst(): { late: string; rest: string } | null {
-  const { director, q } = useTotals(); if (!director) return null; if (!q.data) return { late: '', rest: '' };
-  const late = counted(q.data.totals.find((t) => t.key === 'late')); const unpaid = counted(q.data.totals.find((t) => t.key === 'unpaid'));
-  return late || unpaid ? { late: late ? `${late} tasks in the agency are late.` : '', rest: unpaid ? `${unpaid} claims are not paid.` : '' } : null;
-}
 
 /** What presses (`part` "attention"), with the way to all of it, or the rest of the agency's figures. */
 export function AgencyTotals({ part }: { part: 'attention' | 'agency' }) {

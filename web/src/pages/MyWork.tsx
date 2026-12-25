@@ -59,11 +59,11 @@ const name = (r: Row, privacy: boolean) => {
 export const useMyWork = () => useQuery({ queryKey: ['home', 'my-work'], queryFn: () => api<Work>('/api/home/my-work'), refetchInterval: 60_000 });
 
 /** The groups that show: all of them, or only the first `room` lines in the order of time. */
-function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; grouped: B[] }, B>(parts: P[], room: number | null, shownOf: (p: P) => B[]) {
+function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; grouped: B[] }, B>(parts: P[], room: number | null, shownOf: (p: P) => B[], cutOwn: boolean) {
   const most: Partial<Record<When, { own: number; ready: number }>> = {}; const sections: Array<P & { few: B[] }> = []; let left = room ?? 0;
   for (const p of parts) {
     if (room === null) { if (p.own.length || p.ready.length || p.grouped.length) sections.push({ ...p, few: shownOf(p) }); continue; }
-    const own = p.own.length; left = Math.max(0, left - own); /* a line that stands for a list is never left out: the heading's number is read from them */ const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length;
+    /* at a desk a line that stands for a list is never left out */ const own = cutOwn ? Math.min(left, p.own.length) : p.own.length; left = Math.max(0, left - own); const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length;
     most[p.g.key] = { own, ready }; if (own || ready || few.length) sections.push({ ...p, few });
   }
   return { sections, most };
@@ -92,8 +92,8 @@ export function MyWeek() {
   );
 }
 
-type When = 'late' | 'today' | 'week' | 'later';
-const WHEN: Array<{ key: When; label: string }> = [{ key: 'late', label: 'Late' }, { key: 'today', label: 'Today' }, { key: 'week', label: 'This week' }, { key: 'later', label: 'Later' }];
+type When = 'late' | 'today' | 'open' | 'week' | 'later';
+const WHEN: Array<{ key: When; label: string }> = [{ key: 'late', label: 'Late' }, { key: 'today', label: 'Today' }, /* queues and work without a day */ { key: 'open', label: 'Open work' }, { key: 'week', label: 'This week' }, { key: 'later', label: 'Later' }];
 /** What a line says about its kind, after the person. A task says nothing: it is the usual. */
 const WORD: Record<Key, string | null> = { tasks: null, clocks: 'Deadline', acknowledge: 'New assignment', responses: 'Member response', noContact: null, consents: null, authorizations: null, proxies: 'Representative access', missed: 'Missed visit', gaps: 'Care gap' };
 type Kind = 'all' | 'tasks' | 'deadlines' | 'contact' | 'ending' | 'other';
@@ -175,7 +175,7 @@ const apart = (title: string) => {
 const signOf = (i: Item): IconName => (({ records_request: 'file', privacy_incident: 'shield', grievance: 'chat', compliance_duty: 'flag' } as Record<string, IconName>)[String(i.row.kind)] ?? (i.section === 'clocks' ? 'late' : 'tasks'));
 const signAt = (to: string): IconName => (to.startsWith('/billing') ? 'billing' : to.startsWith('/compliance') ? 'shield' : to.startsWith('/notes') ? 'note' : 'list');
 
-const REST: Record<When, string> = { late: 'late', today: 'today', week: 'this week', later: 'later' };
+const REST: Record<When, string> = { late: 'late', today: 'today', open: 'open', week: 'this week', later: 'later' };
 
 export function MyWork() {
   const navigate = useNavigate();
@@ -224,7 +224,7 @@ export function MyWork() {
   // Contact due: who was never reached stands first, then the longest overdue.
   const worst = (i: Item) => (i.row.last_contact_on ? Number(i.row.contact_overdue_days ?? 0) : Number.MAX_SAFE_INTEGER);
   const all = SECTIONS.flatMap((s) => (s.key === 'noContact' ? items(s.key).sort((a, b) => worst(b) - worst(a)) : items(s.key)));
-  const whenOf = (i: Item): When => (isLate(i.section, i.row, today) ? 'late' : i.when ? (i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.section === 'gaps' ? 'later' : 'today');
+  const whenOf = (i: Item): When => (isLate(i.section, i.row, today) ? 'late' : i.when ? (i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.section === 'gaps' ? 'later' : 'open');
   const refresh = () => void work.refetch();
 
   const complete = async (i: Item) => {
@@ -236,7 +236,7 @@ export function MyWork() {
   const shown = all.filter((i) => kind === 'all' || KIND[i.section] === kind); const kinds = KINDS.filter((k) => k.key === 'all' || all.some((i) => KIND[i.section] === k.key) || (k.key === 'other' && lines.length > 0));
   const chosen = kinds.find((k) => k.key === kind);
   const fitted = !phone || kinds.length <= 5 ? kinds : kinds.slice(0, 4).includes(chosen!) ? kinds.slice(0, 4) : [...kinds.slice(0, 3), chosen!];
-  const FIRST: Record<When, number> = { late: 8, today: 8, week: 5, later: 3 };
+  const FIRST: Record<When, number> = { late: 8, today: 8, open: 8, week: 5, later: 3 };
   const MOST = 5;
   const details = (i: Item) => (
     <div className="mw-details">
@@ -269,11 +269,15 @@ export function MyWork() {
   const inLists = lines.reduce((n, l) => n + l.count, 0); const total = all.length + inLists + drafts.length;
   // Home names the few most pressing lines; the whole list is one press away, at an address of its own.
   const parts = WHEN.filter((g) => !only || g.key === only.key).map((g) => {
-    const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' || only ? lines.flatMap((l) => { const late = Math.min(l.late, l.count); const n = g.key === 'late' ? late : g.key === 'today' ? l.count - late : 0; return n > 0 ? [{ ...l, n }] : []; }) : [];
-    const ready = g.key === 'today' && (kind === 'all' || kind === 'other') ? drafts : [];
+    const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' || only ? lines.flatMap((l) => { const late = Math.min(l.late, l.count); const n = g.key === 'late' ? late : g.key === 'open' ? l.count - late : 0; return n > 0 ? [{ ...l, n }] : []; }) : [];
+    const ready = g.key === 'open' && (kind === 'all' || kind === 'other') ? drafts : [];
     return { g, rows, own, ready, grouped: bundle(rows) };
   });
-  const { sections, most } = pick(parts, everything ? null : MOST, (p) => (only || more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
+  // A phone shows five lines in all; where one more would be the last, it is shown too.
+  const lineCount = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0);
+  const { sections, most } = pick(parts, everything ? null : phone && lineCount === MOST + 1 ? MOST + 1 : MOST, (p) => (only || more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])), phone);
+  // A group that would leave out one line shows it instead of counting it.
+  const shownSections = sections.map((x) => (!phone && x.grouped.length - x.few.length === 1 ? { ...x, few: x.grouped } : x));
   const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
   // Nothing to say is said once, under the greeting.
   if (total === 0 && !failed && !unread.loading) return null;
@@ -292,12 +296,12 @@ export function MyWork() {
       {/* first, so that nobody reads the list as the whole of it */}
       {onlyLate && late && <p className="hm-kinds">{late.words}</p>}
       {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={unread.retry}>Try again</Button>} /></div>}
-      {sections.map(({ g, rows, own, ready, grouped, few }) => {
+      {shownSections.map(({ g, rows, own, ready, grouped, few }) => {
         return (
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
             {!only && <h3>{g.label}<Count n={rows.length + own.reduce((n, l) => n + l.n, 0) + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>}
             {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name={signAt(l.to)} size={16} /></span><span className="dy-what"><span>{l.label}</span></span><span className="dy-date">{l.n}</span><Icon name="right" size={12} /></Link>)}
-            {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {((t) => t.charAt(0).toLowerCase() + t.slice(1))(privacy && d.member ? hideName(d.title, d.member) : d.title)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
+            {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {((t) => t.charAt(0).toLowerCase() + t.slice(1))(privacy && d.member ? hideName(d.title, d.member) : d.title)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><Icon name="right" size={12} /></Link>)}
             {few.map((l) => {
               if (!isBundle(l)) return item(l, g.key);
               const at = `${g.key}:${l.key}`; const open = bundleKey === at; const late = l.items.filter((i) => whenOf(i) === 'late').length;
@@ -315,7 +319,7 @@ export function MyWork() {
               );
             })}
             {/* a shortened group says how many it leaves out, and opens them */}
-            {!everything && (() => {
+            {!everything && !phone && (() => {
               const listed = few.reduce((n, l) => n + (isBundle(l) ? l.items.length : 1), 0) + (everything ? ready.length : Math.min(ready.length, most[g.key]!.ready));
               const hidden = rows.length + ready.length - listed;
               return hidden > 0 && kind === 'all' ? <Link className="mw-rest" to={`/?waiting=${g.key}`}>{hidden} more {REST[g.key]}</Link> : null;
