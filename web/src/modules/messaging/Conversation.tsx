@@ -301,6 +301,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             <button type="button" onClick={() => setDialog('details')}>Details</button>
           </p>
           {detail.person?.kind === 'helper' && detail.person.memberName ? <p><span>Helper for {detail.person.memberName}</span></p> : !detail.person && !t.external_address && t.member_id ? <p><span>Staff discussion about {detail.about_member ?? 'a member'}</span></p> : null}
+          {detail.sensitive_because || t.tags?.length ? <p><span className="msg-strip-more">{[detail.sensitive_because, t.tags?.length ? `Tags: ${t.tags.join(', ')}` : ''].filter(Boolean).join(' · ')}</span></p> : null}
           {memberId && <ContactRules id={memberId} />}
         </header>
       </> : (
