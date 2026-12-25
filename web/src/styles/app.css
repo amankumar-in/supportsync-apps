@@ -1043,3 +1043,11 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   body:has(.ss-choose-line) .ss-bulk-bar .ss-all { position: fixed; inset: env(safe-area-inset-top, 0px) 88px auto auto; height: var(--ss-bar); background: var(--ss-surface); white-space: nowrap; }
   body:has(.ss-bulk-bar .ss-all) .ss-choose-all { display: none; }
 }
+.ss-sort-line { display: flex; justify-content: space-between; gap: var(--ss-16); }
+.ss-sort-line > small { color: var(--ant-color-text-secondary); }
+/* The filters of a list on a phone stand across the screen above the menu, never beside their button, where the left edge cut them. */
+@media (max-width: 600px) {
+  .ant-popover:has(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) { position: fixed !important; inset: auto var(--ss-8) calc(var(--ss-bottom) + var(--ss-8)) !important; transform: none !important; }
+  .ant-popover:has(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) > .ant-popover-arrow { display: none; }
+  .ant-popover :is(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) { width: auto; max-height: 60dvh; overflow-y: auto; }
+}

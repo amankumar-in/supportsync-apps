@@ -1,7 +1,7 @@
 // Claims: every claim, one list split by where it stands. Follows the claim worklists of the leading clearinghouses and practice systems: the
 // finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
 // Older links with ?show= or ?status= still open the right tab.
-import { App, Button, Dropdown, Form, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
+import { App, Button, Form, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -23,6 +23,7 @@ import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
 import { count, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, useListExport } from './shared';
+import { BarSteps } from './BarSteps';
 import { findingTodo } from './todo';
 import type { Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -209,11 +210,12 @@ function ClaimList() {
       {chosen.length > 0 && (
         <div className="ss-bulk-bar" role="region" aria-label="Actions for selected claims">
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
-          {canSubmit && drafts.length > 0 && <Button size="small" onClick={() => setApproving(drafts)}>Approve{part(drafts.length)}</Button>}
-          {canSubmit && toBatch.length > 0 && <Button size="small" loading={busy === 'batch'} onClick={() => void makeBatches(toBatch)}>Create {new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}{toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}</Button>}
-          {canEdit && unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Recheck{part(unsent.length)}</Button>}
-          {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Check status{part(answered.length)}</Button>}
-          <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'worked'} aria-label="More steps">{phone ? <Icon name="more" /> : <>More steps<Icon name="down" size={12} /></>}</Button></Dropdown>
+          <BarSteps phone={phone} more={steps} busy={busy === 'worked'} steps={[
+            canSubmit && drafts.length > 0 && { key: 'approve', label: `Approve${part(drafts.length)}`, run: () => setApproving(drafts) },
+            canSubmit && toBatch.length > 0 && { key: 'batch', label: `Create ${new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}${toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}`, loading: busy === 'batch', run: () => void makeBatches(toBatch) },
+            canEdit && unsent.length > 0 && { key: 'check', label: `Recheck${part(unsent.length)}`, loading: busy === 'check', run: () => void recheck(unsent) },
+            canSubmit && answered.length > 0 && { key: 'status', label: `Check status${part(answered.length)}`, loading: busy === 'status', run: () => void askStatus(answered) },
+          ]} />
           <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
