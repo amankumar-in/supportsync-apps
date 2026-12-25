@@ -46,7 +46,29 @@ export async function previewText(ctx: Ctx, body: string, subject: MergeSubject,
   return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held };
 }
 
-export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false, words?: string): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
+/** What a person signs or consents to keeps the approved words. */
+const binds = (t: { kind?: unknown; consent_type?: unknown; category?: unknown; signer_roles?: unknown }) => t.kind === 'signable' || Boolean(t.consent_type) || t.category === 'consent' || (Array.isArray(t.signer_roles) && t.signer_roles.length > 0);
+
+/** Whether `words` is the merged text with only its gaps filled: each gap with a few words on its own line, or with nothing. */
+function fillsOnlyGaps(marked: string, words: string): boolean {
+  const lines = (text: string) => text.replace(/\r\n/g, '\n').split('\n').map((line) => line.trimEnd());
+  const approved = lines(marked); const given = lines(words);
+  return approved.length === given.length && approved.every((line, i) => {
+    const fixed = line.split(/\[\[[^\]]*\]\]|\[[^\]]+\]/); const said = given[i]!;
+    if (fixed.length === 1) return said === line.trimEnd();
+    if (!said.startsWith(fixed[0]!)) return false;
+    let at = fixed[0]!.length;
+    for (let n = 1; n < fixed.length; n += 1) {
+      const part = n === fixed.length - 1 ? fixed[n]!.trimEnd() : fixed[n]!;
+      const found = n === fixed.length - 1 ? (said.endsWith(part) ? said.length - part.length : -1) : said.indexOf(part, at);
+      if (found < at || found - at > 120) return false;
+      at = found + part.length;
+    }
+    return true;
+  });
+}
+
+export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false, words?: string): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held']; ownWords: boolean }> {
   if (!template.body?.trim()) throw badRequest('This template has no text yet.');
   const data = (sample ? await sampleMergeData(ctx) : await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null })) as Record<string, unknown>;
   if (withoutHeld) data._accept_held = true;
@@ -54,8 +76,11 @@ export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' 
   const held = heldFields(template.body, data);
   // The words as the person finished them on screen, where they did.
   const final = words ?? merged.text;
-  const pdf = await textToPdf({ title: template.name, body: final, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
-  return { pdf, text: final, missing: merged.missing, held };
+  // The server compares, whatever the screen allowed: a changed document to sign is refused, a changed letter is filed as the writer's own words and names no approved version.
+  const ownWords = words !== undefined && !fillsOnlyGaps(renderTemplate(template.body, { ...data, _mark_gaps: true }, String(data.today)).text, words);
+  if (ownWords && binds(template as Record<string, unknown>)) throw badRequest('This is a document to sign. Fill in its gaps only; the approved words stay as they are.');
+  const pdf = await textToPdf({ title: ownWords ? 'Letter' : template.name, body: final, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, ...(ownWords ? {} : { footer: `${template.name}, version ${template.version ?? 1}` }) });
+  return { pdf, text: final, missing: merged.missing, held, ownWords };
 }
 
 export interface GenerateInput extends MergeSubject { folderId?: string | null; name?: string; sensitive?: boolean; withoutHeld?: boolean; text?: string }
@@ -75,23 +100,23 @@ export async function assertWordingApproved(ctx: Ctx, template: { id: string; na
   const can = ctx.can('setup.customize'); throw Object.assign(new HttpError(409, 'template_not_approved', `“${template.name}” is not approved for real members yet.${can ? '' : ' An administrator approves it.'}`), { details: { template_id: template.id, name: template.name, language: template.language ?? 'English', can_approve: can } });
 }
 
-export async function generateLetter(ctx: Ctx, templateId: string, input: GenerateInput): Promise<{ document: DocumentRow; missing: string[] }> {
+export async function generateLetter(ctx: Ctx, templateId: string, input: GenerateInput): Promise<{ document: DocumentRow; missing: string[]; own_words: boolean }> {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
   const template = await getTemplate(ctx, templateId);
   if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
   await assertOffered(ctx, template, input); await assertWordingApproved(ctx, template, input);
-  const { pdf, text, missing } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text);
+  const { pdf, text, missing, ownWords } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text);
   // A finished PDF cannot be corrected, so a gap never goes into one.
   if (input.text !== undefined && /\[[^\]\n]+\]/.test(input.text)) throw badRequest('Fill in or remove what stands in square brackets.');
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {
-    name: `${input.name?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
+    name: `${input.name?.trim() || (ownWords ? 'Letter' : template.name)} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
     kind: 'generated', source: 'template', memberId: input.memberId ?? null, links: subjectLinks(input), documentDate: today, sensitive: input.sensitive, text,
-    description: `Made from the template “${template.name}” (version ${template.version ?? 1}).`,
+    description: ownWords ? `Written in own words, starting from the template “${template.name}”.` : `Made from the template “${template.name}” (version ${template.version ?? 1}).`,
   });
   await bumpUse(ctx, template.id);
-  return { document, missing };
+  return { document, missing, own_words: ownWords };
 }
 
 // ---------- PDF forms: mapping ----------

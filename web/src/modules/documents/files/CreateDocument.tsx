@@ -6,24 +6,28 @@ import { useState } from 'react';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { useOtherPrograms } from '../../../lib/offered';
-import { errorText } from '../api';
+import { errorText, getDetail } from '../api';
+import { Preview } from './Preview';
 import { useRefreshDocuments } from './data';
 
-interface Template { id: string; name: string; kind: string; body: string | null }
-interface Preview { text: string; missing: string[]; held: Array<{ field: string; reason: string }> }
+interface Template { id: string; name: string; kind: string; body: string | null; language?: string | null }
+interface Merged { text: string; missing: string[]; held: Array<{ field: string; reason: string }> }
 
-export function CreateDocument({ record, onClose }: { record: { object: string; id: string }; onClose: (documentId?: string) => void }) {
+export function CreateDocument({ record, onClose, onDetails }: { record: { object: string; id: string }; onClose: (documentId?: string) => void; onDetails?: (documentId: string) => void }) {
   const { message } = App.useApp();
   const { can } = useMeta();
   const refresh = useRefreshDocuments();
   const [id, setId] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The finished letter opens to be read, sent or downloaded; its details are one tap away.
+  const [madeId, setMadeId] = useState<string | null>(null);
+  const made = useQuery({ queryKey: ['documents', 'detail', madeId], enabled: Boolean(madeId), queryFn: () => getDetail(madeId!) });
   const templates = useQuery({ queryKey: ['create-templates'], queryFn: () => api<{ records: Template[] }>('/api/o/document_template/query', { json: { filters: [{ field: 'status', op: 'eq', value: 'active' }], pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }).then((r) => r.records.filter((t) => t.kind !== 'signable')) });
   const others = useOtherPrograms('document_template', { member_id: record.object === 'member' ? record.id : null, episode_id: record.object === 'episode' ? record.id : null }); const offered = templates.data?.filter((t) => !others.has(t.id));
   const template = offered?.find((t) => t.id === id);
   const subject = record.object === 'member' ? { member_id: record.id } : record.object === 'episode' ? { episode_id: record.id } : { object: record.object, record_id: record.id };
-  const preview = useQuery({ queryKey: ['create-preview', id, record.object, record.id], enabled: Boolean(template?.body) && template?.kind !== 'pdf_form', queryFn: () => api<Preview>('/api/documents/templates/preview', { json: { body: template!.body, marked: true, ...subject } }) });
+  const preview = useQuery({ queryKey: ['create-preview', id, record.object, record.id], enabled: Boolean(template?.body) && template?.kind !== 'pdf_form', queryFn: () => api<Merged>('/api/documents/templates/preview', { json: { body: template!.body, language: template!.language ?? null, marked: true, ...subject } }) });
   const held = preview.data?.held ?? [];
   // The letter itself, to read and finish before it becomes a PDF that cannot be changed. What was typed belongs to the template it was typed for.
   const [typed, setTyped] = useState<{ id: string; text: string } | null>(null);
@@ -38,13 +42,14 @@ export function CreateDocument({ record, onClose }: { record: { object: string; 
         void message.success('Draft made. Check every page before using it.');
         await refresh(); onClose(draft.document_id);
       } else {
-        const made = await api<{ document: { id: string } }>(`/api/documents/templates/${id}/generate`, { json: { ...subject, ...(held.length ? { without_held: true } : {}), ...(words !== undefined ? { text: words } : {}) } });
-        void message.success('Document created');
-        await refresh(); onClose(made.document.id);
+        const made = await api<{ document: { id: string }; own_words: boolean }>(`/api/documents/templates/${id}/generate`, { json: { ...subject, ...(held.length ? { without_held: true } : {}), ...(words !== undefined ? { text: words } : {}) } });
+        void message.success(made.own_words ? 'Created as a letter in your own words' : 'Document created');
+        await refresh(); setMadeId(made.document.id);
       }
     } catch (error) { setProblem(errorText(error)); }
     finally { setBusy(false); }
   };
+  if (madeId && made.data) return <Preview docs={[made.data.document]} index={0} onIndex={() => undefined} onClose={() => onClose()} {...(onDetails ? { onDetails: () => onDetails(madeId) } : {})} />;
   return (
     <Modal open title="Create from template" width={640} onCancel={() => onClose()} destroyOnHidden
       footer={[<Button key="c" onClick={() => onClose()}>Cancel</Button>, <Button key="s" type="primary" disabled={!template || preview.isFetching || gaps} loading={busy} onClick={() => void make()}>{held.length ? 'Create without held details' : 'Create document'}</Button>]}>

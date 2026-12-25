@@ -30,8 +30,8 @@ export async function templateRoutes(app: FastifyInstance) {
   app.post('/api/documents/templates/preview', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
-    const body = subject.extend({ body: z.string().max(200_000), sample: z.boolean().optional(), marked: z.boolean().optional() }).parse(request.body);
-    const p = await previewText(ctx, body.body, await toSubject(ctx, body), body.sample, body.marked);
+    const body = subject.extend({ body: z.string().max(200_000), sample: z.boolean().optional(), marked: z.boolean().optional(), language: z.string().max(40).nullable().optional() }).parse(request.body);
+    const p = await previewText(ctx, body.body, { ...await toSubject(ctx, body), language: body.language ?? null }, body.sample, body.marked);
     // A gap is marked with the name of what belongs there.
     let text = p.text; for (const path of new Set([...p.text.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]!))) text = text.replaceAll(`[[${path}]]`, `[${(await fieldNames(ctx, [path]))[0]}]`);
     return { ...p, text, missing: await fieldNames(ctx, p.missing), held: await Promise.all(p.held.map(async (h) => ({ ...h, field: (await fieldNames(ctx, [h.field]))[0]! }))) };
