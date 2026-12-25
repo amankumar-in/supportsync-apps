@@ -11,7 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { LookupInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page } from '../../../ui/Page';
+import { Count, Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
 import { SignDrawer } from './SignDrawer';
@@ -56,7 +56,7 @@ export function SigningInboxPage() {
   const name: TableColumnsType<InboxRow>[number] = { title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{whose(r)}</b><small>{whose(r) === r.title ? r.number : `${r.title} · ${r.number}`}</small></div> };
   const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}</> };
   const when = (title: string, key: 'sent_at' | 'expires_at' | 'completed_at'): TableColumnsType<InboxRow>[number] => ({ title, dataIndex: key, render: (v: string | null) => (v ? formatDate(v) : '') });
-  const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> };
+  const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string, r) => (r.nothing_went ? <Status tone="warn">Not sent</Status> : <RequestStatus value={v} />) };
   const owner: TableColumnsType<InboxRow>[number] = { title: 'Sent by', dataIndex: 'owner_id', render: (v: string | null) => (v ? personName(v) : '') };
   const go: TableColumnsType<InboxRow>[number] = { title: '', key: 'go', align: 'right', render: (_, r) => (r.my_turn && r.my_role === 'editor' ? <Button onClick={() => void navigate(`/documents/signing/${r.id}`)}>Review and edit</Button> : r.my_turn ? <Button type={r.id === next ? 'primary' : 'default'} loading={opening === r.id} onClick={() => void sign(r)}>Review and sign</Button> : <span>Waiting for {(r.waiting_on ?? []).join(', ')}</span>) };
   const columns: Record<Tab, TableColumnsType<InboxRow>> = {
@@ -72,7 +72,7 @@ export function SigningInboxPage() {
   const near = (r: InboxRow) => (r.expires_at && ['sent', 'viewed', 'partly_signed'].includes(r.status) && dayjs(r.expires_at).diff(agencyToday(), 'day') <= 7 ? `Expires ${formatDate(r.expires_at)}` : null);
   const line: TableColumnsType<InboxRow>[number] = {
     title: 'Name', key: 'title', render: (_, r) => (
-      <div className="sg-name"><b>{whose(r)}</b>{whose(r) !== r.title && <small>{r.title}</small>}<span className="sg-line"><RequestStatus value={r.status} /><small>{[r.waiting_on?.length && `Waiting for ${r.waiting_on.join(', ')}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
+      <div className="sg-name"><b>{whose(r)}</b>{whose(r) !== r.title && <small>{r.title}</small>}<span className="sg-line">{r.nothing_went ? <Status tone="warn">Not sent</Status> : <RequestStatus value={r.status} />}<small>{[r.waiting_on?.length && `Waiting for ${r.waiting_on.join(', ')}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
     ),
   };
   return (

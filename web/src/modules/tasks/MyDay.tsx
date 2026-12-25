@@ -11,7 +11,7 @@ import { openVisitFor } from '../visits/api';
 import '../../styles/day.css';
 
 interface Appointment { kind: 'appointment' | 'video_visit' | 'event'; id: string; event_id: string; title: string; start: string; end: string; all_day: boolean; status: string; member: { id: string; name: string } | null; visit: { id: string | null; status: string; outcome: string | null; waiting: number; note_id: string | null } | null; note_id: string | null; /** Of a restricted case that is not opened: it opens from the calendar, with a reason. */ restricted?: boolean }
-interface DayTask { kind: 'task'; id: string; subject: string; due_date: string; due_time: string | null; priority: string | null; status: string; overdue: boolean; member: { id: string; name: string } | null }
+interface DayTask { kind: 'task'; id: string; subject: string; short: string | null; about: string | null; due_date: string; due_time: string | null; priority: string | null; status: string; overdue: boolean; member: { id: string; name: string } | null }
 export interface Day { date: string; appointments: Appointment[]; tasks: DayTask[]; counts: { appointments: number; video_visits: number; tasks_due: number; tasks_overdue: number } }
 
 export const useMyDay = (enabled = true) => useQuery({ queryKey: ['my-day'], queryFn: () => api<Day>('/api/my-day'), refetchInterval: 60_000, enabled });

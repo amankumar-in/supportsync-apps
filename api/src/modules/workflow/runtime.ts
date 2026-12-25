@@ -5,6 +5,7 @@ import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
 import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
+import { namedSubject, unnamedSubject } from '../tasks/subject.js';
 import { targetDate, UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -24,7 +25,7 @@ import { getObject } from '../../platform/registry.js';
 import type { Filter, RecordRow } from '../../platform/types.js';
 import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } from './actions.js';
 import { getTemplate } from './templates/index.js';
-import { askingLine, caseNames, nobodyYet, oldSubjects, planInWords, renamedNobody, taskSubject } from './task-names.js';
+import { askingLine, caseNames, nobodyYet, oldSubjects, planInWords, renamedNobody, taskShort, taskSubject } from './task-names.js';
 import { fieldName, valueName } from './words.js';
 import { rulesOn } from '../programs/rules.js';
 import { addCalendarDays, calendarDaysBetween, dateInZone, WEEKENDS_ONLY } from './calendar.js';
@@ -68,7 +69,7 @@ export interface StepRow {
   id: string; agency_id: string; instance_id: string; step_key: string; phase_key: string; title: string; kind: string; role_key: string | null; wait_mode: string; routine: boolean;
   status: StepStatus; iteration: number; outcome: string | null; owner_id: string | null; owner_note: string | null; due_date: string | null; due_at: Date | null; deadline: StoredDeadline | null;
   task_id: string | null; available_at: Date | null; started_at: Date | null; completed_at: Date | null; completed_by: string | null; completed_via: string | null; skip_reason: string | null;
-  blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null; task_name?: string | null; work?: string | null;
+  blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null; task_name?: string | null; task_short?: string | null; work?: string | null;
 }
 
 /** The health plan of the case, referral or authorization a workflow runs on. */
@@ -543,18 +544,23 @@ export class Run {
   async taskName(def: StepDef, row?: StepRow): Promise<string> { const { scope, options } = await this.context(); return (await this.planWords())(render((row?.work === 'to_send' && def.task?.unsent) || (row?.work === 'was_sent' && def.task?.wasSent) || taskSubject(def), scope, options)).replace(/\s+/g, ' ').trim().slice(0, 255); }
 
   /** The name is kept beside the title, for lists and notices that are asked without opening the workflow. */
-  private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def, row); await query(`update wf_step set task_name = $2 where id = $1 and task_name is distinct from $2`, [row.id, named === def.title ? null : named]); return named; }
+  /** A task says the member's name where the template says "the member": put there when it is saved, and here again for a sentence that changes. */
+  private async memberName(): Promise<string | null> { const { subject } = await this.context(); const id = this.inst.subject_object === 'member' ? this.inst.subject_id : subject?.member_id; if (!id) return null; const [m] = await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where agency_id = $1 and id = $2`, [this.inst.agency_id, id]); return m?.name || null; }
+  private async withName(task: RecordRow, sentence: string): Promise<string> { const text = sentence.slice(0, 255); return task.member_id ? namedSubject({ agencyId: this.inst.agency_id, query }, { ...task, subject: text }) : text; }
+  private async shortName(def: StepDef, row?: StepRow): Promise<string | null> { const short = taskShort(def, row?.work); if (!short) return null; const { scope, options } = await this.context(); return (await this.planWords())(render(short, scope, options)).replace(/\s+/g, ' ').trim().slice(0, 40) || null; }
+  private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def, row); await query(`update wf_step set task_name = $2, task_short = $3 where id = $1 and (task_name is distinct from $2 or task_short is distinct from $3)`, [row.id, named === def.title ? null : named, await this.shortName(def, row)]); return named; }
 
   /** Open tasks that still have the name an earlier edition gave them, and with `answers` how their question is answered. What somebody wrote stays. */
   async renameTasks(answers = true): Promise<void> {
-    const say = await this.planWords();
+    const say = await this.planWords(); const { scope, options } = await this.context(); const member = await this.memberName();
     for (const row of this.rows.values()) {
       const def = this.def.steps.get(row.step_key); if (!def || !isOpen(row)) continue;
       const nobody = renamedNobody(row.owner_note ?? ''); if (row.owner_note && nobody !== row.owner_note) { row.owner_note = nobody; await query(`update wf_step set owner_note = $2 where id = $1`, [row.id, nobody]); }
       const named = await this.keepName(row, def); if (!row.task_id) continue;
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task || ['done', 'cancelled'].includes(String(task.status))) continue;
-      const was = (text: string) => oldSubjects(def).find((o) => text === o.slice(0, 255) || text.startsWith(`${o}: `) || text.startsWith(`${o}\n`)); const patch: Record<string, unknown> = {};
-      const subject = String(task.subject ?? ''); const old = was(subject); if (old && named !== old) patch.subject = `${named}${subject.slice(old.length)}`.slice(0, 255);
+      const before = oldSubjects(def).map((o) => say(render(o, scope, options)).replace(/\s+/g, ' ').trim()); const was = (text: string) => before.find((o) => text === o.slice(0, 255) || text.startsWith(`${o}: `) || text.startsWith(`${o}\n`)); const patch: Record<string, unknown> = {};
+      const subject = unnamedSubject(String(task.subject ?? ''), member); const old = was(subject); if (old && named !== old) patch.subject = await this.withName(task, `${named}${subject.slice(old.length)}`);
+      const short = await this.shortName(def, row); if (short && task.short !== short && (patch.subject || subject === named || subject.startsWith(`${named}: `))) patch.short = short;
       // A task of a restricted case keeps the name of its work in the details.
       const about = String(task.description ?? ''); const inside = subject.startsWith('Complete a task on ') ? was(about) : undefined; let text = inside ? `${named}${about.slice(inside.length)}` : about;
       const ask = answers ? askingLine(def) : null; if (ask) text = text.replace(/^Select an outcome on the workflow: .*$/m, () => say(ask));
@@ -584,7 +590,7 @@ export class Run {
     const [backup] = this.inst.subject_object === 'episode' ? await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [this.inst.subject_id, this.inst.agency_id]) : [];
     try {
       const values: Record<string, unknown> = {
-        subject: quiet ? `Complete a task on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
+        subject: quiet ? `Complete a task on ${quiet}` : named, short: quiet ? null : await this.shortName(def, row), description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
         status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
         // Task views list, filter and group by what a deadline rests on (TASK-054).
         ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : deadline?.weekendsOnly ? { due_date_basis: WEEKENDS_ONLY } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: deadline?.version ?? this.versionName(), ...taskLinks(this.inst.subject_object, subject),
@@ -715,7 +721,7 @@ export class Run {
     const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
     const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task) return;
     // In a restricted case the subject stays neutral and the name stands in the details.
-    const patch: Record<string, unknown> = {}; if (task.subject === before) patch.subject = named; const about = String(task.description ?? ''); if (about.startsWith(before)) patch.description = `${named}${about.slice(before.length)}`;
+    const patch: Record<string, unknown> = {}; if (unnamedSubject(String(task.subject ?? ''), await this.memberName()) === before) Object.assign(patch, { subject: await this.withName(task, named), short: await this.shortName(def, row) }); const about = String(task.description ?? ''); if (about.startsWith(before)) patch.description = `${named}${about.slice(before.length)}`;
     if (Object.keys(patch).length) await this.syncTask(row, patch);
   }
   /** The answer to “Was this sent?”. Yes finishes the step under the day it was sent, with the name of who said so. Not yet leaves it open as work, and it is not asked again. */
@@ -1653,7 +1659,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
         const marked = await query(`update wf_step set escalated_at = $2, updated_at = $2 where id = $1 and escalated_at is null returning id`, [row.id, now()]);
         if (!marked.length) return;
         const whose = row.deadline.party === 'plan' ? 'health plan' : 'state';
-        await createTask(await systemCtx(row.agency_id), { subject: `Follow up with the ${whose}: ${row.title}`.slice(0, 255), description: `The ${whose}’s deadline was ${usDay(row.due_date)} and no answer is recorded.`, assignee_id: row.owner_id, due_date: today, source: 'workflow', source_key: `wfplan:${row.instance_id}:${row.step_key}`, ...(row.subject_object === 'episode' ? { episode_id: row.subject_id } : row.subject_object === 'referral' ? { referral_id: row.subject_id } : {}) });
+        await createTask(await systemCtx(row.agency_id), { subject: `Follow up with the ${whose}: ${row.title}`.slice(0, 255), short: `Ask the ${whose} again`, description: `The ${whose}’s deadline was ${usDay(row.due_date)} and no answer is recorded.`, assignee_id: row.owner_id, due_date: today, source: 'workflow', source_key: `wfplan:${row.instance_id}:${row.step_key}`, ...(row.subject_object === 'episode' ? { episode_id: row.subject_id } : row.subject_object === 'referral' ? { referral_id: row.subject_id } : {}) });
         return;
       }
       if (!theirs && !row.escalated_at && today > addCalendarDays(row.due_date, row.deadline.escalateAfterDays ?? 0)) {

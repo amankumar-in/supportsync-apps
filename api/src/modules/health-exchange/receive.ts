@@ -128,7 +128,7 @@ async function keepSummary(ctx: Ctx, s: Summary, format: Format, sha256: string,
   if (member) return confirmMember(ctx, String(made.id), member, how!, true);
   const owner = await reviewerFor(ctx, null);
   await sysUpdate(ctx, RECORD, String(made.id), { owner_user_id: owner });
-  await createTask(ctx, { subject: `Confirm the member for outside record ${made.number}`, assignee_id: owner, due_date: todayOf(ctx), source: 'Outside records', source_key: `${RECORD}:${made.id}:match` });
+  await createTask(ctx, { subject: 'Find the member that an outside record belongs to', short: 'Match the outside record', lines: [['Outside record', String(made.number)]], assignee_id: owner, due_date: todayOf(ctx), source: 'Outside records', source_key: `${RECORD}:${made.id}:match` });
   return getRecord(ctx, RECORD, String(made.id), { system: true });
 }
 
@@ -169,7 +169,7 @@ export async function confirmMember(ctx: Ctx, id: string, memberId: string, how:
     Object.assign(saved, after);
   }
   const stay = await query(`select 1 from outside_item where agency_id = $1 and record_id = $2 and kind = 'stay' limit 1`, [ctx.agency.id, id]); const urgent = stay.length > 0 && r.format === 'hl7';
-  await createTask(ctx, { subject: urgent ? `Review the hospital notice ${r.number}` : !Number(saved.to_review) ? `Read outside record ${r.number}` : `Review outside record ${r.number}: ${count(Number(saved.to_review), 'entry', 'entries')}`, priority: urgent ? 'high' : 'normal', assignee_id: owner, due_date: todayOf(ctx), member_id: memberId, source: 'Outside records', source_key: `${RECORD}:${id}:review` });
+  await createTask(ctx, { subject: urgent ? 'Review the hospital notice' : !Number(saved.to_review) ? 'Read the outside record' : `Review ${count(Number(saved.to_review), 'entry', 'entries')} of the outside record`, short: urgent ? 'Review the hospital notice' : !Number(saved.to_review) ? 'Read the outside record' : 'Review the outside record', lines: [['Outside record', String(r.number)]], priority: urgent ? 'high' : 'normal', assignee_id: owner, due_date: todayOf(ctx), member_id: memberId, source: 'Outside records', source_key: `${RECORD}:${id}:review` });
   if (urgent) await notify(ctx, owner, 'A hospital notice arrived', 'Open it to see what is needed.', `/clinical/outside-records/${id}`);
   await logEvent(ctx, RECORD, saved, 'update', bySystem ? `Matched to the member: ${how}` : 'Member confirmed by staff');
   return saved;
@@ -183,7 +183,7 @@ export async function undoMatch(ctx: Ctx, id: string, reason: string): Promise<R
   await query(`update outside_item set state = 'open', object = null, target_id = null, reason = null, decided_by = null, decided_at = null where agency_id = $1 and record_id = $2`, [ctx.agency.id, id]);
   if (r.document_id) await sysUpdate(ctx, 'document', String(r.document_id), { member_id: null, sensitive: true }, reason);
   await closeTask(ctx, `${RECORD}:${id}:review`); const owner = await reviewerFor(ctx, null);
-  await createTask(ctx, { subject: `Confirm the member for outside record ${r.number}`, assignee_id: owner, due_date: todayOf(ctx), source: 'Outside records', source_key: `${RECORD}:${id}:match` });
+  await createTask(ctx, { subject: 'Find the member that an outside record belongs to', short: 'Match the outside record', lines: [['Outside record', String(r.number)]], assignee_id: owner, due_date: todayOf(ctx), source: 'Outside records', source_key: `${RECORD}:${id}:match` });
   return sysUpdate(ctx, RECORD, id, { member_id: null, status: 'unmatched', document_id: null, matched_by: null, matched_at: null, matched_how: null, owner_user_id: owner }, reason);
 }
 

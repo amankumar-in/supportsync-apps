@@ -59,13 +59,13 @@ export async function callInstead(agencyId: string, person: Person | null, use: 
   if (checks.some((c) => !c.passed && c.code === 'staff_assisted')) return tellInstead(agencyId, person.memberId, { what: rule.tell, key: `${about?.id ?? person.memberId}:${use}` });
   if (!('callInstead' in rule) || checks.some((c) => !c.passed && NO_CALL.includes(c.code))) return;
   const ctx = await systemCtx(agencyId);
-  await createTask(ctx, { subject: `Call ${await memberName(agencyId, person.memberId)} about ${rule.tell}`, lines: [['Why a call', await whyCall(agencyId, person.memberId, checks, reasons, channel)], ...await callFacts(agencyId, person.memberId)], member_id: person.memberId, assignee_id: person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `call_instead:${about?.id ?? person.memberId}:${use}` });
+  await createTask(ctx, { subject: `Call ${await memberName(agencyId, person.memberId)} about ${rule.tell}`, short: rule.tell.length <= 19 ? `Call about ${rule.tell}` : 'Call the member', lines: [['Why a call', await whyCall(agencyId, person.memberId, checks, reasons, channel)], ...await callFacts(agencyId, person.memberId)], member_id: person.memberId, assignee_id: person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `call_instead:${about?.id ?? person.memberId}:${use}` });
 }
 
 /** An urgent message that could not go: somebody calls today, whatever it was about (COMM-170). The words stay in the conversation. */
 export async function urgentCall(agencyId: string, person: Person | null, by: string | null, reasons: string[], key: string): Promise<void> {
   if (!person?.memberId) return; const ctx = await systemCtx(agencyId);
-  await createTask(ctx, { subject: 'Call the member: an urgent message was not sent', description: `${reasons[0] ?? ''}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: by ?? person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `urgent_call:${key}` });
+  await createTask(ctx, { subject: 'Call the member: an urgent message was not sent', short: 'Call: urgent message not sent', description: `${reasons[0] ?? ''}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: by ?? person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `urgent_call:${key}` });
 }
 
 /** The member is marked "No app: staff-assisted": whatever would have notified them is a task to tell them. The same thing is asked for once, also after the task was done. */
@@ -73,5 +73,5 @@ export async function tellInstead(agencyId: string, memberId: string, input: { /
   const key = `tell_member:${input.key}`; const ctx = await systemCtx(agencyId); if (!input.again && (await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [agencyId, key])).length) return;
   const [m] = await query<Facts & { gone: boolean }>(`select care_manager_id, backup_care_manager_id, (date_of_death is not null or status = 'deceased') as gone from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]); if (!m || m.gone) return;
   const today = agencyToday(ctx); const day = input.before && addDays(input.before, -1) > today ? addDays(input.before, -1) : today;
-  await createTask(ctx, { subject: `Call ${await memberName(agencyId, memberId)} about ${input.what}`, lines: [input.detail, ['Why a call', `${await firstName(agencyId, memberId)} doesn’t use the app and doesn’t get texts or emails.`], ...await callFacts(agencyId, memberId)], member_id: memberId, episode_id: input.episodeId ?? null, assignee_id: m.care_manager_id ?? m.backup_care_manager_id ?? input.fallback ?? null, due_date: day, type: 'call', source: 'messaging', source_key: key });
+  await createTask(ctx, { subject: `Call ${await memberName(agencyId, memberId)} about ${input.what}`, short: input.what.length <= 19 ? `Call about ${input.what}` : 'Call the member', lines: [input.detail, ['Why a call', `${await firstName(agencyId, memberId)} doesn’t use the app and doesn’t get texts or emails.`], ...await callFacts(agencyId, memberId)], member_id: memberId, episode_id: input.episodeId ?? null, assignee_id: m.care_manager_id ?? m.backup_care_manager_id ?? input.fallback ?? null, due_date: day, type: 'call', source: 'messaging', source_key: key });
 }

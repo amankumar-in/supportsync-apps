@@ -15,7 +15,7 @@ export function AgreementEnd() {
   return (
     <Section title={`Last working day in SupportSync: ${formatDate(e.last_day)}`}>
       <Facts items={[
-        ['Final export', e.export_at ? `Checked by ${e.export_to}, ${formatDateTime(e.export_at)}` : e.exports.length ? <>{`Finished ${formatDateTime(e.exports[0]!.finished_at)}`} {e.can_decide && <Button size="small" onClick={() => setAsk('export')}>Confirm final export</Button>}</> : 'Not made yet. Choose all members and all contents.'],
+        ['Final export', e.export_at ? `Checked by ${e.export_to}, ${formatDateTime(e.export_at)}` : e.exports.length ? <>{`Finished ${formatDateTime(e.exports[0]!.finished_at)}`} {e.can_decide && <Button data-saves size="small" onClick={() => setAsk('export')}>Confirm final export</Button>}</> : 'Not made yet. Choose all members and all contents.'],
         ['Records afterwards', e.choice ? <>{e.choice_label}{e.keep_until && `, not before the end of ${formatDate(e.keep_until)}`}{e.text && `. ${e.text}`}. {e.choice_by}, {formatDateTime(e.choice_at!)} {e.can_decide && <Button size="small" onClick={() => setAsk('choice')}>Change</Button>}</> : <>Not chosen yet {e.can_decide && <Button size="small" onClick={() => setAsk('choice')}>Choose</Button>}</>],
       ]} />
       {ask === 'export' && <Ask title="Confirm final export" ok="Confirm" done="Final export confirmed" onClose={() => setAsk(null)} initial={{ export_id: e.exports[0]?.id }} run={(v) => act('confirm_final_export', { export_id: v.export_id, checked: true })}>

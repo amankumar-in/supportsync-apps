@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
@@ -54,7 +54,7 @@ async function usualRoute(ctx: Ctx, file: RecordRow): Promise<string> { return p
 /** When something was sent outside the product: not later than now, not before the file existed. */
 function momentOf(at: string | null | undefined, notBefore?: unknown): Date {
   const when = at ? new Date(at) : now(); if (Number.isNaN(when.getTime())) throw fieldError('at', 'Date and time are required.');
-  if (when.getTime() > now().getTime() + 60_000) throw fieldError('at', 'Date and time can’t be in the future.');
+  if (isAhead(when)) throw fieldError('at', 'Date and time can’t be in the future.');
   if (notBefore && when.getTime() < new Date(String(notBefore)).getTime() - 60_000) throw fieldError('at', 'This is before the file was made.'); return when;
 }
 const WHAT = ['receipt', 'screenshot', 'completed_template', 'plan_answer', 'received_file'] as const;
@@ -141,7 +141,7 @@ async function attempt(ctx: Ctx, send: SendRow, connection: RecordRow): Promise<
     await query(`update exchange_send set state = $2, problem = $3, next_try_at = $4 where id = $1`, [send.id, state, problem.slice(0, 500), next]);
     await logEvent(ctx, file.id, state === 'waiting' ? 'send_waiting' : state === 'unsure' ? 'send_unsure' : 'send_failed', `${problem}${next ? ' It is tried again by itself.' : ''}`, { tries, sendKey: send.send_key });
     if (state !== 'waiting') {
-      await createTask(ctx, { subject: state === 'unsure' ? `Ask the plan whether ${String(file.number)} arrived` : `Send ${String(file.number)}: the transfer failed`, description: problem, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: send.owner_id, source: 'Plan data files', source_key: sendTask(file.id) });
+      await createTask(ctx, { subject: state === 'unsure' ? 'Ask the plan whether the file arrived' : 'Send the file again: the transfer failed', short: state === 'unsure' ? 'Ask if the file arrived' : 'Send the file again', lines: [['File', String(file.number)], problem], type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: send.owner_id, source: 'Plan data files', source_key: sendTask(file.id) });
       await notify(ctx, send.owner_id, 'A plan file was not delivered', `${String(file.number)}: ${problem}`, `/exchange/files/${file.id}`);
     }
     return state;
@@ -173,7 +173,7 @@ async function tryAgain(ctx: Ctx, s: SendRow): Promise<SendState> {
   const problem = !['generated', ...SENT].includes(String(file.status)) ? 'The file is no longer ready to send.' : gate.go !== 'real' ? gate.message ?? 'Nothing was sent.' : !connection ? 'The connection to the plan was removed.' : destinationOf('sftp', s.payer_id, connection) !== s.destination ? 'The connection now goes to another place. Send the file again from its page.' : await connectionProblem(ctx, connection);
   if (!problem) return attempt(ctx, s, connection!);
   await query(`update exchange_send set state = 'failed', problem = $2, next_try_at = null where id = $1`, [s.id, problem.slice(0, 500)]); await logEvent(ctx, s.file_id, 'send_failed', problem, { sendKey: s.send_key });
-  await createTask(ctx, { subject: `Send ${String(file.number)}: the transfer failed`, description: problem, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: s.owner_id, source: 'Plan data files', source_key: sendTask(file.id) }); return 'failed';
+  await createTask(ctx, { subject: 'Send the file again: the transfer failed', short: 'Send the file again', lines: [['File', String(file.number)], problem], type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: s.owner_id, source: 'Plan data files', source_key: sendTask(file.id) }); return 'failed';
 }
 /** Nothing that was called off leaves later by itself. */
 export async function dropSends(ctx: Ctx, fileId: string): Promise<void> {

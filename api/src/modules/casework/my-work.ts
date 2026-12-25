@@ -73,14 +73,14 @@ export async function myWork(ctx: Ctx) {
 
   const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts, missed, proxies] = await Promise.all([
     query<Record<string, unknown>>(
-      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.source_key, t.member_id, t.episode_id, m.first_name, m.last_name,
+      `select t.id, t.subject, t.short, t.about, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.source_key, t.member_id, t.episode_id, m.first_name, m.last_name,
               concat_ws(' ', r.person_first_name, r.person_last_name, r.referrer_name, l.first_name, l.last_name, c.first_name, c.last_name) as linked_names
          from o_task t left join o_member m on m.id = t.member_id left join o_referral r on r.id = t.referral_id and r.agency_id = t.agency_id
               left join o_lead l on l.id = t.lead_id and l.agency_id = t.agency_id left join o_contact c on c.id = t.contact_id and c.agency_id = t.agency_id
         where t.agency_id = $1 and t.assignee_id = $2 and ${dueNowSql('t', '$3::date')} and ${taskSeenSql(ctx, 't', taskParam)}
         order by ${TASK_ORDER('t')}`, taskParams),
     query<Record<string, unknown>>(
-      `select s.id, coalesce(s.task_name, s.title) as title, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
+      `select s.id, coalesce(s.task_name, s.title) as title, s.task_short as short, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
               i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
          from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode'
          join o_episode e on e.id = i.subject_id and e.deleted_at is null left join o_member m on m.id = e.member_id

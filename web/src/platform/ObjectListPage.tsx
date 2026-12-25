@@ -36,6 +36,7 @@ import { Drop } from '../ui/Drop';
 import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page, TitleMark } from '../ui/Page';
+import { Fits } from '../ui/ListBar';
 import { ActsSlot, NameSlot } from '../ui/Frame';
 import { createPortal } from 'react-dom';
 
@@ -118,7 +119,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const { message, modal } = App.useApp();
   const [urlParams, setUrlParams] = useSearchParams();
   const urlState = !embedded;
-  const wide = Boolean(Grid.useBreakpoint().md);
+  const wide = Boolean(Grid.useBreakpoint().md); const full = Boolean(Grid.useBreakpoint().xl);
 
   const viewsQuery = useQuery({ queryKey: ['views', object], queryFn: () => api<{ views: SavedView[] }>(`/api/o/${object}/views`), enabled: urlState });
   const location = useLocation(); const [linked] = useState(() => (embedded ? null : (location.state as { list?: { name: string; ids: string[] } } | null)?.list ?? null));
@@ -281,6 +282,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       align: ['number', 'currency', 'percent'].includes(field.type) ? 'right' : undefined,
       ellipsis: ['text', 'textarea', 'richtext'].includes(field.type),
       width: index === 0 && wide ? 220 : undefined,
+      // Who the person is at the plan and where they stand: on a full-size screen a member list puts none of these away.
+      className: full && object === 'member' && ['date_of_birth', 'cin', 'status', 'case_stages'].includes(key) ? 'ls-keep' : undefined,
       fixed: (index === 0 || pinned.includes(key)) && wide ? 'left' : undefined,
       // The column name rides on each cell so phones can show every row as a labelled card.
       onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index > 0 && (field.type === 'lookup' || field.type === 'text') ? 'ls-text' : index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-keep ss-card-repeat' : key === 'member_id' ? 'ss-keep' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
@@ -295,7 +298,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     };
   }).filter(Boolean) as ColumnsType<RecordRow>;
 
-  if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
+  if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide ls-wraps' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide ls-wraps' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
   if (!inRecord) tableColumns.push(...origin as ColumnsType<RecordRow>);
   tableColumns.push({
@@ -372,6 +375,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Refresh', onClick: () => void refetch() },
+    // On a phone the layout stands here, so that the search keeps its row.
+    ...(def.stageField && !embedded && !wide ? [{ key: 'layout', icon: <Icon name="columns" />, label: layout === 'board' ? 'Show as table' : 'Show as board', onClick: () => setLayout(layout === 'board' ? 'table' : 'board') }] : []),
     ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
     ...(can(`data.export&${object}.export`) ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }, { key: 'print', icon: <Icon name="print" />, label: 'Print list', onClick: () => void printList() }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && def.imports !== 'no' && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }, ...(def.imports === 'change' && can('data.bulk_edit') && canEdit && total > 0 ? [{ key: 'mass', icon: <Icon name="edit" />, label: `Update ${total.toLocaleString('en-US')} ${(total === 1 ? def.label : def.plural).toLowerCase()}`, onClick: () => setMassOpen(true) }] : [])] : []),
@@ -398,7 +403,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   /* The views of a list (Attio's and Linear's view switcher): one control that names the view and its count. A page has one row of tabs, and that is its place's. */
   const view = urlState && !never ? (
     <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [activeView.id], onClick: ({ key }) => { setAsked([]); setViewId(key); setPage(1); }, items: allViews.map((v, i) => ({ key: v.id, label: <span className="ls-view-line"><span>{v.name}</span>{counts[i]?.data !== undefined && <small>{formatNumber(counts[i].data)}</small>}</span> })) }}>
-          <button type="button" className="ls-view" aria-label={`View: ${activeView.name}`}><b>{activeView.name}</b>{counts[allViews.findIndex((v) => v.id === activeView.id)]?.data !== undefined && <small>{formatNumber(counts[allViews.findIndex((v) => v.id === activeView.id)]!.data)}</small>}<Icon name="down" size={12} /></button>
+          <button type="button" className="ls-view" aria-label={`View: ${activeView.name}`}><Fits>{activeView.name}</Fits>{counts[allViews.findIndex((v) => v.id === activeView.id)]?.data !== undefined && <small>{formatNumber(counts[allViews.findIndex((v) => v.id === activeView.id)]!.data)}</small>}<Icon name="down" size={12} /></button>
         </Dropdown>
   ) : null;
   const toolbar = none ? null : (
@@ -415,7 +420,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       <span className="ls-sort-slot" />
 </>}
       <span className="ss-toolbar-spacer" />
-      {def.stageField && !embedded && (
+      {def.stageField && !embedded && wide && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
       {(wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser away={away} always={own && values && !inRecord ? own.title : undefined} def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
@@ -432,7 +437,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!inRecord && wide && !few && filters.length > 0 && <QuickFilters def={def} filters={filters} match={match} onChange={(f) => { setFilters(f); setPage(1); }} />}
       {dirty && urlState && viewId !== 'viewed' && (
         <Space.Compact>
-          {mayChange && !saved?.config.locked && <Button icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
+          {mayChange && !saved?.config.locked && <Button data-saves icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
           <Button icon={mayChange && !saved?.config.locked ? undefined : <Icon name="save" />} onClick={() => setViewDialog('new')}>{mayChange && !saved?.config.locked ? 'Save as new view' : 'Save as view'}</Button>
         </Space.Compact>
       )}
@@ -446,6 +451,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       all={pageChosen && total > selected.length && total <= MOST_CHOSEN ? { total, busy: choosing, run: () => void chooseAll() } : undefined} />
   );
 
+  // On a phone the member who already heads every row is not named a second time under it.
+  const repeats = !wide && cardTitled && rows.length > 0 && rows.every((r) => r._labels?.member_id && cardTitle(r) === r._labels.member_id);
   const aroundTable = (table: ReactNode) => (beside ? <Split place={`list:${object}`} label="Preview" beside={<Preview def={def} id={picked} onClose={() => setAside(false)} />}>{table}</Split> : table);
   const body = (
     <>
@@ -466,7 +473,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           size={rowSize}
           loading={isLoading || (isFetching && !data)}
           dataSource={viewId === 'viewed' && !sort.length && !byGroup ? [...rows].sort((a, b) => seenIds.indexOf(a.id) - seenIds.indexOf(b.id)) : rows}
-          onAway={setAway} columns={tableColumns}
+          onAway={setAway} columns={repeats ? tableColumns.filter((c) => c.key !== 'member_id') : tableColumns}
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}

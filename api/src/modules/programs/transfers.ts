@@ -30,7 +30,7 @@ defineAction({
     if (!NAME(from) || !NAME(to) || NAME(from) === NAME(to)) throw fieldError('to_program_id', 'Transfers are only between Enhanced Care Management and Complex Care Management.');
     const open = await query(`select 1 from o_care_transfer where agency_id = $1 and from_episode_id = $2 and status in ('requested', 'accepted') and deleted_at is null`, [ctx.agency.id, e.id]); if (open.length) throw conflict('A transfer is already open for this episode.');
     const t = await createRecord(ctx, 'care_transfer', { member_id: e.member_id, from_episode_id: e.id, to_program_id: i.to_program_id, reason: i.reason, owner_user_id: i.owner_user_id, status: 'requested', requested_on: agencyToday(ctx) }, SYS);
-    await createTask(ctx, { subject: `Record the plan’s answer on transfer ${String(t.number)}`, assignee_id: i.owner_user_id, member_id: String(e.member_id), episode_id: e.id, due_date: agencyToday(ctx), source: 'Program transfer', source_key: taskKey(t.id), description: `${NAME(from)} stays open until the plan accepts in writing.` });
+    await createTask(ctx, { subject: 'Record the plan’s answer on the transfer', short: 'Record the plan’s answer', assignee_id: i.owner_user_id, member_id: String(e.member_id), episode_id: e.id, due_date: agencyToday(ctx), source: 'Program transfer', source_key: taskKey(t.id), lines: [['Transfer', String(t.number)], `${NAME(from)} stays open until the plan accepts in writing.`] });
     return { id: t.id };
   },
 });
@@ -43,7 +43,7 @@ defineAction({
     if (!i.accepted) {
       if (!i.reason) throw fieldError('reason', 'Reason is required.');
       await updateRecord(ctx, 'care_transfer', t.id, { status: 'restored', decided_on: today, decision_reference: i.reference, rejection_reason: i.reason }, SYS); await closeTask(ctx, taskKey(t.id));
-      const owner = String(t.owner_user_id); await createTask(ctx, { subject: `Review the member’s needs: transfer ${String(t.number)} wasn’t accepted`, assignee_id: (await supervisorOf(ctx, owner, String(t.from_episode_id))) ?? owner, member_id: String(t.member_id), episode_id: String(t.from_episode_id), due_date: today, priority: 'high', source: 'Program transfer', source_key: `${taskKey(t.id)}:review`, description: i.reason });
+      const owner = String(t.owner_user_id); await createTask(ctx, { subject: 'Review the member’s needs: the transfer was not accepted', short: 'Review the member’s needs', assignee_id: (await supervisorOf(ctx, owner, String(t.from_episode_id))) ?? owner, member_id: String(t.member_id), episode_id: String(t.from_episode_id), due_date: today, priority: 'high', source: 'Program transfer', source_key: `${taskKey(t.id)}:review`, lines: [['Transfer', String(t.number)], i.reason] });
       return { status: 'restored', episode_id: t.from_episode_id };
     }
     if (!i.effective_on) throw fieldError('effective_on', 'Effective date is required.'); if (i.effective_on < today) throw fieldError('effective_on', 'The effective date can’t be in the past.');

@@ -77,7 +77,7 @@ export async function checkDuplicateFunding(ctx: Ctx, scope: { allocationId?: st
   }
   return result;
 }
-const askReview = (ctx: Ctx, flag: RecordRow, manager: string | null) => createTask(ctx, { subject: `Review possible duplicate funding ${String(flag.number ?? '')}`.trim(), description: 'A service is billed to a health plan and linked to a grant. Propose an outcome for a second person to approve.', assignee_id: manager, source: 'Funding', source_key: reviewKey(flag.id) });
+const askReview = (ctx: Ctx, flag: RecordRow, manager: string | null) => createTask(ctx, { subject: 'Review a service that may be paid for twice', short: 'Review a double payment', lines: [['Funding flag', String(flag.number ?? '')], 'A service is billed to a health plan and linked to a grant. Propose an outcome for a second person to approve.'], assignee_id: manager, source: 'Funding', source_key: reviewKey(flag.id) });
 
 // ---------- What a report said, and what is right now ----------
 
@@ -93,7 +93,7 @@ export async function markReports(ctx: Ctx, allocation: RecordRow, change: { amo
     const [sum] = await query<{ amount: number; n: number }>(`select coalesce(sum(amount) filter (where kind = 'charged_to'), 0)::float as amount, count(*)::int as n from o_grant_allocation where agency_id = $1 and grant_id = $2 and deleted_at is null and (removed_at is null or id = $4) and service_date <= $3::date`, [ctx.agency.id, allocation.grant_id, r.delivered_on, allocation.id]);
     const entry = { at: now().toISOString(), by_name: ctx.user.name, allocation_id: allocation.id, service_line_id: allocation.service_line_id, why, old_amount: before, new_amount: change.amount, old_total: sum!.amount, new_total: Math.round((sum!.amount - before + change.amount) * 100) / 100, old_services: sum!.n, new_services: sum!.n - (change.counts ? 0 : 1) };
     await sysUpdate(ctx, 'grant_deliverable', r.id, { needs_correction: true, corrections: [...open, entry], history: stamp(ctx, r.history, { action: 'needs_correction', reason: why }) }, why);
-    await createTask(ctx, { subject: `Correct a report to a funder: ${String(r.title)}`, description: 'A service in this report changed after it was sent. The old and new amounts are on the Deliverables tab of the grant.', assignee_id: (r.assignee_id as string | null) ?? grant?.manager_id ?? null, source: 'Funding', source_key: correctKey(r.id, allocation.grant_id) });
+    await createTask(ctx, { subject: `Correct a report to a funder: ${String(r.title)}`, short: 'Correct a funder report', about: String(r.title), description: 'A service in this report changed after it was sent. The old and new amounts are on the Deliverables tab of the grant.', assignee_id: (r.assignee_id as string | null) ?? grant?.manager_id ?? null, source: 'Funding', source_key: correctKey(r.id, allocation.grant_id) });
   }
   return reports.length;
 }
@@ -131,7 +131,7 @@ export async function decideOutcome(ctx: Ctx, flagId: string, input: { approve: 
   if (!input.approve) {
     if (!input.note?.trim()) throw fieldError('note', 'Reason is required.');
     const back = await sysUpdate(ctx, 'funding_flag', flagId, { status: 'open', proposed_resolution: null, proposed_note: null, proposed_by: null, proposed_at: null, counsel_reference: null, history: stamp(ctx, flag.history, { action: 'returned', resolution: flag.proposed_resolution, note: input.note.trim() }) }, input.note);
-    await log(ctx, back, 'return', 'Proposed outcome not approved', input.note); if (flag.level === 'review') await createTask(ctx, { subject: `Propose another outcome for ${String(flag.number ?? 'the funding flag')}`, assignee_id: flag.proposed_by as string, source: 'Funding', source_key: reviewKey(flagId) });
+    await log(ctx, back, 'return', 'Proposed outcome not approved', input.note); if (flag.level === 'review') await createTask(ctx, { subject: 'Propose another outcome for a service that may be paid for twice', short: 'Propose another outcome', lines: [['Funding flag', String(flag.number ?? '')]], assignee_id: flag.proposed_by as string, source: 'Funding', source_key: reviewKey(flagId) });
     return back;
   }
   const outcome = flag.proposed_resolution as FlagResolution; const why = `${RESOLUTION_WORDS[outcome]} (${String(flag.number ?? 'flag')}): ${String(flag.proposed_note ?? '')}`;
@@ -149,7 +149,7 @@ export async function decideOutcome(ctx: Ctx, flagId: string, input: { approve: 
 async function finishVoid(ctx: Ctx, flag: RecordRow, ask = false): Promise<RecordRow> {
   const [claim] = await query<{ id: string; number: string; status: string; voided_at: string | null; payer_id: string; member_id: string; paid: number }>(`select c.id, c.number, c.status, c.voided_at, c.payer_id, c.member_id, coalesce(s.paid, 0)::float as paid from o_claim c left join o_service_line s on s.id = $3 where c.agency_id = $1 and c.id = $2`, [ctx.agency.id, flag.claim_id, flag.service_line_id]);
   if (claim && !claimIsVoid(claim)) {
-    if (ask) { const [biller] = await holdersOf(ctx.agency.id, 'billing_specialist'); await createTask(ctx, { subject: `Void claim ${claim.number}`, description: 'Approved: the grant pays for this service, not the health plan. Void the claim on the claim page. The plan’s payment becomes an overpayment case.', assignee_id: biller?.user_id ?? null, source: 'Funding', source_key: voidKey(flag) }); }
+    if (ask) { const [biller] = await holdersOf(ctx.agency.id, 'billing_specialist'); await createTask(ctx, { subject: 'Void the claim: the grant pays for this service', short: 'Void the claim', lines: [['Claim', String(claim.number)], 'Approved: the grant pays for this service, not the health plan. Void the claim on the claim page. The plan’s payment becomes an overpayment case.'], assignee_id: biller?.user_id ?? null, source: 'Funding', source_key: voidKey(flag) }); }
     return flag;
   }
   let [found] = await query<{ id: string }>(`select id from o_overpayment_case where agency_id = $1 and deleted_at is null and (claim_id = $2 or service_line_id = $3) order by created_at desc limit 1`, [ctx.agency.id, flag.claim_id, flag.service_line_id]);

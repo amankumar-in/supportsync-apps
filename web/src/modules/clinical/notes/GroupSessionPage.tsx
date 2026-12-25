@@ -1,5 +1,6 @@
 // The notes of one group session (/notes/groups/:id), written on one page: the part about the group once, each person's own part below it. Who came is read
 // from the roll call on the calendar. Then one note for each person who came, read one after the other and signed together.
+import { OwnHead } from '../../../platform/RecordOffers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, InputNumber, Modal, Radio, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -7,7 +8,7 @@ import { Link, useParams } from 'react-router';
 import { formatClock, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Icon } from '../../../ui/Icon';
-import { Facts, Head, MoreActions, Notice, Page, Side, Status } from '../../../ui/Page';
+import { Facts, MoreActions, Notice, Page, Side, Status } from '../../../ui/Page';
 import { WriteWithAi } from '../../ai/WriteWithAi';
 import { CalHost } from '../../calendar/host';
 import { GroupRosterDrawer } from '../../calendar/GroupRoster';
@@ -44,15 +45,21 @@ const HOW = ['in_person', 'video', 'phone'];
 interface Draft { narrative?: string | null; content?: Answers; template_form_id?: string | null; core_services?: string[]; start?: string | null; end?: string | null; contact_method?: string | null; people: Record<string, Part> }
 /** Saves a moment after the last change. What could not be saved stays on the page and says so. */
 function useGroupDraft(view: View, reload: () => void) {
+  // What the page last had from the server, so that a second leader's words and what the app wrote stay beside the ones typed here.
+  const known = useRef(view);
+  const before = (d: Draft): Record<string, unknown> => { const k = known.current; const all: Record<string, unknown> = { narrative: k.shared.narrative, content: k.shared.content, template_form_id: k.template_form_id, core_services: k.core_services, start: k.time.start, end: k.time.end, contact_method: k.contact_method }; return { ...Object.fromEntries(Object.keys(d).filter((x) => x !== 'people').map((x) => [x, all[x] ?? null])), people: Object.fromEntries(Object.keys(d.people).map((m) => { const p = k.people.find((x) => x.member_id === m); return [m, { narrative: p?.narrative ?? null, content: p?.content ?? {}, minutes: p?.minutes ?? null }]; })) }; };
+  /** After a save the sent words are what the server has. */
+  const keep = (d: Draft) => { const k = known.current; known.current = { ...k, shared: { narrative: d.narrative !== undefined ? d.narrative : k.shared.narrative, content: d.content ?? k.shared.content }, template_form_id: d.template_form_id !== undefined ? d.template_form_id : k.template_form_id, core_services: d.core_services ?? k.core_services, time: { start: d.start !== undefined ? d.start : k.time.start, end: d.end !== undefined ? d.end : k.time.end }, contact_method: d.contact_method !== undefined ? d.contact_method : k.contact_method, people: k.people.map((p) => { const x = d.people[p.member_id]; return x ? { ...p, ...(x.narrative !== undefined ? { narrative: x.narrative } : {}), ...(x.content ? { content: x.content } : {}), ...(x.minutes !== undefined ? { minutes: x.minutes } : {}) } : p; }) }; };
   const [local, setLocal] = useState<Draft>({ people: {} }); const pending = useRef<Draft>({ people: {} }); const version = useRef(view.version); const [state, setState] = useState<'idle' | 'dirty' | 'saving' | 'error'>('idle'); const [at, setAt] = useState<string>(view.version); const [error, setError] = useState<string | null>(null); const timer = useRef<number | undefined>(undefined); const flight = useRef<Promise<boolean> | null>(null);
   const waiting = () => Object.keys(pending.current).length > 1 || Object.keys(pending.current.people).length > 0;
   const save = useCallback(async (): Promise<boolean> => {
     window.clearTimeout(timer.current); if (flight.current) await flight.current; if (!waiting()) return true; const { people, ...rest } = pending.current; pending.current = { people: {} }; setState('saving');
     const run = (async () => {
-      try { const r = await act<{ version: string }>('save_group_notes', { id: view.id, version: version.current, ...rest, ...(Object.keys(people).length ? { people: Object.entries(people).map(([member_id, p]) => ({ member_id, ...p })) } : {}) }); version.current = r.version; setAt(r.version); setError(null); setState(waiting() ? 'dirty' : 'idle'); return true; }
+      try { const r = await act<{ version: string; newer: boolean }>('save_group_notes', { id: view.id, version: version.current, was: before({ ...rest, people }), ...rest, ...(Object.keys(people).length ? { people: Object.entries(people).map(([member_id, p]) => ({ member_id, ...p })) } : {}) }); version.current = r.version; keep({ ...rest, people }); if (r.newer) reload(); setAt(r.version); setError(null); setState(waiting() ? 'dirty' : 'idle'); return true; }
       catch (e) { pending.current = { ...rest, ...pending.current, people: { ...people, ...pending.current.people } }; setError(errorText(e)); setState('error'); return false; } finally { flight.current = null; }
     })(); flight.current = run; return run;
-  }, [view.id]);
+  }, [view.id]); // eslint-disable-line react-hooks/exhaustive-deps -- reload asks the page's own query
+  useEffect(() => { if (flight.current || Date.parse(view.version) < Date.parse(version.current)) return; version.current = view.version; known.current = view; setLocal((now) => ({ ...Object.fromEntries(Object.entries(now).filter(([k]) => k in pending.current)), people: Object.fromEntries(Object.entries(now.people).filter(([m]) => m in pending.current.people)) })); }, [view.version]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each newer save
   const later = () => { setState('dirty'); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void save(), 800); };
   const set = (patch: Omit<Draft, 'people'>) => { setLocal((was) => ({ ...was, ...patch })); Object.assign(pending.current, patch); later(); };
   const setPerson = (id: string, patch: Part) => { setLocal((was) => ({ ...was, people: { ...was.people, [id]: { ...was.people[id], ...patch } } })); pending.current.people[id] = { ...pending.current.people[id], ...patch }; later(); };
@@ -96,7 +103,7 @@ function Session({ view, reload }: { view: View; reload: () => Promise<unknown> 
   const state = draft.state === 'error' ? 'Not saved' : draft.state === 'idle' ? `Saved ${formatClock(draft.at)}` : 'Saving…'; const formats = [...new Map([...(templates.data?.forms ?? []), ...(all.data?.forms ?? [])].map((f) => [f.id, f])).values()];
   return (
     <div className="pl nt">
-      <Head title={event.title || 'Group session'} back={{ to: '/notes/groups', label: 'Group sessions' }} status={<Status tone={view.canceled ? 'warn' : made ? (missing.length || people.some((p) => p.note?.status === 'draft') ? 'info' : 'good') : 'none'}>{view.canceled ? 'Canceled' : !made ? 'Notes to write' : people.some((p) => p.note?.status === 'draft') || missing.length ? 'Notes to sign' : 'Notes signed'}</Status>}
+      <OwnHead of="group_session" id={view.id} title={event.title || 'Group session'} back={{ to: '/notes/groups', label: 'Group sessions' }} status={<Status tone={view.canceled ? 'warn' : made ? (missing.length || people.some((p) => p.note?.status === 'draft') ? 'info' : 'good') : 'none'}>{view.canceled ? 'Canceled' : !made ? 'Notes to write' : people.some((p) => p.note?.status === 'draft') || missing.length ? 'Notes to sign' : 'Notes signed'}</Status>}
         about={<><span>{formatDate(event.start_at)}, {formatClock(event.start_at)} to {formatClock(event.end_at)}</span>{event.staff_id && <span>{personName(event.staff_id)}</span>}<span>{view.number}</span></>}
         actions={<><MoreActions items={[...(view.can.roll && view.roll_call.done ? [{ key: 'roll', label: 'Change roll call', onClick: () => setRolling(true) }] : []), { key: 'cal', label: <Link to={`/o/calendar_event/${event.instance_id.slice(0, 36)}`}>Open calendar entry</Link> }, ...(can('audit.view') ? [{ key: 'audit', label: <Link to={`/o/group_session/${view.id}`}>Audit trail</Link> }] : [])]} />{main}</>} />
       <Notice of={[draft.state === 'error' && { tone: 'warn', title: 'Your last changes are not saved', why: draft.error, action: <span className="dc-do"><Button size="small" onClick={() => void draft.save()}>Try again</Button><Button size="small" type="text" onClick={draft.discard}>Show saved version</Button></span> }, view.off_roster > 0 && { tone: 'warn', title: `Notes exist for ${many(view.off_roster, 'person', 'people')} no longer on the roster`, why: 'The text is saved but not included in any note. Add them back to the roster to use it.' }]} />

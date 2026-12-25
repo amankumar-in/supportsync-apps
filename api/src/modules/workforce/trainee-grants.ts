@@ -14,7 +14,7 @@ import { approvedTags, SENSITIVE_TAGS, TAG_KEYS, type SensitiveTag } from '../..
 import { HOLD, TRAINEE_SQL } from '../../platform/trainee-grants.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { assistantScope } from '../assistant/scope.js';
-import { closeTask, createTask, notify } from '../clinical/common.js';
+import { closeTask, createTask, notify, said, type Said } from '../clinical/common.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { OPEN_CASE } from './caseloads.js';
 
@@ -77,17 +77,17 @@ defineAction({
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (object !== 'member' || type === 'deleted' || !changes.safety_hold || record.safety_hold !== true) return; const today = agencyToday(ctx); const system = await systemCtxFor(ctx.agency);
   const on = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ${TRAINEE_SQL} and (m.user_id in ($3, $4) or exists (select 1 from o_episode e where e.agency_id = $1 and e.member_id = $2 and ${OPEN_CASE} and m.user_id in (e.care_manager_id, e.backup_care_manager_id)))`, [ctx.agency.id, record.id, record.care_manager_id ?? null, record.backup_care_manager_id ?? null]);
-  for (const t of on) { const [supervisor] = (await placementOf(ctx.agency.id, t.user_id, today)).supervisors; if (supervisor) await createTask(system, { subject: 'Decide on a trainee’s access to a member with a safety hold', assignee_id: supervisor, due_date: today, priority: 'high', member_id: record.id, source: 'Supervision', source_key: `trainee_hold:${record.id}:${t.user_id}` }); }
+  for (const t of on) { const [supervisor] = (await placementOf(ctx.agency.id, t.user_id, today)).supervisors; if (supervisor) await createTask(system, { subject: 'Decide on a trainee’s access to a member with a safety hold', short: 'Decide on a trainee’s access', assignee_id: supervisor, due_date: today, priority: 'high', member_id: record.id, source: 'Supervision', source_key: `trainee_hold:${record.id}:${t.user_id}` }); }
 });
 
 // ----- Sending what a trainee prepared -----
 /** Records that a trainee writes and somebody else sends. */
-const SENDS: Record<string, { subject: (name: string) => string }> = { referral_out: { subject: (n) => `Send outgoing referral ${n}` }, care_plan: { subject: (n) => `Send care plan summary ${n} to the member` }, member: { subject: () => 'Send a health summary' } };
+const SENDS: Record<string, { words: Said }> = { referral_out: { words: ['Send the outgoing referral', 'Send the referral out'] }, care_plan: { words: ['Send the member the care plan summary', 'Send the care plan summary'] }, member: { words: ['Send the health summary', 'Send the health summary'] } };
 export const sendKey = (object: string, id: string) => `trainee_send:${id}:${object}`;
 /** Stops a trainee at the step that leaves the agency, and gives the step to their supervisor. */
 export async function assertMaySend(ctx: Ctx, object: keyof typeof SENDS & string, id: string): Promise<void> {
   if (!isTrainee(ctx)) return; const record = await getRecord(ctx, object, id); const [supervisor] = (await placementOf(ctx.agency.id, ctx.user.id, agencyToday(ctx))).supervisors;
   if (!supervisor) throw forbidden('A trainee’s work is sent by their supervisor, and you have no supervisor of record.');
-  await createTask(await systemCtxFor(ctx.agency), { subject: SENDS[object]!.subject(String(record.number ?? '')), assignee_id: supervisor, due_date: agencyToday(ctx), member_id: object === 'member' ? id : (record.member_id as string | null), episode_id: (record.episode_id as string | null) ?? null, source: 'Supervision', source_key: sendKey(object, id) });
+  await createTask(await systemCtxFor(ctx.agency), { ...said(SENDS[object]!.words), lines: record.number && object !== 'member' ? [[object === 'care_plan' ? 'Care plan' : 'Referral', String(record.number)]] : undefined, assignee_id: supervisor, due_date: agencyToday(ctx), member_id: object === 'member' ? id : (record.member_id as string | null), episode_id: (record.episode_id as string | null) ?? null, source: 'Supervision', source_key: sendKey(object, id) });
   throw conflict('Your supervisor sends this. It is on their task list now.');
 }

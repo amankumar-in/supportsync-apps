@@ -358,7 +358,8 @@ class Sql {
 }
 
 /** A list filter that is no field of the record: a module adds it, such as the campaigns a contact is in. `sql` answers a condition on t.id for the chosen ids, or for the chosen `values` when it has a fixed set of them. */
-export interface ListFilter { objects: string[]; values?: string[]; /** The ids are people: "user".id and the columns that hold one are text, never uuid, and an id need not look like a uuid. */ people?: boolean; sql: (ids: string, agency: string, object: string) => string }
+export interface ListFilter { objects: string[]; values?: string[]; /** The ids are people: "user".id and the columns that hold one are text, never uuid, and an id need not look like a uuid. */ people?: boolean; /** The values are numbers of days, not ids. */ days?: boolean; sql: (ids: string, agency: string, object: string) => string }
+const isDays = (v: unknown): v is string => typeof v === 'string' && /^\d{1,4}$/.test(v);
 const isPersonId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v);
 const listFilters = new Map<string, ListFilter>();
 export const registerListFilter = (key: string, filter: ListFilter) => { listFilters.set(key, filter); };
@@ -400,9 +401,9 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
   const added = listFilters.get(filter.field);
   if (added && !object.fieldMap.has(filter.field)) {
     if (!added.objects.includes(object.key)) throw badRequest(`${object.plural} cannot be filtered this way.`);
-    const ids = [filter.value].flat().map((v) => (v === 'me' ? ctx.user.id : v)).filter(added.values ? (v) => added.values!.includes(String(v)) : added.people ? isPersonId : isUuid); if (!ids.length) return added.values ? 'false' : 'true';
+    const ids = [filter.value].flat().map((v) => (v === 'me' ? ctx.user.id : v)).filter(added.values ? (v) => added.values!.includes(String(v)) : added.days ? isDays : added.people ? isPersonId : isUuid); if (!ids.length) return added.values || added.days ? 'false' : 'true';
     // A filter need not name the agency or its ids, and a value that was handed over and stands nowhere in the question is refused by the database: such a one is named once.
-    const idsP = `${sql.p(ids)}::${added.values || added.people ? 'text' : 'uuid'}[]`; const agencyP = `${sql.p(ctx.agency.id)}::uuid`; const said = added.sql(idsP, agencyP, object.key);
+    const idsP = `${sql.p(ids)}::${added.values || added.people || added.days ? 'text' : 'uuid'}[]`; const agencyP = `${sql.p(ctx.agency.id)}::uuid`; const said = added.sql(idsP, agencyP, object.key);
     const found = [idsP, agencyP].filter((x) => !said.includes(x)).reduce((all, x) => `(${x} is not null and ${all})`, said); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
   }
   const field = fieldFor(object, filter.field);
@@ -528,8 +529,13 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
   const ended = def && !asIf && linked ? endedClause(def, alias, agency, me, `agency_day(${agency}, '${now().toISOString()}'::timestamptz)`) : null;
   const mine = `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`; const named = ended ? `((${mine}) and not coalesce(${ended}, false))` : mine;
   // A record of nobody belongs to every team, but it is not what a person means by "my team's records".
+  // A record about a member that is nobody's, or a teammate's, is the team's only when the member is: otherwise it would name (in a list, a search, a count or an
+  // export) somebody this person may not open. A referral is left out of this: it is intake's work queue and carries the person's own name before there is a member.
+  const aboutMember = team && !asIf && def && def.key !== 'referral' && def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom);
+  const memberOpen = aboutMember ? accessSql(ctx, sql, getObject('member')!, 'tm') : null;
+  const teams = `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id in (${users}${ended ? ` and user_id <> ${me}` : ''})`;
   const own = team
-    ? `${asIf ? '' : `${alias}.owner_id is null or `}${named} or ${alias}.owner_id in (${users}${ended ? ` and user_id <> ${me}` : ''})`
+    ? `${named} or ${memberOpen ? `((${teams}) and (${alias}.member_id is null or ${alias}.member_id in (select tm.id from o_member tm where tm.agency_id = ${agency} and ${memberOpen})))` : teams}`
     : named;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   // A CRM record that waits in a queue of mine is mine to see and accept.
@@ -1009,7 +1015,7 @@ export function normalizePhone(value: string): string | null {
 
 interface FieldIssue { path: string; message: string }
 
-async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: unknown, issues: FieldIssue[], existingValue: unknown, q: typeof query): Promise<unknown> {
+async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: unknown, issues: FieldIssue[], existingValue: unknown, q: typeof query, byTheProduct = false, fromOutside = byTheProduct): Promise<unknown> {
   const fail = (message: string) => { issues.push({ path: field.key, message: `${field.label}: ${message}` }); return undefined; };
   if (raw === undefined) return undefined;
   if (raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0 && field.type !== 'json')) return field.type === 'multipicklist' || field.type === 'tags' ? [] : null;
@@ -1022,14 +1028,16 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       const max = field.maxLength ?? (field.type === 'text' ? 255 : field.type === 'textarea' || field.type === 'richtext' ? 100_000 : 500);
       if (value.length > max) return fail(`use ${count(max, 'character')} or fewer.`);
       if (field.type === 'email') { value = value.toLowerCase(); if (!patterns.email.test(value)) return fail('enter a valid email address.'); }
+      // What a person types is not made a number by leaving letters out. What comes from outside ("tel:", a file of another system) is read as before.
+      if (field.type === 'phone' && !fromOutside && /[a-z]/i.test(value)) return fail('enter a 10-digit US phone number.');
       if (field.type === 'phone') { const phone = normalizePhone(value); if (!phone) return fail('enter a 10-digit US phone number.'); value = phone; }
       if (field.type === 'richtext' && field.custom) { value = safeHtml(value); if (!htmlWords(value)) return null; }
       if (field.display === 'address') { const address = readAddress(value); if (!address || !patterns.state.test(address.state)) return fail('enter street, city, state and ZIP code.'); value = writeAddress(address); }
       if (field.type === 'url') { if (!/^https?:\/\//i.test(value)) value = `https://${value}`; if (!patterns.url.test(value)) return fail('enter a valid web address.'); }
       switch (field.format) {
-        case 'ssn': value = value.replace(/\D/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
-        case 'npi': value = value.replace(/\D/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
-        case 'ein': value = value.replace(/\D/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
+        case 'ssn': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
+        case 'npi': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
+        case 'ein': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
         case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('use letters and digits only, for example 91234567A.'); break;
         case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter the 11 characters on the Medicare card. A number built on a Social Security number is not used.'); break;
         case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;
@@ -1040,11 +1048,18 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       return value;
     }
     case 'number': case 'currency': case 'percent': {
-      const value = typeof raw === 'number' ? raw : Number(String(raw).replace(/[$,%\s]/g, ''));
+      // Nothing is moved into the range or rounded without a word: what is not allowed is refused. A comma counts only between thousands.
+      const bare = typeof raw === 'number' ? '' : String(raw).replace(/[$%\s]/g, '');
+      const value = typeof raw === 'number' ? raw : Number(/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(bare) ? bare.replace(/,/g, '') : bare);
       if (!Number.isFinite(value)) return fail('enter a number.');
       if (field.min !== undefined && value < field.min) return fail(`enter ${field.min} or more.`);
       if (field.max !== undefined && value > field.max) return fail(`enter ${field.max} or less.`);
-      return field.type === 'currency' ? Math.round(value * 100) / 100 : value;
+      // Cents for money, the field's own count for a number. A value the product works out itself is rounded as before.
+      const places = field.type === 'currency' ? 2 : field.readOnly ? undefined : field.decimals;
+      if (places === undefined) return value;
+      const rounded = Math.round(value * 10 ** places) / 10 ** places;
+      if (!byTheProduct && Math.abs(rounded - value) > 1e-9) return fail(places === 0 ? 'enter a whole number.' : `use at most ${places} decimal places.`);
+      return rounded;
     }
     case 'date': {
       const value = String(raw).slice(0, 10);
@@ -1291,11 +1306,14 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const newer = Boolean(existing && options.version && new Date(existing.updated_at).getTime() !== new Date(options.version).getTime());
     if (newer) {
       if (!options.was) throw conflict('Someone else changed this record while you were editing. Reload to see their changes, then make yours again.');
-      const both: FieldIssue[] = [];
+      const both: FieldIssue[] = []; input = { ...input };
       for (const path of Object.keys(input)) {
         const field = path === 'owner_id' ? null : object.fieldMap.get(path); if (field === undefined) continue; const at = field ? currentValue(field) ?? null : existing!.owner_id ?? null; const holds = at instanceof Date ? at.toISOString() : at;
         const same = async (v: unknown) => sameValue(holds ?? (Array.isArray(v) ? [] : null), field ? (await coerce(ctx, object, field, v ?? null, [], holds, q)) ?? null : v || null);
-        if (!(await same(options.was[path])) && !(await same(input[path]))) both.push({ path, message: `${field?.label ?? 'Owner'} was changed by someone else while you were editing.` });
+        if ((await same(options.was[path])) || (await same(input[path]))) continue;
+        // A form that sends every field changed only some of them: the newer value of the others stays.
+        if (path in options.was && sameValue(input[path] ?? null, options.was[path] ?? null)) { delete input[path]; continue; }
+        both.push({ path, message: `${field?.label ?? 'Owner'} was changed by someone else while you were editing.` });
       }
       if (both.length) throw Object.assign(new HttpError(409, 'record_changed', both.length === 1 ? both[0]!.message : 'Someone else changed the same fields while you were editing.'), { fields: both });
     }
@@ -1360,7 +1378,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
       }
-      const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
+      const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q, options.system, options.system || options.quiet);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
       if (empty && field.required && !options.incomplete && asked(field)) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }

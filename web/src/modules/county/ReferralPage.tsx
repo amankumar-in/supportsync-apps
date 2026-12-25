@@ -1,5 +1,6 @@
 // One county referral: where it stands and the next step, the units session by session, and what the county authorized. Precedent: the authorization record of Salesforce Health
 // Cloud (units authorized, used and left, with the visits that used them) and CaseWorthy's service ledger.
+import { OwnHead } from '../../platform/RecordOffers';
 import { count } from '../../lib/format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, InputNumber, Skeleton, type MenuProps } from 'antd';
@@ -56,7 +57,7 @@ export function ReferralPage() {
       {!L.sessions.length ? <p className="cy-quiet">No sessions yet</p> : <DataTable<Session> rowKey="event_id" size="small" pagination={false} dataSource={[...L.sessions].reverse()} opens={{ to: (x) => `/calendar?event=${x.event_id}` }} cards={['attendance', 'units', 'invoice']} columns={[
         { title: 'Session', key: 'title', render: (_, x) => <><b>{formatDate(x.on)}</b><small className="cy-sub">{x.title}{x.makeup ? ', make-up' : ''}</small>{x.outside_dates && <Status tone="warn">Outside the authorized dates</Status>}</> },
         { title: 'Attendance', key: 'attendance', render: (_, x) => (x.attendance ? <>{option('group_attendance_status', x.attendance)?.label ?? x.attendance}{['attended', 'late', 'left_early'].includes(x.attendance) && !x.evidence && <small className="cy-sub">No signature</small>}</> : <span className="cy-quiet">Not marked</span>) },
-        { title: 'Units', key: 'units', render: (_, x) => (!d.can_edit || !live ? x.units ?? '' : <InputNumber key={`${x.event_id}:${x.units}`} aria-label={`Units on ${formatDate(x.on)}`} className="cy-units" size="small" min={0} max={24} disabled={!x.attendance} defaultValue={x.units ?? undefined} placeholder={x.suggested === null ? undefined : String(x.suggested)} onBlur={(e) => { const v = e.target.value.trim() === '' ? null : Number(e.target.value); if (v !== null && !Number.isNaN(v) && v !== x.units) void set(x, { units: v }); }} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />) },
+        { title: 'Units', key: 'units', render: (_, x) => (!d.can_edit || !live ? x.units ?? '' : <span className="ss-contents" data-saves-itself><InputNumber key={`${x.event_id}:${x.units}`} aria-label={`Units on ${formatDate(x.on)}`} className="cy-units" size="small" min={0} max={24} disabled={!x.attendance} defaultValue={x.units ?? undefined} placeholder={x.suggested === null ? undefined : String(x.suggested)} onBlur={(e) => { const v = e.target.value.trim() === '' ? null : Number(e.target.value); if (v !== null && !Number.isNaN(v) && v !== x.units) void set(x, { units: v }); }} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} /></span>) },
         { title: 'On the invoice', key: 'invoice', render: (_, x) => <>{!d.can_edit || !live ? (x.invoice === null ? '' : x.invoice ? 'Yes' : 'No') : <Choose label={`On the invoice, ${formatDate(x.on)}`} disabled={!x.attendance} value={x.invoice === null ? null : x.invoice ? 'yes' : 'no'} onChange={(v) => void set(x, { invoice: v === 'yes' })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />}{x.invoice_number && <small className="cy-sub">Invoice {x.invoice_number}</small>}</> },
       ]} />}
       {live && L.sessions.some((x) => x.attendance && x.units === null) && <p className="cy-by">Gray numbers come from the program’s rules. Enter a number to override.</p>}
@@ -64,7 +65,7 @@ export function ReferralPage() {
   );
   return (
     <Page>
-      <Head title={member ?? 'No member yet'} tab={`County referral ${String(r.number)}`} back={back} status={<Status tone={tone}>{word}</Status>} actions={<MoreActions items={menu} />}
+      <OwnHead of="county_authorization" id={r.id} title={member ?? 'No member yet'} tab={`County referral ${String(r.number)}`} back={back} status={<Status tone={tone}>{word}</Status>} actions={<MoreActions items={menu} />}
         about={<>{Boolean(r.member_id) && <MemberFacts id={String(r.member_id)} />}<span>{d.service_label}</span><span>{String(r.referral_number)}{Number(r.version) > 1 || d.versions.length > 1 ? `, version ${Number(r.version)}` : ''}</span></>} />
       <Notice of={[newer && { tone: 'info', title: `Version ${newer.version} is in use`, why: 'This is what the county authorized earlier.', action: <Button onClick={() => navigate(`/county-referrals/${newer.id}`)}>Open version {newer.version}</Button> }]} />
       {s && !open && <Lead icon={s.late ? 'late' : ICON[s.key]} tone={s.late ? 'bad' : ['safety', 'extend', 'close'].includes(s.key) ? 'warn' : 'here'} title={s.title} actions={step}>{[s.detail, s.due && `${s.late ? 'Was due' : 'Due'} ${formatDate(s.due)}.`].filter(Boolean).join(' ')}</Lead>}

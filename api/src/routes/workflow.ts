@@ -497,7 +497,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     for (const r of visible) if (r.subject_object === 'episode' && !open.has(r.subject_id)) Object.assign(r, { title: 'Step of a restricted case', workflow: RESTRICTED, step_key: '', phase_key: '', definition_id: null, blocked_reason: null, deadline: r.deadline ? { ...r.deadline, label: null, text: null, clock: null } : null });
     const [names, labels] = await Promise.all([userNames(visible.map((r) => r.owner_id)), subjectLabels(ctx.agency.id, visible.map((r) => ({ object: r.subject_object, id: r.subject_id })))]);
     const items = visible.map((r) => ({
-      stepId: r.id, instanceId: r.instance_id, stepKey: r.step_key, phase: r.phase_key, title: r.title === 'Step of a restricted case' ? r.title : r.task_name ?? r.title, kind: r.kind, status: r.status, workflow: r.workflow, definitionId: r.definition_id,
+      stepId: r.id, instanceId: r.instance_id, stepKey: r.step_key, short: r.title === 'Step of a restricted case' ? null : r.task_short ?? null, phase: r.phase_key, title: r.title === 'Step of a restricted case' ? r.title : r.task_name ?? r.title, kind: r.kind, status: r.status, workflow: r.workflow, definitionId: r.definition_id,
       owner: r.owner_id ? { id: r.owner_id, name: names.get(r.owner_id) ?? 'Someone' } : null, dueDate: r.due_date, overdue: Boolean(r.due_date && r.due_date < today),
       deadline: r.deadline?.date || r.deadline?.clock ? { date: r.deadline.date, confirmed: r.deadline.confirmed, label: r.deadline.label, text: r.deadline.text, display: r.deadline.confirmed ? 'due' : 'not_confirmed' } : null,
       taskId: r.task_id, availableAt: r.available_at, blockedReason: r.blocked_reason, escalatedAt: r.escalated_at,

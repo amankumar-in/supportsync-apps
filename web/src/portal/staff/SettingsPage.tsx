@@ -30,7 +30,7 @@ export function MemberAppSettingsPage() {
       <p className="pa-counts">{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</p>
       {data.spanish.waiting && <Card className="pa-card" title="Spanish text pending approval">
         <p>Members who read Spanish see the standard text until a second person approves yours{data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.</p>
-        {!data.spanish.mine && <Button loading={busy} onClick={() => void approve()}>Approve Spanish text</Button>}
+        {!data.spanish.mine && <Button data-saves loading={busy} onClick={() => void approve()}>Approve Spanish text</Button>}
       </Card>}
       <Form layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
         <Tabs activeKey={tab} onChange={setTab} items={[

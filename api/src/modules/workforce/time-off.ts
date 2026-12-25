@@ -69,7 +69,7 @@ async function askToReschedule(ctx: Ctx, e: Entry, status: string): Promise<void
   const zone = ctx.agency.timezone; const today = dayIn(zone, now()); const start = dayIn(zone, e.start_at.getTime());
   // The work is known from today on: time off approved on its first day is not late yet.
   const due = sick ? today : [addDays(start, -1), today].sort()[1]!;
-  await createTask(ctx, { subject: `Reschedule ${visits === 1 ? 'an appointment' : `${visits} appointments`}: ${m?.name ?? 'a staff member'} is off`, assignee_id: sick ? m?.supervisor_user_id ?? e.staff_id! : e.staff_id!, due_date: due, priority: sick ? 'high' : 'normal', type: 'follow_up', source: 'Time off', source_key: key, description: `Open the calendar of ${m?.name ?? 'this person'} on these days.` });
+  await createTask(ctx, { subject: `Reschedule ${visits === 1 ? 'an appointment' : `${visits} appointments`}: ${m?.name ?? 'a staff member'} is off`, short: visits === 1 ? 'Rebook an appointment' : `Rebook ${visits} appointments`, about: m?.name ?? null, assignee_id: sick ? m?.supervisor_user_id ?? e.staff_id! : e.staff_id!, due_date: due, priority: sick ? 'high' : 'normal', type: 'follow_up', source: 'Time off', source_key: key, description: `Open the calendar of ${m?.name ?? 'this person'} on these days.` });
 }
 export const requestOf = async (agencyId: string, eventId: string) => (await query<Record<string, unknown> & { id: string }>(`select * from o_time_off_request where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [agencyId, eventId]))[0] ?? null;
 

@@ -140,7 +140,7 @@ export async function changeTime(ctx: Ctx, c: Change): Promise<{ applied: boolea
   const [r] = await query<{ id: string }>(`insert into time_request (agency_id, user_id, entry_id, action, day, kind, start_at, end_at, reason, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
     [ctx.agency.id, c.user_id, c.entry_id ?? null, c.action, c.day, c.kind ?? old?.kind ?? 'work', c.start_at ?? old?.start_at ?? null, c.end_at ?? old?.end_at ?? null, c.reason.trim(), now()]);
   const who = await approverFor(ctx.agency.id, c.user_id);
-  if (who) await createTask(ctx, { subject: 'Approve hours on a time card', assignee_id: who, due_date: dayIn(ctx.agency.timezone), source: 'Time cards', source_key: `time_request:${r!.id}:decide` });
+  if (who) await createTask(ctx, { subject: 'Approve hours on a time card', short: 'Approve hours on a time card', assignee_id: who, due_date: dayIn(ctx.agency.timezone), source: 'Time cards', source_key: `time_request:${r!.id}:decide` });
   return { applied: false };
 }
 export async function decideRequest(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }): Promise<void> {

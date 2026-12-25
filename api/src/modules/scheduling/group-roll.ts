@@ -23,7 +23,7 @@ const taskKey = (eventId: string, memberId: string) => `group_evidence:${eventId
 
 interface Mark { member_id: string; attendance: string; evidence?: (typeof EVIDENCE)[number] | null; note?: string }
 
-async function confirmRollCall(ctx: Ctx, i: { event_id: string; topic?: string; started_at?: string; marks: Mark[]; version?: string }) {
+async function confirmRollCall(ctx: Ctx, i: { event_id: string; topic?: string; started_at?: string; marks: Mark[] }) {
   const { row, undo } = await groupSession(ctx, i.event_id);
   if (row.start_at > now()) throw conflict('Roll call opens when the session starts.');
   if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This session was canceled.');
@@ -47,14 +47,14 @@ async function confirmRollCall(ctx: Ctx, i: { event_id: string; topic?: string; 
   if (Math.abs(started.getTime() - row.start_at.getTime()) > 12 * 3_600_000) throw fieldError('started_at', 'The start time must be on the day of the session.');
   const topic = (i.topic ?? String(row.class_topic ?? '')).trim();
   if (!topic) throw fieldError('topic', 'Session topic is required.');
-  const result = await saveGroupSession(ctx, undo, row, { roster, class_topic: topic, started_at: started.toISOString(), roll_call_at: now().toISOString(), roll_call_by: ctx.user.id }, `Roll call for "${row.title}"`, i.version);
+  const result = await saveGroupSession(ctx, undo, row, { roster, class_topic: topic, started_at: started.toISOString(), roll_call_at: now().toISOString(), roll_call_by: ctx.user.id }, `Roll call for "${row.title}"`);
 
   // Only the people it is about: one task each, closed when the signature or check is recorded, and their charge is looked at again.
   const missing = roster.filter((e) => cameToSession(e) && !e.evidence).map((e) => e.member_id);
   if (schedulingSettings(ctx.agency).participation_evidence_required) {
     const { closeTask, createTask } = await import('../clinical/common.js');
     for (const e of roster.filter((x) => x.status === 'enrolled')) {
-      if (missing.includes(e.member_id)) await createTask(ctx, { subject: 'Get the missing signature or identity check for a group session', description: `${row.title}, ${localDate(row.start_at, ctx.agency.timezone)}.`, assignee_id: row.staff_id ?? ctx.user.id,
+      if (missing.includes(e.member_id)) await createTask(ctx, { subject: 'Get the missing signature or identity check for a group session', short: 'Complete the group session', description: `${row.title}, ${localDate(row.start_at, ctx.agency.timezone)}.`, assignee_id: row.staff_id ?? ctx.user.id,
         due_date: localDate(now(), ctx.agency.timezone), member_id: e.member_id, source: 'Calendar', source_key: taskKey(row.id, e.member_id) });
       else await closeTask(ctx, taskKey(row.id, e.member_id));
     }
@@ -75,7 +75,6 @@ defineAction({
       evidence: z.enum(EVIDENCE).nullable().optional().describe('signature: signed in; remote_identity: identity checked by video or phone; staff_verified: identity checked in person. Record only what happened. Null removes it.'),
       note: z.string().trim().max(500).optional().describe('A note about this member’s attendance.'),
     })).max(300).describe('One line per member.'),
-    version: z.string().max(60).optional().describe('The version of the session when it was opened.'),
   }), run: confirmRollCall,
 });
 

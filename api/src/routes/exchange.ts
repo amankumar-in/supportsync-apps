@@ -172,7 +172,7 @@ export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.ti
     if (has) continue;
     const words = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); const period = item.periodStart && item.periodEnd ? `${words(item.periodStart)} to ${words(item.periodEnd)}` : 'the period';
     await createTask(ctx, {
-      subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due, assignee_id: assignee, type: 'follow_up',
+      subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, short: 'Prepare the plan file', about: `${item.kindName}, ${item.payerName}`.slice(0, 80), priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due, assignee_id: assignee, type: 'follow_up',
       description: `Due ${words(item.due)}${item.timingConfirmed === false ? ` (not confirmed with the plan${item.source ? `; from ${item.source.title}${item.source.date ? `, ${words(item.source.date)}` : ''}` : ''})` : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.${helper}`,
       source: 'Plan data files', source_key: key,
     });
@@ -189,12 +189,12 @@ async function askForLateFiles(ctx: Ctx, items: Item[], grace: number, owner: st
       if (open.has(keyOf(i))) await closeTask(ctx, keyOf(i));
       // It came, and nobody applied it for as long.
       const [waits] = await query<{ number: string }>(`select number from o_exchange_file where agency_id = $1 and id = $2 and status = 'checked' and agency_day(agency_id, created_at) < $3::date`, [ctx.agency.id, i.file!.id, addDays(today, -Math.max(grace, 1))]);
-      if (waits && !(await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, checkTask(i.file!.id)])).length) { await createTask(ctx, { subject: `Check plan file ${waits.number} and apply it`, description: `The ${i.kindName} from ${i.payerName} was received and not applied yet.${helper}`, type: 'review', due_date: today, assignee_id: owner, source: 'Plan data files', source_key: checkTask(i.file!.id) }); made += 1; }
+      if (waits && !(await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, checkTask(i.file!.id)])).length) { await createTask(ctx, { subject: 'Check the plan file and apply it', short: 'Check the plan file', lines: [['File', String(waits.number)], `The ${i.kindName} from ${i.payerName} was received and not applied yet.${helper}`], type: 'review', due_date: today, assignee_id: owner, source: 'Plan data files', source_key: checkTask(i.file!.id) }); made += 1; }
       continue;
     }
     if (i.state !== 'overdue' || addBusinessDays(i.due, grace, days) >= today) continue;
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, keyOf(i)])).length) continue;
-    await createTask(ctx, { subject: `Find the missing ${i.kindName} from ${i.payerName}, expected ${usDay(i.due)}`, priority: 'high', due_date: today, assignee_id: owner, type: 'follow_up', source: 'Plan data files', source_key: keyOf(i),
+    await createTask(ctx, { subject: `Find the missing ${i.kindName} from ${i.payerName}, expected ${usDay(i.due)}`, short: 'Find the missing plan file', about: `${i.kindName}, ${i.payerName}`, priority: 'high', due_date: today, assignee_id: owner, type: 'follow_up', source: 'Plan data files', source_key: keyOf(i),
       description: `Expected ${usDay(i.due)}${i.timingConfirmed === false ? ' (this schedule is not confirmed with the plan)' : ''}. Check the plan’s folder or portal and how the file reaches you, or ask the plan. Receive it under Plan data files as soon as it is there.${helper}` }); made += 1;
   }
   return made;

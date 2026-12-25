@@ -35,6 +35,6 @@ export async function syncChoices(ctx: Ctx, s: Subject, choices: FormChoice[], s
     const early = c.kind === 'authorization' ? !s.episode : c.kind === 'discontinuation' ? s.episode?.stage !== 'closing' : false;
     if (c.state === 'one' || over || started(c.kind)) { await closeTask(ctx, keyOf(s, c.kind)); continue; } if (early) continue;
     const owner = s.episode ? s.episode.care_manager_id ?? s.episode.supervisor_id ?? s.referral?.owner_id : s.referral?.owner_id;
-    await createTask(ctx, { subject: `Choose the plan’s ${NAME[c.kind]}`, description: `${c.title}. ${c.why ?? ''}`, type: 'review', assignee_id: (owner as string | null) ?? null, member_id: s.member ? String(s.member.id) : null, episode_id: s.episode ? String(s.episode.id) : null, source: 'system', source_key: keyOf(s, c.kind), ...(s.referral ? { links: { referral_id: String(s.referral.id) } } : {}) });
+    await createTask(ctx, { subject: `Choose the plan’s ${NAME[c.kind]}`, short: 'Choose the plan’s form', description: `${c.title}. ${c.why ?? ''}`, type: 'review', assignee_id: (owner as string | null) ?? null, member_id: s.member ? String(s.member.id) : null, episode_id: s.episode ? String(s.episode.id) : null, source: 'system', source_key: keyOf(s, c.kind), ...(s.referral ? { links: { referral_id: String(s.referral.id) } } : {}) });
   }
 }

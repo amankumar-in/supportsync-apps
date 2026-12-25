@@ -27,7 +27,7 @@ const HOMES: Array<[RegExp, Part]> = [
   [/documents\/public\/|accessibility|platform-console\/barriers|modules\/resources\/|shell\/Service/, 'public'],
   [/modules\/messaging\/|modules\/crisis\/|SupportNow|documents\/ask-member|scheduling\/(notify|member-words|message-language|classes)|setup\/brand/, 'messages'],
   [/calendar\/public|modules\/scheduling\/|platform\/(SlotPicker|slot-words)|calendar\/time/, 'booking'],
-  [/portal|lib\/spanish|platform\/|ui\/antd|clinical\/(plan-work|health-record)/, 'site'],
+  [/portal|lib\/spanish|platform\/|ui\/(antd|number|text)|clinical\/(plan-work|health-record)/, 'site'],
 ];
 /** Texts of the member website that belong to another part than their page. */
 const SITE_KEYS: Array<[RegExp, Part]> = [

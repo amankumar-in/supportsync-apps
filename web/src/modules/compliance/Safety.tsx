@@ -18,7 +18,7 @@ export function Safety() {
         { title: 'Member', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Number', dataIndex: 'number' },
         { title: 'Protection', render: (_, m) => <>{m.safety_hold && <Tag color="red">Safety hold</Tag>}{m.confidential_address && <Tag color="purple">Confidential address</Tag>}</> },
         { title: 'Set', render: (_, m) => (m.set_at ? `${formatDate(m.set_at)}, ${m.set_by ?? ''}` : '') }, { title: 'Last reviewed', render: (_, m) => (m.reviewed_at ? `${formatDate(m.reviewed_at)}, ${m.reviewed_by ?? ''}` : 'Not reviewed') },
-        { title: '', render: (_, m) => (m.safety_hold ? <Button size="small" onClick={() => setReview(m)}>Record review</Button> : null) },
+        { title: '', render: (_, m) => (m.safety_hold ? <Button data-saves size="small" onClick={() => setReview(m)}>Record review</Button> : null) },
       ]} />
       {review && <StepDialog onClose={() => setReview(null)} step={{ label: 'Record review', asks: [{ key: 'note', label: 'Reason to keep the hold', type: 'textarea', required: true }], run: async (v) => { await api(`/api/compliance/safety/${review.id}/reviewed`, { json: v }); await client.invalidateQueries({ queryKey: ['compliance'] }); } }} />}
     </>

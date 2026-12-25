@@ -13,7 +13,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { closedLink } from './access.js';
 import './overdue.js';
 
-const KEPT = ['subject', 'type', 'priority', 'member_id', 'episode_id', 'referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'queue_id', 'labels', 'estimate_minutes'];
+const KEPT = ['subject', 'short', 'about', 'type', 'priority', 'member_id', 'episode_id', 'referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'queue_id', 'labels', 'estimate_minutes'];
 const DATES = ['due_date', 'due_time', 'start_date'];
 
 function copyOf(task: RecordRow, include: { details: boolean; dates: boolean }): Record<string, unknown> {

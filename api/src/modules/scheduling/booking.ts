@@ -2,6 +2,7 @@
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
 import { messagingSettings } from '../messaging/settings.js';
+import { said, type Said } from '../clinical/common.js';
 import { wroteHere } from '../crisis/door.js';
 import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { optOutIn } from '../messaging/rules.js';
@@ -522,8 +523,8 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
   const one = reminded.length === 1 ? reminded[0]! : null;
   const when = one && !one.rrule ? formatWhen(one.start_at, agency.timezone).text : null;
   const facts = await callFacts(agency.id, memberId); const name = await memberName(agency.id, memberId);
-  const task = (subject: string, row: EventRow | null, key: string) => createTask(ctx, {
-    subject, lines: [['Appointment', when ?? 'More than one was reminded, or it repeats'], 'Nothing was changed on the calendar.', ...facts],
+  const task = (words: Said, row: EventRow | null, key: string) => createTask(ctx, {
+    ...said(words), lines: [['Appointment', when ?? 'More than one was reminded, or it repeats'], 'Nothing was changed on the calendar.', ...facts],
     assignee_id: row?.staff_id ?? row?.organizer_id ?? reminded[0]!.staff_id ?? null, member_id: memberId, episode_id: row?.episode_id ?? null, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Text reply', source_key: key,
   });
   if (kind === 'confirm' && one && !one.rrule && one.confirm_token) {
@@ -535,10 +536,10 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
     }
   }
   if (kind === 'confirm') {
-    await task(`Confirm ${name}’s appointment: they replied 1`, one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
+    await task([`Confirm the appointment of ${name}, who replied 1`, 'Confirm the appointment'], one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
     return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de atención se comunicará con usted.');
   }
-  await task(`Call ${name}: wants to change an appointment`, one, `sms_change:${one?.id ?? memberId}`);
+  await task([`Call ${name} about changing an appointment`, 'Call about the appointment'], one, `sms_change:${one?.id ?? memberId}`);
   return say('Your care team will contact you to change it.', 'Su equipo de atención se comunicará con usted para cambiarla.');
 }
 

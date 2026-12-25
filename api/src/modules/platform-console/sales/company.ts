@@ -236,7 +236,7 @@ setVisitorHandler({
       [ctx.agency.id, leadId, `Demo ${what === 'cancelled' ? 'cancelled' : 'booked'}: ${formatWhen(start, ctx.agency.timezone, false, 'en', true).text}`, JSON.stringify({ event_id: eventId }), now()]);
     const opportunityId = lead?.converted_opportunity_id;
     if (!opportunityId) return;
-    if (what === 'cancelled') await followUp(ctx, opportunityId, eventId, `Rebook the demo with ${lead.company || lead.first_name}`);
+    if (what === 'cancelled') await followUp(ctx, opportunityId, eventId, `Rebook the demo with ${lead.company || lead.first_name}`, 'Rebook the demo');
     else {
       await query(`update o_calendar_event set opportunity_id = $2 where id = $1`, [eventId, opportunityId]);
       await updateRecord(ctx, 'opportunity', opportunityId, { next_step: 'Hold the demo', next_step_date: dayIn(ctx.agency.timezone, start) }, SYS);
@@ -244,10 +244,10 @@ setVisitorHandler({
   },
 });
 
-async function followUp(ctx: Ctx, opportunityId: string, eventId: string, subject: string): Promise<void> {
+async function followUp(ctx: Ctx, opportunityId: string, eventId: string, subject: string, short: string): Promise<void> {
   const { createTask } = await import('../../clinical/common.js');
   const [opp] = await query<{ owner_id: string | null }>(`select owner_id from o_opportunity where id = $1`, [opportunityId]);
-  await createTask(ctx, { subject, assignee_id: opp?.owner_id ?? null, due_date: addDays(agencyToday(ctx), 1), source: 'sales', source_key: `demo:${eventId}`, links: { opportunity_id: opportunityId } });
+  await createTask(ctx, { subject, short, about: subject.split(' with ').slice(1).join(' with ') || null, assignee_id: opp?.owner_id ?? null, due_date: addDays(agencyToday(ctx), 1), source: 'sales', source_key: `demo:${eventId}`, links: { opportunity_id: opportunityId } });
 }
 
 // ---------- Moving a sale along ----------
@@ -324,7 +324,7 @@ onRecordEvent(async ({ type, object, record, changes, ctx }) => {
     const [opp] = await query<{ stage: string; name: string }>(`select stage, name from o_opportunity where id = $1 and deleted_at is null`, [id]);
     if (!opp) return;
     if (changes.status.to === 'completed' && ['ag_new', 'ag_qualified', 'demo_booked'].includes(opp.stage)) await updateRecord(ctx, 'opportunity', id, { c_demo_held_on: agencyToday(ctx), stage: 'demo_held', next_step: 'Send the proposal or set up a demo tenant', next_step_date: addDays(agencyToday(ctx), 2) }, SYS);
-    if (changes.status.to === 'no_show') await followUp(ctx, id, record.id, `Rebook the missed demo with ${opp.name}`);
+    if (changes.status.to === 'no_show') await followUp(ctx, id, record.id, `Rebook the missed demo with ${opp.name}`, 'Rebook the missed demo');
   }
 });
 

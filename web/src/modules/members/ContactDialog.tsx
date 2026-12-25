@@ -124,7 +124,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     options: [...new Map(numbers.filter((n) => (chosenMethod === 'email') === n.value.includes('@')).map((n) => [n.value, n])).values()] };
   return (
     <Modal open title={d ? `Log outreach attempt: ${d.member.name}` : 'Log outreach attempt'} width={860} onCancel={() => onClose(logged)} destroyOnHidden
-      footer={d?.canLog ? [<Button key="cancel" onClick={() => onClose(logged)}>{logged ? 'Done' : 'Cancel'}</Button>, <Button key="another" loading={busy} onClick={() => void save(true)}>Save and log another</Button>, <Button key="save" type="primary" loading={busy} onClick={() => void save(false)}>Save</Button>] : [<Button key="close" onClick={() => onClose(logged)}>Close</Button>]}>
+      footer={d?.canLog ? [<Button key="cancel" onClick={() => onClose(logged)}>{logged ? 'Done' : 'Cancel'}</Button>, <Button data-saves key="another" loading={busy} onClick={() => void save(true)}>Save and log another</Button>, <Button key="save" type="primary" loading={busy} onClick={() => void save(false)}>Save</Button>] : [<Button key="close" onClick={() => onClose(logged)}>Close</Button>]}>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : q.error || !d ? <Alert type="error" showIcon title="Contact details could not be loaded." description={(q.error as Error | null)?.message} /> : (
         <div className="cs-contact">
           {(() => {
@@ -230,7 +230,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 </Form.Item>
               )}
               <div className="cs-contact-row">
-                <Form.Item name="attemptedAt" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput showTime /></Form.Item>
+                <Form.Item name="attemptedAt" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput max="today" showTime /></Form.Item>
                 <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="cs-wide" /></Form.Item>
               </div>
               {inPerson && (
