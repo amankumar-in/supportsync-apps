@@ -676,6 +676,10 @@ defineObject({
   defaultSort: { field: 'taken_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next, existing) => {
+      // A reading says what was measured: a line with a time and nothing else is no reading. And nothing is measured in the days to come.
+      const of = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
+      if (!['height_in', 'weight_lb', 'systolic', 'diastolic', 'pulse', 'respirations', 'temperature_f', 'oxygen_saturation', 'pain', 'glucose', 'a1c'].some((k) => of(k) !== null && of(k) !== undefined && of(k) !== '') && !String(of('notes') ?? '').trim()) throw badRequest('Enter at least one reading.');
+      if (next.taken_at && new Date(String(next.taken_at)).getTime() > now().getTime() + 5 * 60_000) throw fieldError('taken_at', 'Date taken cannot be in the future.');
       const weight = next.weight_lb !== undefined ? next.weight_lb : existing?.weight_lb; const height = next.height_in !== undefined ? next.height_in : existing?.height_in;
       next.bmi = bmi(weight === null ? null : Number(weight), height === null ? null : Number(height));
       const sys = next.systolic ?? existing?.systolic; const dia = next.diastolic ?? existing?.diastolic;

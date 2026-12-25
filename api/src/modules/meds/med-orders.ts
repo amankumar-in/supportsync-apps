@@ -1,6 +1,7 @@
 // Medication orders: how one is written, signed, checked by a second person, held, changed and stopped, and how it keeps the
 // member's medication list right. Precedent: PointClickCare order management (an order waits for confirmation before it reaches
 // the medication pass; a changed order is a new order that replaces the old one).
+import { prescriberProblem } from '../rx/prescribers.js';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -63,6 +64,8 @@ export async function createMedOrder(ctx: Ctx, input: OrderInput): Promise<Recor
     if (!input.prn_symptoms?.trim()) throw badRequest('Indication is required for an as-needed medication.');
     if (!(Number(input.prn_min_hours) > 0)) throw badRequest('Hours between doses is required for an as-needed medication.');
     if (!(Number(input.prn_max_doses) >= 1)) throw badRequest('Maximum doses in 24 hours is required for an as-needed medication.');
+    // The two limits must agree: with 6 hours between doses only 4 fit into 24 hours.
+    { const fit = Math.ceil(24 / Number(input.prn_min_hours)); if (Number(input.prn_max_doses) > fit) throw badRequest(`With at least ${Number(input.prn_min_hours)} hours between doses, no more than ${fit} ${fit === 1 ? 'dose fits' : 'doses fit'} in 24 hours. Change one of the two.`); }
     if (s.community_care && !input.prn_ability) throw badRequest('Member can say when it is needed: record what the physician stated in writing.');
   }
   const staff = input.origin === 'staff';
@@ -138,6 +141,8 @@ export const medSteps: MedStep[] = [
     key: 'sign', label: 'Sign order', primary: true, open: (r, ctx) => r.status === 'unsigned' && r.prescriber_id === ctx.user.id && ctx.can('orders.sign'),
     intro: (r, ctx) => read(ctx, r, `Sign order puts your signature on it as the prescriber, ${ctx.user.name}.`),
     run: async (ctx, r, _v, s) => {
+      // Staff give the medicine by this signature, so it asks what a prescription asks: a license with prescriptive authority, not any license.
+      const unlicensed = await prescriberProblem(ctx, ctx.user.id); if (unlicensed) throw badRequest(unlicensed);
       const gate = await credentialGate(ctx.agency.id, ctx.user.id, 'sign'); if (!gate.allowed) throw badRequest(gate.message ?? 'Your license on file does not allow you to sign.');
       const past = await acknowledgeAllergies(ctx, r, 'sign');
       await closeTask(ctx, `${MED_ORDER}:${r.id}:sign`); const patch = { ...(past ? { acknowledged: past.acknowledged } : {}), signed_by: ctx.user.id, signed_at: now().toISOString(), status: s.second_check ? 'unchecked' : 'active' };
