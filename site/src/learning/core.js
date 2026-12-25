@@ -26,6 +26,7 @@ export class Refused extends Error { constructor(status, code, message) { super(
 export async function api(path, { method = 'GET', body, keepalive } = {}) {
   const answer = await fetch(`${state.config.api}/api/learning${path}`, { method, keepalive, credentials: 'include', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
   const data = await answer.json().catch(() => ({}))
+  if (answer.status === 423) throw new Refused(423, 'session_locked', 'To change content, first unlock Support Sync in its own tab. Then save again; nothing you typed is lost.')
   if (!answer.ok) throw new Refused(answer.status, data.error?.code ?? data.code, data.error?.message ?? data.message ?? 'That did not work. Try again.')
   return data
 }
