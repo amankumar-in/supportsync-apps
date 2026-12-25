@@ -27,7 +27,7 @@ function helpOf(guidance: unknown): Array<[string | null, string[]]> {
 }
 
 export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { stepId: string | null; onClose: () => void; actions: StepActionsApi; canEdit: boolean; recordLink?: { to: string; label: string } }) {
-  const { option } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useWorkflowRefresh(); const [form] = Form.useForm<Values>();
+  const { option } = useMeta(); const ordinal = (n: number) => ({ 2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth' } as Record<number, string>)[n] ?? `${n}th`; const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useWorkflowRefresh(); const [form] = Form.useForm<Values>();
   const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const { data, error, refetch } = useQuery({ queryKey: ['workflow', 'step', stepId], queryFn: () => api<StepDetail>(`/api/workflow/steps/${stepId}`), enabled: Boolean(stepId) });
   useEffect(() => { setDirty(false); setProblem(null); setBusy(false); }, [stepId]);
@@ -56,8 +56,8 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
         <Notice of={[step.status === 'blocked' && { tone: 'bad', title: 'This step is blocked', why: step.blockedReason }]} />
         {step.description && <p className="wfb-say">{step.description}</p>}
         <Facts items={[
-          ['Status', <>{<StepState key="s" status={step.status} />}{step.iteration > 1 && ` Round ${step.iteration}`}</>],
-          ['Responsible', step.owner ? `${step.owner.name}${step.roleLabel ? ` (${step.roleLabel})` : ''}` : step.roleLabel ?? <span className="wfb-quiet">No one</span>],
+          ['Status', <>{<StepState key="s" status={step.status} />}{step.iteration > 1 && `, ${ordinal(step.iteration)} time`}</>],
+          ['Responsible', step.owner ? step.owner.name : step.roleLabel ?? <span className="wfb-quiet">No one</span>],
           Boolean(step.ownerNote) && ['Why this person', step.ownerNote],
           !ended && ['Due', <Due key="d" step={step} />],
           !ended && Boolean(step.deadline?.text) && ['Deadline rule', step.deadline!.text],

@@ -353,6 +353,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         <span className="rs-count">{done} of {total} answered</span>
       </>}
       <span className="rs-bar-end">
+        {step === 'missing' && <Button size="small" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>}
         {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small">Sections</Button></Dropdown>}
         {drafting && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
         {saveState === 'failed' && <Button size="small" onClick={() => void flush()}>Try again</Button>}

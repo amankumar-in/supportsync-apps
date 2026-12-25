@@ -1507,6 +1507,8 @@ export async function taskTargets(rows: StepRow[]): Promise<Map<string, TaskTarg
   return new Map(tasks.map((t) => [t.id, { date: t.due_date, basis: t.due_date_basis }]));
 }
 
+/** What a step ahead is called where somebody reads what comes next: what a person will do, where its task says so without a value of the case. */
+const stepWords = (def?: StepDef): string | undefined => { const own = def?.task?.subject?.trim(); return own && !own.includes('{{') ? own : def?.title; };
 export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string, string>, today: string, full = false, targets?: Map<string, TaskTarget>) {
   const lane = run.body.lanes.find((l) => l.key === def.lane);
   const role = run.body.responsibilities.find((r) => r.key === def.role);
@@ -1531,7 +1533,7 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
     bestPractice: def.source.bestPractice ? say(def.source.bestPractice) : null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, asksSent: isOpen(row) && row.work === 'was_sent' ? row.task_name ?? null : null, allowManual: canTick(def), byRecord: byRecord(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: ((text) => text && say(text))(waitingFor(def, openLink(run, def)?.label ?? null, canTick(def))),
     availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.completed_via === 'record' ? row.note?.replace(/^Answered from the records\.\s*/, '') || (row.note ? 'The records of the case.' : null) : row.note,
-    next: def.next.map((b) => ({ to: b.to, title: ((text) => (text ? say(text) : null))(run.def.steps.get(b.to)?.title), label: b.label ?? null, kind: b.kind })), phaseTitle: ((text) => (text ? say(text) : null))(run.def.phases.get(def.phase)?.title), memberId: run.inst.member_id, layout: def.layout ?? null,
+    next: def.next.map((b) => ({ to: b.to, title: ((text) => (text ? say(text) : null))(stepWords(run.def.steps.get(b.to))), label: b.label ?? null, kind: b.kind })), phaseTitle: ((text) => (text ? say(text) : null))(run.def.phases.get(def.phase)?.title), memberId: run.inst.member_id, layout: def.layout ?? null,
     ...(full ? { description: def.description && say(def.description), source: { ...def.source, bestPractice: def.source.bestPractice ? say(def.source.bestPractice) : def.source.bestPractice, openItems: def.source.openItems?.map(say) }, guidance: inEveryWord(def.guidance ?? null, say), alsoInvolves: def.alsoInvolves ?? [], entryConditions: def.entryConditions ?? null, completion: def.completion, deadlineRule: def.deadline ?? null, onEnter: def.onEnter ?? [], onComplete: def.onComplete ?? [], clock: def.clock ?? null } : {}),
   };
 }

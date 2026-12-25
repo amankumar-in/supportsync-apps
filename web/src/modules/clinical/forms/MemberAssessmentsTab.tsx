@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, Space } from 'antd';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -28,7 +29,9 @@ const STATUS: Record<string, [Tone, string]> = { draft: ['warn', 'In progress'],
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
   const { can } = useMeta();
-  const [start, setStart] = useState(false);
+  const [params, setParams] = useSearchParams(); const [start, setStart] = useState(false);
+  // The next step of a case names the form it asks for: it opens chosen.
+  const wanted = params.get('start') ?? undefined; const stop = () => { setStart(false); if (wanted) setParams((p) => { p.delete('start'); p.delete('episode'); return p; }, { replace: true }); };
   const memberId = member?.id ? String(member.id) : undefined;
   const q = useQuery({ queryKey: ['records', 'form_response', 'member', memberId], queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }), enabled: Boolean(memberId) });
   // Where the member's plan has its own assessment form, that form is the assessment and is asked once.
@@ -83,7 +86,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
       <MeasuresCard memberId={memberId} assigning={asked === 'measure'} onAssigned={done} />
       <TransitionCard memberId={memberId} deciding={asked === 'transition'} onDecided={done} />
       <RiskCard memberId={memberId} />
-      {start && <StartFormModal open hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
+      {(start || (wanted && can('form_response.create'))) && <StartFormModal open formKey={wanted} episodeId={wanted ? params.get('episode') ?? undefined : undefined} hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={stop} />}
     </div>
   );
 }
