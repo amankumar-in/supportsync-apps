@@ -37,7 +37,8 @@ legend { font-weight: 600; padding: 0 4px; }
 
 .top { background: var(--navy); color: #fff; position: sticky; top: 0; z-index: 10; }
 .top-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; min-height: 62px; padding-block: 8px; }
-.top .logo { font-weight: 700; font-size: 21px; }
+.top .logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 21px; }
+.gate-mark { margin: 0 auto 16px; }
 .product { color: #fff; border-left: 1px solid rgb(255 255 255 / .3); padding-left: 16px; }
 .top nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .top nav a { padding: 7px 12px; border-radius: 8px; }

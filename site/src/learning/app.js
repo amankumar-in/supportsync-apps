@@ -9,7 +9,7 @@ const WANTED = 'learning.wanted'
 function chrome(content) {
   const here = location.pathname
   const link = (href, name) => h('a', { href, 'aria-current': (href === '/learning/' ? here === href : here.startsWith(href)) ? 'page' : null }, name)
-  return [h('header.top', h('div.wrap.top-row', h('a.logo', { href: '/' }, 'SupportSync'), h('b.product', 'Learning'),
+  return [h('header.top', h('div.wrap.top-row', h('a.logo', { href: '/' }, h('img', { src: '/learning/mark-light.svg', alt: '', width: 36, height: 28 }), 'SupportSync'), h('b.product', 'Learning'),
     h('nav', { 'aria-label': 'Learning' }, link('/learning/', 'Home'), link('/learning/catalog', 'Catalog'), link('/learning/progress', 'My progress'), state.lib.me.editor ? link('/learning/manage', 'Manage content') : null),
     h('span.me', state.lib.me.name), h('a', { href: state.config.app }, 'Open the app'))), content]
 }
@@ -24,7 +24,7 @@ function render() {
 function stopped(error) {
   if (error.status === 401) {
     localStorage.setItem(WANTED, location.pathname + location.search)
-    return root.replaceChildren(h('main#main.gate', h('h1', 'Sign in to learn'), h('p', 'Learning is for people who use Support Sync. Sign in with your usual account.'),
+    return root.replaceChildren(h('main#main.gate', h('img.gate-mark', { src: '/img/favicon.svg', alt: 'SupportSync', width: 56, height: 56 }), h('h1', 'Sign in to learn'), h('p', 'Learning is for people who use Support Sync. Sign in with your usual account.'),
       h('a.btn', { href: state.config.signIn }, 'Sign in')))
   }
   root.replaceChildren(h('main#main.gate', h('h1', 'Learning did not open'), h('p', error.status ? error.message : 'The server did not answer. Check your connection and try again.'), h('button.btn', { type: 'button', onclick: () => location.reload() }, 'Try again')))
