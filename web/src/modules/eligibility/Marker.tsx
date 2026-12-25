@@ -14,7 +14,8 @@ const WORDS = { eligible: ['good', 'Eligible'], not_eligible: ['bad', 'Not eligi
 export function EligibilityMarker({ memberId, bannerSays }: { memberId: string; bannerSays?: boolean }) {
   const { can } = useMeta();
   const q = useQuery({ queryKey: ['eligibility-marker', memberId], queryFn: () => act<Marker>('get_eligibility_marker', { member_id: memberId }), enabled: can('eligibility_check.view'), retry: false });
-  if (!q.data || (bannerSays && q.data.state === 'unverified' && q.data.covered)) return null;
+  // Under a member's head only a bad state has a place; a good one needs none.
+  if (!q.data || (bannerSays && ((q.data.state === 'unverified' && q.data.covered) || WORDS[q.data.state][0] === 'good'))) return null;
   const [tone, word] = WORDS[q.data.state];
   const tag = <Status tone={tone}>{q.data.on ? `${word} (checked ${formatDate(q.data.on)})` : word}</Status>;
   return <Link to={q.data.check_id ? `/o/eligibility_check/${q.data.check_id}` : `/eligibility?member=${memberId}`}>{tag}</Link>;
