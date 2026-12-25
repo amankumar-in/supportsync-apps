@@ -45,6 +45,7 @@ import { moveRuleTemplates } from './modules/workflow/messages.js';
 import { adoptOpenInvitations } from './modules/workforce/access.js';
 import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
 import { adoptTimeOff } from './modules/workforce/time-off.js';
+import { markRestrictedScores } from './modules/clinical/forms.js';
 import { tagsCatchUp } from './modules/security/sensitive-records.js';
 import { endAskedTasks } from './modules/casework/authorization.js';
 import { nameWorkflowTasks } from './modules/workflow/task-names.js';
@@ -65,6 +66,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'sealed_values', failed: 'Stored numbers of members could not be encrypted', run: sealStoredValues },
   { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
+  { key: 'restricted_scores', failed: 'Scores made from restricted answers could not be marked', run: markRestrictedScores },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },

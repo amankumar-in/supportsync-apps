@@ -511,6 +511,7 @@ function Age({ value, t }: { value: unknown; t: Words }) {
 export function ScoreDisplay({ evaluation, scoreKey, words, large }: { evaluation: FormEvaluation | null; scoreKey: string | undefined; words?: Words; large?: boolean }) {
   const t = words ?? formWords(null, 'en');
   const score = scoreKey ? evaluation?.scores[scoreKey] : undefined;
+  if (score?.restricted) return <span className="ss-masked">Restricted</span>;
   if (!score || score.value === null) return <span className="ss-empty">{t.noScore}</span>;
   // A follow-up question that the answers never asked is not a question left open.
   const open = score.missing.filter((path) => evaluation?.visible[path.split('.')[0]!] !== false).length;

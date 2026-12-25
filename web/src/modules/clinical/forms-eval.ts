@@ -584,6 +584,8 @@ export function evalFormula(source: string, scope: { answers: Answers; scores?: 
 export interface ScoreResult {
   key: string; label: string; value: number | null; max: number | null;
   band: string | null; severity: Severity | null; color: string | null; guidance: string | null; result: string | null;
+  /** Made from answers this person may not read: no number, range or color is given with it. */
+  restricted?: true;
   /** Items that had no answer (they count as 0). */
   missing: string[];
   answered: number;
@@ -1269,7 +1271,27 @@ export interface PrintPayload {
 
 /** Everything a PDF renderer needs, in reading order, with only the questions that were shown. */
 // A warning that came from a hidden answer still stands: that there is a concern and whom to ask, never what was answered.
-const readsHidden = (def: FormDefinition, when: Condition | undefined, only?: Set<string>) => { const hidden = only ?? new Set(allFields(def).filter((f) => f.sensitive).map((f) => f.key)); return conditionFields(when).some((path) => hidden.has(path.split('.')[0]!) || (path.startsWith('$score.') && (def.scoring ?? []).some((s) => s.key === path.slice(7) && (s.items ?? []).some((i) => hidden.has(i.split('.')[0]!))))); };
+/**
+ * What is worked out from questions that are hidden: the hidden questions themselves, calculated answers that use them, and every score
+ * that counts one of them. A score gives its answers away (20 of 20 is every answer at the highest), so it is hidden with them.
+ */
+export function madeFrom(def: FormDefinition, hidden: Set<string>): { fields: Set<string>; scores: Set<string> } {
+  const fields = new Set(hidden); const scores = new Set<string>(); const all = allFields(def);
+  const uses = (formula: string | undefined) => Boolean(formula) && [...fields, ...scores].some((name) => new RegExp(`(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`).test(formula!));
+  for (let added = true; added;) {
+    added = false;
+    for (const s of def.scoring ?? []) if (!scores.has(s.key) && ((s.items ?? []).some((i) => fields.has(i.split('.')[0]!)) || uses(s.formula))) { scores.add(s.key); added = true; }
+    for (const f of all) if (!fields.has(f.key) && ((f.type === 'calculated' && uses(f.formula)) || (f.type === 'score' && scores.has(f.score ?? '')))) { fields.add(f.key); added = true; }
+  }
+  return { fields, scores };
+}
+export const hiddenScore = (s: ScoreResult): ScoreResult => ({ key: s.key, label: s.label, value: null, max: null, band: null, severity: null, color: null, guidance: null, result: null, missing: [], answered: 0, restricted: true });
+export const hideScores = (scores: Record<string, ScoreResult>, hidden: Set<string>): Record<string, ScoreResult> => Object.fromEntries(Object.entries(scores).map(([k, s]) => [k, hidden.has(k) ? hiddenScore(s) : s]));
+/** The hidden questions that have an answer: an open question gives nothing away. */
+export const answeredAmong = (keys: Set<string>, answers: Answers): Set<string> => new Set([...keys].filter((k) => !isEmpty(answers[k])));
+export const sensitiveKeys = (def: FormDefinition): Set<string> => new Set(allFields(def).filter((f) => f.sensitive).map((f) => f.key));
+
+const readsHidden = (def: FormDefinition, when: Condition | undefined, only?: Set<string>) => { const hidden = madeFrom(def, only ?? sensitiveKeys(def)); return conditionFields(when).some((path) => hidden.fields.has(path.split('.')[0]!) || (path.startsWith('$score.') && hidden.scores.has(path.slice(7).split('.')[0]!))); };
 export const neutralWords = (severity: Severity, flag: string | null | undefined, lang: Lang) => {
   const safety = severity === 'critical' || severity === 'high' || flag === 'suicide_risk' || flag === 'safety';
   if (lang === 'es') return safety ? 'Hay una preocupación de seguridad en una respuesta restringida. Siga el protocolo de crisis y avise a su supervisor.' : 'Una respuesta restringida requiere seguimiento. Pregunte a su supervisor.';
@@ -1297,10 +1319,11 @@ export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluatio
 } = {}): PrintPayload {
   const lang = meta.lang ?? 'en';
   const why = new Map((meta.unanswered ?? []).map((u) => [u.field, unansweredWords(u)]));
+  const restrictedFields = madeFrom(def, answeredAmong(sensitiveKeys(def), evaluation.values)).fields;
   const answered = (f: FormField) => {
     const v = evaluation.values[f.key];
     if (isEmpty(v)) return why.get(f.key) ?? '';
-    if (f.sensitive && meta.hideSensitive) return lang === 'es' ? 'Restringido' : 'Restricted';
+    if (meta.hideSensitive && (f.sensitive || restrictedFields.has(f.key))) return lang === 'es' ? 'Restringido' : 'Restricted';
     return [displayValue(f, v, lang, def.words?.[lang]), f.options?.some((o) => o.other) ? evaluation.values[otherKey(f.key)] : ''].filter(Boolean).join(': ');
   };
   return {
@@ -1316,7 +1339,7 @@ export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluatio
         })),
       })).filter((s) => s.rows.length),
     })),
-    scores: Object.values(evaluation.scores),
+    scores: Object.values(meta.hideSensitive ? hideScores(evaluation.scores, madeFrom(def, answeredAmong(sensitiveKeys(def), evaluation.values)).scores) : evaluation.scores),
     alerts: (meta.hideSensitive ? neutralAlerts(def, evaluation.alerts, lang) : evaluation.alerts).map((a) => ({ severity: a.severity, message: a.message })),
     stop: evaluation.stop ? (meta.hideSensitive ? neutralStop(def, evaluation.stop, lang).message : evaluation.stop.message) : null,
     resultNote: def.settings?.resultNote ? tr(def.settings.resultNote, lang) : null,

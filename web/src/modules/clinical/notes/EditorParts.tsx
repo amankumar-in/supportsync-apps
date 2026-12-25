@@ -223,7 +223,7 @@ function LatestScores({ memberId }: { memberId: string }) {
     <Loadable query={chart} isEmpty={(c) => !c.screenings.length && !c.problems.active.length && !c.medications.active.length} empty={<Blank>No screenings, problems, or medications</Blank>}>
       {(c) => (
         <div className="cl-stack">
-          {c.screenings.length > 0 && <div><Typography.Text strong>Latest screenings</Typography.Text><ul className="cln-plain-list">{c.screenings.map((s) => <li key={s.id}>{s.form_name}: {s.total_score ?? 'no score'}{s.score_band ? ` (${s.score_band})` : ''} <span className="cl-muted">{formatDate(s.administered_on)}</span></li>)}</ul></div>}
+          {c.screenings.length > 0 && <div><Typography.Text strong>Latest screenings</Typography.Text><ul className="cln-plain-list">{c.screenings.map((s) => <li key={s.id}>{s.form_name}: {s.total_score ?? 'no score'}{s.score_band && s.total_score !== ('Restricted' as unknown) ? ` (${s.score_band})` : ''} <span className="cl-muted">{formatDate(s.administered_on)}</span></li>)}</ul></div>}
           {c.problems.active.length > 0 && <div><Typography.Text strong>Active problems</Typography.Text><ul className="cln-plain-list">{c.problems.active.map((p: RecordRow) => <li key={p.id}>{String(p.code ?? '')} {String(p.description ?? '')}</li>)}</ul></div>}
           {c.medications.active.length > 0 && <div><Typography.Text strong>Current medications</Typography.Text><ul className="cln-plain-list">{c.medications.active.map((m: RecordRow) => <li key={m.id}>{[m.name, m.dose, m.frequency].filter(Boolean).join(' ')}</li>)}</ul></div>}
         </div>
