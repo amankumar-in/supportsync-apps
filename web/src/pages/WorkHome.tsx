@@ -5,13 +5,16 @@ import { Button, Skeleton, Switch } from 'antd';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatClock, zoned } from '../lib/format';
-import { useMeta } from '../lib/meta';
+import type { ReactNode } from 'react';
+import { isCompany, useMeta } from '../lib/meta';
 import { usePrivacy } from '../lib/privacy';
 import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
 import { MyWeek, MyWork, useLate, useMyWork } from './MyWork';
+import { HomeSteps, useSetupSteps } from '../modules/setup/home/HomeSteps';
+import { seesSetup } from '../shell/nav';
 import '../styles/home.css';
 
 type Visit = Day['appointments'][number];
@@ -52,15 +55,19 @@ function FirstDays() {
   );
 }
 
-export function WorkHome() {
+/** Home of every role: the day, then one list of what waits. `below` holds what only some roles read, such as the supervisor's figures. */
+export function WorkHome({ below }: { below?: ReactNode }) {
   const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const [privacy, setPrivacy] = usePrivacy();
+  const steps = useSetupSteps(seesSetup(can)); const setup = steps.data && steps.data.done < steps.data.total ? steps.data : null;
   const at = day.dataUpdatedAt || zoned().valueOf(); const hour = zoned().hour();
-  const visits = (day.data?.appointments ?? []).filter((a) => a.kind !== 'event' || a.member); const open = visits.filter((a) => !OVER.includes(a.visit?.outcome ?? a.status));
+  // Who works with members sees visits; everybody else sees their whole day, meetings too.
+  const care = ['care_manager', 'clinician', 'trainee', 'intake_coordinator', 'nurse', 'prescriber'].includes(meta.role.based_on ?? meta.role.key); const word = care ? 'visit' : 'appointment';
+  const visits = (day.data?.appointments ?? []).filter((a) => !care || a.kind !== 'event' || a.member); const open = visits.filter((a) => !OVER.includes(a.visit?.outcome ?? a.status));
   // The next visit: the one going on, else the first that has not ended.
   const next = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? open.filter((a) => !a.all_day && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0] ?? null;
-  const w = work.data; const first = Boolean(w && day.data && w.caseload === 0 && !visits.length && late === 0);
+  const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late === 0);
   const said = !day.data && schedule ? null : [
-    !schedule ? null : !visits.length ? 'No visits today.' : open.length === 0 ? `${count(visits.length, 'visit')} today, all done.` : `${count(visits.length, 'visit')} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
+    !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
     late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
   ].filter(Boolean).join(' ');
   return (
@@ -74,7 +81,7 @@ export function WorkHome() {
       <Columns side={(
         <>
           {schedule && <Panel title="This week" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
-          {w && (
+          {w && (w.caseload > 0 || w.backup > 0) && (
             <Panel title="Your members">
               <dl className="hm-facts">
                 <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>
@@ -85,15 +92,17 @@ export function WorkHome() {
           )}
         </>
       )}>
-        {schedule && (
-          <Panel title="Today’s visits" count={visits.length || undefined} flush extra={<Link to="/calendar/day-sheet">Day sheet</Link>}>
+        {setup && <HomeSteps answer={setup} />}
+        {schedule && (care || day.isPending || Boolean(day.error) || visits.length > 0) && (
+          <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
             {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
-              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={a.id === next?.id} />)}</ol>
-                : <Nothing title="No visits today" action={<Link to="/calendar"><Button>Open calendar</Button></Link>} />}
+              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === next?.id} />)}</ol>
+                : <Nothing title={`No ${word}s today`} action={<Link to="/calendar"><Button>Open calendar</Button></Link>} />}
           </Panel>
         )}
         {first ? <FirstDays /> : <MyWork />}
       </Columns>
+      {below}
     </Page>
   );
 }
