@@ -22,7 +22,7 @@
 .hm-sub { margin: var(--ss-16) 0 0; font-size: inherit; font-weight: 600; }
 .hm-scope { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 /* Home for people who work with members (pages/WorkHome.tsx, MyWork.tsx). */
-.hm-hello { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--ss-4) var(--ss-24); padding: var(--ss-16) var(--ss-4) var(--ss-24); }
+.hm-hello { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--ss-4) var(--ss-24); padding: var(--ss-16) 0 var(--ss-24); }
 .hm-hello h1 { grid-column: 1; margin: 0; color: var(--ss-ink); font-size: var(--ss-text-greeting); line-height: var(--ss-line-greeting); font-weight: 650; letter-spacing: -0.02em; }
 .hm-hello p { grid-column: 1; margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
 .hm-hello time { grid-column: 2; grid-row: 2; color: var(--ant-color-text-secondary); white-space: nowrap; }
@@ -65,6 +65,7 @@
 .mw-item .dy-what small, .mw-line .dy-what small { color: var(--ant-color-text-secondary); }
 .mw-item .dy-date, .mw-line .dy-date { text-align: end; font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
 .mw-group.is-late .dy-date { color: var(--ss-bad); }
+.mw-pieces { padding-inline-start: var(--ss-24); }
 .mw-item > button > .ss-icon, .mw-line > .ss-icon { color: var(--ant-color-text-tertiary); }
 .mw-sign { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-none-bg); color: var(--ss-none); }
 .mw-details { display: grid; gap: var(--ss-4); padding: 0 var(--ss-sheet) var(--ss-16) calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); background: var(--ss-hover); color: var(--ant-color-text-secondary); }

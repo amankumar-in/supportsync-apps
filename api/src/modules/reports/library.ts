@@ -16,7 +16,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 18;
+export const LIBRARY_VERSION = 19;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -351,7 +351,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     figure('charge_totals', 'Open with payers', 'open'), figure('charge_totals', 'Written off', 'written_off'), figure('denial_rate', 'Denial rate', 'rate'), figure('days_to_payment', 'Median days to payment', 'median_days'),
     lib('cash_flow'), lib('charge_totals'), lib('ar_aging'), lib('payments_by_payer'), lib('revenue_by_status'), lib('unbilled_charges'), lib('adjustments_by_reason'), lib('write_offs'),
   ], 'last_90_days', 'provider'),
-  dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer'], [
+  dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'executive_director'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Referrals received in period', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),
@@ -450,6 +450,9 @@ export async function installLibrary(agencyId: string, by: Pick<Ctx['user'], 'id
   if (settings.libraryVersion < LIBRARY_VERSION) {
     await retire(agencyId, live, at);
     await refreshUntouched(agencyId, live, at);
+    // The director's Home shows the executive figures too (edition 19), unless the agency gave directors another dashboard.
+    await query(`update dashboard set default_roles = array_append(default_roles, 'executive_director') where agency_id = $1 and library_key = 'home_executive' and deleted_at is null
+        and not exists (select 1 from dashboard d where d.agency_id = $1 and d.deleted_at is null and 'executive_director' = any(d.default_roles))`, [agencyId]);
     await saveSettings(agencyId, { libraryVersion: LIBRARY_VERSION });
   }
   return { reports, dashboards };

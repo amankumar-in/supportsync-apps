@@ -1,5 +1,6 @@
 // Search over everything: "/" or Ctrl K from any page. While typing, the best matches by record type; Enter opens the page of results, one tab per type with its own filters and sorting.
 // Precedent: Salesforce global search. The words searched for never stand in the address, because they are mostly names.
+import { initialsOf, usePrivacy } from '../lib/privacy';
 import { useSize } from '../ui/size';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../lib/format';
@@ -53,14 +54,15 @@ export function GlobalSearch({ pages = [] }: { pages?: FindPage[] }) {
   const { data, isFetching } = useQuery(ask(term)); const typed = term.length >= 2 && text.trim() === term; const seen = (words: string) => { remember(words); void client.invalidateQueries({ queryKey: ['recent-searches'] }); };
   const phone = useSize() === 'phone'; const left = useRef(false); // The list opens itself again on Enter; it stays closed until the next letter or click.
   const all = (words: string) => { if (words.trim().length < 2) return; left.current = true; seen(words); setOpen(false); ref.current?.blur(); navigate('/search', { state: { q: words.trim() } }); };
-  const groups = (list: Group[], much: number) => list.slice(0, 6).map((g) => ({ label: <span className="fr-kind">{g.label}{g.total > much && <Count n={g.total} />}</span>, options: g.results.slice(0, much).map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) }));
+  const [privacy] = usePrivacy(); const named = (kind: string, r: { name: string }) => ({ ...r, name: privacy && kind === 'member' ? initialsOf(r.name) : r.name });
+  const groups = (list: Group[], much: number) => list.slice(0, 6).map((g) => ({ label: <span className="fr-kind">{g.label}{g.total > much && <Count n={g.total} />}</span>, options: g.results.slice(0, much).map((r) => ({ value: `${g.object}:${r.id}`, label: line(named(g.object, r), r.subtitle) })) }));
   const foundPages = pagesFor(pages, text.trim().length >= 2 ? text : ''); const pageGroup = foundPages.length ? [{ label: 'Pages', options: foundPages.map((p) => ({ value: `page:${p.path}`, label: line({ name: p.label }, p.under) })) }] : [];
   // Before anything is typed: what this person opened and searched for last.
   const options = text.trim().length < 2
-    ? [...(recent.data?.length ? [{ label: 'Recently viewed', options: recent.data.map((r) => ({ value: `${r.object}:${r.id}`, label: line(r, r.label) })) }] : []), ...(searches.data?.length ? [{ label: 'Recent searches', options: searches.data.map((s) => ({ value: `words:${s}`, label: <span className="fr-again"><Icon name="history" />{s}</span> as ReactNode })) }] : [])]
+    ? [...(recent.data?.length ? [{ label: 'Recently viewed', options: recent.data.map((r) => ({ value: `${r.object}:${r.id}`, label: line(named(r.object, r), r.label) })) }] : []), ...(searches.data?.length ? [{ label: 'Recent searches', options: searches.data.map((s) => ({ value: `words:${s}`, label: <span className="fr-again"><Icon name="history" />{s}</span> as ReactNode })) }] : [])]
     : !typed || !data ? pageGroup
-    : [...pageGroup, ...groups(data.groups, 4), ...data.alike.map((g) => ({ label: `${g.label} with a similar name`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) })),
-      ...data.near.map((g) => ({ label: `Did you mean one of these ${g.label.toLowerCase()}?`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) })), { label: null, options: [{ value: `words:${term}`, label: <span className="fr-again"><Icon name="search" />{data.groups.length || data.alike.length || data.near.length ? 'All results' : foundPages.length ? `No records match “${term}”` : `No matches for “${term}”. See options`}</span> as ReactNode }] }];
+    : [...pageGroup, ...groups(data.groups, 4), ...data.alike.map((g) => ({ label: `${g.label} with a similar name`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(named(g.object, r), r.subtitle) })) })),
+      ...data.near.map((g) => ({ label: `Did you mean one of these ${g.label.toLowerCase()}?`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(named(g.object, r), r.subtitle) })) })), { label: null, options: [{ value: `words:${term}`, label: <span className="fr-again"><Icon name="search" />{data.groups.length || data.alike.length || data.near.length ? 'All results' : foundPages.length ? `No records match “${term}”` : `No matches for “${term}”. See options`}</span> as ReactNode }] }];
   return (
     <AutoComplete
       className="ss-global-search" value={text} options={options as never} open={open} onOpenChange={(to) => { if (!to || !left.current) setOpen(to); }} onSearch={(v) => { left.current = false; setText(v); setOpen(true); }} classNames={{ popup: { root: 'fr-found' } }} popupMatchSelectWidth={phone || 420} listHeight={phone ? Math.max(256, window.innerHeight - 120) : 256} defaultActiveFirstOption={false}
@@ -75,7 +77,7 @@ export function GlobalSearch({ pages = [] }: { pages?: FindPage[] }) {
 export function SearchPage() {
   const { state } = useLocation(); const q = (state as { q?: string } | null)?.q ?? ''; const [params, setParams] = useSearchParams(); const { can, object } = useMeta(); const [create, setCreate] = useState<string | null>(null); const navigate = useNavigate();
   const { data, isLoading, error, refetch } = useQuery(ask(q)); const groups = data?.groups ?? []; const tab = groups.some((g) => g.object === params.get('type')) ? params.get('type')! : 'all';
-  const rows = (g: Group) => <ul className="sh-found">{g.results.map((r) => <li key={r.id}><Link to={recordPath(g.object, r.id)}>{r.name}</Link>{r.subtitle && <span>{r.subtitle}</span>}</li>)}</ul>;
+  const [privacy] = usePrivacy(); const rows = (g: Group) => <ul className="sh-found">{g.results.map((r) => <li key={r.id}><Link to={recordPath(g.object, r.id)}>{privacy && g.object === 'member' ? initialsOf(r.name) : r.name}</Link>{r.subtitle && <span>{r.subtitle}</span>}</li>)}</ul>;
   const makes = ['member', 'referral', 'lead', 'contact', 'organization'].filter((k) => object(k) && can(`${k}.create`)); const words = q.replace(/["“”]/g, '').trim().split(/\s+/);
   const start = create === 'organization' ? { name: words.join(' ') } : create && /^\D+$/.test(q) ? { first_name: words.length > 1 ? words.slice(0, -1).join(' ') : undefined, last_name: words.at(-1) } : undefined;
   if (!q) return <Page><Head title="Search" /><Nothing title="Nothing searched for yet">Type a name, a number, a phone number or a date of birth in the search box at the top. Put words in quotes to find them together.</Nothing></Page>;
