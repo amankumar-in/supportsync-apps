@@ -4,8 +4,8 @@
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { Choose } from '../../ui/Choose';
+import { Link } from 'react-router';
+import { CaseChoice } from './CaseChoice';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, count, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -73,7 +73,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
   const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
-  const q = useCase(member.id); const [, setParams] = useSearchParams();
+  const q = useCase(member.id);
   const holds = useHolds(member);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
@@ -112,7 +112,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const named = people.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
   return (
     <div className="cs">
-      {d.cases.length > 1 && <div className="ss-gap-bottom"><Choose label="Case" value={ep.id} onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', 'case'); n.set('case', id); return n; }, { replace: true })} options={d.cases.map((c) => ({ value: c.id, label: `${c.program ?? c.number}, ${label('episode_stage', c.stage)}` }))} /></div>}
+      <CaseChoice cases={d.cases} value={ep.id} />
       <NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} />
       {enrolling && <Ask title="Confirm enrollment" ok="Confirm enrollment" done="Saved" onClose={() => setEnrolling(false)} initial={{ on: suggested ?? agencyToday() }} run={(v) => enroll(undefined, v.on as string)}>
         <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>

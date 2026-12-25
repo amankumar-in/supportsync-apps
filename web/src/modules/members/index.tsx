@@ -20,6 +20,7 @@ import { registerSectionAction } from '../registry';
 import { CopyFromMember } from './CopyFromMember';
 
 const CaseOverview = later(() => import('./CaseOverview'), 'CaseOverview');
+const CaseWorkflow = later(() => import('./CaseWorkflow'), 'CaseWorkflow');
 const TimelineTab = later(() => import('./TimelineTab'), 'TimelineTab');
 const RenewalRules = later(() => import('./RenewalRules'), 'RenewalRules');
 const CoverageAuthorizations = later(() => import('./CoverageAuthorizations'), 'CoverageAuthorizations');
@@ -55,11 +56,11 @@ registerRecordExtras('authorization', (record) => ({ head: { status: <Authorizat
 
 registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs: [{ key: 'renewal', label: 'Renewal packet', ownWork: true, children: <RenewalRules payer={record} /> }] } : {}));
 registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
-registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), actions: <ConfidentialAddressActions member={record} />, banner: <><MemberCrisis memberId={record.id} /><p><EligibilityMarker memberId={record.id} bannerSays /></p><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
+registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), actions: <ConfidentialAddressActions member={record} />, banner: <><MemberCrisis memberId={record.id} /><p><EligibilityMarker memberId={record.id} bannerSays /></p><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CaseWorkflow memberId={record.id} /> }] : []), { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.
-  { key: 'overview', label: 'Overview', tabs: ['case', 'timeline', 'chart-summary'], labels: { 'chart-summary': 'Health summary' } },
+  { key: 'overview', label: 'Overview', tabs: ['case', 'case-workflow', 'timeline', 'chart-summary'], labels: { 'chart-summary': 'Health summary' } },
   { key: 'care', label: 'Care', tabs: ['rel-episode-member_id', 'chart-notes', 'chart-assessments', 'chart-care-plan', 'chart-health', 'med-record', 'orders', 'outside-records', 'foster', 'rel-outreach_attempt-member_id', 'chart-referrals', 'rel-task-member_id'], labels: { 'rel-episode-member_id': 'Episodes', 'chart-assessments': 'Assessments', 'rel-outreach_attempt-member_id': 'Outreach', 'chart-referrals': 'Referrals out' } },
   { key: 'schedule', label: 'Schedule', tabs: ['appointments'] },
   { key: 'coverage', label: 'Coverage', tabs: ['eligibility', 'rel-authorization-member_id'], labels: { eligibility: 'Eligibility' } },

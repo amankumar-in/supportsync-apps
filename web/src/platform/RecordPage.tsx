@@ -236,7 +236,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           {/* A fact stands once: the Details tab already lists these. */}
           {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
           {extra.side}
-          <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
+          <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} allTo={own?.story ? `?tab=${own.story}` : undefined} /></Side>
         </>
       )}>
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}

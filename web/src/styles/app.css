@@ -324,6 +324,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .at-copies { display: grid; gap: var(--ss-4); margin: var(--ss-8) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .at-by { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .at-all.ant-btn { margin-top: var(--ss-12); padding: 0; }
+a.at-all { display: inline-block; margin-top: var(--ss-12); }
 
 /* Setup */
 .ss-setup { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }

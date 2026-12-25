@@ -64,7 +64,7 @@ function Thread({ of }: { of: Entry[] }) {
 
 interface Narrow { kind?: string | null; who?: string | null; from?: string | null; to?: string | null }
 
-export function ActivityTimeline({ object, id, canAdd }: { object: string; id: string; canAdd: boolean }) {
+export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string; id: string; canAdd: boolean; /** Where the whole story of this record stands, when the page has it as a tab. */ allTo?: string }) {
   const { meta, option, object: getObject } = useMeta();
   const { message, modal } = App.useApp();
   // On a member, a call, text, email or meeting is a contact attempt: one log, read by the outreach count, clocks and billing.
@@ -223,7 +223,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
           })}
         </ul>
       )}
-      {entries.length > FIRST && <Button type="link" className="at-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${entries.length}`}</Button>}
+      {entries.length > FIRST && (allTo ? <Link className="at-all" to={allTo}>Open timeline</Link> : <Button type="link" className="at-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${entries.length}`}</Button>)}
     </div>
   );
 }
