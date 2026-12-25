@@ -222,7 +222,7 @@ th:hover > .ls-edge::after { opacity: 1; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
 .ls-next.is-today small { color: var(--ss-warn); font-weight: 600; }
 .ss-quiet { color: var(--ant-color-text-tertiary); }
-.ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(:hover, :focus-within, .ant-select-open) { border-color: var(--ss-edge); }
+.ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(.ant-select-borderless, :hover, :focus-within, .ant-select-open) { border-color: var(--ss-edge); }
 .ss-list-search { width: 280px; max-width: 100%; }
 .ss-row-link { font-weight: 550; }
 .ss-cell-text.ant-typography { max-width: 320px; }
