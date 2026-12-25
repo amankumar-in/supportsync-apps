@@ -305,7 +305,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 {days('Then every (days)', 'remind_every_days', 30)}
                 {days('Warn me before it expires (days)', 'expiry_warning_days', 60)}
                 {Boolean(request.verbal_allowed) && <Form.Item extra={detail.verbal?.why ?? undefined}><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
-                {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>Allow forwarding</Checkbox></Form.Item>}
+                {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release', 'to_sign'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>Allow forwarding</Checkbox></Form.Item>}
               </Form>
             </Fold>
           )}
