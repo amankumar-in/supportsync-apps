@@ -165,7 +165,7 @@ export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send
 export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled' | 'feedback' | RequestOutcome;
 export interface MemberMessageOptions {
   channel?: 'sms' | 'email'; /** Only these channels may be used; the member's preferred one comes first. */ channels?: Array<'sms' | 'email'>;
-  start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string;
+  start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string; /** The open time offered, so that its message can be taken back. */ offer?: string;
 }
 export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null; /** An email in its parts. */ mail?: Mail; /** Only "Please call us". */ call_us?: true } | { ok: false; reason: NotSent; why?: string };
 
@@ -293,6 +293,6 @@ export async function messageMember(agency: AgencyRow, row: EventRow, memberId: 
   }
   await queueOutbox({ agencyId: agency.id, channel: made.channel, to: made.to, subject: made.subject, body: made.mail ?? made.body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter: made.send_after, at: now(),
     // Every sending rule of messaging is checked when it leaves; what may not go becomes a task to call.
-    meta: { recheck: true, use: 'appointment', ...(ANSWERS.includes(purpose) ? { answer: true } : {}), person_object: 'member', person_id: memberId, purpose: made.call_us ? 'sensitive' : 'operational', staff_body: made.body, staff_subject: made.subject, from_template: true } });
+    meta: { recheck: true, use: 'appointment', ...(options.offer ? { offer: options.offer } : {}), ...(ANSWERS.includes(purpose) ? { answer: true } : {}), person_object: 'member', person_id: memberId, purpose: made.call_us ? 'sensitive' : 'operational', staff_body: made.body, staff_subject: made.subject, from_template: true } });
   return { queued: true, channel: made.channel, send_after: made.send_after };
 }
