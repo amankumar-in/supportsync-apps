@@ -111,6 +111,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
         toast(spec.done ?? 'Saved', result.undo_id);
         if (result.warnings?.length && !extra.override_reason) notification.warning({ title: 'Saved with warnings', description: result.warnings.map((w) => w.message).join(' ') });
         if (result.skipped_holidays?.length) notification.info({ title: 'Holidays skipped', description: `Skipped: ${result.skipped_holidays.map((s) => `${shortDate(s.date)} (${s.holiday})`).join(', ')}.` });
+        if (result.affected?.length) notification.warning({ title: `${result.affected.length} ${result.affected.length === 1 ? 'visit stands' : 'visits stand'} on these days`, description: `Rebook or hand over: ${result.affected.slice(0, 5).map((e) => shortDate(e.start_at.slice(0, 10))).join(', ')}${result.affected.length > 5 ? '…' : ''}.` });
         if (result.follow_up_task_id) notification.info({ title: 'Follow-up task created' });
         if (result.missed_alert) notification.warning({ title: 'Repeated missed appointments', description: `${result.missed_alert.missed} in the last ${result.missed_alert.days} days. A review task was created.` });
         refresh();

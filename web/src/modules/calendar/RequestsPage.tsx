@@ -2,7 +2,7 @@
 // and completed appointments that still have no signed note, shown under Supervision, Documentation due.
 import { CheckOutlined, CloseOutlined, FileTextOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Checkbox, Empty, Form, Input, List, Modal, Select, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, Badge, Button, Checkbox, Empty, Form, Input, List, Modal, Select, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { phoneCells } from '../../lib/phoneTable';
@@ -38,7 +38,6 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
   const host = useCalHost();
   const actions = useCalActions();
   const navigate = useNavigate();
-  const { message } = App.useApp();
   const [notesFor, setNotesFor] = useState<string>('me');
   const [decline, setDecline] = useState<CalEvent | null>(null);
   const [declineNote, setDeclineNote] = useState('');
@@ -57,8 +56,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
   };
 
   const decide = async (event: CalEvent, approve: boolean, note?: string) => {
-    const result = await actions.run({ request: () => calendarApi.timeOffDecision(event.instance_id, approve, note), done: approve ? 'Time off approved' : 'Time off declined' });
-    if (result?.affected?.length) void message.warning(`${result.affected.length} ${result.affected.length === 1 ? 'appointment overlaps' : 'appointments overlap'} this time off. Reassign ${result.affected.length === 1 ? 'it' : 'them'} in the By staff view.`);
+    await actions.run({ request: () => calendarApi.timeOffDecision(event.instance_id, approve, note), done: approve ? 'Time off approved' : 'Time off declined' });
     void requests.refetch();
   };
 

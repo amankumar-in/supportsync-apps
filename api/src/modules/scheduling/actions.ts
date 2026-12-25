@@ -3,13 +3,14 @@
 // Saves go through the record engine so validation, the audit trail and record events all apply.
 import { rowOpened } from '../../platform/sensitive.js';
 import { openTags } from '../../db/scope.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
@@ -355,6 +356,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   if (kind === 'out_of_office') {
     if (data.rrule) throw badRequest(TIME_OFF_ONCE);
     data.approval_status = approvalFor(ctx, data.staff_id); if (data.approval_status === 'approved') data.approved_by = ctx.user.id;
+    if (data.approval_status === 'pending' && !data.time_off_type) throw fieldError('time_off_type', 'Time off type is required.');
     if (data.auto_decline === undefined) data.auto_decline = true;
     if (data.staff_id) { const probe = merged(ctx, null, data).row; await assertFreeDays(ctx, String(data.staff_id), localDate(probe.start_at, ctx.agency.timezone), localDate(probe.end_at.getTime() - 1, ctx.agency.timezone), probe.all_day !== true); }
   }
@@ -388,7 +390,10 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   if (row.kind === 'appointment' && row.status !== 'requested') await closeRecallsFor(ctx, row, options.recall_id);
   const made = await bookingTasks(ctx, row, type);
   if (made.length) extra.tasks = made;
-  if (row.kind === 'out_of_office') extra.affected = await affectedAppointments(ctx, row);
+  if (row.kind === 'out_of_office') {
+    const affected = extra.affected = await affectedAppointments(ctx, row);
+    if (row.approval_status !== 'pending') await askToRebook(ctx, row, affected as Array<Record<string, unknown>>);
+  }
   if (row.rrule && row.skip_holidays) extra.skipped_holidays = (await expandRows(ctx.agency.id, [row], row.start_at, new Date(row.start_at.getTime() + 370 * 86_400_000), ctx.agency.timezone)).skippedHolidays;
   return finish(ctx, undo, `Added "${row.title}"`, [saved.id], extra);
 }
@@ -421,6 +426,17 @@ export async function affectedAppointments(ctx: Ctx, timeOff: EventRow): Promise
   const rows = await loadRows(ctx.agency.id, timeOff.start_at, to, { staffIds: [timeOff.staff_id], tagged: true, where: `t.kind = 'appointment' and t.status in ('requested', 'scheduled', 'confirmed')` });
   const { instances } = await expandRows(ctx.agency.id, rows, timeOff.start_at, to, ctx.agency.timezone);
   return presentAll(ctx, instances.filter((i) => blocks.some((b) => i.start < b.end && b.start < i.end)));
+}
+
+/** One task for the visits that still stand on approved time off, so none is forgotten. It names no member: each link opens the visit. */
+async function askToRebook(ctx: Ctx, timeOff: EventRow, visits: Array<Record<string, unknown>>): Promise<void> {
+  if (!visits.length || !timeOff.staff_id) return;
+  const { createTask } = await import('../clinical/common.js');
+  const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [timeOff.staff_id]);
+  await createTask(ctx, {
+    subject: `Rebook or hand over ${count(visits.length, 'visit')} during ${person?.name ?? 'a colleague'}’s time off`, assignee_id: ctx.user.id, due_date: agencyToday(ctx), type: 'follow_up', source: 'Calendar', source_key: `timeoff:${timeOff.id}:rebook`,
+    lines: visits.slice(0, 40).map((v) => ({ open: `Visit on ${formatWhen(new Date(String(v.start_at)), ctx.agency.timezone, false).text}`, to: eventLink({ id: String(v.instance_id ?? v.id), start_at: new Date(String(v.start_at)) }, ctx.agency.timezone) })),
+  });
 }
 
 // ---------- Update, move, resize ----------
@@ -1052,7 +1068,9 @@ export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: bool
   await save(ctx, row.id, { approval_status: input.approve ? 'approved' : 'declined', approved_by: ctx.user.id }, input.note ?? undefined);
   await notifyUsers(ctx.agency.id, [row.staff_id], { title: input.approve ? 'Your time off was approved' : 'Your time off was not approved', body: [formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, input.note].filter(Boolean).join(' · '), link: eventLink(row, ctx.agency.timezone) });
   const fresh = (await freshRow(ctx.agency.id, row.id))!;
-  const result = await finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected: input.approve ? await affectedAppointments(ctx, fresh) : [] });
+  const affected = input.approve ? await affectedAppointments(ctx, fresh) : [];
+  await askToRebook(ctx, fresh, affected);
+  const result = await finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected });
   if (input.note?.trim()) await query(`update o_time_off_request set decision_note = $3 where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ctx.agency.id, row.id, input.note.trim()]);
   return result;
 }

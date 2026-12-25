@@ -214,6 +214,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
     setError(null);
     if (backwards) { setError('End must be after start.'); return; }
     if (v.kind === 'event' && !v.title.trim()) { setError('Title is required.'); titleRef.current?.focus(); return; }
+    if (v.kind === 'out_of_office' && !v.time_off_type) { setError('Time off type is required.'); return; }
     if (isAppt && !v.member_id && !v.is_group) { setError('Member is required for an appointment. Use Event for a meeting without a member.'); return; }
     const empty = missingField([...(isAppt ? fields.billing : []), ...fields.custom], v.more) ?? (isAppt ? missingField(fields.required, v as unknown as Record<string, unknown>) : undefined);
     if (empty) { setTab('details'); setError(`${empty.label} is required.`); window.setTimeout(() => document.getElementById(`ev-${empty.key}`)?.scrollIntoView({ block: 'center' }), 50); return; }
