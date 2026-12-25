@@ -218,10 +218,6 @@
 .ss-both legend { margin: 0 0 var(--ss-4); padding: 0; border: 0; color: var(--ant-color-text-secondary); font-size: inherit; }
 .ss-drawer-footer.is-leaving { flex-wrap: wrap; align-items: center; }
 .ss-drawer-footer.is-leaving > b { margin-inline-end: auto; }
-.ss-steps { display: grid; grid-template-columns: 1fr auto; gap: var(--ss-4) var(--ss-8); margin-bottom: var(--ss-16); }
-.ss-steps > span { grid-column: 2; grid-row: 1; color: var(--ant-color-text-secondary); }
-.ss-steps > b { grid-row: 1; }
-.ss-steps > .ant-progress { grid-column: 1 / -1; }
 
 /* Two panes with a line between them that is dragged (ui/Split.tsx). */
 .ss-split { display: grid; grid-template-columns: minmax(0, 1fr) 13px var(--ss-pane, 420px); align-items: start; }
