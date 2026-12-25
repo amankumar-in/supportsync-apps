@@ -75,14 +75,14 @@ export function EventType({ event }: { event: CalEvent }) {
 }
 
 /** "9 – 9:45 AM" with the length underneath or beside it. */
-export function EventTime({ event, tz, format, withDate }: { event: CalEvent; tz: string; format: TimeFormat; withDate?: boolean }) {
+export function EventTime({ event, tz, format, withDate, start }: { event: CalEvent; tz: string; format: TimeFormat; withDate?: boolean; /** In a narrow row: when it begins, with its length under it. */ start?: boolean }) {
   if (event.all_day) return <span className="calf-time"><strong>{withDate ? shortDate(event.start_date ?? dayOf(event.start_at, tz), true) : 'All day'}</strong></span>;
   // An appointment kept in another zone reads in its own zone, with the reader's time beside it.
   const at = event.time_zone && event.time_zone !== tz ? event.time_zone : tz;
   return (
     <span className="calf-time">
       {withDate && <span className="calf-time-date">{shortDate(dayOf(event.start_at, at), true)}</span>}
-      <strong className="ss-num">{timeRange(event.start_at, event.end_at, at, format)}{at !== tz ? ` ${zoneLabel(at, event.start_at)}` : ''}</strong>
+      <strong className="ss-num">{start ? timeOf(event.start_at, at, format) : timeRange(event.start_at, event.end_at, at, format)}{at !== tz ? ` ${zoneLabel(at, event.start_at)}` : ''}</strong>
       {at !== tz && <Typography.Text type="secondary" className="calf-time-len">Your time: {timeRange(event.start_at, event.end_at, tz, format)}</Typography.Text>}
       <Typography.Text type="secondary" className="calf-time-len">{durationText(minutesBetween(event.start_at, event.end_at))}</Typography.Text>
     </span>

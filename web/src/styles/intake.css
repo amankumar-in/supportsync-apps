@@ -97,6 +97,7 @@
   .ri-page .ss-short .ri-need { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; font-weight: 400; }
   .ri-page .ss-short .ri-need.is-late { color: var(--ss-bad); }
   .ri-page .ss-short td[data-place='right'] { display: grid; justify-items: end; gap: 2px; }
+  .ri-page .ss-short td[data-place='right'] .ant-tag { margin: 0; }
   .ri-page .ss-short .ri-age { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
   .ri-page .ss-short .ri-age.ri-late { color: var(--ss-bad); }
 }

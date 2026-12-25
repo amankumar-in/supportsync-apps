@@ -138,7 +138,9 @@ function DaySheet() {
   // A phone (after Jobber's schedule): the day is the title in the bar, a week of days to tap, one line with search and Filter, then a row for each visit.
   if (bar) {
     const first = addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay()); const week = Array.from({ length: 7 }, (_, i) => addDays(first, i));
-    const narrowed = (site ? 1 : 0) + (params.get('staff') ? 1 : 0);
+    const narrowed = (site ? 1 : 0) + (params.get('staff') ? 1 : 0) + (filter === 'all' ? 0 : 1);
+    const states = ([['not_arrived', 'Not arrived'], ['waiting', 'Waiting'], ['in_session', 'In session'], ['done', 'Done'], ['cancelled', 'Canceled']] as const);
+    const said = ([['total', 'appointments'], ['not_arrived', 'not arrived'], ['waiting', 'waiting'], ['in_session', 'in session'], ['done', 'done'], ['no_show', 'no-shows'], ['cancelled', 'canceled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
     const next = date === today ? shown.find((e) => !isCancelled(e) && ['scheduled', 'confirmed'].includes(e.status ?? '') && get(e).primary) : undefined;
     return (
       <div className="ss-page ss-list ls-led cal-subpage ds-phone">
@@ -161,6 +163,7 @@ function DaySheet() {
         <div className="ss-list-toolbar">
           <ListSearch what="appointments" value={q} onChange={setQ} />
           <Popover trigger="click" placement="bottomRight" arrow={false} content={<div className="ds-jump">
+            <Select value={filter} onChange={setFilter} aria-label="Status" options={[{ value: 'all', label: 'Every status' }, ...states.map(([value, label]) => ({ value, label }))]} />
             {(boot?.sites.length ?? 0) > 1 && <Select value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
             <Select value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
               options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All staff' }] : []), ...(boot?.staff ?? []).map((x) => ({ value: x.id, label: x.name }))]} />
@@ -169,17 +172,15 @@ function DaySheet() {
           </Popover>
         </div>
         {closed}
-        {counters}
-        {filter !== 'all' && <Button type="link" onClick={() => setFilter('all')}>Show all</Button>}
+        <p className="ds-said">{said.map(([key, label]) => `${counts[key]} ${counts[key] === 1 ? label.replace(/s$/, '') : label}`).join(', ')}{filter !== 'all' ? `. Showing: ${states.find(([value]) => value === filter)![1].toLowerCase()}` : ''}</p>
         {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? <p className="ds-none">{all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}</p> : (
           <ul className="ds-rows">
             {shown.map((e) => (
               <li key={e.instance_id} className={isCancelled(e) ? 'is-quiet' : undefined}>
                 <button type="button" className="ds-row" onClick={() => host.showEvent(e)}>
-                  <span className={late(e) ? 'ds-time calf-late' : 'ds-time'}><EventTime event={e} tz={tz} format={format} /></span>
-                  <Face name={e._labels?.member_id ?? e.title ?? ''} />
-                  <span className="ds-who"><b><EventWho event={e} link={false} /></b><small><EventType event={e} /> {where(e)}{who !== 'me' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</small></span>
-                  <span className="ds-state"><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <small>{waitText(minutesSince(e.checked_in_at, now))}</small>}</span>
+                  <span className={late(e) ? 'ds-time calf-late' : 'ds-time'}><EventTime event={e} tz={tz} format={format} start /></span>
+                  {e.member_id && !e.is_group ? <Face name={e._labels?.member_id ?? ''} /> : <span className="ds-kind"><Icon name={e.is_group ? 'members' : 'calendar'} size={20} /></span>}
+                  <span className="ds-who"><b><EventWho event={e} link={false} /></b><span className="ds-state"><StatusTag status={e.status} /></span><small>{e.status === 'checked_in' && e.checked_in_at ? `${waitText(minutesSince(e.checked_in_at, now))} · ` : ''}<EventType event={e} /> {where(e)}{who !== 'me' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</small></span>
                 </button>
                 {e === next && <Button className="ds-next" onClick={get(e).primary!.onClick}>{get(e).primary!.label}</Button>}
               </li>
