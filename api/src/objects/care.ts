@@ -30,6 +30,7 @@ import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules
 import { taskDefaults } from '../modules/tasks/defaults.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
 import { assertCrisisWords } from '../modules/crisis/rule.js';
+import { keepToLimit } from '../modules/tasks/limit.js';
 import { checkTaskLinks } from '../modules/tasks/rules.js';
 import { guardDraft } from '../modules/clinical/note-guard.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
@@ -1107,6 +1108,7 @@ defineObject({
       await quietTask(ctx, next, existing);
       if (!existing && ctx.system && next.member_id && next.subject && next.source && next.source !== 'person') next.subject = await namedSubject(ctx, next);
       await taskOfCase(ctx, next, existing);
+      await keepToLimit(ctx, next, existing);
       await checkTaskLinks(ctx, next, existing);
     },
   },

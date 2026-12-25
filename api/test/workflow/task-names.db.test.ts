@@ -83,8 +83,9 @@ describe.skipIf(!url)('names and answers in running cases', () => {
   it('the task of the care plan never stands later than the case’s own due date, and follows it', async () => {
     const { episode_id } = await person(); await common.sysUpdate(ctx, 'episode', episode_id, { care_plan_due: '2026-12-22' }); const instance = await start(episode_id, 'g_draft'); const id = (await step(instance, 'g_draft')).task_id!; const due = async () => { const t = await task(id); return [String(t.due_date instanceof Date ? t.due_date.toISOString() : t.due_date).slice(0, 10), t.due_date_basis]; };
     await look(instance); expect(await due()).toEqual(['2026-12-22', 'Due date of the case']); await common.sysUpdate(ctx, 'episode', episode_id, { care_plan_due: '2026-12-21' }); await runtime.idle(); await look(instance); expect(await due()).toEqual(['2026-12-21', 'Due date of the case']);
-    // A date that a person set stays.
-    await engine.updateRecord(ctx, 'task', id, { due_date: '2026-12-29' }); await runtime.idle(); await look(instance); expect((await due())[0]).toBe('2026-12-29');
+    // A day after the one of the case is refused. An earlier day that a person set stays.
+    await expect(engine.updateRecord(ctx, 'task', id, { due_date: '2026-12-29' })).rejects.toThrow(/limit is Dec 21, 2026/); await runtime.idle(); await look(instance); expect((await due())[0]).toBe('2026-12-21');
+    await engine.updateRecord(ctx, 'task', id, { due_date: '2026-12-19' }); await runtime.idle(); await look(instance); expect((await due())[0]).toBe('2026-12-19');
   });
 
   it('a returned plan is answered once, and sent again it waits for the next decision', async () => {

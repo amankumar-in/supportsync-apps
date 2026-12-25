@@ -26,7 +26,7 @@ export function useTaskActions(onOpen: (id: string) => void) {
     void message.success({ key, duration: 8, content: <span>{text} <Button size="small" type="link" icon={<UndoOutlined />} onClick={() => { message.destroy(key); undo(); }}>Undo</Button></span> });
   };
   const patch = async (task: { id: string }, values: Record<string, unknown>, done?: string) => {
-    try { await api(`/api/o/task/${task.id}`, { method: 'PATCH', json: values }); if (done) void message.success(done); refresh(); }
+    try { const saved = await api<{ id: string }>(`/api/o/task/${task.id}`, { method: 'PATCH', json: values }); if (done) void message.success(done); refresh(); return saved; }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   const complete = async (task: TaskRow) => {
@@ -131,7 +131,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
       {!phone && <DatePicker
         size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format={[(d: dayjs.Dayjs) => (d.format('YYYY-MM-DD') === today ? 'Today' : d.format('MMM D')), 'MM/DD/YYYY']} placeholder="No date" allowClear={false} suffix={null}
         value={task.due_date ? dayjs(task.due_date) : null}
-        onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
+        onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then((saved) => saved && actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}
       />}
       {columns && !phone && <>
