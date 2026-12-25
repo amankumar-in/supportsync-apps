@@ -32,8 +32,15 @@ await across('start-up', async () => { await syncRolePermissions(); await runSta
 await across('jobs', () => state.app.ready());
 await ownerPool.end();
 
-const have = await across('start-up', () => query(`select 1 from agency where slug = $1`, [state.slug]));
-if (have.length) { console.log('The demo agency is already there. To fill it again: scripts/demo.sh --fresh'); }
+const have = await across('start-up', () => query(`select id from agency where slug = $1`, [state.slug])) as Array<{ id: string }>;
+if (process.env.DEMO_TIDY) {
+  state.agency = have[0]!.id;
+  await bindClock();
+  const { tidy } = await import('./demo/tidy.js');
+  const { inAgency } = await import('./../db/scope.js');
+  await across('test', () => tidy((sql, v) => inAgency(state.agency, () => query(sql, v))));
+}
+else if (have.length) { console.log('The demo agency is already there. To fill it again: scripts/demo.sh --fresh'); }
 else {
   await bindClock();
   const started = Date.now();
