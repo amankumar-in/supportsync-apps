@@ -158,7 +158,10 @@ async function begin(ctx: Ctx, p: RecordRow, start: string, useAddress: boolean,
   const line = { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, step: 'started', label: 'Placement started', note: null };
   await sysUpdate(ctx, PLACEMENT, p.id, { status: 'placed', start_on: start, ...(fromRequest ? { steps: [line] } : {}) }, 'Placement started');
   await closeTask(ctx, `${PLACEMENT}:${p.id}:start`);
-  await sysUpdate(ctx, 'member', String(p.member_id), { status: 'active', ...(useAddress && home.street ? { street: home.street, unit: home.unit ?? null, city: home.city, state: home.state, zip: home.zip, county: home.county, no_fixed_address: false } : {}) }, `Placement ${p.number} started`);
+  // After a move the former home's address never stays, also when the new one is not to be used.
+  const former = p.previous_id && !(useAddress && home.street) && (await query(`select 1 from o_foster_placement x join o_foster_home h on h.id = x.home_id join o_member m on m.id = x.member_id where x.id = $1 and x.agency_id = $2 and m.street = h.street and m.zip is not distinct from h.zip`, [p.previous_id, ctx.agency.id])).length;
+  const address = useAddress && home.street ? { street: home.street, unit: home.unit ?? null, city: home.city, state: home.state, zip: home.zip, county: home.county, no_fixed_address: false } : former ? { street: null, unit: null, city: null, state: null, zip: null, county: null } : {};
+  await sysUpdate(ctx, 'member', String(p.member_id), { status: 'active', ...address }, `Placement ${p.number} started`);
   if (p.episode_id) { const [e] = await query<{ stage: string | null }>(`select stage from o_episode where id = $1`, [p.episode_id]); if (['referral', 'outreach', null].includes(e?.stage ?? null)) await sysUpdate(ctx, 'episode', String(p.episode_id), { stage: 'enrolled', enrolled_on: start, benefit_start: start }, `Placement ${p.number} started`); }
   // The resource parents are contacts of the child. They get no authority to sign and no access to the record by being so.
   for (const person of (await peopleOf(ctx.agency.id, String(p.home_id))).filter((x) => x.role === 'applicant' && !x.left_on)) {
@@ -211,7 +214,7 @@ export const placementSteps: FosterStep[] = [
   },
   {
     key: 'end', label: 'End placement', open: (r) => r.status === 'placed',
-    asks: (r, ctx) => [{ ...date('end_on', 'End date', { required: true, ...past }), initial: agencyToday(ctx) }, pick('end_reason', 'Reason', 'foster_end_reason', { required: true }), text('released_to', 'Released to', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), text('released_relationship', 'Relationship', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), text('released_address', 'Address', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), { ...date('representative_told_on', 'Authorized representative told', { required: true, ...past }), initial: day(r.notice_on) }, area('end_note', 'Note')],
+    asks: (r, ctx) => [{ ...date('end_on', 'End date', { required: true, ...past }), initial: agencyToday(ctx) }, pick('end_reason', 'Reason', 'foster_end_reason', { required: true }), text('released_to', 'Released to', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), text('released_relationship', 'Relationship', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), ...released([text('released_street', 'Street', { required: true }), text('released_unit', 'Apartment or unit'), text('released_city', 'City', { required: true }), pick('released_state', 'State', 'us_state', { required: true }), text('released_zip', 'ZIP code', { required: true, format: 'zip' }), pick('released_county', 'County', 'county_ca')]), { ...date('representative_told_on', 'Authorized representative told', { required: true, ...past }), initial: day(r.notice_on) }, area('end_note', 'Note')],
     run: async (ctx, r, v) => {
       if (v.end_reason === 'moved') throw badRequest('Choose “Move to another home” so the next placement starts on the same day.');
       if (String(v.end_on) < day(r.start_on)!) throw badRequest('End date cannot be before the start date.');
@@ -220,12 +223,16 @@ export const placementSteps: FosterStep[] = [
       const boss = await supervisorOf(ctx, String(r.worker_id), r.episode_id as string | null);
       await task(ctx, PLACEMENT, r, 'state_end', `Enter the end of placement ${r.number} in the state system`, r.worker_id, await nextBusinessDay(ctx));
       await task(ctx, PLACEMENT, r, 'case', `Close the foster care case or open a new placement request after ${r.number}`, r.worker_id, await nextBusinessDay(ctx, 3)); if (boss) await notify(ctx, boss, 'A placement ended', 'Open it to see the details.', placementPath(r.id));
-      return { patch: { ...v, status: 'ended' }, note: (v.end_note as string) ?? null };
+      const { released_street: street, released_unit: unit, released_city: city, released_state: state, released_zip: zip, released_county: county, ...facts } = v;
+      // The member lives there from the end date on, so letters go there.
+      if (street) await sysUpdate(ctx, 'member', String(r.member_id), { street, unit: unit ?? null, city, state, zip, county: county ?? null, no_fixed_address: false }, `Placement ${r.number} ended`);
+      return { patch: { ...facts, ...(street ? { released_address: [street, unit, city, [state, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') } : {}), status: 'ended' }, note: (v.end_note as string) ?? null };
     },
   },
   { key: 'cancel', label: 'Cancel placement', danger: true, open: (r) => r.status === 'planned', asks: () => [area('end_note', 'Reason', { required: true })], run: async (ctx, r, v) => { await closeTask(ctx, `${PLACEMENT}:${r.id}:start`); return { patch: { status: 'cancelled', end_note: v.end_note }, note: v.end_note as string }; } },
 ];
 const RELEASED = ['reunified', 'relative', 'other_agency', 'adoption', 'guardianship', 'higher_care', 'left_care', 'detained', 'other'];
+function released(asks: Ask[]): Ask[] { return asks.map((a) => ({ ...a, visibleWhen: { field: 'end_reason', in: RELEASED } })); }
 
 /** A child who is away without permission is reported the same day: the task does not wait for anyone inside the agency (PROG-239). */
 export async function onAbsence(ctx: Ctx, r: RecordRow): Promise<void> {
