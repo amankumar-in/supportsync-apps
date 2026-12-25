@@ -346,6 +346,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Stages of a case** (`modules/casework/care-rules.ts`): Outreach needs a care manager and any coverage answer; until then the case stays in Referral, one task asks, and work goes on.
   The first signed ECM service only suggests the benefit start (`benefit_start_suggested`); the care manager confirms the enrollment (`confirm_enrollment`), which sets date and status together and can correct the date. Nothing reported or billed reads the suggestion. A decline with its reason, or a death, starts the closing.
   ECM and Complex Care Management are never both open. An outreach attempt is never deleted.
+- **Allergies and medications entered twice** are told by one check (`modules/meds/safety.ts`, drug families in `drug-families.ts`). A new place that writes or gives a medication calls it: `goOn` or `assertMedicationsAccepted` when it is
+  written, `acknowledgeAllergies` when an order is signed, checked or given. A refusal is 409 `medication_warning`; `api()` shows the dialog and sends the reason again (`x-medication-reason`). No screen builds its own.
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.

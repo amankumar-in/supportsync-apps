@@ -11,6 +11,7 @@ import { getRecord, listRecords, picklistOptions } from '../platform/engine.js';
 import type { RecordRow } from '../platform/types.js';
 import { listSteps } from '../modules/compliance/flow.js';
 import { continuedMatches, RESTRICTED_MATCH } from '../modules/meds/chart-check.js';
+import { allergyLine, allergyWarnings } from '../modules/meds/safety.js';
 import * as orders from '../modules/meds/clinical-orders.js';
 import * as doses from '../modules/meds/doses.js';
 import * as med from '../modules/meds/med-orders.js';
@@ -69,7 +70,7 @@ export async function medRoutes(app: FastifyInstance) {
   app.get('/api/meds/form', async (request) => {
     const ctx = await requireMember(request); const q = z.object({ member_id: uuid.optional() }).parse(request.query); const s = await medSettings(ctx.agency.id); const A = ctx.agency.id;
     if (q.member_id) await getRecord(ctx, 'member', q.member_id);
-    return { settings: s, prescribers: await people(A, 'orders.sign'), staff: await people(A, 'meds.give'), programs: await query(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null order by name`, [A, s.programs]),
+    return { settings: s, allergies: q.member_id ? await allergyLine(ctx, q.member_id) : null, prescribers: await people(A, 'orders.sign'), staff: await people(A, 'meds.give'), programs: await query(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null order by name`, [A, s.programs]),
       in_program: q.member_id ? (await query<{ program_id: string }>(`select program_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and closed_on is null and stage <> 'closed'`, [A, q.member_id])).map((r) => r.program_id) : [],
       medications: q.member_id && ctx.can('medication.view') ? (await listRecords(ctx, 'medication', { filters: [{ field: 'member_id', op: 'eq', value: q.member_id }, { field: 'status', op: 'in', value: ['active', 'on_hold'] }], pageSize: 200 })).records.filter((m) => ctx.can('phi.sensitive') || m.sensitive !== true) : [] };
   });
@@ -84,12 +85,15 @@ export async function medRoutes(app: FastifyInstance) {
   app.get('/api/meds/orders/:id', async (request) => {
     const ctx = await requireMember(request); const r = await getRecord(ctx, med.MED_ORDER, id(request), { audit: true }); const s = await medSettings(ctx.agency.id); const A = ctx.agency.id;
     const link = async (x: unknown) => (x ? (await query(`select id, number, status from o_med_order where agency_id = $1 and id = $2`, [A, x]))[0] ?? null : null);
-    return { record: r, continued: med.works(ctx) && ctx.can('med_order.create') ? (await continuedMatches(A, r.id)).map((m) => ({ text: RESTRICTED_MATCH, reason: m.reason })) : [], steps: med.works(ctx) ? await listSteps(ctx, med.medSteps, r as RecordRow, s) : [], can_change: med.works(ctx) && ctx.can('med_order.create') && ['active', 'held'].includes(String(r.status)) && s.on, manages: ctx.can('meds.manage'), gives: ctx.can('meds.give'), replaces: await link(r.replaces_id), replaced_by: await link(r.replaced_by_id),
+    return { record: r, allergies: await allergyLine(ctx, String(r.member_id)), allergy_warnings: ['unsigned', 'unchecked', 'active', 'held'].includes(String(r.status)) ? (await allergyWarnings(ctx, String(r.member_id), String(r.name))).map((w) => w.text) : [], continued: med.works(ctx) && ctx.can('med_order.create') ? (await continuedMatches(A, r.id)).map((m) => ({ text: RESTRICTED_MATCH, reason: m.reason })) : [], steps: med.works(ctx) ? await listSteps(ctx, med.medSteps, r as RecordRow, s) : [], can_change: med.works(ctx) && ctx.can('med_order.create') && ['active', 'held'].includes(String(r.status)) && s.on, manages: ctx.can('meds.manage'), gives: ctx.can('meds.give'), replaces: await link(r.replaces_id), replaced_by: await link(r.replaced_by_id),
       doses: await query(`select ${doses.DOSE_COLUMNS}, d.corrected, d.correct_reason from o_med_dose d where d.agency_id = $1 and d.order_id = $2 and d.deleted_at is null order by d.at desc limit 200`, [A, r.id]),
       supplies: ctx.can('med_supply.view') ? await query(`select id, number, on_hand, unit, expires_on::text as expires_on, status from o_med_supply where agency_id = $1 and deleted_at is null and member_id = $2 and (order_id = $3 or lower(name) = lower($4)) order by created_at desc`, [A, r.member_id, r.id, r.name]) : [] };
   });
   app.post('/api/meds/orders/:id/steps/:step', async (request) => { const ctx = await requireMember(request); return med.runMedStep(ctx, id(request), (request.params as { step: string }).step, z.record(z.string(), z.unknown()).parse(request.body ?? {}), await medSettings(ctx.agency.id)); });
-  app.get('/api/meds/orders/:id/containers', async (request) => { const ctx = await requireMember(request); supply.gives(ctx); return { containers: await doses.containersFor(ctx, await getRecord(ctx, med.MED_ORDER, id(request))), staff: await people(ctx.agency.id, 'meds.give') }; });
+  app.get('/api/meds/orders/:id/containers', async (request) => {
+    const ctx = await requireMember(request); supply.gives(ctx); const o = await getRecord(ctx, med.MED_ORDER, id(request));
+    return { containers: await doses.containersFor(ctx, o), staff: await people(ctx.agency.id, 'meds.give'), allergies: await allergyLine(ctx, String(o.member_id)), allergy_warnings: (await allergyWarnings(ctx, String(o.member_id), String(o.name))).map((w) => w.text) };
+  });
 
   // ----- The monthly record -----
   app.get('/api/meds/record/:id', async (request) => { const ctx = await requireMember(request); const q = z.object({ month: month.optional() }).parse(request.query); return { ...(await record.marMonth(ctx, id(request), q.month ?? agencyToday(ctx).slice(0, 7))), can: { give: ctx.can('meds.give'), manage: ctx.can('meds.manage'), order: med.works(ctx) && ctx.can('med_order.create') } }; });
