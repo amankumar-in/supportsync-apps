@@ -1,6 +1,7 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
+import { APPEND_ONLY } from '../../../db/shared-tables.js';
 import { saveWorkforceSettings } from '../../workforce/settings.js';
 import { handOverLink } from '../../../auth/held-link.js';
 import { newCode } from '../../portal/recovery.js';
@@ -186,7 +187,8 @@ async function runResetDemo(agencyId: string, confirmName: string, operator: Ope
   if (!(agency.settings.platform as { kind?: string } | undefined)?.kind || !['demo', 'trial', 'practice'].includes(info.kind) || info.company) throw badRequest('Only a demo, trial or practice agency can be reset.');
   if (confirmName.trim() !== agency.name) throw badRequest('Type the agency’s name exactly as it is shown.');
   if (!agency.name.trim()) throw badRequest('Name is required.');
-  const [left] = await query<{ stuck: number }>(`select pc_clear_agency($1, $2) as stuck`, [agencyId, KEPT]);
+  // The application cannot delete from the logs it only adds to, so they stay with the agency like its audit trail.
+  const [left] = await query<{ stuck: number }>(`select pc_clear_agency($1, $2) as stuck`, [agencyId, [...KEPT, ...Object.keys(APPEND_ONLY)]]);
   const roles = await query<{ key: string; id: string }>(`select key, id from role where agency_id = $1`, [agencyId]);
   invalidateAgencySetup(agencyId);
   await seedDemo(agencyId, Object.fromEntries(roles.map((r) => [r.key, r.id])));
