@@ -16,14 +16,14 @@ import { area, bool, date, datetime, json, money, multi, num, pick, ref, tags, t
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // ----- Dropdown lists. Locked lists are ones the scheduling logic depends on; agencies edit the rest in Setup. -----
-list('session_state', 'Session', [c('member_arrived', 'Member arrived'), c('open', 'In session'), c('ended', 'Session ended'), c('draft_ready', 'Note draft ready')], true);
+list('session_state', 'Session', [c('member_arrived', 'Member arrived'), c('open', 'In progress'), c('ended', 'Session ended'), c('draft_ready', 'Note draft ready')], true);
 list('calendar_type', 'Calendar type', [c('personal', 'Personal'), c('team', 'Shared or team'), c('resource', 'Room or resource'), c('holiday', 'Holidays'), c('external', 'Subscribed (outside calendar)')], true);
 list('calendar_access', 'Agency access', [c('none', 'Nothing (only people it is shared with)'), c('free_busy', 'See only free or busy'), c('details', 'See event details'), c('edit', 'Make changes to events')], true);
 list('calendar_share_level', 'Sharing level', [c('free_busy', 'See only free or busy'), c('details', 'See all event details'), c('edit', 'Make changes to events'), c('manage', 'Make changes and manage sharing')], true);
 list('schedule_resource_type', 'Resource type', [c('room', 'Room'), c('waiting_area', 'Waiting area'), c('location', 'Other place members wait or are seen'), c('vehicle', 'Vehicle'), c('equipment', 'Equipment')]);
 list('event_kind', 'Entry type', [c('appointment', 'Appointment', 'blue'), c('event', 'Event or meeting', 'cyan'), c('out_of_office', 'Out of office', 'default'), c('focus_time', 'Focus time', 'purple'), c('blocked', 'Blocked time', 'default')], true);
 list('appointment_status', 'Appointment status', [
-  c('requested', 'Requested', 'gold'), c('scheduled', 'Scheduled', 'blue'), c('confirmed', 'Confirmed', 'cyan'), c('checked_in', 'Checked in', 'geekblue'), c('in_session', 'In session', 'purple'),
+  c('requested', 'Requested', 'gold'), c('scheduled', 'Scheduled', 'blue'), c('confirmed', 'Confirmed', 'cyan'), c('checked_in', 'Checked in', 'geekblue'), c('in_session', 'In progress', 'purple'),
   c('completed', 'Completed', 'green', true), c('no_show', 'No-show', 'red', true), c('cancelled_by_member', 'Canceled by member', 'default', true), c('cancelled_by_agency', 'Canceled by agency', 'default', true), c('rescheduled', 'Rescheduled', 'orange', true),
 ], true);
 /** Filled from the calendar settings of the agency (`buildSetup` in platform/engine.ts). */
