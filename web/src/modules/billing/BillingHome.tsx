@@ -13,7 +13,7 @@ import { EncountersTab } from './EncountersTab';
 import { RevenueTab } from './RevenueTab';
 import { AgeTag, DeadlineTag, LoadError, Money, money, NoAccess, paths, usePhone, usePickLabel } from './shared';
 
-interface Child { key: string; count: number; amount: number | null; oldest: string | null }
+interface Child { key: string; count: number; amount: number | null; oldest: string | null; reason?: string; /** One problem that holds many charges, with who puts it right. */ title?: string; owner?: string | null; staff?: string | null; payer?: string | null }
 interface Queue extends Child { stage: string; label: string; dueSoon: number; overdue: number; children?: Child[] }
 interface Row { id: string; key: string; stage: string; label: string; count: number; amount: number | null; oldest: string | null; dueSoon: number; overdue: number; to: string; under?: boolean; children?: Row[] }
 
@@ -42,7 +42,7 @@ export function BillingHome() {
 
 function Queues({ all, loading }: { all: Queue[]; loading: boolean }) {
   const pick = usePickLabel(); const phone = usePhone(); const amounts = all.some((q) => q.amount !== null);
-  const rows = all.map((q): Row => ({ ...q, id: q.key, to: LINKS[q.key] ?? paths.home, children: q.children?.length ? q.children.map((c): Row => ({ ...c, id: `${q.key}:${c.key}`, stage: q.stage, label: pick('hold_reason', c.key), dueSoon: 0, overdue: 0, to: `${paths.charges}?tab=held&hold=${c.key}`, under: true })) : undefined }));
+  const rows = all.map((q): Row => ({ ...q, id: q.key, to: LINKS[q.key] ?? paths.home, children: q.children?.length ? q.children.map((c): Row => ({ ...c, id: `${q.key}:${c.key}`, stage: q.stage, label: c.title ? `${c.title}${c.owner ? ` (${c.owner})` : ''}` : pick('hold_reason', c.reason ?? c.key), dueSoon: 0, overdue: 0, to: `${paths.charges}?tab=held&hold=${c.reason ?? c.key}${c.staff ? `&staff=${c.staff}` : ''}${c.title && c.payer ? `&payer=${c.payer}` : ''}`, under: true })) : undefined }));
   return (
     <DataTable<Row> rowKey="id" loading={loading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => r.to }} cards={['Items']} locale={{ emptyText: <Nothing title="No billing work is waiting" /> }} columns={[
       { title: 'Work queue', key: 'q', render: (_, r) => (r.under ? r.label : <b>{r.label}</b>) },

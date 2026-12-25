@@ -1,6 +1,8 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import '../modules/casework/case-facts.js';
+import '../modules/billing/authorization-units.js';
 import { holdersOf } from '../platform/by-role.js';
 import { taskOfCase, taskSeenSql } from '../modules/tasks/sensitive.js';
 import { HOLD_DAY_SQL } from '../platform/trainee-grants.js';
@@ -403,7 +405,9 @@ defineObject({
     bool('no_copay', 'No copay'), money('copay', 'Copay', { min: 0 }), money('deductible', 'Deductible', { min: 0 }), num('coinsurance_pct', 'Coinsurance (%)', { min: 0, max: 100 }), date('card_issue_date', 'Medi-Cal card issue date'), text('managed_care_plan', 'Managed care plan'),
     date('state_verified_on', 'State eligibility verified', { readOnly: true }), date('plan_verified_on', 'Plan enrollment verified', { readOnly: true }), json('payer_facts', 'Values from the payer', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
     date('part_a_start', 'Part A start'), date('part_a_end', 'Part A end'), date('part_b_start', 'Part B start'), date('part_b_end', 'Part B end'), text('advantage_plan', 'Medicare Advantage plan'), text('advantage_contract', 'Advantage contract number'), date('advantage_start', 'Advantage plan start'), date('advantage_end', 'Advantage plan end'), text('part_d_plan', 'Part D plan'), date('qmb_from', 'QMB from'), date('qmb_to', 'QMB to'), bool('medicare_secondary', 'Another payer is primary to Medicare'), json('msp_answers', 'Medicare Secondary Payer answers', { readOnly: true }), date('msp_answered_on', 'Medicare Secondary Payer questions answered', { readOnly: true }),
-    date('last_verified_on', 'Last verified date', { readOnly: true }), text('last_verified_result', 'Last verification result', { readOnly: true }), ref('last_check_id', 'Last eligibility check', 'eligibility_check', { readOnly: true }),
+    date('last_verified_on', 'Last verified date', { readOnly: true }), text('last_verified_result', 'Last verification result', { readOnly: true }),
+    // A verification from before the first check here (a prior system). It still proves its month when a later check has taken its place.
+    date('verified_before_on', 'Earlier verified date', { readOnly: true }), text('verified_before_result', 'Earlier verification result', { readOnly: true }), ref('last_check_id', 'Last eligibility check', 'eligibility_check', { readOnly: true }),
     text('rx_bin', 'Rx BIN', { maxLength: 6 }), text('rx_pcn', 'Rx PCN', { maxLength: 20 }), text('rx_group', 'Rx group', { maxLength: 20 }),
     ref('card_front_id', 'Card front', 'document', { readOnly: true }), ref('card_back_id', 'Card back', 'document', { readOnly: true }), date('card_taken_on', 'Card photo date', { readOnly: true }),
     pick('status', 'Status', 'active_status', { default: 'active' }), area('notes', 'Notes'),
@@ -416,7 +420,7 @@ defineObject({
     { key: 'subscriber', label: 'Subscriber', columns: 2, collapsed: true, fields: ['subscriber_name', 'subscriber_relationship', 'subscriber_date_of_birth', 'subscriber_sex', 'subscriber_phone', 'subscriber_address'] },
     { key: 'pharmacy', label: 'Pharmacy', columns: 3, collapsed: true, fields: ['rx_bin', 'rx_pcn', 'rx_group'] },
     { key: 'card', label: 'Insurance card', columns: 3, collapsed: true, fields: ['card_front_id', 'card_back_id', 'card_taken_on'] },
-    { key: 'verify', label: 'Verification', columns: 2, fields: ['last_verified_on', 'last_verified_result', 'last_check_id', 'imported_unverified', 'notes'] },
+    { key: 'verify', label: 'Verification', columns: 2, fields: ['last_verified_on', 'last_verified_result', 'last_check_id', 'verified_before_on', 'verified_before_result', 'imported_unverified', 'notes'] },
   ],
   related: [{ object: 'eligibility_check', field: 'coverage_id', label: 'Eligibility checks' }, { object: 'service_line', field: 'coverage_id', label: 'Charges' }, { object: 'claim', field: 'coverage_id' }],
   listColumns: ['member_id', 'payer_id', 'member_number_text', 'rank', 'effective_date', 'end_date', 'last_verified_on', 'last_verified_result', 'status'],
@@ -593,7 +597,7 @@ defineObject({
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('supervisor_id', 'Supervisor'),
     date('benefit_start_suggested', 'Suggested benefit start', { readOnly: true }), num('waitlist_priority', 'Waitlist priority', { min: 1, max: 100, readOnly: true }), date('waitlisted_on', 'Put on the waitlist', { readOnly: true }), date('assigned_on', 'Assignment date'), date('outreach_started_on', 'Outreach start date'), date('eligibility_verified_on', 'Eligibility verified date', { readOnly: true }), bool('hard_to_reach', 'Hard to reach', { }), num('outreach_in_person', 'In-person attempts', { readOnly: true }), num('outreach_attempts_required', 'Attempts required', { readOnly: true }), bool('outreach_minimum_met', 'Outreach minimum met', { readOnly: true }), date('enrolled_on', 'Enrollment date'), date('benefit_start', 'Benefit start date'), date('benefit_end', 'Benefit end date'),
     date('assessment_due', 'Assessment due date'), date('assessment_done', 'Assessment completion date'), date('care_plan_due', 'Care plan due date'), date('care_plan_done', 'Care plan completion date'),
-    date('last_contact_on', 'Last contact date', { readOnly: true }), date('next_contact_due', 'Next contact due date'), num('outreach_attempts', 'Outreach attempts', { readOnly: true, default: 0 }),
+    date('last_contact_on', 'Last contact date', { readOnly: true }), /** Days that a person or an import put, beside what follows from the records (modules/casework/case-facts.ts). */ date('prior_contact_on', 'Last contact in prior system'), date('next_contact_set', 'Next contact chosen by staff', { readOnly: true }), date('assessment_set', 'Assessment completion entered by staff', { readOnly: true }), date('care_plan_set', 'Care plan completion entered by staff', { readOnly: true }), date('outreach_started_set', 'Outreach start entered by staff', { readOnly: true }), date('next_contact_due', 'Next contact due date'), num('outreach_attempts', 'Outreach attempts', { readOnly: true, default: 0 }),
     date('closing_started_on', 'Closing start date'), date('closed_on', 'Closure date'), pick('closure_reason', 'Closure reason', 'closure_reason'), pick('disposition', 'Disposition', 'episode_disposition'), area('closure_notes', 'Closure notes'), user('closure_approved_by', 'Closure approved by'),
     // What the plan's return files ask for and nothing else on the case says (modules/exchange/outbound.ts).
     pick('not_enrolled_reason', 'Not enrolled because', 'not_enrolled_reason'), pick('cs_discontinue_code', 'Community Supports discontinuation reason', 'cs_discontinue'), pick('tr_household_code', 'Transitional Rent household', 'tr_household'), pick('tr_pof_code', 'Transitional Rent population of focus', 'tr_pof'),
@@ -783,14 +787,6 @@ defineObject({
     },
     // What was tried stays on record, also when it failed. A mistake is corrected with a new entry that names it.
     beforeDelete: () => { throw badRequest('An outreach attempt is never deleted. Record a correction instead.'); },
-    afterSave: async (ctx, saved, existing) => {
-      if (existing) return;
-      if (saved.episode_id && saved.method !== 'mass') {
-        await ctx.query(`update o_episode set outreach_attempts = coalesce(outreach_attempts, 0) + 1, last_contact_on = case when $2 then greatest(last_contact_on, $3::date) else last_contact_on end, outreach_started_on = coalesce(outreach_started_on, $3::date) where id = $1`, [
-          saved.episode_id, ['reached', 'reached_helper', 'booked'].includes(String(saved.outcome)), dayOfValue(await zoneOf(ctx.query, ctx.agencyId), saved.attempted_at),
-        ]);
-      }
-    },
   },
 });
 
@@ -854,12 +850,6 @@ defineObject({
         const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [program, ctx.agencyId]);
         if (!existing && (next.episode_id ?? null)) { const [e] = await ctx.query<Record<string, unknown>>(`select * from o_episode where id = $1 and agency_id = $2`, [next.episode_id, ctx.agencyId]); if (e) { const { serviceOfCase } = await import('../modules/programs/services.js'); const contract = await serviceOfCase(ctx.query, ctx.agencyId, e, String(start ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10)); if (!contract.ok) throw badRequest(`This authorization can’t be requested yet: ${contract.why}.`); } }
         if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw fieldError('units_authorized', 'Units approved is required for a Community Supports authorization.');
-      }
-      // Units used is prior use plus counted charges; keep it in step when the prior figure is entered or changed.
-      if (next.units_used_prior !== undefined) {
-        const prior = Number(next.units_used_prior ?? 0);
-        const before = Number(existing?.units_used_prior ?? 0);
-        next.units_used = Math.round((Number(existing?.units_used ?? 0) - before + prior) * 100) / 100;
       }
     },
     beforeDelete: async (ctx, existing) => {

@@ -1,5 +1,6 @@
 // What a form allows, apart from its questions: who may still send one in, what is carried over, who is told, and when it comes round again.
 // These are settings of the form, not of a version, so that changing them needs no new publication.
+import { usDays } from '../../lib/words.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { badRequest } from '../../lib/errors.js';
@@ -23,8 +24,8 @@ export const rulesOf = (form: object): FormRules => ((form as { rules?: unknown 
 
 /** Why no new response may be started, or null. */
 export async function closedReason(agencyId: string, formId: string, rules: FormRules, memberId: string, today: string): Promise<string | null> {
-  if (rules.opensOn && today < rules.opensOn) return `This form opens on ${rules.opensOn}.`;
-  if (rules.closesOn && today > rules.closesOn) return `This form closed on ${rules.closesOn}.`;
+  if (rules.opensOn && today < rules.opensOn) return `This form opens on ${usDays(rules.opensOn)}.`;
+  if (rules.closesOn && today > rules.closesOn) return `This form closed on ${usDays(rules.closesOn)}.`;
   if (!rules.cap && !rules.onePerMember) return null;
   const [n] = await query<{ all: number; mine: number }>(`select count(*)::int as all, count(*) filter (where member_id = $3)::int as mine from o_form_response where agency_id = $1 and form_id = $2 and deleted_at is null`, [agencyId, formId, memberId]);
   if (rules.onePerMember && n!.mine > 0) return 'This member already has this form. Each member can have it only once.';

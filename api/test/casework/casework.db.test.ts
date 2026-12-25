@@ -100,7 +100,8 @@ describe.skipIf(!url)('case engine', () => {
     expect((await get('episode', episodeId)).stage).toBe('outreach');
     expect(await get('episode', episodeId)).toMatchObject({ stage: 'outreach', benefit_start: null, benefit_start_suggested: '2027-03-05' });
     await engine.createRecord(admin, 'consent', { member_id: member.id, type: 'ascmi_ab133', declined: true, declined_on: '2027-03-04' }, { system: true });
-    const confirm = () => db.query<{ status: string }>(`select status from o_task where episode_id = $1 and source_key = $2`, [episodeId, `episode:${episodeId}:enroll`]);
+    // The workflow of the case asks for the same step: the two are one task.
+    const confirm = () => db.query<{ status: string }>(`select status from o_task where episode_id = $1 and (source_key = $2 or source_key like 'wf:%:d_enroll')`, [episodeId, `episode:${episodeId}:enroll`]);
     expect((await confirm()).map((t) => t.status)).toEqual(['open']);
     const { runAction } = await import('../../src/platform/actions.js');
     await expect(runAction(admin, 'confirm_enrollment', { episode_id: episodeId, on: '2027-12-01' })).rejects.toThrow(/future/);
@@ -109,7 +110,7 @@ describe.skipIf(!url)('case engine', () => {
     await runAction(admin, 'confirm_enrollment', { episode_id: episodeId });
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     expect((await confirm()).map((t) => t.status)).toEqual(['done']);
-    expect(await db.query(`select 1 from o_task where episode_id = $1 and source_key = $2`, [episodeId, `episode:${episodeId}:ascmi`])).toHaveLength(0);
+    expect(await db.query(`select 1 from o_task where episode_id = $1 and source_key = $2`, [episodeId, `consent_offer:${member.id}`])).toHaveLength(0);
     expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-05', benefit_start: '2027-03-05', last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
     await expect.poll(async () => (await get('member', member.id)).status).toBe('active'); // a listener, after the save
     // The member page's case overview (CM-S06) shows the stage, the consent choice and the authorization.
@@ -132,9 +133,12 @@ describe.skipIf(!url)('case engine', () => {
     const [reason] = (await engine.agencyPicklists(admin.agency.id)).find((l) => l.key === 'closure_reason')!.options;
     // A person cannot close a case from the record form: the closing screen does it, with its reasons and handoff.
     await expect(engine.updateRecord(admin, 'episode', episodeId, { stage: 'closed', closure_reason: reason!.value })).rejects.toThrow(/Close this case/);
+    // The case closes after the enrollment of March 5: what came last decides whether the member is active.
+    clock.setClockOffset(new Date('2027-03-06T18:00:00Z').getTime() - Date.now());
     await engine.updateRecord(admin, 'episode', episodeId, { stage: 'closed', closure_reason: reason!.value }, { system: true });
-    expect((await get('episode', episodeId)).closed_on).toBe('2027-03-01');
+    expect((await get('episode', episodeId)).closed_on).toBe('2027-03-06');
     expect((await get('member', member.id)).status).toBe('inactive');
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
 
     // The activity panel rolls up what happened on related records, for the case and for the member. Every source is
     // read against a database built from the definitions alone, so a column that is not there fails here, not on a screen.

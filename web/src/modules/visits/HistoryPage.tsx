@@ -18,15 +18,17 @@ const FILTERS = ['staff', 'outcome', 'note', 'from', 'to'] as const; type Filter
 const NOTES = [{ value: 'none', label: 'Not started' }, { value: 'draft', label: 'Draft' }, { value: 'signed', label: 'Signed' }];
 const outcomeTag = (s: Session) => (s.outcome_label ? <Status tone={s.outcome === 'completed' ? 'good' : s.outcome === 'no_show' || s.outcome === 'technical_failure' ? 'bad' : 'none'}>{s.outcome_label}</Status> : s.status === 'ended' ? <Status tone="warn">Outcome not set</Status> : s.status === 'open' ? <Status tone="info">In progress</Status> : <Status tone="none">Not started</Status>);
 
-export function SessionList({ memberId, compact, finish }: { memberId?: string; compact?: boolean; /** Only the person's own sessions that still need an outcome or a signed note. */ finish?: boolean }) {
+export function SessionList({ memberId, compact, finish, title }: { memberId?: string; compact?: boolean; /** Heading over the list; with one, nothing at all is shown while there are no sessions. */ title?: string; /** Only the person's own sessions that still need an outcome or a signed note. */ finish?: boolean }) {
   const [params, setParams] = useSearchParams(); const [text, setText] = useState(''); const [find, setFind] = useState(''); const [asking, setAsking] = useState(false); const plain = compact || finish;
   useEffect(() => { const t = window.setTimeout(() => setFind(text.trim()), 300); return () => window.clearTimeout(t); }, [text]);
   const chosen: Filters = plain ? {} : Object.fromEntries(FILTERS.map((k) => [k, params.get(k)]).filter(([, v]) => v)); const count = Object.keys(chosen).length;
   const set = (f: Filters) => { const next = new URLSearchParams(params); for (const k of FILTERS) { if (f[k]) next.set(k, f[k]); else next.delete(k); } setParams(next, { replace: true }); };
   const key = new URLSearchParams({ ...(finish ? { finish: '1' } : {}), ...(memberId ? { member: memberId } : {}), ...(find ? { q: find } : {}), ...chosen }).toString();
   const query = useQuery({ queryKey: ['visit-history', key], queryFn: () => getSessions(key), placeholderData: (old) => old }); const rows = query.data?.sessions ?? [];
+  if (title && !query.error && !rows.length) return null;
   return (
     <>
+      {title && <h2 className="vv-title">{title}</h2>}
       {!plain && (
         <div className="vv-tools">
           <Input allowClear className="ss-list-search" prefix={<Icon name="search" />} placeholder="Search member or appointment" aria-label="Search sessions" value={text} onChange={(e) => setText(e.target.value)} />

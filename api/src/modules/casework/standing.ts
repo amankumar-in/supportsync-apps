@@ -14,11 +14,10 @@ export const isMemberContact = (note: Record<string, unknown>): boolean =>
 export const lastSignedContactSql = (e: string): string => `(select max(lc.service_date) from o_note lc where lc.agency_id = ${e}.agency_id and lc.episode_id = ${e}.id and ${memberContactSql('lc')})`;
 /**
  * “Last contact”, the same day on the Episodes list, the case page, supervision and My work: when a person last spoke with or saw the member.
- * That is an attempt that reached them, a signed note of a service they were part of, or a day on file from a prior system.
+ * That is an attempt that reached them, a signed note of a service they were part of, or a day on file from a prior system. The case keeps that day, worked out in case-facts.ts and nowhere else.
  */
-/** `stored` false leaves out the day kept on the case: a correction may have taken it back. */
-export const lastContactSql = (e: string, stored = true): string => (stored ? `greatest(${e}.last_contact_on, ${provenContactSql(e)})` : provenContactSql(e));
-/** The same from the notes and attempts alone, without the day stored on the case: what is left when that day turns out to be wrong. */
+export const lastContactSql = (e: string): string => `${e}.last_contact_on`;
+/** The same from the notes and attempts themselves. Only case-facts.ts asks this; everything else reads the day on the case. */
 export const provenContactSql = (e: string): string => `greatest(${lastSignedContactSql(e)}, (select max(agency_day(ra.agency_id, ra.attempted_at)) from o_outreach_attempt ra
   where ra.agency_id = ${e}.agency_id and ra.episode_id = ${e}.id and ra.deleted_at is null and ra.outcome in ('reached', 'reached_helper', 'booked') and not exists (select 1 from o_outreach_attempt rc where rc.corrects_id = ra.id and rc.deleted_at is null)))`;
 /** How many signed contacts a case had between two days. */

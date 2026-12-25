@@ -679,3 +679,18 @@
 .cal-qr p { margin: 0; font-size: 18px; }
 
 .cal-notice { margin: 0 0 var(--ss-16); padding: var(--ss-12) var(--ss-16); white-space: pre-wrap; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
+/* The day sheet's controls. Wide: one row as before. On a phone (after Jobber's schedule): what is done with the day stands as plain signs beside the title, the day on one line, whose day on the next. */
+.calf-day, .calf-whose, .calf-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
+@media (max-width: 600px) {
+  .cal-subpage-head:has(.calf-do) { position: relative; }
+  .cal-subpage-head:has(.calf-do) .cal-subpage-title > .ant-typography-secondary { display: none; }
+  .cal-subpage-head:has(.calf-do) > .ant-space { display: grid; width: 100%; }
+  .calf-day, .calf-whose { flex-wrap: nowrap; }
+  .calf-day > :last-child, .calf-whose > .ant-select { flex: 1 1 0; min-width: 0; }
+  .calf-do { position: absolute; inset: 0 0 auto auto; flex-wrap: nowrap; gap: 0; }
+  .calf-do > .ant-btn { width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-color: transparent; background: none; box-shadow: none; }
+  .calf-do > .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .calf-toolbar { display: flex; flex-wrap: nowrap; width: 100%; }
+  .calf-toolbar > .ant-space-item:first-child { flex: 1 1 0; min-width: 0; }
+  .calf-search.ant-input-search { width: 100%; }
+}

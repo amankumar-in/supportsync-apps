@@ -41,9 +41,14 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
 /** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */
-export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string>; /** Looked at seldom: its parts open from the menu of the head, and it has no tab until one is open. */ menu?: boolean; /** Its first part is the page itself, without a box; the others follow it closed. */ lead?: boolean }
+export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string>; /** Looked at seldom: its parts open from the menu of the head, and it has no tab until one is open. */ menu?: boolean; /** Its first part is the page itself, without a box; the others follow it closed. */ lead?: boolean; /** Parts that stand in full on their tab (platform/TabParts.tsx): `titled` gets the part's name over it, `bare` has a title of its own. The others show in short form, or as a line that opens them. */ open?: Record<string, 'titled' | 'bare'> }
 const recordLayouts = new Map<string, RecordGroup[]>();
 export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
+/** A part of a record's tab in short form: its newest rows, one action and the way to all of it (`all`). */
+export type PartGlance = ComponentType<{ record: import('../lib/types').RecordRow; all: string }>;
+const glances = new Map<string, PartGlance>();
+export const registerPartGlance = (object: string, part: string, glance: PartGlance) => { glances.set(`${object}:${part}`, glance); };
+export const partGlance = (object: string, part: string) => glances.get(`${object}:${part}`);
 /** A button inside one section of a record's form, such as “Copy from member” (ELIG-002). It reads and fills the form's fields. */
 export type SectionAction = (form: FormInstance) => ReactNode;
 const sectionActions = new Map<string, SectionAction>();

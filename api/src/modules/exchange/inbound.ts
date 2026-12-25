@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { claim, release } from './sftp.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { assertPlanFilesOpen } from './send.js';
-import { differs, type Proposal } from './proposals.js';
+import { differs, keepProposal, type Proposal } from './proposals.js';
 import { openChange } from '../eligibility/reviews.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -494,7 +494,7 @@ async function proposeChange(a: ApplyContext, id: string, p: Proposal, result: R
   const facts = (x: unknown) => { const { file_id: _f, file: _n, row: _r, ...rest } = (x ?? {}) as Proposal; return JSON.stringify(rest); };
   if (current.status !== 'proposed' && (!differs(current, p).length || facts(current.proposal_dismissed) === facts(p))) { if (current.proposal) await updateRecord(a.ctx, 'authorization', id, { proposal: null }, { system: true, reason: a.reason }); return false; }
   if (facts(current.proposal) === facts(p)) return false;
-  await updateRecord(a.ctx, 'authorization', id, { proposal: p, ...(current.status === 'proposed' ? { plan_reference: p.plan_reference, start_date: p.start_date, end_date: p.end_date, decision_on: p.decision_on } : {}) }, { system: true, reason: a.reason });
+  await keepProposal(a.ctx, current, p, a.reason);
   result.authorizationsUpdated = (result.authorizationsUpdated ?? 0) + 1; if (result.action === 'unchanged') result.action = 'updated'; return true;
 }
 

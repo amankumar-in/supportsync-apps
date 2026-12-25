@@ -8,7 +8,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
-import { formatDate } from '../../../lib/format';
+import { formatDate, formatMoney } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { RecordForm } from '../../../platform/RecordForm';
 import { LogContact, Rosters } from './Enrollment';
@@ -33,8 +33,11 @@ interface Screening {
 }
 interface Enrollments {
   today: string; counts: { pending: number; active: number; follow_up_overdue: number; renewals_due: number }; medianTurnaroundDays: number | null; byPayer: Array<{ payer: string; pending: number; approved: number }>;
-  list: Array<{ id: string; number: string | null; kind: string; user_id: string | null; person: string | null; payer: string | null; status: string; submitted_date: string | null; effective_date: string | null; end_date: string | null; follow_up_date: string | null; provider_number: string | null; active_today: boolean; days_pending: number | null; follow_up_overdue: boolean; renewal: { label: string; status: string } }>;
+  list: Array<{ id: string; number: string | null; kind: string; user_id: string | null; person: string | null; payer: string | null; status: string; submitted_date: string | null; effective_date: string | null; end_date: string | null; follow_up_date: string | null; provider_number: string | null; active_today: boolean; days_pending: number | null; follow_up_overdue: boolean; renewal: { label: string; status: string }; waiting: Waiting | null }>;
+  /** Charges that wait for an enrollment nobody has entered yet. */ missing: Waiting[];
 }
+/** What waits for an enrollment (api modules/billing/blockers.ts). */
+interface Waiting { user_id: string | null; person: string | null; payer_id: string | null; payer: string | null; owner: string | null; charges: number; amount: number | null; oldest: string }
 
 const fail = (message: { error: (text: string) => unknown }, e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -227,30 +230,33 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
   if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = data.data;
   const SHOWS: Array<[string, string, (e: Enrollments['list'][number]) => boolean]> = [
-    ['open', 'Pending', (e) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(e.status)], ['late', 'Follow-up overdue', (e) => e.follow_up_overdue], ['active', 'Active', (e) => e.active_today],
+    ['open', 'Pending', (e) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(e.status)], ['waiting', 'Charges on hold', (e) => Boolean(e.waiting)], ['late', 'Follow-up overdue', (e) => e.follow_up_overdue], ['active', 'Active', (e) => e.active_today],
     ['renew', 'Renewals due', (e) => !['current', 'no_expiry'].includes(e.renewal.status)], ['suspended', 'Suspended', (e) => e.status === 'suspended'], ['denied', 'Denied', (e) => e.status === 'denied'], ['ended', 'Ended', (e) => e.status === 'ended'], ['all', 'All', () => true],
   ];
-  const rows = d.list.filter(SHOWS.find(([key]) => key === status)![2]);
+  const rows: Enrollments['list'] = d.list.filter(SHOWS.find(([key]) => key === status)![2]); const asked = (e: { id: string; user_id: string | null }) => (e.id.startsWith('none:') ? `/workforce/staff/${e.user_id}?tab=credentials` : `/o/payer_enrollment/${e.id}`);
+  // Charges wait for an enrollment that is not on file: it stands with the pending ones.
+  if (['open', 'all', 'waiting'].includes(status)) rows.unshift(...d.missing.map((w) => ({ id: `none:${w.user_id}:${w.payer_id}`, number: null, kind: 'individual', user_id: w.user_id, person: w.person, payer: w.payer, status: 'not_started', submitted_date: null, effective_date: null, end_date: null, follow_up_date: null, provider_number: null, active_today: false, days_pending: null, follow_up_overdue: false, renewal: { label: '', status: 'no_expiry' }, waiting: w })));
   const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', denied: 'red', suspended: 'red', submitted: 'blue', in_process: 'gold', waitlisted: 'gold' };
   return (
     <div className="wf-stack">
       <div className="wf-filters">
-        <Select aria-label="Status" value={status} onChange={setStatus} options={SHOWS.map(([value, label, has]) => ({ value, label: `${label} (${d.list.filter(has).length})` }))} popupMatchSelectWidth={false} />
+        <Select aria-label="Status" value={status} onChange={setStatus} options={SHOWS.map(([value, label, has]) => ({ value, label: `${label} (${d.list.filter(has).length + (['open', 'all', 'waiting'].includes(value) ? d.missing.length : 0)})` }))} popupMatchSelectWidth={false} />
         {d.medianTurnaroundDays != null && <span>Median {count(d.medianTurnaroundDays, 'day')} to a decision</span>}
         {manage && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add enrollment</Button>}
       </div>
-      <DataTable opens={{ to: (e) => `/o/payer_enrollment/${e.id}` }} size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: asked }} size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[
-          { title: 'Enrollment', key: 'n', render: (_, e) => <Link to={`/o/payer_enrollment/${e.id}`} className="ss-row-link">{e.number ?? 'Open'}</Link> },
+          { title: 'Enrollment', key: 'n', render: (_, e) => <Link to={asked(e)} className="ss-row-link">{e.number ?? 'Not entered'}</Link> },
           { title: 'Provider', key: 'p', sorter: (a, b) => String(a.person ?? '').localeCompare(String(b.person ?? '')), render: (_, e) => (e.user_id ? <Link to={`/workforce/staff/${e.user_id}?tab=credentials`}>{e.person}</Link> : 'Agency') },
           { title: 'Payer', dataIndex: 'payer', sorter: (a, b) => String(a.payer ?? '').localeCompare(String(b.payer ?? '')) },
           { title: 'Status', key: 's', render: (_, e) => <Status tone={toneOf(STATUS_COLOR[e.status])}>{pick('wf_enrollment_status', e.status)}</Status> },
+          { title: 'Charges on hold', key: 'w', sorter: (a, b) => (a.waiting?.charges ?? 0) - (b.waiting?.charges ?? 0), render: (_, e) => (e.waiting ? <>{count(e.waiting.charges, 'charge')}{e.waiting.amount !== null && <>, {formatMoney(e.waiting.amount)}</>}</> : '') },
           { title: 'Date submitted', key: 'sub', responsive: ['md'], render: (_, e) => (e.submitted_date ? <>{formatDate(e.submitted_date)}{e.days_pending != null ? <Typography.Text type="secondary"> · {count(e.days_pending, 'day')}</Typography.Text> : null}</> : '') },
           { title: 'Follow-up date', key: 'f', render: (_, e) => (e.follow_up_date ? <>{formatDate(e.follow_up_date)}{e.follow_up_overdue && <> <Status tone="bad">Overdue</Status></>}</> : '') },
           { title: 'Effective date', key: 'e', responsive: ['lg'], render: (_, e) => formatDate(e.effective_date) },
           { title: 'Provider number', dataIndex: 'provider_number', responsive: ['xl'] },
           { title: 'Renewal', key: 'r', responsive: ['lg'], render: (_, e) => (e.renewal.status === 'no_expiry' ? '' : e.renewal.label) },
-          ...(manage ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, e: Enrollments['list'][number]) => <LogContact enrollment={e} small /> }] : []),
+          ...(manage ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, e: Enrollments['list'][number]) => (e.id.startsWith('none:') ? null : <LogContact enrollment={e} small />) }] : []),
         ]} />
       {d.byPayer.length > 0 && (
         <section aria-label="By payer">

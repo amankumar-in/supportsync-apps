@@ -2,6 +2,8 @@
 // its onboarding; and the sales team's requests from an opportunity.
 import { endOperator } from '../end-operator.js';
 import { secondStepLacks, twoStepRule } from '../two-step.js';
+import { papersOf, papersProblem } from '../support-access.js';
+import { onlyManager } from '../operator-papers.js';
 import { worksHere } from '../../../auth/devices.js';
 import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
@@ -14,7 +16,7 @@ import { across } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { assertCan, requireMember } from '../../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../../lib/errors.js';
+import { badRequest, forbidden, HttpError, needs, notFound } from '../../../lib/errors.js';
 import { getRecord } from '../../../platform/engine.js';
 import { assertAgencyScope, consoleAudit, OPERATOR_KEYS, requireOperator, verifyConsoleAudit, type Operator } from '../access.js';
 import { MODULE_CATALOG } from '../entitlements.js';
@@ -28,6 +30,7 @@ import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
 import { changeTenant, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
 import { closeRequest, listRequests, openRequest } from './requests.js';
+import { saleFacts } from './sale-facts.js';
 import { every, type Job } from '../../../lib/jobs.js';
 
 type P = { Params: Record<string, string> };
@@ -45,7 +48,8 @@ export async function tenantRoutes(app: FastifyInstance) {
     const o = await requireOperator(request, undefined, { beforeTwoStep: true });
     const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off, /** A passkey is offered to somebody with a place in an agency. */ passkeys: await worksHere(o.user.id) };
     const company = await companyAgency();
-    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, company: company ? { id: company.id, slug: company.slug } : null };
+    const beforeReal = { papers: papersProblem(await papersOf(o.user.id), dayIn(DEFAULT_ZONE, now())), ownPapers: await onlyManager(o.user.id), twoStep: await secondStepLacks(o.user.id, request.staff?.sessionId, true) };
+    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, beforeReal, company: company ? { id: company.id, slug: company.slug } : null };
   });
   app.get('/api/console/options', async (request) => {
     const o = await requireOperator(request);
@@ -61,9 +65,14 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (o.scopeAgencyId) throw forbidden('Your Operator account is limited to one agency.');
     const body = z.object({
       name: z.string().max(120), slug: z.string().max(60), kind, legalName: z.string().max(200).nullish(), npi: z.string().max(10).nullish(), timezone: z.string().max(60).nullish(), packageKey: z.string(), packageFrom: day.nullish(), packageTo: day.nullish(),
-      orderReference: z.string().max(200).nullish(), baaReference: z.string().max(200).nullish(), admin: z.object({ name: z.string().max(120), email: z.string().max(200) }).nullish(), cells: z.array(z.object({ planId: z.string(), program: z.string() })).max(60).optional(),
+      orderReference: z.string().max(200).nullish(), baaReference: z.string().max(200).nullish(), baaSignedOn: day.nullish(), admin: z.object({ name: z.string().max(120), email: z.string().max(200) }).nullish(), cells: z.array(z.object({ planId: z.string(), program: z.string() })).max(60).optional(),
       endsOn: day.nullish(), demoRecords: z.boolean().optional(), onboarding: z.boolean().optional(), targetOn: day.nullish(), requestId: z.uuid().nullish(), setupPackId: z.string().max(80).nullish(),
     }).parse(request.body);
+    // A real agency is made only by somebody who can go on working on it: afterwards the second step is asked for at once, and every step on it asks for the training and agreements on record.
+    if (body.kind === 'production') {
+      const lacks = await secondStepLacks(o.user.id, request.staff?.sessionId, true); if (lacks) throw new HttpError(403, 'two_step_needed', lacks);
+      const papers = papersProblem(await papersOf(o.user.id), dayIn(DEFAULT_ZONE, now())); if (papers) throw needs(papers, { to: '/console/operators', label: 'Open Operators' });
+    }
     reply.code(201);
     return provisionAgency(body, o);
   });
@@ -86,7 +95,11 @@ export async function tenantRoutes(app: FastifyInstance) {
   app.put<P>('/api/console/packages/:key', async (request) => savePackage(request.params.key!, packageBody.parse(request.body), await requireOperator(request, 'entitlements.edit')));
 
   // ---- requests from sales ----
-  app.get('/api/console/requests', async (request) => { await requireOperator(request, 'tenants.manage'); return { requests: await listRequests() }; });
+  app.get('/api/console/requests', async (request) => {
+    await requireOperator(request, 'tenants.manage');
+    // A won sale brings what is already on file, for the form of the new agency.
+    return { requests: await Promise.all((await listRequests()).map(async (r) => ({ ...r, sale: r.status === 'open' && r.kind === 'agency' && r.opportunity_id ? await saleFacts(r.opportunity_id) : null }))) };
+  });
   app.post<P>('/api/console/requests/:request/decline', async (request) => { await closeRequest(request.params.request!, { status: 'declined', note: z.object({ reason: z.string().max(1000) }).parse(request.body).reason }, await requireOperator(request, 'tenants.manage')); return { ok: true }; });
   app.get('/api/sales/requests', async (request) => {
     const ctx = await requireMember(request);
@@ -104,14 +117,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!platformInfo(ctx.agency).company) return { papers: [] };
     const id = z.uuid().parse((request.query as { opportunity?: string }).opportunity);
     await getRecord(ctx, 'opportunity', id);
-    const { SIGNED_PAPERS, signedPapers } = await import('../sales/company.js');
-    const signed = await signedPapers(ctx.agency.id, id);
-    const files = await query<{ category: string; document_id: string; name: string; request_id: string | null; status: string | null }>(
-      `select distinct on (d.category) d.category, d.id as document_id, d.name, r.id as request_id, r.status from doc_link l join o_document d on d.id = l.document_id and d.agency_id = l.agency_id and d.deleted_at is null and d.kind <> 'signed'
-         left join o_signature_request r on r.agency_id = l.agency_id and r.document_id = d.id and r.deleted_at is null and r.status <> 'voided'
-        where l.agency_id = $1 and l.object = 'opportunity' and l.record_id = $2 and d.category = any($3) order by d.category, (r.status = 'completed') desc nulls last, d.created_at desc, r.created_at desc`,
-      [ctx.agency.id, id, SIGNED_PAPERS.map(([c]) => c)]);
-    return { papers: SIGNED_PAPERS.map(([category]) => ({ category, signed: signed.has(category), file: files.find((f) => f.category === category) ?? null })) };
+    return { papers: await (await import('../sales/company.js')).salePapers(ctx.agency.id, id) };
   });
   // The onboarding project made when the sale was won (SCRM-237).
   app.get('/api/sales/onboarding-plan', async (request) => {
@@ -194,7 +200,8 @@ export async function tenantRoutes(app: FastifyInstance) {
   // ---- operators ----
   app.get('/api/console/operators', async (request) => {
     await requireOperator(request, 'operators.manage');
-    return { keys: OPERATOR_KEYS, operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
+    return { keys: OPERATOR_KEYS, ownPapers: await onlyManager((await requireOperator(request)).user.id), operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text, coalesce(o.papers_self, false) as papers_self,
+      (select coalesce(json_agg(json_build_object('id', f.id, 'kind', f.kind, 'name', f.name, 'added_by_name', f.added_by_name, 'added_at', f.added_at) order by f.added_at desc), '[]'::json) from pc_operator_paper f where f.user_id = a.user_id) as files from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
   });
   const operatorBody = z.object({ role: z.enum(['admin', 'operator']), title: z.string().max(120).nullish(), keys: z.array(z.enum(Object.keys(OPERATOR_KEYS) as [string, ...string[]])).max(40), scope_agency_id: z.uuid().nullish(), ends_on: day.nullish() });
   const saveOperator = async (userId: string, b: z.infer<typeof operatorBody>) => {

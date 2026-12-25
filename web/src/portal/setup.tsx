@@ -48,7 +48,7 @@ export function ForgotPage() {
   return (
     <Frame title={t.forgot}>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-      {sent ? <Alert type="success" showIcon title={t.resetSent} /> : <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { email: string })}><Form.Item name="email" label={t.email} rules={[{ required: true, type: 'email', message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item><Button type="primary" htmlType="submit" block loading={busy}>{t.resetSend}</Button></Form>}
+      {sent ? <Alert type="success" showIcon title={t.resetSent} /> : <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { email: string })}><Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="username" /></Form.Item><Button type="primary" htmlType="submit" block loading={busy}>{t.resetSend}</Button></Form>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.backToSignIn}</Link></Typography.Paragraph>
     </Frame>
   );
@@ -65,10 +65,10 @@ export function NewPasswordPage() {
       {done ? <Result status="success" title={t.resetDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /> : dead ? <Result status="info" title={t.resetDead} extra={<Link to="/my/forgot-password"><Button type="primary" size="large">{t.resetSend}</Button></Link>} /> : (
         <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { password: string; code?: string })}>
           {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-          <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: 12, max: 128, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item>
+          <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, message: t.passwordNeeded }, { min: 12, message: t.passwordShort(12) }, { max: 128, message: t.passwordLong }]}><Input.Password autoComplete="new-password" /></Form.Item>
           {proof.data?.code_needed && (
             <>
-              <Form.Item name="code" label={t.recoveryCode} extra={proof.data.can_text ? t.recoveryCodeWhy : t.recoveryCodeStaff} rules={[{ required: true, message: t.recoveryCode }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
+              <Form.Item name="code" label={t.recoveryCode} extra={proof.data.can_text ? t.recoveryCodeWhy : t.recoveryCodeStaff} rules={[{ required: true, message: t.codeNeeded }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
               {proof.data.can_text && <Button size="large" block className="pt-gate-alt" onClick={text}>{t.textMeCode}</Button>}
               {texted !== null && <Alert className="pt-alert" type={texted ? 'success' : 'warning'} showIcon title={texted ? t.codeSent : t.codeNotSent} />}
             </>
@@ -113,13 +113,13 @@ export function StartPage() {
     <Frame title={t.setUp} intro={t.setUpIntro} agency={state.data!.agency}>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       <Form layout="vertical" size="large" requiredMark={false} initialValues={{ spoken: lang === 'es' ? 'spanish' : 'english' }} onFinish={(values) => void submit(values)}>
-        {state.data!.needs_email && <Form.Item name="email" label={t.email} rules={[{ required: true, type: 'email', message: t.email }]}><Input type="email" autoComplete="email" /></Form.Item>}
-        {state.data!.needs_code && <Form.Item name="code" label={t.setupCode} extra={t.setupCodeWhy} rules={[{ required: true, pattern: /^\s*\d{6}\s*$/, message: t.setupCodeWhy }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>}
+        {state.data!.needs_email && <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="email" /></Form.Item>}
+        {state.data!.needs_code && <Form.Item name="code" label={t.setupCode} extra={t.setupCodeWhy} rules={[{ required: true, message: t.codeSix }, { pattern: /^\s*\d{6}\s*$/, message: t.codeSix }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>}
         {state.data!.needs_date_of_birth && <Form.Item name="dob" label={t.dob} extra={t.dobWhy} rules={[{ required: true, message: t.dobWrong }]}><BirthDate lang={lang} /></Form.Item>}
-        <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: state.data!.min_password, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item>
+        <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, message: t.passwordNeeded }, { min: state.data!.min_password, message: t.passwordShort(state.data!.min_password) }]}><Input.Password autoComplete="new-password" /></Form.Item>
         {state.data!.languages.length > 0 && <Form.Item name="spoken" label={t.callLanguage}><Select showSearch={{ optionFilterProp: 'label' }} options={state.data!.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} /></Form.Item>}
         {((lang === 'es' && state.data!.privacy_notice_es) || state.data!.privacy_notice) && <details className="pt-notice-more"><summary>{t.readNotice}</summary><p className="pt-notice">{(lang === 'es' && state.data!.privacy_notice_es) || state.data!.privacy_notice}</p></details>}
-        <Form.Item name="terms" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error(t.terms))) }]}><Checkbox>{t.terms}</Checkbox></Form.Item>
+        <Form.Item name="terms" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error(t.termsNeeded))) }]}><Checkbox>{t.terms}</Checkbox></Form.Item>
         <Button type="primary" htmlType="submit" block loading={busy}>{t.create}</Button>
       </Form>
       {asked ? <Alert className="pt-alert ss-gap-top" type="success" showIcon title={t.ratherTalkDone} />
@@ -212,7 +212,7 @@ export function SignInPage() {
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       {sentAgain && <Alert className="pt-alert" type="success" showIcon title={t.codeSent} />}
       <Form layout="vertical" requiredMark={false} onFinish={(v: { code: string }) => void enter(v)}>
-        <Form.Item name="code" label={t.recoveryCode} rules={[{ required: true, message: t.recoveryCode }]}><Input size="large" inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
+        <Form.Item name="code" label={t.recoveryCode} rules={[{ required: true, message: t.codeNeeded }]}><Input size="large" inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
         {coding > 0 && <Checkbox checked={remember} onChange={(x) => setRemember(x.target.checked)}>{t.rememberDevice(coding)}</Checkbox>}
         <Button type="primary" htmlType="submit" size="large" block loading={busy} className="pt-gate-alt">{t.signIn}</Button>
       </Form>
@@ -227,9 +227,9 @@ export function SignInPage() {
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       {leads && <Button type="primary" size="large" block className="ss-gap-bottom" loading={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
-        <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
+        <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="username" /></Form.Item>
         <div className="ss-auth-password">
-          <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
+          <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.passwordNeeded }]}><Input.Password autoComplete="current-password" /></Form.Item>
           <Link to="/my/forgot-password" className="ss-auth-forgot">{t.forgot}</Link>
         </div>
         <Button type={leads ? 'default' : 'primary'} htmlType="submit" block loading={busy}>{t.signIn}</Button>

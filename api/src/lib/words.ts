@@ -13,8 +13,8 @@ export const phoneText = (value: string | null | undefined): string => {
 export const usDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 /** The month of a stored day: January 2026. */
 export const usMonth = (iso: string) => new Date(`${iso.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-/** The same for every stored day inside a sentence. */
-export const usDays = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, usDay);
+/** The same for every stored day inside a sentence. A time, a number and the name of a file stay as they are. */
+export const usDays = (text: string) => text.replace(/(?<![\w-])\d{4}-\d{2}-\d{2}\b(?!T|-|\.\w)/g, usDay);
 
 const INTERNAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\([0-9a-f]{8}\)|(?:^|[\s(:“"])[a-z]+(?:_[a-z0-9]+)+(?=$|[\s):.,;”"])/;
 /** Whether a text for people holds an internal id or a stored code ("rate_not_set"). */

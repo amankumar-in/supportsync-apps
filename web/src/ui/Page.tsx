@@ -64,7 +64,7 @@ export function Head({ title: given, status, about, actions, back, photo, tab }:
  *  where they go into the menu too, so that a phone shows one main action. `folded` keeps them in the menu at every size. */
 export function MoreActions({ items, children, label = 'More actions', folded }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
   const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
-  const button = <Button icon={<Icon name="more" />} aria-label={label} />;
+  const button = <Button type="text" icon={<Icon name="more" />} aria-label={label} />;
   if (!folded && (!phone || !children)) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
   return <><Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{phone && children}{folded}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>{!phone && children}</>;
 }
