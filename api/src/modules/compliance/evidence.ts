@@ -1,7 +1,7 @@
 // The evidence of a privacy incident: the audit trail around it and the affected records as they stood, copied when the incident opens and kept
 // read-only with a fingerprint. Precedent: the evidence tab of a case in RLDatix and the preserved timeline of an incident in ServiceNow.
 import { withWords } from '../../platform/audit-words.js';
-import { readableChanges } from '../../platform/change-gate.js';
+import { readableChanges, readableTitles } from '../../platform/change-gate.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
@@ -69,7 +69,7 @@ export async function evidenceFile(ctx: Ctx, r: RecordRow, id: string): Promise<
   if (fingerprint(e.content) !== e.sha256) throw badRequest('This evidence has changed since it was saved. Contact SupportSync before you use it.');
   await logRead(ctx, 'privacy_incident', r, `Downloaded evidence taken ${new Date(e.taken_at).toISOString().slice(0, 10)} (${e.events} audit entries, ${e.versions} records)`);
   // The copy is kept whole; who reads it sees of each record and change what they may see on the record itself.
-  const events = await readableChanges(ctx, e.content.events as Array<Record<string, unknown> & { changes: unknown }>, (x) => ({ object: x.object as string | null, id: x.record_id as string | null }));
+  const events = await readableChanges(ctx, await readableTitles(ctx, e.content.events as Array<Record<string, unknown> & { changes: unknown }>), (x) => ({ object: x.object as string | null, id: x.record_id as string | null }));
   const versions = (await readableChanges(ctx, e.content.versions.map((x) => ({ ...x, changes: x.record })), (x) => ({ object: x.object, id: x.id }))).map((x) => ({ ...x, record: x.changes }));
   const lines = [
     csvLine(['Incident', r.number]), csvLine(['Taken', new Date(e.taken_at).toISOString(), e.taken_by_name]), csvLine(['Fingerprint (SHA-256)', e.sha256]), ...(e.cut ? [csvLine([`Only the newest ${MOST} audit entries were kept.`])] : []), '',
