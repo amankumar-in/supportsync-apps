@@ -43,8 +43,8 @@ export function BookingPagesPage() {
           columns={[
             { title: 'Name', dataIndex: 'name', render: (_, p) => <Space size={8}><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag>Off</Tag>}</Space> },
             { title: 'Link', dataIndex: 'url', render: (_, p) => <Space size={4}><a href={p.url} target="_blank" rel="noopener noreferrer">{new URL(p.url, window.location.origin).pathname}</a><Tooltip title="Copy link"><Button type="text" size="small" icon={<CopyOutlined />} aria-label={`Copy link to ${p.name}`} onClick={() => copy(p.url)} /></Tooltip></Space> },
-            { title: 'Appointment types', key: 'types', render: (_, p) => p.appointment_type_ids.map(typeName).join(', ') || (p.active ? <Tag color="error">Nothing to book</Tag> : 'None') },
-            { title: 'Staff', key: 'staff', render: (_, p) => p.staff_ids.length },
+            { title: 'Appointment types', key: 'types', render: (_, p) => (p.appointment_type_ids ?? []).map(typeName).join(', ') || (p.active ? <Tag color="error">Nothing to book</Tag> : 'None') },
+            { title: 'Staff', key: 'staff', render: (_, p) => (p.staff_ids ?? []).length },
             { title: 'Assignment', dataIndex: 'assignment', render: (v: string) => ASSIGNMENT[v] ?? v },
             { title: 'Booking', dataIndex: 'mode', render: (v: string) => (v === 'instant' ? 'Instant' : 'Approval required') },
             { title: '', key: 'more', width: 56, render: (_, p) => <Dropdown trigger={['click']} menu={{ items: [

@@ -1,5 +1,6 @@
 // When a time opens up (a cancellation, a reschedule, or a slot picked on the waitlist screen):
 // shows who on the waitlist fits, best match first, and lets staff offer the time or book it.
+import { formatDateTime } from '../../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Empty, List, Modal, Radio, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -20,7 +21,7 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
   const [picked, setPicked] = useState<string[]>([]);
   const [channel, setChannel] = useState<'sms' | 'email' | undefined>();
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Array<{ waitlist_entry_id: string; offered: boolean; channel?: string; reason?: string }> | null>(null);
+  const [outcome, setOutcome] = useState<Array<{ waitlist_entry_id: string; offered: boolean; channel?: string; reason?: string; send_after?: string | null }> | null>(null);
   const query = useQuery({
     queryKey: ['cal', 'waitlist', 'matches', slot], enabled: !matches && can('waitlist_entry.view'),
     queryFn: () => cal<{ matches: WaitlistMatch[] }>(`/api/calendar/waitlist/matches?${new URLSearchParams({ start: slot.start_at, end: slot.end_at, ...(slot.staff_id ? { staff_id: slot.staff_id } : {}), ...(slot.appointment_type_id ? { appointment_type_id: slot.appointment_type_id } : {}), ...(slot.site_id ? { site_id: slot.site_id } : {}) })}`),
@@ -30,7 +31,7 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
   const offer = async () => {
     setBusy(true);
     try {
-      const result = await cal<{ results: Array<{ waitlist_entry_id: string; offered: boolean; channel?: string; reason?: string }> }>('/api/calendar/waitlist/offer', { json: { entry_ids: picked, slot, channel } });
+      const result = await cal<{ results: Array<{ waitlist_entry_id: string; offered: boolean; channel?: string; reason?: string; send_after?: string | null }> }>('/api/calendar/waitlist/offer', { json: { entry_ids: picked, slot, channel } });
       setOutcome(result.results);
       refresh();
     } catch (error) { void message.error(errorText(error)); } finally { setBusy(false); }
@@ -61,7 +62,7 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
           size="small" dataSource={outcome}
           renderItem={(r) => {
             const entry = list.find((m) => m.id === r.waitlist_entry_id)?.entry;
-            return <List.Item><span>{entry?.member_name ?? 'Member'}: {r.offered ? `Offer sent by ${r.channel === 'sms' ? 'text' : 'email'}` : `Not sent. ${notSentText(r.reason)}`}</span></List.Item>;
+            return <List.Item><span>{entry?.member_name ?? 'Restricted'}: {r.offered ? (r.send_after && Date.parse(r.send_after) > Date.now() ? `Offer goes out by ${r.channel === 'sms' ? 'text' : 'email'} on ${formatDateTime(r.send_after)}` : `Offer sent by ${r.channel === 'sms' ? 'text' : 'email'}`) : `Not sent. ${notSentText(r.reason)}`}</span></List.Item>;
           }}
         />
       ) : query.isLoading ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title={errorText(query.error)} /> : !list.length ? (
@@ -76,8 +77,8 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
                 <List.Item actions={can('waitlist_entry.edit') ? [<Button key="book" size="small" loading={busy} onClick={() => void book(m.id)}>Book</Button>] : undefined}>
                   <Checkbox value={m.id} className="cal-offer-row">
                     <Space orientation="vertical" size={2}>
-                      <span><strong>{m.entry.member_name ?? 'Member'}</strong> {m.entry.urgency && m.entry.urgency !== 'normal' ? <Tag color={option('priority', m.entry.urgency)?.color ?? 'red'}>{option('priority', m.entry.urgency)?.label ?? m.entry.urgency}</Tag> : null}</span>
-                      <Typography.Text type="secondary">Waiting {m.entry.days_waiting} {m.entry.days_waiting === 1 ? 'day' : 'days'}{m.reasons.length ? ` · ${m.reasons.join(' · ')}` : ''}</Typography.Text>
+                      <span><strong>{m.entry.member_name ?? 'Restricted'}</strong> {m.entry.urgency && m.entry.urgency !== 'normal' ? <Tag color={option('priority', m.entry.urgency)?.color ?? 'red'}>{option('priority', m.entry.urgency)?.label ?? m.entry.urgency}</Tag> : null}</span>
+                      <Typography.Text type="secondary">Waiting {m.entry.days_waiting} {m.entry.days_waiting === 1 ? 'day' : 'days'}{m.reasons.filter((r) => !r.startsWith('Waiting ')).map((r) => ` · ${r}`)}</Typography.Text>
                     </Space>
                   </Checkbox>
                 </List.Item>
