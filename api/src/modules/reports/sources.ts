@@ -15,7 +15,7 @@ import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.j
 
 registerDdl(
   `create or replace view o_audit_entry with (security_invoker = true) as select ('00000000-0000-4000-8000-' || lpad(to_hex(id), 12, '0'))::uuid as id, agency_id, null::timestamptz as deleted_at, at as created_at, at as updated_at, user_id as created_by, user_id as owner_id, '{}'::jsonb as custom,
-     at, user_id, user_name, action, object as record_type, record_label, coalesce(member_id, case when object = 'member' and record_id ~ '^[0-9a-f-]{36}$' then record_id::uuid end) as member_id, summary, reason, (reason is not null) as reason_given, ip, coalesce(outcome, 'allowed') = 'refused' as refused, role_name from audit_log`,
+     at, user_id, user_name, action, object as record_type, record_label, coalesce(member_id, case when object = 'member' and record_id ~ '^[0-9a-f-]{36}$' then record_id::uuid end) as member_id, summary, reason, (reason is not null) as reason_given, ip, coalesce(outcome, 'allowed') = 'refused' as refused, role_name, record_id from audit_log`,
 );
 
 const field = (key: string, label: string, type: FieldDef['type'], more: Partial<FieldDef> = {}): FieldDef => ({ key, label, type, readOnly: true, ...more });

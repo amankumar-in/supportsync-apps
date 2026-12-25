@@ -12,7 +12,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { usDay } from '../../lib/words.js';
 import { conflict, fieldError, forbidden, ifMissing, notFound } from '../../lib/errors.js';
-import { readableChanges } from '../../platform/change-gate.js';
+import { readableChanges, readableTitles } from '../../platform/change-gate.js';
 import { cellWords, changeLines } from '../../platform/readable.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
@@ -182,7 +182,7 @@ export async function healthFiles(ctx: Ctx, members: string[], step: Step, only:
 }
 async function auditCsv(ctx: Ctx, step: Step): Promise<ExportFile> {
   await step('Audit log');
-  const rows = await readableChanges(ctx, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]), (r) => ({ object: r.object as string | null, id: r.record_id as string | null }));
+  const rows = await readableChanges(ctx, await readableTitles(ctx, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id])), (r) => ({ object: r.object as string | null, id: r.record_id as string | null }));
   // The changes in words, and beside them exactly what was stored: an auditor needs the record's own ID and values.
   const texts = await wordsOf(ctx.agency.id, rows); const said: string[] = []; for (let i = 0; i < rows.length; i += 1000) said.push(...(await changeLines(ctx, rows.slice(i, i + 1000).map((r) => ({ object: r.object as string | null, record_id: r.record_id as string | null, changes: r.changes as Record<string, unknown> | null })))).map(cellWords));
   return zipFile(ctx, 'audit-log.zip', 'Audit log', rows.length, [{ name: 'audit-log.csv', rows: rows.length, data: csv([...AUDIT_HEAD], rows.map((r, i) => [r.at, r.user_name, r.action, r.object, r.record_id, r.record_label, r.summary, r.reason, said[i], r.changes, r.ip])) },
