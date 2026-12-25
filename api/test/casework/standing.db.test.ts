@@ -90,7 +90,7 @@ describe.skipIf(!url)('where cases stand', () => {
     // Due this week; late now; done in time; done late; late since May; skipped.
     const steps: Array<[string, string, string | null]> = [['2026-06-25', 'available', null], ['2026-06-12', 'available', null], ['2026-06-10', 'done', '2026-06-10T20:00:00Z'], ['2026-06-10', 'done', '2026-06-12T20:00:00Z'], ['2026-05-10', 'blocked', null], ['2026-06-10', 'skipped', null]];
     for (const [i, [due, status, done]] of steps.entries()) await db.query(`insert into wf_step (agency_id, instance_id, step_key, phase_key, status, due_date, completed_at, deadline) values ($1, $2, $3, 'p', $4, $5, $6, '{"label":"ZZTEST","confirmed":true}')`, [supervisor.agency.id, run!.id, `zz${i}`, status, due, done]);
-    const d = await dashboard(supervisor, 'all'); expect(d.counts).toMatchObject({ formsReview: 1, formsReturned: 1, formsUnsent: 1, formsRejected: 1 }); expect(d.rejected).toEqual([{ cause: 'eligibility', n: 2 }]);
+    const d = await dashboard(supervisor, 'all'); expect(d.counts).toMatchObject({ formsReview: 1, formsReturned: 1, formsUnsent: 1, formsRejected: 1 }); expect(d.rejected).toEqual([{ cause: 'eligibility', n: 2, ids: [expect.any(String), expect.any(String)] }]);
     expect(d.clocks.find((c) => c.label === 'ZZTEST')).toMatchObject({ label: 'ZZTEST', confirmed: true, due: 1, overdue: 2, met: 1, missed: 2 });
   });
 
