@@ -252,6 +252,10 @@ export interface Completion {
   note?: string;
   event?: EventMatch;
   field?: ConditionGroup;
+  /** In a later round this stands in place of `field`: the denial that sent a request back does not finish the next request. */
+  fieldAgain?: ConditionGroup;
+  /** Its record finishes the step, and a person may say that it is done too, because the work can be sent another way. */
+  orByPerson?: boolean;
   /** Key of the form that must be signed. */
   form?: string;
   /** Key of an approval process: when a request for the record is decided, the step is answered with it. */
@@ -389,7 +393,7 @@ export interface WorkflowBody {
 
 const sourceLabelSchema = z.enum(sourceLabels);
 const branchSchema = z.object({ to: z.string(), label: z.string().max(120).optional(), kind: z.enum(['flow', 'loop_back', 'reference']), when: conditionGroupSchema.optional(), default: z.boolean().optional(), fresh: z.boolean().optional() });
-const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), note: z.string().max(400).optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
+const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), note: z.string().max(400).optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), fieldAgain: conditionGroupSchema.optional(), orByPerson: z.boolean().optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
 const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, numbers and underscores.').max(80);
 
 export const stepSchema = z.object({

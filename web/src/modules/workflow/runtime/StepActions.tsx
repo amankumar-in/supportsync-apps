@@ -15,7 +15,7 @@ import { isOpen, useWorkflowRefresh } from './common';
 
 type Kind = 'skip' | 'reopen' | 'reassign' | 'due' | 'override';
 /** A person finishes the step here. The others finish from the record that proves them. */
-export const canFinish = (step: StepView) => isOpen(step) && !step.informational && (step.completionMode === 'manual' || step.allowManual);
+export const canFinish = (step: StepView) => isOpen(step) && !step.informational && !step.byRecord && (step.completionMode === 'manual' || step.allowManual);
 const yesNo = [{ value: 1, label: 'Yes' }, { value: 0, label: 'No' }];
 
 /** The answer, the proof and the comment a step asks for. */

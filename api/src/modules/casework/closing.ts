@@ -97,12 +97,22 @@ async function episodeOf(ctx: Ctx, episodeId: string): Promise<RecordRow> {
 }
 
 /** Open work on the case: tasks, outgoing referrals, the inbound referral's loop, and member to-dos. */
+/** Tasks about the closing itself: its return by the supervisor, and the steps of a workflow that are worked on the closing page. The page asks for them, so they do not hold it. */
+async function ownTasks(ctx: Ctx, episodeId: string): Promise<Set<string>> {
+  const { loadVersion } = await import('../workflow/runtime.js');
+  const rows = await query<{ id: string; step_key: string | null; version_id: string | null }>(`select t.id, s.step_key, i.version_id from o_task t left join wf_step s on s.task_id = t.id and s.agency_id = t.agency_id left join wf_instance i on i.id = s.instance_id
+    where t.agency_id = $1 and t.episode_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') and (s.id is not null or t.source_key like 'closing-returned:%')`, [ctx.agency.id, episodeId]);
+  const own = new Set<string>();
+  for (const r of rows) { const open = r.version_id && r.step_key ? ((await loadVersion(r.version_id)).steps.get(r.step_key)?.guidance?.open as { path?: string } | undefined)?.path : null; if (!r.step_key || /^\/closing\/|kind=discontinuation/.test(open ?? '')) own.add(r.id); }
+  return own;
+}
+
 async function openWork(ctx: Ctx, episode: RecordRow) {
-  const tasks = await query<{ id: string; subject: string; due_date: string | null; assignee_id: string | null; assignee: string | null; status: string }>(
+  const own = await ownTasks(ctx, String(episode.id)); const tasks = (await query<{ id: string; subject: string; due_date: string | null; assignee_id: string | null; assignee: string | null; status: string }>(
     `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.assignee_id, u.name as assignee, t.status from o_task t left join "user" u on u.id = t.assignee_id
       where t.agency_id = $1 and t.deleted_at is null and t.episode_id = $2 and t.status not in ('done', 'cancelled')
         and not exists (select 1 from o_plan_form f where f.agency_id = t.agency_id and f.episode_id = t.episode_id and f.form_kind = 'discontinuation' and (t.source_key like 'plan_form:' || f.id || ':%' or t.source_key like 'form_hold:' || f.id || ':%')) -- the closing asks for these steps itself
-      order by t.due_date nulls last, t.created_at`, [ctx.agency.id, episode.id]);
+      order by t.due_date nulls last, t.created_at`, [ctx.agency.id, episode.id])).filter((t) => !own.has(t.id));
   const referrals = await query<{ id: string; number: string; service: string | null; organization: string | null; plan_tracked: boolean; loop_status: string | null }>(
     `select r.id, r.number, r.service, coalesce(o.name, r.organization_name) as organization, r.plan_tracked is true as plan_tracked, coalesce(r.loop_status, r.status) as loop_status from o_referral_out r left join o_organization o on o.id = r.organization_id
       where r.agency_id = $1 and r.deleted_at is null and r.member_id = $2 and r.closed_on is null order by r.created_at`, [ctx.agency.id, episode.member_id]);
@@ -396,7 +406,7 @@ export async function requestApproval(ctx: Ctx, id: string, reviewerId?: string 
   if (missing.length) throw badRequest(`Not ready for approval. Still to do: ${missing.join('; ')}.`);
   const member = await getRecord(ctx, 'member', row.member_id, { system: true });
   const reason = reasonByCode(row.dhcs_reason);
-  await openReview(ctx, { type: 'closure_request', object: 'case_closing', record_id: id, summary: `Close ${String(episode.number)} for ${String(member._name ?? '')}: ${reason?.label ?? ''}`.trim(), member_id: row.member_id, episode_id: row.episode_id, reviewer_id: reviewerId });
+  await openReview(ctx, { type: 'closure_request', object: 'case_closing', record_id: id, summary: `Close ${String(episode.number)} for ${String(member._name ?? '')}: ${reason?.label ?? ''}`.trim(), member_id: row.member_id, episode_id: row.episode_id, reviewer_id: reviewerId }); await closeTask(ctx, `closing-returned:${id}`);
   return set(ctx, id, { status: 'awaiting_approval', review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_by_name: null, reviewed_at: null, review_comment: null });
 }
 

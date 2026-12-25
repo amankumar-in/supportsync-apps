@@ -68,7 +68,7 @@ describe.skipIf(!url)('names and answers in running cases', () => {
     expect((await step(i, 'g_draft')).status).toBe('done'); expect(await step(i, 'g_rev')).toMatchObject({ status: 'available', iteration: 2 });
     clock.setClockOffset(new Date('2026-12-20T21:00:00Z').getTime() - Date.now());
     await engine.updateRecord(ctx, 'review_item', review.id, { status: 'approved' }, { system: true }); await runtime.idle();
-    expect(await step(i, 'g_rev')).toMatchObject({ status: 'done', outcome: 'Yes', note: expect.stringMatching(/^Answered from the records\. .*Approved/) });
+    expect(await step(i, 'g_rev')).toMatchObject({ status: 'done', outcome: 'Yes', note: expect.stringMatching(/^Review \(care plan\): Status, Approved/) });
   });
 
   it('an approval is asked of nobody who cannot open the case, and follows the review to another person', async () => {
@@ -111,12 +111,48 @@ describe.skipIf(!url)('names and answers in running cases', () => {
     expect(asked.status).toBe('available'); expect(await task(asked.task_id!)).toMatchObject({ subject: 'Decide whether the transition ends ECM', status: 'open', description: expect.stringContaining('Answer on the workflow: Yes or No.') });
     await answer(i, 'm_type', 'No'); expect(await step(i, 'm_type')).toMatchObject({ status: 'done', outcome: 'No', completed_via: 'manual' });
     const q = await person(); await make('transition_event', { ...q, type: 'hospital_admission', source: 'staff', ends_service: false }); const j = await start(q.episode_id, 'm_type');
-    expect(await step(j, 'm_type')).toMatchObject({ status: 'done', outcome: 'No', completed_via: 'record', note: 'Answered from the records. Hospital stay or transition: Ends ECM services, No.' });
+    expect(await step(j, 'm_type')).toMatchObject({ status: 'done', outcome: 'No', completed_via: 'record', note: 'Hospital stay or transition: Ends ECM services, No.' });
   });
 
   it('a record that says otherwise is not talked over', async () => {
     const p = await person(); const i = await start(p.episode_id, 'e_d1'); expect(await task((await step(i, 'e_d1')).task_id!)).toMatchObject({ subject: 'Record whether CenCal asks for more documents' });
     await answer(i, 'e_d1', 'No'); expect(await step(i, 'e_d1')).toMatchObject({ status: 'done', outcome: 'No' });
+  });
+
+  it('a denial asks one question: a new request takes the case back, an approval after an appeal goes on, and nothing ends by itself', async () => {
+    const p = await person(); const i = await start(p.episode_id, 'e_denrec'); const ask = (await step(i, 'e_denrec')).task_id!; expect(await task(ask)).toMatchObject({ subject: expect.stringMatching(/^Authorization denied: decide the next step with /), status: 'open' });
+    // The denial recorded on the authorization page asks for the same work: it joins the task that is there.
+    const auth = await make('authorization', { ...p, payer_id: plan, program_id: ecm, type: 'initial', status: 'denied', decision_on: '2026-12-19' }); await runtime.idle();
+    expect(await common.createTask(ctx, { subject: 'Authorization denied: decide the next step with the member', assignee_id: ctx.user.id, due_date: '2026-12-21', ...p, source: 'Authorization', source_key: `authorization:${auth.id}:denied` })).toBeTruthy();
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and episode_id = $2 and subject like 'Authorization denied%' and status = 'open'`, [ctx.agency.id, p.episode_id])).toHaveLength(1);
+    expect((await step(i, 'e_denrec')).status).toBe('available'); expect((await step(i, 'n_reason')).status).toBe('not_started');
+    await answer(i, 'e_denrec', 'Send a new request'); await runtime.idle();
+    // The old denial does not finish the new request.
+    expect(await step(i, 'e_req')).toMatchObject({ status: 'available', iteration: expect.any(Number) });
+    const q = await person(); const j = await start(q.episode_id, 'e_denrec'); const denied = await make('authorization', { ...q, payer_id: plan, program_id: ecm, type: 'initial', status: 'denied', decision_on: '2026-12-19' }); await runtime.idle();
+    await engine.updateRecord(ctx, 'authorization', denied.id, { status: 'approved', decision_on: '2026-12-20' }, { system: true }); await runtime.idle();
+    expect(await step(j, 'e_denrec')).toMatchObject({ status: 'done', outcome: 'The plan approved after all' }); expect((await step(j, 'e_rec')).status).toBe('done'); expect((await step(j, 'n_reason')).status).toBe('not_started');
+  });
+
+  it('an approval opens what waits for it, has no buttons that would be refused, and offers only reviewers who can open the case', async () => {
+    const { dateInZone } = await import('../../src/modules/workflow/calendar.js'); const view = (instance: string, key: string) => runtime.withInstance(instance, runtime.actorOf(ctx), async (run) => { await run.forView(); const s = run.step(key); return runtime.stepView(run, s.row, s.def, new Map(), dateInZone(clock.now(), 'America/Los_Angeles')); });
+    const p = await person(); const i = await start(p.episode_id, 'g_rev'); const before = await view(i, 'g_rev');
+    expect(before).toMatchObject({ byRecord: true, title: 'Send the care plan for approval' }); expect(before.open?.path).not.toContain('/care-plans/');
+    const cp = await make('care_plan', { ...p, status: 'draft', version: 1 }); await make('review_item', { ...p, type: 'care_plan', status: 'pending', summary: 'ZZTEST care plan', object: 'care_plan', record_id: cp.id, requested_by: ctx.user.id, reviewer_id: sam, requested_at: clock.now().toISOString() }); await runtime.idle();
+    const sent = await view(i, 'g_rev'); expect(sent.open).toEqual({ label: 'Open the care plan', path: `/care-plans/${cp.id}` }); expect(sent.title).toBe((await task((await step(i, 'g_rev')).task_id!)).subject);
+    const { reviewersFor } = await import('../../src/modules/clinical/review-work.js'); // Cleo may co-sign, but sees only their own cases.
+    await db.query(`update role set permissions = permissions || array['notes.cosign'] where agency_id = $1 and key = 'clinician'`, [ctx.agency.id]); const names = (list: Array<{ name: string }>) => list.map((r) => r.name);
+    expect(names(await reviewersFor(ctx, null))).toEqual(expect.arrayContaining(['Cleo Marsh', 'Sam Okafor'])); const may = names(await reviewersFor(ctx, p.episode_id)); expect(may).toContain('Sam Okafor'); expect(may).not.toContain('Cleo Marsh'); expect(may).not.toContain('Avery Quill');
+  });
+
+  it('a case of another plan reads that plan, not the one the workflow was written for', async () => {
+    const { planInWords, renamedNobody } = await import('../../src/modules/workflow/task-names.js');
+    expect(planInWords('CenCal Health decides. CenCal’s portal', 'CenCal Health', 'the health plan')).toBe('The health plan decides. The health plan’s portal'); expect(planInWords('CenCal’s public guide says weekly. Ask CenCal.', 'CenCal Health', 'the plan')).toBe('CenCal’s public guide says weekly. Ask the plan.'); expect(planInWords('Ask CenCal', 'CenCal Health', 'CenCal')).toBe('Ask CenCal');
+    expect(renamedNobody('No one is named as Signer yet, so this went to the supervisor.')).toBe('Nobody has the responsibility “Signer” yet, so this went to the supervisor.');
+    const other = String((await make('payer', { name: 'ZZTEST Valley Health Plan', short_name: 'Valley', type: 'medi_cal_mcp', status: 'active' })).id); const p = await person(); await engine.updateRecord(ctx, 'episode', p.episode_id, { payer_id: other }, { system: true });
+    const i = await start(p.episode_id, 'e_req'); const all = await runtime.withInstance(i, runtime.actorOf(ctx), (run) => runtime.progress(run, { name: 'ZZTEST', published_version: 1 }));
+    const left = JSON.stringify([all.phases, all.current.map((s) => [s.title, s.waitingFor, s.next])]).match(/.{60}CenCal(?!(?: Health)?(?:['’]s)? public).{40}/g); expect(left).toBeNull();
+    expect(JSON.stringify([all.phases, all.current.map((s) => [s.title, s.waitingFor, s.next])])).not.toMatch(/CenCal(?!(?: Health)?(?:['’]s)? public)/); const t = await task((await step(i, 'e_req')).task_id!); expect(`${t.subject} ${t.description}`).not.toMatch(/CenCal/);
   });
 
   it('workflows in use and open tasks get the names, and what the records now answer is closed with the reason, once', async () => {
@@ -140,7 +176,7 @@ describe.skipIf(!url)('names and answers in running cases', () => {
     expect((await step(draft, 'g_rev')).status).toBe('not_started'); expect(await task(early.id)).toMatchObject({ status: 'cancelled', cancel_reason: 'Nothing was sent for approval yet' });
     expect(await task(waits)).toMatchObject({ status: 'open', subject: 'Decide whether the transition ends ECM', description: expect.stringMatching(/^ZZTEST words\n\n.*Answer on the workflow: Yes or No\.$/) }); expect((await task(own)).subject).toBe('ZZTEST our own words');
     expect((await task(known)).status).toBe('done'); expect(await step(j, 'e_d1')).toMatchObject({ status: 'done', outcome: 'Yes: Form F' });
-    const [why] = await db.query<{ summary: string; reason: string | null }>(`select summary, reason from audit_log where record_id = $1 and object = 'task' order by id desc limit 1`, [known]); expect(`${why!.summary} ${why!.reason ?? ''}`).toContain('Answered from the records');
+    const [why] = await db.query<{ summary: string; reason: string | null }>(`select summary, reason from audit_log where record_id = $1 and object = 'task' order by id desc limit 1`, [known]); expect(`${why!.summary} ${why!.reason ?? ''}`).toContain('Authorization: Status, Pended by');
     const count = async () => (await db.query<{ n: number }>(`select count(*)::int as n from audit_log where agency_id = $1`, [ctx.agency.id]))[0]!.n; const before = await count(); await nameWorkflowTasks(); expect(await count()).toBe(before);
   });
 });

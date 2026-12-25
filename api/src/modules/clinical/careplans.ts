@@ -242,6 +242,7 @@ export async function submitCarePlan(ctx: Ctx, planId: string, reviewerId?: stri
   if (plan.member_participated === null || plan.member_participated === undefined) throw badRequest('Record whether the member took part in making this plan.');
   const item = await openReview(ctx, { type: 'care_plan', object: 'care_plan', record_id: planId, summary: `Care plan ${plan.number} version ${plan.version}`, member_id: String(plan.member_id), episode_id: String(plan.episode_id), reviewer_id: reviewerId ?? (plan.reviewer_id as string | null) });
   await sysUpdate(ctx, 'care_plan', planId, { status: 'in_review', submitted_at: now().toISOString(), submitted_by: ctx.user.id, reviewer_id: item.reviewer_id ?? null, return_comment: null, returned_at: null });
+  await closeTask(ctx, `care_plan_return:${planId}`);
   return getCarePlan(ctx, planId);
 }
 
