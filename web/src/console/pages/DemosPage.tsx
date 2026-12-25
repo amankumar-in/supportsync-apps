@@ -16,7 +16,7 @@ import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import '../../styles/demos.css';
 
-interface Demo { id: string; status: string; start: string; end: string; host_id: string | null; host: string | null; type: string | null; video: boolean; online: boolean; organization: string | null; name: string | null; email: string | null; phone: string | null; answers: Array<{ label: string; value: string }>; lead_id: string | null; opportunity_id: string | null; opportunity: string | null; stage: string | null; reason: string | null }
+interface Demo { wrote: string | null; id: string; status: string; start: string; end: string; host_id: string | null; host: string | null; type: string | null; video: boolean; online: boolean; organization: string | null; name: string | null; email: string | null; phone: string | null; answers: Array<{ label: string; value: string }>; lead_id: string | null; opportunity_id: string | null; opportunity: string | null; stage: string | null; reason: string | null }
 interface Message { id: string; at: string; kind: 'demo' | 'message'; subject: string; text: string | null; name: string | null; organization: string | null; email: string | null; phone: string | null; first_name: string | null; last_name: string | null; job_title: string | null; days: string[]; times: string[]; wanted: string | null; lead_id: string; opportunity_id: string | null; answered_at: string | null; answered_by: string | null }
 interface Data { time_zone: string; waiting: number; demos: Demo[]; messages: Message[]; people: Array<{ id: string; name: string }>; reasons: Array<{ value: string; label: string }>; types: Array<{ id: string; name: string; default_duration: number }> }
 type Who = { first_name?: string; last_name?: string; email?: string; phone?: string; organization?: string; message_id?: string };
@@ -130,6 +130,7 @@ function DemoDrawer({ demo, data, toSales, onClose }: { demo: Demo; data: Data; 
             { key: 'name', label: 'Contact', children: demo.name ?? 'Not recorded' },
             { key: 'email', label: 'Email', children: demo.email ? <a href={`mailto:${demo.email}`}>{demo.email}</a> : 'Not recorded' },
             { key: 'phone', label: 'Phone', children: demo.phone ? formatPhone(demo.phone) : 'Not recorded' },
+            ...(demo.wrote ? [{ key: 'wrote', label: 'Website request', children: demo.wrote }] : []),
             ...demo.answers.map((a) => ({ key: a.label, label: a.label, children: a.value })),
             ...(demo.reason ? [{ key: 'why', label: 'Cancellation note', children: demo.reason }] : []),
           ]} />
