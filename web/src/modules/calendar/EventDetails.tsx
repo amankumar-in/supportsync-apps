@@ -362,7 +362,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <Typography.Text type="secondary" className="cal-details-meta">
           {event.created_at ? (event.booked_online
             ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
-            : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
+            : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${event.created_by.startsWith('from:') ? event.created_by.slice(5) : staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
         </Typography.Text>
       </div>
       {reschedule.dialog}

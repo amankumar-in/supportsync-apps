@@ -198,7 +198,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   // A step that only its record finishes opens the page of that record.
   const work = fromWorkflow && !done && step.data?.here === false ? step.data.open ?? null : null;
   const comments = (activity.data?.entries ?? []).filter((a) => a.type === 'comment' || a.type === 'note');
-  const createdBy = t?.created_by ? meta.people.find((p) => p.id === t.created_by)?.name : null;
+  const createdBy = t?.created_by ? t.created_by.startsWith('from:') ? t.created_by.slice(5) : meta.people.find((p) => p.id === t.created_by)?.name : null;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
   const links = t ? (['referral_id', 'authorization_id', 'claim_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id'] as const).filter((k) => t[k]).map((k) => ({ key: k, object: k.replace(/_id$/, ''), id: t[k] as string, label: labels[k] ?? k.replace(/_id$/, '') })) : [];
 

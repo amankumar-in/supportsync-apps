@@ -95,6 +95,6 @@ async function followUps(): Promise<void> {
   if (!rows.length) return;
   const { ctxForUser } = await import('../reports/store.js'); const { inAgency } = await import('../../db/scope.js'); const { callAboutMessage } = await import('./service.js');
   for (const r of rows) await inAgency(r.agency_id, async () => {
-    const ctx = await ctxForUser(r.agency_id, r.author_user_id); if (ctx) await callAboutMessage(ctx, r.id, 'No answer to an urgent message the same day', true);
+    const ctx = await ctxForUser(r.agency_id, r.author_user_id); if (ctx) await callAboutMessage({ ...ctx, from: 'SupportSync automation' }, r.id, 'No answer to an urgent message the same day', true);
   }).catch(logFailure('Call task for an urgent message'));
 }
