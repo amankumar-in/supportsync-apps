@@ -664,7 +664,7 @@ export class Run {
     else if (completion.mode === 'timer') { const due = row.due_at ?? (row.deadline?.at ? new Date(row.deadline.at) : null); const date = row.due_date ?? row.deadline?.date ?? null; met = due ? due.getTime() <= now().getTime() : Boolean(date && date <= options.today!); }
 
     const proof = met ? null : await this.proofOf(row, def, scope, options);
-    if (proof) { await this.complete(row, def, { via: 'record', actor: completion.proof!.pass ? systemActor : this.actorOfField(completion.proof!.when, event), at: proof.at, note: proof.words, ...(completion.proof!.pass ? { skip: `Not needed anymore. ${proof.words}`, follow: [{ to: completion.proof!.pass, kind: 'flow' }] } : {}) }); return true; }
+    if (proof) { await this.complete(row, def, { via: 'record', actor: completion.proof!.skipTo ? systemActor : this.actorOfField(completion.proof!.when, event), at: proof.at, note: proof.words, ...(completion.proof!.skipTo ? { skip: `Not needed anymore. ${proof.words}`, follow: [{ to: completion.proof!.skipTo, kind: 'flow' }] } : {}) }); return true; }
     const choosing = def.kind === 'decision' || def.exclusive;
     if (choosing) {
       // A decision completes by itself only when its outcome can be read from the records.

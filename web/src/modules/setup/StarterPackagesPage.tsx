@@ -14,10 +14,10 @@ import { Fold, Head, Notice, Page, Section, Status, type Tone } from '../../ui/P
 interface Pack { id: string; name: string; about: string; version: number; holds: Array<{ label: string; count: number }>; installed: { version: number; at: string; by: string | null } | null; update: boolean }
 const failed = (e: unknown) => (e instanceof Error ? e.message : 'Could not finish.');
 export function StarterPackagesPage() {
-  const q = useQuery({ queryKey: ['starter-packages'], queryFn: () => act<{ packages: Pack[] }>('list_starter_packages') });
+  const q = useQuery({ queryKey: ['starter-packages'], queryFn: () => act<{ packages: Pack[]; refused: string[] }>('list_starter_packages') });
   return <Page>
     <Head title="Starter packages" tab="Starter packages" />
-    <Notice of={[q.error && { tone: 'bad', title: q.error.message, action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} />
+    <Notice of={[q.error && { tone: 'bad', title: q.error.message, action: <Button onClick={() => void q.refetch()}>Try again</Button> }, ...(q.data?.refused ?? []).map((name) => ({ tone: 'warn' as const, title: `${name} cannot be shown`, why: 'Ask SupportSync to repair this package.' }))]} />
     <DataTable<Pack> rowKey="id" loading={q.isLoading} pagination={false} dataSource={q.data?.packages ?? []} opens={{ to: (p) => `/setup/packages/${p.id}` }} cards={['Status', 'Holds']} locale={{ emptyText: 'No starter packages' }} columns={[
       { title: 'Package', key: 'name', render: (_, p) => <><strong>{p.name}</strong><div className="st-about">{p.about}</div></> },
       { title: 'Holds', key: 'holds', render: (_, p) => p.holds.map((h) => `${h.label} (${h.count})`).join(', ') },

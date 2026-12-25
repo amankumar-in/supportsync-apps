@@ -244,8 +244,8 @@ export interface EventMatch {
 }
 const eventMatchSchema = z.object({ object: text(60), on: z.enum(['created', 'updated', 'any']), link: z.string().max(60).optional(), conditions: conditionGroupSchema.optional() });
 
-/** `on`: the date of the proof, for the day on which the step counts as done. `pass`: the step is no longer needed and the case goes on there; without it the step counts as done. */
-export interface Proof { when: ConditionGroup; on?: string; pass?: string }
+/** `on`: the date of the proof, for the day on which the step counts as done. `skipTo`: the step is no longer needed and the case goes on there; without it the step counts as done. */
+export interface Proof { when: ConditionGroup; on?: string; skipTo?: string }
 export interface Completion {
   mode: 'manual' | 'auto' | 'record_event' | 'field_value' | 'form_signed' | 'timer';
   /** A person may also check the step off by hand (default true for manual, false for auto). */
@@ -398,7 +398,7 @@ export interface WorkflowBody {
 
 const sourceLabelSchema = z.enum(sourceLabels);
 const branchSchema = z.object({ to: z.string(), label: z.string().max(120).optional(), kind: z.enum(['flow', 'loop_back', 'reference']), when: conditionGroupSchema.optional(), default: z.boolean().optional(), fresh: z.boolean().optional() });
-const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), note: z.string().max(400).optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), fieldAgain: conditionGroupSchema.optional(), proof: z.object({ when: conditionGroupSchema, on: z.string().max(80).optional(), pass: z.string().max(80).optional() }).optional(), orByPerson: z.boolean().optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
+const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), note: z.string().max(400).optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), fieldAgain: conditionGroupSchema.optional(), proof: z.object({ when: conditionGroupSchema, on: z.string().max(80).optional(), skipTo: z.string().max(80).optional() }).optional(), orByPerson: z.boolean().optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
 const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, numbers and underscores.').max(80);
 
 export const stepSchema = z.object({

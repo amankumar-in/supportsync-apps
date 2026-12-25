@@ -332,7 +332,7 @@
        }
       ]
      },
-     "pass": "c_d2"
+     "skipTo": "c_d2"
     }
    }
   },
@@ -364,7 +364,7 @@
        }
       ]
      },
-     "pass": "c_d2"
+     "skipTo": "c_d2"
     }
    }
   },
@@ -453,7 +453,7 @@
        }
       ]
      },
-     "pass": "c_d2"
+     "skipTo": "c_d2"
     }
    }
   },
@@ -1103,7 +1103,7 @@
        }
       ]
      },
-     "pass": "i_create"
+     "skipTo": "i_create"
     }
    }
   },
@@ -1307,7 +1307,7 @@
       ]
      },
      "on": "renewal.requested_on",
-     "pass": "l_submit"
+     "skipTo": "l_submit"
     }
    }
   },
@@ -1337,7 +1337,7 @@
       ]
      },
      "on": "renewal.requested_on",
-     "pass": "l_submit"
+     "skipTo": "l_submit"
     }
    }
   },
@@ -1402,7 +1402,7 @@
       ]
      },
      "on": "renewal.requested_on",
-     "pass": "l_submit"
+     "skipTo": "l_submit"
     }
    }
   },
@@ -1681,7 +1681,7 @@
        }
       ]
      },
-     "pass": "n_reason"
+     "skipTo": "n_reason"
     }
    }
   },
@@ -1707,7 +1707,7 @@
        }
       ]
      },
-     "pass": "n_reason"
+     "skipTo": "n_reason"
     }
    }
   },
