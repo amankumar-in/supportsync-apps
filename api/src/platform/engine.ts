@@ -979,7 +979,6 @@ export function validNpi(npi: string): boolean {
 }
 
 export function normalizePhone(value: string): string | null {
-  if (/[a-z]/i.test(value)) return null; // Letters are not left out to make a number of the rest.
   const digits = value.replace(/\D/g, '');
   const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
   if (ten.length !== 10 || !/^[2-9]\d{2}[2-9]\d{6}$/.test(ten)) return null;
@@ -988,7 +987,7 @@ export function normalizePhone(value: string): string | null {
 
 interface FieldIssue { path: string; message: string }
 
-async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: unknown, issues: FieldIssue[], existingValue: unknown, q: typeof query, byTheProduct = false): Promise<unknown> {
+async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: unknown, issues: FieldIssue[], existingValue: unknown, q: typeof query, byTheProduct = false, fromOutside = byTheProduct): Promise<unknown> {
   const fail = (message: string) => { issues.push({ path: field.key, message: `${field.label}: ${message}` }); return undefined; };
   if (raw === undefined) return undefined;
   if (raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0 && field.type !== 'json')) return field.type === 'multipicklist' || field.type === 'tags' ? [] : null;
@@ -1001,14 +1000,16 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       const max = field.maxLength ?? (field.type === 'text' ? 255 : field.type === 'textarea' || field.type === 'richtext' ? 100_000 : 500);
       if (value.length > max) return fail(`use ${count(max, 'character')} or fewer.`);
       if (field.type === 'email') { value = value.toLowerCase(); if (!patterns.email.test(value)) return fail('enter a valid email address.'); }
+      // What a person types is not made a number by leaving letters out. What comes from outside ("tel:", a file of another system) is read as before.
+      if (field.type === 'phone' && !fromOutside && /[a-z]/i.test(value)) return fail('enter a 10-digit US phone number.');
       if (field.type === 'phone') { const phone = normalizePhone(value); if (!phone) return fail('enter a 10-digit US phone number.'); value = phone; }
       if (field.type === 'richtext' && field.custom) { value = safeHtml(value); if (!htmlWords(value)) return null; }
       if (field.display === 'address') { const address = readAddress(value); if (!address || !patterns.state.test(address.state)) return fail('enter street, city, state and ZIP code.'); value = writeAddress(address); }
       if (field.type === 'url') { if (!/^https?:\/\//i.test(value)) value = `https://${value}`; if (!patterns.url.test(value)) return fail('enter a valid web address.'); }
       switch (field.format) {
-        case 'ssn': value = value.replace(/[\s-]/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
-        case 'npi': value = value.replace(/[\s-]/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
-        case 'ein': value = value.replace(/[\s-]/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
+        case 'ssn': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
+        case 'npi': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
+        case 'ein': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
         case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('use letters and digits only, for example 91234567A.'); break;
         case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter the 11 characters on the Medicare card. A number built on a Social Security number is not used.'); break;
         case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;
@@ -1323,7 +1324,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
       }
-      const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q, options.system);
+      const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q, options.system, options.system || options.quiet);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
       if (empty && field.required && !options.incomplete && asked(field)) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }

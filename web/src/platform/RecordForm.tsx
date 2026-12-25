@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { wrongNumberIn } from '../lib/wrong-numbers';
+import { numberProblem } from '../ui/number';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Progress, Radio, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
@@ -276,7 +276,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     if (e.currentTarget.contains(e.relatedTarget as Node | null) || !CHECKED.includes(field.type)) return;
     // The box itself hands over its last form first.
     window.setTimeout(() => {
-      const value = form.getFieldValue(field.key) as unknown; const text = JSON.stringify(value ?? null); if (value === undefined || value === null || value === '' || asked.current.get(field.key) === text || JSON.stringify(record?.[field.key] ?? null) === text || wrongNumberIn(value)) return; asked.current.set(field.key, text);
+      const value = form.getFieldValue(field.key) as unknown; const text = JSON.stringify(value ?? null); if (value === undefined || value === null || value === '' || asked.current.get(field.key) === text || JSON.stringify(record?.[field.key] ?? null) === text || (typeof value === 'number' && numberProblem(value, { min: field.min, max: field.max, precision: field.type === 'currency' ? 2 : field.decimals }))) return; asked.current.set(field.key, text);
       void api<{ problem: string | null }>(`/api/o/${object}/check`, { json: { id: record?.id ?? null, field: field.key, value } }).then(({ problem }) => {
         if (problem && JSON.stringify(form.getFieldValue(field.key) ?? null) === text) form.setFields([{ name: field.key, errors: [problem.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] }]);
       }).catch(() => undefined); // The save says it as well.

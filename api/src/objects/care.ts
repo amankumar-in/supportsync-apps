@@ -1022,7 +1022,7 @@ defineObject({
     ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
     area('description', 'Details', { withCase: true }), json('description_rich', 'Formatted details', { withCase: true }), { key: 'checklist', label: 'Checklist', type: 'json', withCase: true }, tags('labels', 'Labels'),
-    text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
+    text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)', { min: 0, max: 2400 }),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
     taskCoverField,

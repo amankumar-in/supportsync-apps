@@ -1,5 +1,6 @@
 // Entering a charge by hand and correcting one. The form starts with what the member's case, coverage and authorizations already say, offers the
 // diagnosis codes on file with their source, and shows the units, the amount and a repeat before anything is saved.
+import { numberProblem } from '../../ui/number';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, type FormInstance } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -145,7 +146,9 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
   const auths = (d?.authorizations ?? []).filter((a) => !a.payer_id || !payerId || a.payer_id === payerId);
   useEffect(() => { if (form.isFieldTouched('authorization_id')) return; const fit = auths.filter((a) => !a.service_code || !code || a.service_code === code.toUpperCase()); set({ authorization_id: fit.length === 1 ? fit[0]!.id : null }); }, [auths.map((a) => a.id).join(), code]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ask = member && day && code.length >= 4 && !many ? { member_id: member, service_date: day, service_code: code, modifiers: upper(w?.modifiers).filter((m) => MOD.test(m)).slice(0, 4), units: w?.units ?? null, minutes: w?.minutes ?? null, payer_id: payerId, program_id: w?.program_id ?? null, rendering_user_id: w?.rendering_user_id ?? null } : null;
+  // The price waits while a number on the form is one the form does not take; the field says which.
+  const fits = !numberProblem(w?.units ?? null, { min: 0, max: 999 }) && !numberProblem(w?.minutes ?? null, { min: 0, max: 1440 });
+  const ask = member && day && code.length >= 4 && !many && fits ? { member_id: member, service_date: day, service_code: code, modifiers: upper(w?.modifiers).filter((m) => MOD.test(m)).slice(0, 4), units: w?.units ?? null, minutes: w?.minutes ?? null, payer_id: payerId, program_id: w?.program_id ?? null, rendering_user_id: w?.rendering_user_id ?? null } : null;
   const [asked, setAsked] = useState(ask); const key = JSON.stringify(ask);
   useEffect(() => { const t = setTimeout(() => setAsked(JSON.parse(key) as typeof ask), 300); return () => clearTimeout(t); }, [key]);
   const preview = useQuery({ queryKey: ['billing', 'charge-preview', asked], enabled: Boolean(asked), retry: false, queryFn: () => act<Preview>('preview_charge', asked!) }); const p = ask ? preview.data : undefined;

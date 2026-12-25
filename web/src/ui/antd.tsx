@@ -40,13 +40,28 @@ function listenTo(form: FormInstance, refused: () => void): () => void {
   set.add(refused); return () => { set.delete(refused); };
 }
 
-function Summary({ wrong, form }: { wrong: Wrong[]; form: FormInstance }) {
+/** The box of a field, and whether it stands in a part of the page that is folded away. */
+const boxOf = (formName: string, name: Name) => document.getElementById([formName, ...name].join('_'));
+const folded = (box: Element | null) => Boolean(box?.closest('.ant-collapse-item:not(.ant-collapse-item-active), details:not([open])'));
+/** A sentence that does not say which field it is about gets the field's label in front of it. */
+function said(formName: string, w: Wrong): string {
+  const label = document.querySelector(`label[for="${[formName, ...w.name].join('_')}"]`)?.textContent?.replace(/\s*\((optional|opcional)\)$/i, '').trim();
+  return !label || w.text.toLowerCase().includes(label.toLowerCase()) ? w.text : `${label}: ${w.text}`;
+}
+/** Opens what the field is folded in, then goes to it. */
+function goTo(form: FormInstance, formName: string, name: Name) {
+  let at = boxOf(formName, name); let opened = false;
+  while (at) { if (at.matches('details:not([open])')) { (at as HTMLDetailsElement).open = true; opened = true; } else if (at.matches('.ant-collapse-item:not(.ant-collapse-item-active)')) { at.querySelector<HTMLElement>(':scope > .ant-collapse-header')?.click(); opened = true; } at = at.parentElement; }
+  window.setTimeout(() => form.scrollToField(name as never, { block: 'center', focus: true } as never), opened ? 300 : 0);
+}
+
+function Summary({ wrong, form, formName }: { wrong: Wrong[]; form: FormInstance; formName: string }) {
   const box = useRef<HTMLElement>(null); const spanish = document.documentElement.lang === 'es';
   useEffect(() => { const t = window.setTimeout(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }); }, 60); return () => window.clearTimeout(t); }, []);
   return (
     <section ref={box} className="ss-wrong" role="alert" tabIndex={-1}>
       <b>{wrong.length === 1 ? (spanish ? 'Revise 1 respuesta' : '1 field needs attention') : spanish ? `Revise ${wrong.length} respuestas` : `${wrong.length} fields need attention`}</b>
-      <ul>{wrong.map((w) => <li key={w.name.join('.')}><button type="button" onClick={() => form.scrollToField(w.name as never, { block: 'center', focus: true } as never)}>{w.text}</button></li>)}</ul>
+      <ul>{wrong.map((w) => <li key={w.name.join('.')}><button type="button" onClick={() => goTo(form, formName, w.name)}>{said(formName, w)}</button></li>)}</ul>
     </section>
   );
 }
@@ -54,7 +69,7 @@ function Summary({ wrong, form }: { wrong: Wrong[]; form: FormInstance }) {
 function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFieldsChange, onFinishFailed, ...rest }: FormProps<Values> & { ref?: Ref<FormInstance<Values>> }): ReactElement {
   const [own] = useState(() => `form-${++made}`); const [form] = Library.useForm<Values>(given); const [wrong, setWrong] = useState<Wrong[]>([]); const shown = useRef(wrong); const [told, setTold] = useState(0);
   const put = (next: Wrong[]) => { if (JSON.stringify(next) !== JSON.stringify(shown.current)) { shown.current = next; setWrong(next); } };
-  const refused = () => { const all = wrongIn(form as FormInstance); put(all.length > 1 ? all : []); if (all.length > 1) setTold((n) => n + 1); }; const hear = useRef(refused); useEffect(() => { hear.current = refused; });
+  const refused = () => { const all = wrongIn(form as FormInstance); const list = all.length > 1 || all.some((w) => folded(boxOf(String(name ?? own), w.name))); put(list ? all : []); if (list) setTold((n) => n + 1); }; const hear = useRef(refused); useEffect(() => { hear.current = refused; });
   useEffect(() => listenTo(form as FormInstance, () => hear.current()), [form]);
   const changed: FormProps<Values>['onValuesChange'] = (values, all) => {
     // A field with rules of its own is checked right after this, and says again what is still wrong.
@@ -77,7 +92,7 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
     <Library<Values> validateTrigger={TRIGGERS} {...props} name={name ?? own} form={form} onValuesChange={changed}
       onFieldsChange={(some, all) => { if (shown.current.length) put(wrongIn(form as FormInstance)); onFieldsChange?.(some, all); }}
       onFinishFailed={(e) => { hear.current(); onFinishFailed?.(e); }}>
-      {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} />}
+      {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} formName={String(name ?? own)} />}
       {back && <p className="ss-kept" role="status"><span>{document.documentElement.lang === 'es' ? 'Se recuperó lo que había escrito.' : 'Your unsaved changes were restored.'}</span><button type="button" onClick={() => { fill(back); setBack(null); }}>{document.documentElement.lang === 'es' ? 'Borrar' : 'Clear'}</button></p>}
       {children}
     </Library>

@@ -4,9 +4,9 @@
 // never told the limits: this file checks them.
 // The library's box is handed in by ui/antd.tsx: an import of 'antd' here would give our own box back (vite.config.ts, `oneForm`).
 import type { InputNumber as LibraryBox, InputNumberProps } from 'antd';
-import { useEffect, useLayoutEffect, useState, type KeyboardEvent, type FocusEvent, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type FocusEvent, type Ref } from 'react';
 import { useFieldProblem } from './field-problem';
-import { holdNumber } from '../lib/wrong-numbers';
+import { holdBox } from '../lib/save-gate';
 
 type Bound = string | number | null | undefined;
 interface Limits { min?: Bound; max?: Bound; precision?: number; unit?: string; money?: boolean }
@@ -50,22 +50,31 @@ export function CheckedNumber<T extends string | number = string | number>({ box
   const money = props.prefix === '$';
   const [own, setOwn] = useState<T | null>(defaultValue ?? null);
   const at = ('value' in props ? value : own) ?? null;
-  const number = given(at);
+  // Outside a form nothing wrong reaches the screen that holds the box, which may save at once: it keeps what stood there before,
+  // and the box shows what was typed (`kept`).
+  const [kept, setKept] = useState<{ v: T | null } | null>(null);
+  const before = useRef<T | null>(at); const told = useRef<T | null>(at);
+  const shown = kept ? kept.v : at;
+  const number = given(shown);
   // What is typed when it is no number at all, such as "1o1".
   const [bad, setBad] = useState<string | null>(null);
-  useEffect(() => { setBad(null); }, [at]);
+  useEffect(() => { if (at !== told.current) { told.current = at; setKept(null); setBad(null); } }, [at]);
+  const limits: Limits = { min, max, precision: precision ?? (money ? 2 : undefined), money, unit: unit ?? (typeof props.suffix === 'string' ? props.suffix : undefined) };
   const problem = props.disabled || props.readOnly ? null
     : bad !== null ? (spanish() ? `“${bad}” no es un número` : `“${bad}” is not a number`)
-      : numberProblem(number, { min, max, precision: precision ?? (money ? 2 : undefined), money, unit: unit ?? (typeof props.suffix === 'string' ? props.suffix : undefined) });
+      : numberProblem(number, limits);
   // Outside a form the box says it itself, once the person has left it or pressed Enter; while they type, a half typed number is not wrong yet.
   const [left, setLeft] = useState(false);
-
   const { id, inForm: field } = useFieldProblem(problem);
-  const said = problem ? `${props['aria-label'] ? `${props['aria-label']}: ` : ''}${problem}.` : null;
-  useLayoutEffect(() => { holdNumber(id, said ? { value: number, said } : null); }, [id, number, said]);
-  useEffect(() => () => holdNumber(id, null), [id]);
+  const box = useRef<Element | null>(null);
+  useLayoutEffect(() => { holdBox(id, problem && !field ? box.current : null); }, [id, problem, field]);
+  useEffect(() => () => holdBox(id, null), [id]);
 
-  const change = (next: T | null) => { setOwn(() => next); onChange?.(next); };
+  const tell = (next: T | null) => { if (next === told.current) return; told.current = next; setOwn(() => next); onChange?.(next); };
+  const change = (next: T | null) => {
+    if (!field && numberProblem(given(next), limits)) { setKept({ v: next }); tell(before.current); return; }
+    setKept(null); told.current = next; setOwn(() => next); onChange?.(next);
+  };
   const thousands = (v: T | undefined, info?: { userTyping: boolean }) => {
     const [whole = '', typed] = String(v ?? '').split('.');
     // Cents are filled in once the typing is over ("12.5" reads "12.50"); more decimals than allowed are left to be seen.
@@ -77,21 +86,21 @@ export function CheckedNumber<T extends string | number = string | number>({ box
     <>
       <Numbers<T>
         {...(rest as InputNumberProps<T>)}
-        value={at as T}
+        value={shown as T}
         aria-valuemin={given(min) ?? undefined} aria-valuemax={given(max) ?? undefined}
         {...(problem && left && !field ? { status: 'error' as const, 'aria-invalid': true } : {})}
         parser={(parser ?? plain(money)) as never}
         {...(formatter ? { formatter } : money ? { formatter: thousands as never } : {})}
-        changeOnBlur={bad === null}
+        changeOnBlur={bad === null && !kept}
         onChange={change}
-        onInput={(text) => { const read = parser ? '' : plain(money)(text); setBad(read !== '' && !Number.isFinite(Number(read)) ? text : null); onInput?.(text); }}
+        onInput={(text) => { const read = parser ? '' : plain(money)(text); const unread = read !== '' && !Number.isFinite(Number(read)); setBad(unread ? text : null); if (unread && !field) { setKept((was) => was ?? { v: at }); tell(before.current); } onInput?.(text); }}
         onPaste={(e) => {
           // "12,50" pasted into an amount would be read as 1,250. It is not taken, and the box says why.
           const pasted = money ? e.clipboardData.getData('text').trim() : '';
           if (/\d,\d{1,2}$/.test(pasted)) { e.preventDefault(); setBad(pasted); setLeft(true); }
           onPaste?.(e);
         }}
-        onFocus={(e) => { setLeft(false); props.onFocus?.(e); }}
+        onFocus={(e) => { setLeft(false); box.current = e.target; if (!kept && bad === null) before.current = at; props.onFocus?.(e); }}
         onBlur={(e: FocusEvent<HTMLInputElement>) => { setLeft(true); if (!problem || field) onBlur?.(e); }}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
           // The library tidies the text when Enter is pressed; a wrong number stays as typed, and the form refuses it.
