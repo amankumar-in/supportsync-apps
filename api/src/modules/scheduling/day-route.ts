@@ -15,7 +15,7 @@ import { localDate, startOfDay } from './tz.js';
 import { z } from 'zod';
 
 const IN_PERSON = ['member_home', 'community', 'address', 'site'];
-const line = (r: Record<string, unknown>) => [[r.street, r.unit].filter(Boolean).join(' '), r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null;
+export const addressLine = (r: Record<string, unknown>) => [[r.street, r.unit].filter(Boolean).join(' '), r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null;
 
 export interface RouteStop {
   instance_id: string; start_at: string; end_at: string; title: string; status: string; member_id: string | null; member_name: string | null; location_type: string;
@@ -45,7 +45,7 @@ export async function dayRoute(ctx: Ctx, input: { date: string; staff_id?: strin
     const member = e.member_id ? members.get(String(e.member_id)) : undefined;
     const place = String(e.location_type);
     const entered = (e.address as string | null)?.trim() || null;
-    const address = place === 'site' ? (e.site_id ? line(sites.get(String(e.site_id)) ?? {}) : null) : entered ?? (place === 'member_home' && member ? line(member) : null);
+    const address = place === 'site' ? (e.site_id ? addressLine(sites.get(String(e.site_id)) ?? {}) : null) : entered ?? (place === 'member_home' && member ? addressLine(member) : null);
     const mayMember = !e.member_id || visible.has(String(e.member_id)) || staffId === ctx.user.id;
     const hidden = place !== 'site' && Boolean(e.member_id) && (!mayMember || member?.confidential_address === true);
     real.push(hidden ? null : address);

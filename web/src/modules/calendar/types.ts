@@ -106,7 +106,7 @@ export interface EventsResult {
   events: CalEvent[]; holidays?: Holiday[]; tasks?: CalEvent[]; working_hours?: Record<string, WorkingBlock[] | null>;
   skipped_holidays?: Array<{ series_id: string; date: string; holiday: string }>; range: { from: string; to: string };
 }
-export interface Warning { code: string; message: string; subject_id?: string; subject_name?: string; event_id?: string; occurrence?: string; /** The agency's rule refuses this; no reason overrides it. */ blocking?: boolean }
+export interface Warning { code: string; message: string; subject_id?: string; subject_name?: string; event_id?: string; occurrence?: string; /** The agency's rule refuses this; no reason overrides it. */ blocking?: boolean; /** Only a question (an unusually long visit): yes needs no reason and no right to override. */ ask?: boolean }
 export interface ActionResult {
   event: CalEvent | null; related?: CalEvent[]; warnings?: Warning[]; undo_id: string | null; deleted?: boolean;
   missed_alert?: { missed: number; days: number; task_id: string }; missed_fee?: { amount: number }; missing_evidence?: string[]; required?: boolean;
