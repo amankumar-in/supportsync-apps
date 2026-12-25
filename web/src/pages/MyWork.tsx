@@ -13,7 +13,7 @@ import { act } from '../lib/act';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { Icon } from '../ui/Icon';
-import { Count, Nothing, Panel } from '../ui/Page';
+import { Count, Panel } from '../ui/Page';
 import { Face } from '../ui/Face';
 import { act as ask } from '../modules/cards/data';
 import { count } from '../modules/eligibility/shared';
@@ -98,17 +98,19 @@ const KINDS: Array<{ key: Kind; label: string }> = [{ key: 'all', label: 'All' }
 interface Line { key: string; label: string; count: number; late: number; to: string }
 
 /** Kinds of work that have a list of their own, one line each. A biller's are the billing work queues; a queue's late items are the ones past their day. */
-function useLines(): Line[] {
+/** A list that could not be asked for is said to be missing, never read as empty. */
+function useLines(): { lines: Line[]; failed: boolean; retry: () => void } {
   const { meta, can } = useMeta(); const biller = (meta.role.based_on ?? meta.role.key) === 'billing_specialist' && (can('claim.view') || can('service_line.view'));
   const waiting = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => ask<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
   const queues = useQuery({ queryKey: ['home', 'billing-queues'], queryFn: () => api<{ queues: Array<{ key: string; label: string; count: number; overdue: number }> }>('/api/billing/work-queues'), enabled: biller, refetchInterval: 120_000 });
   const billing = (queues.data?.queues ?? []).map((q) => ({ key: `q:${q.key}`, label: q.label, count: q.count, late: q.overdue, to: QUEUE_LINKS[q.key] ?? '/billing' }));
-  return [...(waiting.data?.lines ?? []), ...billing].filter((l) => l.count > 0);
+  const retry = () => { void waiting.refetch(); if (biller) void queues.refetch(); };
+  return { lines: [...(waiting.data?.lines ?? []), ...billing].filter((l) => l.count > 0), failed: Boolean(waiting.error || queues.error), retry };
 }
 
 /** How many lines of the list are late: Home says it once, in its first sentence. */
 export function useLate(): number | null {
-  const work = useMyWork(); const lines = useLines(); const w = work.data; if (!w) return null;
+  const work = useMyWork(); const { lines, failed } = useLines(); const w = work.data; if (!w || failed) return null;
   const t = w.today; const late = (r: Row, date: string) => Boolean(r[date]) && String(r[date]) < t;
   return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
 }
@@ -126,7 +128,7 @@ export function MyWork() {
   // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
   const gaps = useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), enabled: can('member.view'), staleTime: 15 * 60_000 });
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
-  const lines = useLines();
+  const { lines, failed, retry } = useLines();
   const work = useMyWork();
   if (work.isPending) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
   if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
@@ -209,7 +211,7 @@ export function MyWork() {
   return (
     <Panel
       title="Waiting for you" count={(!everything || kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
-      extra={everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
+      extra={total === 0 && can('task.view') ? <Link to="/tasks">All tasks</Link> : everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
     >
       {sections.map(({ g, rows, own, ready, grouped, few }) => {
         return (
@@ -224,7 +226,7 @@ export function MyWork() {
                 <div key={l.key} className={open ? 'mw-item mw-bundle is-open' : 'mw-item mw-bundle'}>
                   <button type="button" aria-expanded={open} onClick={() => setBundleKey(open ? null : at)}>
                     {l.member ? <Face name={l.member} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
-                    <span className="dy-what"><span>{l.member ?? l.title}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name) : l.title} and ${l.items.length - 1} more` : names(l.items)}</small></span>
+                    <span className="dy-what"><span>{l.member ?? l.title}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
                     <span className="dy-date">{late > 1 ? `${late} late` : date(l.items[0]!, g.key)}</span>
                     <Icon name={open ? 'up' : 'down'} size={12} />
                   </button>
@@ -236,11 +238,12 @@ export function MyWork() {
           </section>
         );
       })}
-      {total === 0 && <Nothing title="Nothing is waiting for you">{can('member.view') ? 'Tasks, deadlines and members to contact show here as they come up.' : 'Tasks and deadlines show here as they come up.'}</Nothing>}
+      {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={retry}>Try again</Button>} /></div>}
+      {total === 0 && !failed && <p className="dy-none mw-pad">Nothing right now</p>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
       {everything ? (
         <p className="mw-all"><Link to="/">Only the most pressing</Link>{can('task.view') && <> · <Link to="/tasks">All tasks</Link></>}</p>
-      ) : (cut && total > 0 ? <p className="mw-all"><Link to="/?waiting=all">All {total}</Link></p> : can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>)}
+      ) : (cut && total > 0 ? <p className="mw-all"><Link to="/?waiting=all">All {total}</Link></p> : total > 0 && can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>)}
     </Panel>
   );
 }
