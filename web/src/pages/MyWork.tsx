@@ -75,6 +75,7 @@ export function MyWeek() {
   // From today on: five working days, and a weekend day only when something is booked on it.
   const days: Array<dayjs.Dayjs> = [];
   for (let n = 0, working = 0; n < 9 && working < 5; n += 1) { const d = dayjs(w.today).add(n, 'day'); if (d.day() % 6) { working += 1; days.push(d); } else if (w.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'))) days.push(d); }
+  if (!days.some((d) => w.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')))) return <p className="dy-none">Nothing booked</p>;
   return (
     <ul className="hm-lines">
       {days.map((d) => {
@@ -140,8 +141,15 @@ export function useNothingWaiting(): boolean {
   return !lines.length && !gaps.data?.gaps.length && !drafts.data?.drafts.length && Object.values(work.data.sections).every((rows) => !rows.length);
 }
 
-/** A record's number is not part of the sentence: it stands on the second line. */
-const apart = (title: string) => { const number = /\s+([A-Z]{1,4}-\d{3,})\b/.exec(title); return { words: number ? title.replace(number[0], '') : title, number: number?.[1] ?? null }; };
+/** The kinds of record whose tasks carry a number, by its first letters (api/src/objects/compliance.ts). */
+const NUMBERED: Record<string, string> = { GRV: 'grievance', IR: 'incident report', PI: 'privacy incident', RR: 'records request', CA: 'corrective action', CAP: 'corrective action plan', AU: 'chart audit', POL: 'policy', LH: 'legal hold', AR: 'access review' };
+
+/** A record's number is not part of the sentence: it stands on the second line. Where the number was the only noun, the kind of record takes its place. */
+const apart = (title: string) => {
+  const found = /\s+([A-Z]{1,4})-\d{3,}\b/.exec(title); if (!found) return { words: title, number: null };
+  const noun = NUMBERED[found[1]!];
+  return { words: title.replace(found[0], noun && !title.toLowerCase().includes(noun.split(' ').at(-1)!) ? ` ${noun}` : ''), number: found[0].trim() };
+};
 
 export function MyWork() {
   const navigate = useNavigate();
@@ -217,7 +225,7 @@ export function MyWork() {
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
                   {i.who ? <Face name={i.who} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
-                  <span className="dy-what"><span>{apart(privacy ? hideName(i.title, i.row.first_name, i.row.last_name) : i.title).words}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, apart(i.title).number, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
+                  <span className="dy-what"><span>{apart(privacy ? hideName(i.title, i.row.first_name, i.row.last_name, i.row.named) : i.title).words}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, apart(i.title).number, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
                   <span className="dy-date">{date(i, g)}</span>
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />
                 </button>
@@ -250,7 +258,7 @@ export function MyWork() {
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
             <h3>{g.label}<Count n={rows.length + own.length + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
             {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
-            {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
+            {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {((t) => t.charAt(0).toLowerCase() + t.slice(1))(privacy && d.member ? hideName(d.title, d.member) : d.title)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
             {few.map((l) => {
               if (!isBundle(l)) return item(l, g.key);
               const at = `${g.key}:${l.key}`; const open = bundleKey === at; const late = l.items.filter((i) => whenOf(i) === 'late').length;
@@ -258,7 +266,7 @@ export function MyWork() {
                 <div key={l.key} className={open ? 'mw-item mw-bundle is-open' : 'mw-item mw-bundle'}>
                   <button type="button" aria-expanded={open} onClick={() => setBundleKey(open ? null : at)}>
                     {l.member ? <Face name={l.member} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
-                    <span className="dy-what"><span>{l.member ?? l.title}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
+                    <span className="dy-what"><span>{l.member ?? (privacy ? hideName(l.title, ...l.items.flatMap((i) => [i.row.first_name, i.row.last_name, i.row.named])) : l.title)}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name, l.items[0]!.row.named) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
                     {/* where every member's piece is late, the heading says so and the count of members is enough */}
                     <span className="dy-date">{late > 1 ? (l.members && late === l.items.length ? null : `${late} late`) : date(l.items[0]!, g.key)}</span>
                     <Icon name={open ? 'up' : 'down'} size={12} />

@@ -21,6 +21,7 @@ import { careManaged, unknownFacts } from './care-rules.js';
 import { outreachPeriod } from '../programs/outreach.js';
 import { enrollmentGaps } from './gates.js';
 import { leadFor, type Lead } from './lead.js';
+import { referralNames, wordsFound } from './named.js';
 import { assessmentWork, lastContact, planWork } from './next-step.js';
 import { asksCoverage, type ProgramRules, rulesFor } from './program-rules.js';
 import { caseProgram } from '../programs/case.js';
@@ -53,7 +54,7 @@ defineAction({
   run: async (ctx, input) => {
     const steps: Record<string, { title: string; tone: string; link: string | null; due: string | null; name: string | null } | null> = {}; const ids = [...new Set(input.member_ids)];
     // A few at a time: each member asks several questions.
-    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null } : null; }));
+    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, tone: lead.tone, link: lead.link, due: lead.due, name: [lead.name, wordsFound(lead.title, ...await referralNames(ctx.agency.id, id))].filter(Boolean).join(' ') || null } : null; }));
     return { today: agencyToday(ctx), steps };
   },
 });
