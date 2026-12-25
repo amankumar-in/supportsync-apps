@@ -311,8 +311,11 @@ body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss
 body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: none']), .cal-fab, .dx-uploads) .fr-ask { display: none; }
 
 /* One line above a page. The shell orders them by weight; the others wait until the first is gone. */
-.fr-going { display: contents; }
-.fr-going > * ~ * { display: none !important; }
+.fr-above, .fr-going { display: contents; }
+.fr-above:not(.is-open) [data-waits] { display: none !important; }
+.fr-rest { display: block; width: 100%; padding: var(--ss-4) var(--ss-pad); border: 0; border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); text-align: start; cursor: pointer; }
+.fr-rest:hover { color: var(--ss-ink); }
+.fr-rest:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 @media (max-width: 600px) {
   /* The line above a page is one row on a phone too: its words wrap beside the button instead of pushing it below. */
   .ss-notices .ant-notification-notice { flex-wrap: nowrap; }

@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigationType } from 'react-router';
 import { nameOf } from '../lib/title';
 import { useScrollPlace } from '../lib/scroll';
 import { cameFrom, forget, visit } from '../lib/trail';
-import { Notices } from './Notices';
+import { leads, Notices, RestButton, useRest } from './Notices';
 import { Icon, type IconName } from './Icon';
 import '../styles/frame.css';
 
@@ -151,6 +151,13 @@ export interface FrameProps {
   mainId: string; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
 }
 
+/** Everything that can stand above a page, as one line: the passing notices and the lines that stay while work goes on. The others wait behind "and 2 more". */
+function OneLine({ going }: { going: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const more = useRest(() => box.current, (el) => [...el.querySelectorAll<HTMLElement>('.ant-notification-notice'), ...([...(el.querySelector('.fr-going')?.children ?? [])] as HTMLElement[])], leads);
+  return <div ref={box} className={more.open ? 'fr-above is-open' : 'fr-above'}><Notices /><div className="fr-going">{going}</div><RestButton {...more} /></div>;
+}
+
 export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
   const { pathname, search: asked } = useLocation(); const how = useNavigationType();
   const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
@@ -191,9 +198,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
           <div className="fr-tools">{tools}</div>
           {create && <div className="fr-create">{create}</div>}
         </header>
-        <Notices />
-        {/* Of the lines that stay while work goes on (support access, an outage, a running queue) one is shown: the first in the order the shell gives them. */}
-        <div className="fr-going">{going}</div>
+        <OneLine going={going} />
         <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={wide <= 600 ? nameSlot : null}><ActsSlot value={acts}>{children}</ActsSlot></NameSlot></KeptSlot></BarSlot></Above></main>
       </div>
       {beside}
