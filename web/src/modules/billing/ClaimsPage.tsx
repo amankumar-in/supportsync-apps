@@ -131,7 +131,7 @@ function ClaimList() {
   const phoneColumns: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} /> },
     // Under the name: what to do next, then the claim's number; a day that presses, or how long the payer has had it, takes the number's place.
-    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = due(r); const day = !d ? waited(r) : !d.late ? d.words : WITH_PAYER.includes(r.status) ? 'Answer late' : dueWords(r.filing_deadline, agencyToday(), true).words; return <span className="ls-next"><span>{[todo(r), manyPayers && label(r, 'payer_id', ''), !day && r.number].filter(Boolean).join(' · ') || r.number}</span>{day && <small className={d?.late ? 'ss-due is-late' : undefined}>{day}</small>}</span>; } },
+    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = due(r); const day = !d ? waited(r) : !d.late ? d.words : WITH_PAYER.includes(r.status) ? 'Answer late' : dueWords(r.filing_deadline, agencyToday()).words; return <span className="ls-next"><span>{[todo(r), manyPayers && label(r, 'payer_id', ''), !day && r.number].filter(Boolean).join(' · ') || r.number}</span>{day && <small className={d?.late ? 'ss-due is-late' : undefined}>{day}</small>}</span>; } },
     { title: 'Amount', ...sorted(tab === 'balance' ? 'balance' : 'total_charge'), render: (_, r) => <span className="bl-stated"><Money value={shownAmount(r)} strong /><small>{tag(r)}</small></span> },
   ];
   const others: NonNullable<TableProps<Claim>['columns']> = [

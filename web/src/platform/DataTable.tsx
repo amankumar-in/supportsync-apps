@@ -242,7 +242,11 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const [sorted, setSorted] = useState<string | null>(null); const sorts = stack ? (props.columns ?? []).flatMap((c) => ('sorter' in c && c.sorter && typeof c.title === 'string' ? [c.title] : [])) : [];
   // What the list is sorted by now, also when nobody chose it: the sheet marks it.
   const now = sorted ?? sorts.find((t) => (props.columns ?? []).some((c) => c.title === t && 'sortOrder' in c && c.sortOrder));
-  const sortBy = (title: string) => { const head = [...(table.current?.nativeElement.querySelectorAll<HTMLElement>('thead th.ant-table-column-has-sorters') ?? [])].find((th) => th.textContent?.trim() === title); head?.click(); setSorted(title); };
+  const picked = useRef<string | null>(null);
+  // A tap in the sheet sorts by that one field. A head adds it to what is already sorted by, which on a phone would change nothing
+  // behind a list sorted by name.
+  const changed: TableProps<T>['onChange'] = (pagination, filters, sorter, extra) => { const only = picked.current; picked.current = null; props.onChange?.(pagination, filters, only && Array.isArray(sorter) ? sorter.filter((x) => x.column?.title === only) : sorter, extra); };
+  const sortBy = (title: string) => { picked.current = title; const head = [...(table.current?.nativeElement.querySelectorAll<HTMLElement>('thead th.ant-table-column-has-sorters') ?? [])].find((th) => th.textContent?.trim() === title); head?.click(); setSorted(title); };
   // A list still on its way is not an empty list: "No claims" appears only once the answer is there.
   const waiting = Boolean(typeof props.loading === 'object' ? props.loading.spinning !== false : props.loading) && !props.dataSource?.length;
   // Without rows there is nothing the column names could name: no heads, only the words of the empty list. While a list is on its way it shows gray lines, also without heads, so that none appear and vanish.
@@ -275,7 +279,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         <Button type="link" onClick={() => clear.current()}>Done</Button>
       </div>, document.body)}
       <Table<T>
-        showSorterTooltip={false} {...props} dataSource={rows} pagination={scrolls ? false : pages ? buttons : props.pagination === false ? false : undefined} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        showSorterTooltip={false} {...props} onChange={changed} dataSource={rows} pagination={scrolls ? false : pages ? buttons : props.pagination === false ? false : undefined} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}
