@@ -4,7 +4,7 @@ import { Navigate } from 'react-router';
 import { later, lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
 import { PlanActions, RateActions } from './RecordActions';
-import { MemberActions } from './MemberFoster';
+import { MemberActions, MemberPlacement } from './MemberFoster';
 import '../../styles/compliance.css';
 import '../../styles/foster.css';
 
@@ -25,6 +25,6 @@ registerModule({ routes: [
   { path: '/admin/foster-care', element: lazy(() => import('./SettingsPage').then((m) => ({ default: m.SettingsPage }))) },
 ] });
 
-registerRecordExtras('member', (record, _def, can) => (can('feature.foster_care') && can('foster_placement.view') ? { actions: <MemberActions member={record} />, tabs: [{ key: 'foster', label: 'Foster care', children: <MemberTab member={record} /> }] } : {}));
+registerRecordExtras('member', (record, _def, can) => (can('feature.foster_care') && can('foster_placement.view') ? { actions: <MemberActions member={record} />, banner: <MemberPlacement member={record} />, tabs: [{ key: 'foster', label: 'Foster care', children: <MemberTab member={record} /> }] } : {}));
 registerRecordExtras('foster_plan', (record) => ({ actions: <PlanActions record={record} /> }));
 registerRecordExtras('foster_rate', (record) => ({ actions: <RateActions record={record} /> }));

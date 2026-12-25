@@ -28,7 +28,7 @@ function Matches({ id, canAsk, manages, asked }: { id: string; canAsk: boolean; 
         { title: 'Home', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'County', dataIndex: 'county', render: (v: string | null) => option('county_ca', v)?.label ?? v }, { title: 'Open beds', dataIndex: 'open_beds', align: 'right' },
         { title: 'Matches', render: (_, m) => <div className="fc-tags">{m.fits.map((x) => <Tag key={x}>{x}</Tag>)}</div> },
         { title: 'Does not match', render: (_, m) => <div className="fc-tags">{m.stops.map((x) => <Tag key={x} color="red">{x}</Tag>)}{m.conflicts.map((x) => <Tag key={x} color="gold">{x}</Tag>)}</div> },
-        ...(canAsk ? [{ key: 'ask', fixed: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? <Tag>Asked</Tag> : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor must approve a home that doesn’t match.' : undefined} onClick={() => ask(m)}>Send request</Button>) }] : []),
+        ...(canAsk ? [{ key: 'ask', fixed: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? (asked.some((o) => o.home_id === m.home_id && o.status === 'accepted') ? <Tag color="green">Accepted</Tag> : <Space><Tag>Asked</Tag><Link to="?tab=calls">Record the answer</Link></Space>) : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor must approve a home that doesn’t match.' : undefined} onClick={() => ask(m)}>Send request</Button>) }] : []),
       ]} />
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
     </>

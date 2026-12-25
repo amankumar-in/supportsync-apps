@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -10,12 +10,22 @@ import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { RecordForm } from '../../platform/RecordForm';
+import { Notice } from '../../ui/Page';
 import { StatusTag } from './CaseFrame';
 import { PlacementHistory } from './PlacementPage';
 import { PATHS, type PlacementRow } from './types';
 
 interface Data { placements: PlacementRow[]; requests: Array<{ id: string; number: string; status: string; urgency: string; needed_by: string }> }
 const useFoster = (id: string) => useQuery({ queryKey: ['foster', 'member', id], queryFn: () => api<Data>(`/api/foster/member/${id}`) });
+
+/** Where the child lives now, or that a home is being looked for, on top of the child's own page: the work on it is one press away. */
+export function MemberPlacement({ member }: { member: RecordRow }) {
+  const d = useFoster(member.id).data; if (!d) return null;
+  const now = d.placements.find((p) => ['planned', 'placed'].includes(p.status)); const asked = d.requests.find((r) => ['open', 'accepted'].includes(r.status));
+  if (now) return <Notice of={[{ tone: 'info', title: `${now.status === 'planned' ? 'Placement planned' : 'Placed'}${now.home ? ` with ${now.home}` : ''}${now.start_on ? `, ${now.status === 'planned' ? 'from' : 'since'} ${formatDate(now.start_on)}` : ''}`, why: `Placement ${now.number}: its requirements, visits, absences and hearings.`, action: <Link to={`${PATHS.foster_placement}/${now.id}`}><Button size="small">Open placement</Button></Link> }]} />;
+  if (asked) return <Notice of={[{ tone: 'warn', title: asked.status === 'accepted' ? 'A home accepted. The child is not placed yet' : 'A home is needed', why: `Placement request ${asked.number}, needed by ${formatDate(asked.needed_by)}.`, action: <Link to={`${PATHS.foster_request}/${asked.id}`}><Button size="small">Open request</Button></Link> }]} />;
+  return null;
+}
 
 /** Offered for a child: a new request while none is open and no placement has started. A move starts from the placement. */
 export function MemberActions({ member }: { member: RecordRow }) {

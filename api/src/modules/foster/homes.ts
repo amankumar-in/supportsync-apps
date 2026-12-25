@@ -166,10 +166,12 @@ async function checkCapacity(ctx: Ctx, r: RecordRow, v: Record<string, unknown>)
 const applying = (r: Record<string, unknown>) => ['applicant', 'submitted'].includes(String(r.status));
 /** What an approval needs, told already to the person who sends the home for it. */
 async function assertReady(ctx: Ctx, r: RecordRow): Promise<void> {
-  const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', r.id));
-  if (missing.length) throw badRequest(`Still needed: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
-  if (!(await peopleOf(ctx.agency.id, r.id)).some((p) => p.role === 'applicant' && !p.left_on)) throw needs('Add the resource parents first.', { to: `/foster-care/homes/${r.id}?tab=people`, label: 'Open People' });
-  if (!r.street || !r.city) throw badRequest('Add the home’s address first: open More, then Edit.');
+  // Everything that is missing is said in one answer, the people first: each resource parent brings requirements of their own.
+  const parents = (await peopleOf(ctx.agency.id, r.id)).some((p) => p.role === 'applicant' && !p.left_on); const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', r.id));
+  const all = [...(parents ? [] : ['the resource parents (on People)']), ...(r.street && r.city ? [] : ['the home’s address (More, then Edit)']), ...missing.slice(0, 6), ...(missing.length > 6 ? [`and ${missing.length - 6} more`] : [])];
+  if (!all.length) return;
+  if (!parents) throw needs(`Still needed: ${all.join('; ')}.`, { to: `/foster-care/homes/${r.id}?tab=people`, label: 'Open People' });
+  throw badRequest(`Still needed: ${all.join('; ')}.`);
 }
 
 export const homeSteps: FosterStep[] = [
