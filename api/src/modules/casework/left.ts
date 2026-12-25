@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest } from '../../lib/errors.js';
 import type { Line } from '../../platform/task-lines.js';
@@ -19,7 +19,7 @@ export const LEFT_KEY = /^(episode:[0-9a-f-]{36}:(death|left)|member:[0-9a-f-]{3
 /** Work that goes on after somebody left (claims, papers, compliance, the closing itself) is not in the list. */
 const STAYS = ['workflow', 'Case', 'Billing', 'Eligibility', 'Authorization', 'Compliance', 'Plan form', 'Documentation rule', 'Crisis'];
 
-interface Visit { id: string; occurrence: string | null; start: Date; staff: string | null; group: boolean }
+interface Visit { id: string; occurrence: string | null; start: Date; staff: string | null; staffId: string | null; group: boolean }
 
 async function bookedVisits(ctx: Ctx, memberId: string): Promise<Visit[]> {
   const { expandRows, loadRows } = await import('../scheduling/events.js');
@@ -31,7 +31,7 @@ async function bookedVisits(ctx: Ctx, memberId: string): Promise<Visit[]> {
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...new Set(open.map((i) => i.row.staff_id).filter(Boolean))]])).map((u) => [u.id, u.name]));
   const seen = new Set<string>();
   // A series is one line: its next date.
-  return open.filter((i) => !seen.has(i.row.id) && seen.add(i.row.id)).map((i) => ({ id: i.row.id, occurrence: i.row.rrule ? i.key ?? null : null, start: i.start, staff: names.get(String(i.row.staff_id)) ?? null, group: Boolean(i.row.is_group) }));
+  return open.filter((i) => !seen.has(i.row.id) && seen.add(i.row.id)).map((i) => ({ id: i.row.id, occurrence: i.row.rrule ? i.key ?? null : null, start: i.start, staff: names.get(String(i.row.staff_id)) ?? null, staffId: (i.row.staff_id as string | null) ?? null, group: Boolean(i.row.is_group) }));
 }
 
 const when = (ctx: Ctx, at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(at);
@@ -41,6 +41,17 @@ async function openTasks(ctx: Ctx, memberId: string): Promise<Array<{ id: string
   if (!ctx.can('task.view')) return [];
   const { records } = await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 200 });
   return records.filter((t) => !['done', 'cancelled'].includes(String(t.status)) && !STAYS.includes(String(t.source)) && !LEFT_KEY.test(String(t.source_key ?? ''))).map((t) => ({ id: t.id, subject: String(t.subject) }));
+}
+
+/** Whoever is booked for a visit in the next two weeks hears of a death at once: the closing task goes to the care manager only, and may wait. */
+export async function tellBookedStaff(ctx: Ctx, memberId: string): Promise<void> {
+  const until = now().getTime() + 14 * 86_400_000;
+  const soon = (await bookedVisits(ctx, memberId)).filter((v) => v.start.getTime() < until && v.staffId && v.staffId !== ctx.user.id);
+  const { notifyUsers } = await import('../scheduling/notify.js');
+  for (const staffId of new Set(soon.map((v) => v.staffId!))) {
+    const first = soon.find((v) => v.staffId === staffId)!;
+    await notifyUsers(ctx.agency.id, [staffId], { kind: 'calendar', event: 'calendar.change', title: 'Do not go: a member you have a visit with has died', body: `Your visit on ${when(ctx, first.start)} is still on the calendar. Cancel it or ask the care manager.`, link: `/calendar/day/${dayIn(ctx.agency.timezone, first.start)}` });
+  }
 }
 
 /** What the task says is still open, one line each. */
